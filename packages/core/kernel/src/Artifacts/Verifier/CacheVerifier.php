@@ -188,6 +188,7 @@ final readonly class CacheVerifier
             $containerGraph = $this->runtimeContainerGraphCompiler->compile(
                 moduleResolution: $moduleResolution,
                 compiledConfig: $compiledConfig['config'],
+                applicationRoot: $bootstrapConfig->applicationRoot(),
             );
 
             $fingerprintInput = $this->fingerprintInputBuilder->build(

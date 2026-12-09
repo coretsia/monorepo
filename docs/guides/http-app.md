@@ -16,7 +16,7 @@
 
 Goal: connect explicitly registered application actions to compiled routes, compose global and route-specific middleware, and return application responses through the canonical HTTP runtime.
 
-Scope: Consumer applications based on `coretsia/skeleton`. Configuration paths and commands in this guide are relative to the **Skeleton application root**, not the Coretsia monorepo root. PHP classes and package metadata in the examples belong to an application-owned, Composer-autoloadable runtime module.
+Scope: Consumer applications based on `coretsia/skeleton`. Configuration paths and commands in this guide are relative to the **Skeleton application root**, not the Coretsia monorepo root. PHP classes in the examples are application-owned and loaded through the root project's Composer autoload configuration. Application-owned container definition provider classes are declared for selected targets through the canonical `apps/providers.php` file.
 
 This is an operational guide. Normative dispatch, argument, middleware, and response policies belong to `docs/ssot/http-app-dispatch.md`; route declaration and artifact behavior belongs to `docs/ssot/routing-artifact.md`. All examples are synthetic and are intended for an isolated development application.
 
@@ -24,10 +24,11 @@ This is an operational guide. Normative dispatch, argument, middleware, and resp
 
 ## 1) Prerequisites and activation
 
-Install the applicable runtime packages and select the modules for the intended targets. Composer installation alone does not enable application dispatch.
+Install the applicable runtime packages and select framework runtime modules for the intended targets. Composer installation alone does not enable application dispatch.
 
 - The command-owning `console` target needs `platform.cli` and `platform.routing` in its effective `ModulePlan` to validate and compile routes for an HTTP target.
-- The intended `web` or `api` target must explicitly select `platform.http-app` and the application-owned module that contributes actions, middleware, and route providers.
+- The intended `web` or `api` target must explicitly select `platform.http-app` and declare its application-owned definition providers for that target through `apps/providers.php`.
+- Application-owned actions, middleware, route providers, and their definition providers are not runtime modules. Their registration does not add `ModuleId` values, alter `ModulePlan`, or participate in runtime module dependency closure.
 - HttpApp requires `core.foundation`, `platform.errors`, `platform.http`, `platform.problem-details`, and `platform.routing` through canonical module planning. All required transitive dependencies, including Kernel and Redaction where required by those modules, must be available. The canonical outer Problem Details boundary is mandatory for HttpApp.
 - The HTTP target must already have its intended runtime driver, effective compatible PSR-7/17 factory bindings, and an application-owned HTTP entrypoint. HttpApp does not select a transport or supply a concrete factory implementation.
 
@@ -65,7 +66,9 @@ return [
 
 Merge these entries into the existing bootstrap configuration. Retain unrelated active targets, presets, and overrides; do not exclude required modules or edit Kernel-owned preset resources. The example uses `web`; for `api`, apply the equivalent selection to that target and use its own configuration and artifacts.
 
-After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile the catalog-managed packages before selecting the example application-owned module:
+Application provider declarations remain separate from `config/app.php`. Declare application-owned definition providers exclusively through `apps/providers.php` for the intended target. Bootstrap Phase A configuration owns runtime module selection, not application provider registration.
+
+After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile catalog-managed runtime module dependencies for the intended active targets:
 
 ```bash
 php coretsia plan
@@ -73,9 +76,9 @@ php coretsia review
 php coretsia apply
 ```
 
-`apply` is the effectful Composer operation. Run this workflow only when the effective selections of all active targets contain catalog-known modules. An application-owned module absent from the release installation catalog must be installed through the application's owning Composer composition. DependencySync rejects effective selections containing unknown catalog modules; do not invent catalog entries or modify generated installation metadata. If such a module is already selected, manage dependencies through the owning Composer composition instead.
+`apply` is the effectful Composer operation. Run this workflow only when the effective selections of all active targets contain catalog-known runtime modules. DependencySync manages the physical package requirements for runtime module dependency closure. Application-owned providers are loaded through the root project's Composer autoload configuration and declared in `apps/providers.php`; they are not runtime modules and do not participate in DependencySync installation planning.
 
-The following sections define the application-owned services and the module that registers them. `Example\Catalog` is an example namespace, not a built-in Coretsia namespace.
+The following sections define the application-owned services and the application definition provider that registers them. `Example\Catalog` is an example namespace, not a built-in Coretsia namespace.
 
 ---
 
@@ -85,7 +88,7 @@ An action is an explicitly registered application-owned service with an actual p
 
 ### 2.1 JSON-like return values and admitted arguments
 
-File: `src/Catalog/CatalogLabel.php` (relative to the application-owned package)
+File: `src/Catalog/CatalogLabel.php` (relative to the application root)
 
 ```php
 <?php
@@ -103,7 +106,7 @@ final readonly class CatalogLabel
 }
 ```
 
-File: `src/Catalog/ShowItemAction.php` (relative to the application-owned package)
+File: `src/Catalog/ShowItemAction.php` (relative to the application root)
 
 ```php
 <?php
@@ -116,6 +119,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 final readonly class ShowItemAction
 {
+    public const string ID = 'catalog.show.action';
+
     public function __invoke(
         ServerRequestInterface $request,
         string $item,
@@ -139,7 +144,7 @@ Argument resolution uses enabled request injection, then enabled matching route 
 
 ### 2.2 HTML strings
 
-File: `src/Catalog/AboutAction.php` (relative to the application-owned package)
+File: `src/Catalog/AboutAction.php` (relative to the application root)
 
 ```php
 <?php
@@ -161,7 +166,7 @@ A string is explicit application-owned HTML, not a template. Escape untrusted va
 
 ### 2.3 Explicit PSR-7 responses
 
-File: `src/Catalog/EmptyAction.php` (relative to the application-owned package)
+File: `src/Catalog/EmptyAction.php` (relative to the application root)
 
 ```php
 <?php
@@ -198,7 +203,7 @@ Ordinary middleware implements `Psr\Http\Server\MiddlewareInterface`. Registrati
 
 ### 3.1 Before route matching
 
-File: `src/Catalog/BeforeMatchMiddleware.php` (relative to the application-owned package)
+File: `src/Catalog/BeforeMatchMiddleware.php` (relative to the application root)
 
 ```php
 <?php
@@ -227,7 +232,7 @@ This middleware sets an unrelated application-owned request attribute and delega
 
 ### 3.2 After route matching and in route-specific composition
 
-File: `src/Catalog/RouteMarkerMiddleware.php` (relative to the application-owned package)
+File: `src/Catalog/RouteMarkerMiddleware.php` (relative to the application root)
 
 ```php
 <?php
@@ -270,7 +275,7 @@ The same class can be registered under distinct service ids for ordinary global 
 
 ### 3.3 Synthetic authorization-style denial
 
-File: `src/Catalog/DenyItemMiddleware.php` (relative to the application-owned package)
+File: `src/Catalog/DenyItemMiddleware.php` (relative to the application root)
 
 ```php
 <?php
@@ -307,7 +312,7 @@ This deliberately denies every request reaching the example middleware. It is a 
 
 ## 4) Declare routes and their middleware policies
 
-File: `src/Catalog/CatalogRouteProvider.php` (relative to the application-owned package)
+File: `src/Catalog/CatalogRouteProvider.php` (relative to the application root)
 
 ```php
 <?php
@@ -333,7 +338,7 @@ final class CatalogRouteProvider implements RouteProviderInterface
                 name: 'example.catalog.show',
                 methods: ['GET', 'POST'],
                 pathTemplate: '/example/catalog/{item}',
-                handler: 'catalog.show:detail',
+                handler: ShowItemAction::ID,
                 metadata: [
                     'http_app_middleware' => ['catalog.route.z', 'catalog.route.a'],
                 ],
@@ -342,7 +347,7 @@ final class CatalogRouteProvider implements RouteProviderInterface
                 name: 'example.catalog.protected',
                 methods: ['GET'],
                 pathTemplate: '/example/protected/{item}',
-                handler: 'catalog.show:detail',
+                handler: ShowItemAction::ID,
                 metadata: [
                     'http_app_middleware' => ['catalog.route.deny', 'catalog.route.a'],
                 ],
@@ -351,30 +356,32 @@ final class CatalogRouteProvider implements RouteProviderInterface
                 name: 'example.catalog.about',
                 methods: ['GET'],
                 pathTemplate: '/example/about',
-                handler: 'catalog.about',
+                handler: 'catalog.about.action',
             ),
             new RouteDefinition(
                 name: 'example.catalog.empty',
                 methods: ['GET'],
                 pathTemplate: '/example/empty',
-                handler: 'catalog.empty',
+                handler: 'catalog.empty.action',
             ),
         ];
     }
 }
 ```
 
-The first two routes share one logical action id, `catalog.show:detail`, but select different middleware lists. Their `RouteMatch::handler()` values match the same `action_id` in section 6 exactly. The route metadata controls middleware selection, not action resolution. In the first route, `catalog.route.z` executes before `catalog.route.a`, even though its service id sorts later. In the protected route, `catalog.route.deny` returns `403` before the next selected middleware or action can execute.
+The `id()` value `example.catalog` is a stable route-provider identity; it is not a runtime `ModuleId` declaration or module-selection instruction.
+
+The first two routes share one logical action service id, `catalog.show.action`, through `ShowItemAction::ID`, but select different middleware lists. Their `RouteMatch::handler()` values match the exact service id explicitly registered and tagged with `ReservedTags::HTTP_APP_ACTION` in section 5. The route metadata controls middleware selection, not action resolution. In the first route, `catalog.route.z` executes before `catalog.route.a`, even though its service id sorts later. In the protected route, `catalog.route.deny` returns `403` before the next selected middleware or action can execute.
 
 The absent member on the About and Empty routes means no route-specific middleware. An explicit empty list is also valid. An explicitly present null, non-list, malformed or duplicate id, unadmitted id, or forbidden framework role fails closed; it does not mean an empty selection. Route metadata contains static identifiers, not middleware objects, executable values, or request data. Existing `RouteGroup` inheritance and duplicate metadata-key rejection apply. Routing preserves the list order in `routes@1` but does not resolve services or execute middleware.
 
 ---
 
-## 5) Register services through declarative DI
+## 5) Register application services through canonical application providers
 
-Register the actions, allowlisted concrete argument service, route provider, and middleware in the enabled owning module's canonical definition provider. A class is not registered merely because it is autoloadable or implements a particular interface.
+Register the actions, allowlisted concrete argument service, route provider, and middleware through an application-owned `ContainerDefinitionProviderInterface` declared in the selected target's `apps/providers.php` list. A class is not registered merely because it is autoloadable or implements a particular interface.
 
-File: `src/Catalog/CatalogDefinitions.php` (relative to the application-owned package)
+File: `src/Catalog/CatalogDefinitions.php` (relative to the application root)
 
 ```php
 <?php
@@ -400,9 +407,12 @@ final class CatalogDefinitions implements ContainerDefinitionProviderInterface
             ->classService(CatalogRouteProvider::class, CatalogRouteProvider::class)
             ->tag(ReservedTags::ROUTING_ROUTE_PROVIDER, CatalogRouteProvider::class, 0, [])
             ->classService(CatalogLabel::class, CatalogLabel::class)
-            ->classService('catalog.show.action', ShowItemAction::class)
+            ->classService(ShowItemAction::ID, ShowItemAction::class)
+            ->tag(ReservedTags::HTTP_APP_ACTION, ShowItemAction::ID, 0, [])
             ->classService('catalog.about.action', AboutAction::class)
+            ->tag(ReservedTags::HTTP_APP_ACTION, 'catalog.about.action', 0, [])
             ->classService('catalog.empty.action', EmptyAction::class, [$responses])
+            ->tag(ReservedTags::HTTP_APP_ACTION, 'catalog.empty.action', 0, [])
             ->classService('catalog.global.before', BeforeMatchMiddleware::class)
             ->tag(ReservedTags::HTTP_MIDDLEWARE_APP, 'catalog.global.before', 200, [])
             ->classService('catalog.global.after', RouteMarkerMiddleware::class, ['app-after'])
@@ -418,57 +428,60 @@ final class CatalogDefinitions implements ContainerDefinitionProviderInterface
 }
 ```
 
+`ContainerValueReference::service()` declares actual constructor service dependencies in the definition. Kernel's canonical `ContainerGraphCompletenessValidator` checks these references against the complete declarative service graph. The `ResponseFactoryInterface` dependency of `EmptyAction` is therefore an explicit service reference; it is not resolved by action argument injection.
+
 The ordinary global `app` contributions use priorities `200` and `0` to execute before and after `RouterMiddleware`, whose canonical priority is `100`. The `route_pre` contribution follows the app slot. The ordinary `route` contribution uses priority `-2000` to illustrate that `ActionDispatchMiddleware`, despite priority `-1000`, is placed after all ordinary effective route middleware, including lower-priority tagged and manually appended entries. The route-specific services are registered without global middleware tags; selection belongs to route metadata.
 
-All contributions use existing Foundation definitions and `ReservedTags`. Do not register the canonical router, dispatcher, outer error boundary, or global Pipeline again. Middleware registration alone does not require a dependency on the HTTP execution package. The example uses the HttpApp handoff API, so its owning package has a direct dependency on `coretsia/platform-http-app`.
+All contributions use existing Foundation definitions and `ReservedTags`. Do not register the canonical router, dispatcher, outer error boundary, or global Pipeline again. The application provider is a composition root for application-owned definitions; it does not create another provider registry or runtime module.
 
-### 5.1 Install and select the owning module
+### 5.1 Declare the application provider for the selected target
 
-For this example, the application-owned package must be installed and autoloadable through Composer. The runtime manifest reads installed package metadata, not provider declarations added only to the Skeleton root `composer.json`.
-
-File: `composer.json` (fragment, relative to the application-owned package)
+The root project's Composer configuration owns application autoloading and direct third-party dependencies used by application code. For this example, the root `composer.json` contains the following relevant entries:
 
 ```json
 {
+    "require": {
+        "psr/http-factory": "^1.0",
+        "psr/http-message": "^2.0",
+        "psr/http-server-handler": "^1.0",
+        "psr/http-server-middleware": "^1.0"
+    },
     "autoload": {
         "psr-4": {
             "Example\\": "src/"
-        }
-    },
-    "extra": {
-        "coretsia": {
-            "kind": "runtime",
-            "moduleId": "integrations.example-catalog",
-            "providers": [
-                "Example\\Catalog\\CatalogDefinitions"
-            ],
-            "requires": [
-                "core.foundation",
-                "platform.http-app",
-                "platform.routing"
-            ],
-            "conflicts": []
         }
     }
 }
 ```
 
-Merge this fragment into the owning package's existing Composer metadata, preserving other provider entries and their order. Use a unique module id from a supported runtime layer. Declare direct Composer dependencies on `coretsia/core-contracts`, `coretsia/core-foundation`, `coretsia/platform-http-app`, `coretsia/platform-routing`, `psr/http-factory`, `psr/http-message`, `psr/http-server-handler`, and `psr/http-server-middleware` using compatible release constraints.
+Merge these entries into the root project's existing Composer configuration and retain its other requirements and autoload mappings. Coretsia runtime package installation remains governed by the selected target's runtime module dependency closure.
 
-After installing this package through the application's Composer composition, add `integrations.example-catalog` to `moduleOverrides.web.include` in `config/app.php`, retaining the entries from section 1. Select it in `api` instead or as well if those routes are intended for that target.
+File: `apps/providers.php` (relative to the application root)
 
-Verify the effective plans:
+```php
+<?php
 
-```bash
-php coretsia debug:modules --target=console
-php coretsia debug:modules --target=web
+declare(strict_types=1);
+
+use Coretsia\Kernel\Boot\AppTarget;
+use Example\Catalog\CatalogDefinitions;
+
+return [
+    AppTarget::Web->value => [
+        CatalogDefinitions::class,
+    ],
+];
 ```
 
-The Console target owns command availability. The Web target owns these declarations and configuration. Selecting the application module only in Console does not contribute its services or routes to Web.
+The `apps/providers.php` file declares ordered application definition providers for canonical AppTargets. Kernel admits and executes only the selected target's list, after all enabled runtime module providers. Add the `AppTarget::Api->value` entry when the same application composition is required for API. An omitted target contributes no application providers and does not disable that target.
+
+Application provider registration is separate from runtime module selection. It does not add a `ModuleId`, alter the target's `ModulePlan`, declare module prerequisites, or participate in installation planning. Actual service dependencies remain explicit in the existing container definition graph.
+
+The shipped Skeleton uses this same boundary: `apps/providers.php` declares `HomeServiceProvider` for Web and API. `HomeServiceProvider` registers `HomeAction::ID` as an explicitly tagged `http_app.action` service and registers `HomeRouteProvider` through `routing.route_provider`; `HomeRouteProvider` uses `HomeAction::ID` as its route handler. This is the canonical minimal consumer example.
 
 ---
 
-## 6) Configure handler and middleware admission
+## 6) Configure argument and middleware admission
 
 File: `apps/web/config/http_app.php`
 
@@ -480,20 +493,6 @@ declare(strict_types=1);
 use Example\Catalog\CatalogLabel;
 
 return [
-    'handlers' => [
-        [
-            'action_id' => 'catalog.show:detail',
-            'service_id' => 'catalog.show.action',
-        ],
-        [
-            'action_id' => 'catalog.about',
-            'service_id' => 'catalog.about.action',
-        ],
-        [
-            'action_id' => 'catalog.empty',
-            'service_id' => 'catalog.empty.action',
-        ],
-    ],
     'route_middleware' => [
         'catalog.route.a',
         'catalog.route.deny',
@@ -517,11 +516,17 @@ return [
 
 The file returns the `http_app` subtree only. Other keys retain their effective values from the canonical config merge, including tracing, metrics, and logging flags. Preserve unrelated valid settings when applying this example; ensure the final merged lists contain unique admitted entries. Use `apps/api/config/http_app.php` for equivalent API-target configuration.
 
-### 6.1 Explicit handler and argument admission
+Action service registration and admission belong exclusively to canonical declarative container definitions and the `http_app.action` tag. Application-owned definition providers register the action services and contribute `ReservedTags::HTTP_APP_ACTION` entries for their exact logical service ids. Action registration and admission are not part of the `http_app` configuration subtree.
 
-For both item routes, the match's handler is exactly `catalog.show:detail`, which selects the configured `service_id` `catalog.show.action`, registered as `ShowItemAction::class` in section 5. This is not a class-name fallback. Each handler record contains exactly `action_id` and `service_id`, and logical identifiers are values rather than structural config-map keys. The logical identifier grammar is `[A-Za-z_][A-Za-z0-9_.:-]*` in full, with a 256-byte limit. Duplicate action ids are rejected even if their service ids agree.
+### 6.1 Explicit action and argument admission
 
-`CatalogLabel::class` is registered under its exact class name and admitted in `allow_container_types`. The effective configuration snapshot is supplied by the existing read-only `ConfigRepositoryInterface`. Provider-time semantic validation and runtime admission use the same list policies; they do not read a separate application config registry.
+For both item routes, `RouteMatch::handler()` is exactly `ShowItemAction::ID`, whose value is `catalog.show.action`. `CatalogDefinitions` registers the invokable service under that exact id and adds the canonical `ReservedTags::HTTP_APP_ACTION` contribution with `priority = 0` and `meta = []`. The route handler and tagged service id are compared byte-for-byte; there is no separate action mapping or class-name fallback.
+
+An application MAY define an action-owned constant such as `ShowItemAction::ID` and reuse it in `RouteDefinition::handler()`, `ContainerDefinitionBuilder::classService()`, and `ContainerDefinitionBuilder::tag()`. This is an optional application convention, not a framework discovery mechanism. A `Class::method`-shaped identifier remains opaque data and never authorizes PHP method invocation.
+
+`HandlerResolver` owns semantic action admission. It validates the effective canonical action tag contributions, requires exact membership of the requested handler id, verifies explicit service registration, and resolves only the selected action service. The resolved instance must satisfy the existing invokable-object contract.
+
+`CatalogLabel::class` is registered under its exact class name and admitted in `http_app.arguments.allow_container_types`. The effective configuration snapshot is supplied by the existing read-only `ConfigRepositoryInterface`. `HttpAppServiceProvider` declares the configured argument types as required services through the existing `ContainerDefinitionBuilder::requireService()` contract. `ArgumentResolver` then applies the existing request, route-parameter, concrete-type, and PHP-default resolution order.
 
 ### 6.2 Explicit middleware admission
 
@@ -529,26 +534,21 @@ For both item routes, the match's handler is exactly `catalog.show:detail`, whic
 
 ### 6.3 Graph completeness and runtime admission
 
-The definition provider registers the services without constructing them. HttpApp declares every configured handler service id, allowlisted argument type, and admitted route middleware id through `ContainerDefinitionBuilder::requireService()`. Canonical Kernel production graph completeness checks require these bindings even for middleware not selected by any current route. Do not depend on implicit concrete-class autowiring or create another graph validator.
+The definition provider registers services and tag contributions without constructing the services. Canonical `ContainerGraphCompletenessValidator` checks every effective tag target, including each `http_app.action` target, through the existing generic container graph contract. A missing action tag target fails as an invalid graph reference; action tags do not require redundant `requireService()` declarations.
 
-Runtime resolution remains lazy and Container-owned. The dispatcher resolves only selected route middleware, checks the complete chain before execution, and fails closed if any selected service is unavailable or invalid. No required middleware is silently skipped. An unmapped action id, failing registered service construction, or unsupported runtime instance is a dispatch failure, not a routing miss. Shared and non-shared service lifecycle remains Foundation-owned; independent canonical reset discovery is not filtered by route selection.
+`HttpAppServiceProvider` separately declares configured `http_app.arguments.allow_container_types` entries and `http_app.route_middleware` service ids through `ContainerDefinitionBuilder::requireService()`. Those explicit required-service declarations retain their existing required-service validation contract, including middleware that is not selected by a current route. Do not depend on implicit concrete-class autowiring or create another graph validator.
+
+Runtime action resolution remains lazy and Container-owned. `HandlerResolver` resolves only the selected tagged action service. The dispatcher resolves only selected route middleware, checks the complete chain before execution, and fails closed if any selected service is unavailable or invalid. No required middleware is silently skipped. A missing action admission, failing registered service construction, or unsupported runtime instance is a dispatch failure, not a routing miss. Shared and non-shared service lifecycle remains Foundation-owned; independent canonical reset discovery is not filtered by route selection.
 
 ---
 
-## 7) Compile and deploy for the selected target
+## 7) Prepare and start the selected target
 
-Follow [Routing](./routing.md) for canonical source validation, route artifact publication, and deployment prerequisites. Use the same target, authoritative environment, effective configuration, and selected modules for the Kernel generation and Routing artifact:
+Follow the complete consumer installation, target preparation, and HTTP startup workflow in the [Coretsia Skeleton README](../../packages/applications/skeleton/README.md). This guide does not duplicate that end-to-end workflow.
 
-```bash
-php coretsia config:compile --target=web
-php coretsia routes:validate --app=web
-php coretsia routes:compile --app=web
-php coretsia cache:verify --target=web
-```
+For Routing-specific source validation, route artifact publication, and runtime readiness, follow [Routing](./routing.md). The Kernel generation and Routing owner artifact must be prepared for the same target, authoritative environment, effective configuration, and selected runtime modules before the intended HTTP runtime starts.
 
-Stop if any command fails. Use `--app` for Routing commands and `--target` for Kernel commands. For `api`, use its own corresponding sequence. The Console plan must provide the commands, while the selected HTTP target must provide the application services and route providers. `routes:validate` checks source declarations without publishing; `routes:compile` publishes the validated owner-local `routes@1` artifact. `cache:verify` verifies the Kernel generation, not the route artifact. Prepare both artifacts before starting the intended runtime and coordinate their deployment. Do not edit generated artifacts or rely on request-time source fallback, recompilation, or route discovery.
-
-HTTP entrypoint readiness consumes the boot-selected immutable Routing table and rejects missing or invalid required artifacts. Start the application's existing HTTP runtime with the intended driver and factories; this guide does not introduce a front controller, SAPI adapter, bootstrap path, or additional runtime composition mechanism.
+HTTP entrypoint readiness consumes the boot-selected immutable Routing table and rejects missing or invalid required artifacts. The selected target must also provide the explicitly registered application services and tagged action services described in this guide.
 
 ---
 
@@ -571,7 +571,7 @@ canonical outer Problem Details boundary
   -> ActionDispatchMiddleware
        -> catalog.route.z
        -> catalog.route.a
-       -> action terminal (catalog.show:detail)
+       -> action terminal (catalog.show.action)
 ```
 
 Other effective middleware remains in its canonical position; this is not a replacement for the complete HTTP topology. Matching does not invoke the action. `ActionDispatchMiddleware` validates the original routing handoff, resolves the selected sequence, and runs it using an invocation-local guarded HTTP Pipeline. The terminal verifies the captured state and invokes the admitted action using the effective request from the last delegating middleware. No second match or independent invocation engine is involved.
@@ -641,7 +641,7 @@ Verify the effective target plan, installed dependencies, selected driver, facto
 
 ### 10.2 Configured service binding is missing
 
-Verify the owning package is installed and autoloadable, selected in the intended target, and declares its definition provider in installed metadata. Check the exact ids in the effective handler records, concrete type allowlist, and route middleware admission list against explicit definitions. Correct the source configuration or definition and prepare the target again; do not rely on implicit autowiring.
+Verify that the application definition provider is Composer-autoloadable and listed in `apps/providers.php` for the selected target. Check that each `RouteDefinition::handler()` value equals an explicitly registered service id carrying `ReservedTags::HTTP_APP_ACTION`, and verify the constructor service references in the declarative definitions. Check the concrete argument type allowlist and route middleware admission list against explicit service definitions. Correct the application provider or target configuration and prepare the target again; do not rely on implicit autowiring.
 
 ### 10.3 Route matches but action dispatch fails
 
@@ -656,15 +656,22 @@ Check whether middleware retained or reused a handler, replaced the routing hand
 ## 11) Related documentation
 
 - [Routing](./routing.md) — declaration, source validation, artifact publication, and runtime readiness.
-- `docs/ssot/http-app-dispatch.md` — canonical dispatch, explicit registration, argument and response mapping, guarded continuation, and lifecycle policy.
+- `docs/ssot/http-app-dispatch.md` — canonical dispatch, explicit tagged action service admission, argument resolution, response mapping, guarded continuation, and lifecycle policy.
 - `docs/ssot/routing-and-http-app-contracts.md` — format-neutral descriptors and ports.
 - `docs/ssot/routing-artifact.md` — compiled route table and metadata semantics.
-- `docs/ssot/http-middleware-wiring.md` and `docs/ssot/http-middleware-catalog.md` — canonical middleware placement and ordering.
-- `docs/ssot/http-system-endpoints.md` and `docs/ssot/reserved-path-matching.md` — reserved ownership and terminal behavior.
-- `docs/ssot/runtime-container-definitions.md` and `docs/ssot/di-tags-and-middleware-ordering.md` — canonical declarative service wiring and contributions.
-- `docs/ssot/config-roots.md` and `docs/ssot/config-and-env.md` — effective configuration ownership and consumption.
-- `docs/ssot/modules-and-manifests.md` and `docs/ssot/application-dependency-sync.md` — module selection and physical package reconciliation.
-- `docs/ssot/error-descriptor.md` and `docs/ssot/problem-details.md` — canonical routing failures and HTTP Allow-header adaptation.
-- `docs/ssot/observability.md` and `docs/ssot/logging-policy.md` — bounded action observations.
+- `docs/ssot/http-middleware-wiring.md` — canonical middleware placement.
+- `docs/ssot/http-middleware-catalog.md` — ordering.
+- `docs/ssot/http-system-endpoints.md` — reserved ownership.
+- `docs/ssot/reserved-path-matching.md` — terminal behavior.
+- `docs/ssot/runtime-container-definitions.md` — canonical declarative service wiring, selected-target application provider composition, and container graph completeness.
+- `docs/ssot/di-tags-and-middleware-ordering.md` — canonical tagged contributions and middleware ordering.
+- `docs/ssot/config-roots.md` — configuration-root ownership and separation of application provider declarations from runtime module selection.
+- `docs/ssot/config-and-env.md` — effective configuration ownership and consumption.
+- `docs/ssot/modules-and-manifests.md` — module selection.
+- `docs/ssot/application-dependency-sync.md` — physical package reconciliation.
+- `docs/ssot/error-descriptor.md` — canonical routing failures.
+- `docs/ssot/problem-details.md` — HTTP Allow-header adaptation.
+- `docs/ssot/observability.md` — bounded action observations.
+- `docs/ssot/logging-policy.md` — bounded action observations.
 - `docs/ssot/uow-and-reset-contracts.md` — canonical runtime lifecycle.
 - `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md` — application dispatch architectural decisions.

@@ -339,16 +339,16 @@ metadata
 
 Field meanings:
 
-| field           | meaning                                                                                                     |
-|-----------------|-------------------------------------------------------------------------------------------------------------|
-| `schemaVersion` | Stable route definition schema version.                                                                     |
-| `name`          | Stable route name / route identity within the provider output.                                              |
-| `methods`       | Deterministic list of safe method tokens accepted by the route.                                             |
-| `pathTemplate`  | Safe route template, not a raw request path.                                                                |
-| `handler`       | Stable implementation-owned action reference string. In HttpApp ports this is usually passed as `actionId`. |
-| `requirements`  | Safe string-keyed map of placeholder constraints or matching requirements.                                  |
-| `defaults`      | Json-like map of safe default route values.                                                                 |
-| `metadata`      | Json-like map of safe deterministic non-transport route metadata.                                           |
+| field           | meaning                                                                                                            |
+|-----------------|--------------------------------------------------------------------------------------------------------------------|
+| `schemaVersion` | Stable route definition schema version.                                                                            |
+| `name`          | Stable route name / route identity within the provider output.                                                     |
+| `methods`       | Deterministic list of safe method tokens accepted by the route.                                                    |
+| `pathTemplate`  | Safe route template, not a raw request path.                                                                       |
+| `handler`       | Opaque logical handler identifier. In HttpApp it is the exact service id of an explicitly admitted action service. |
+| `requirements`  | Safe string-keyed map of placeholder constraints or matching requirements.                                         |
+| `defaults`      | Json-like map of safe default route values.                                                                        |
+| `metadata`      | Json-like map of safe deterministic non-transport route metadata.                                                  |
 
 No field may expose transport objects or runtime service objects.
 
@@ -474,14 +474,14 @@ metadata
 
 Field meanings:
 
-| field           | meaning                                                                                                     |
-|-----------------|-------------------------------------------------------------------------------------------------------------|
-| `schemaVersion` | Stable route match schema version.                                                                          |
-| `name`          | Stable matched route name.                                                                                  |
-| `pathTemplate`  | Safe route template for the matched route.                                                                  |
-| `handler`       | Stable implementation-owned action reference string. In HttpApp ports this is usually passed as `actionId`. |
-| `parameters`    | Deterministic string map of matched route parameters needed for invocation.                                 |
-| `metadata`      | Json-like map of safe deterministic route match metadata.                                                   |
+| field           | meaning                                                                                                            |
+|-----------------|--------------------------------------------------------------------------------------------------------------------|
+| `schemaVersion` | Stable route match schema version.                                                                                 |
+| `name`          | Stable matched route name.                                                                                         |
+| `pathTemplate`  | Safe route template for the matched route.                                                                         |
+| `handler`       | Opaque logical handler identifier. In HttpApp it is the exact service id of an explicitly admitted action service. |
+| `parameters`    | Deterministic string map of matched route parameters needed for invocation.                                        |
+| `metadata`      | Json-like map of safe deterministic route match metadata.                                                          |
 
 ### RouteMatch field rules
 
@@ -734,45 +734,42 @@ The standalone argument-resolution port MUST NOT require a transport object in i
 
 The HTTP-specific adaptation may resolve runtime invocation values through owner-local implementation APIs. Such APIs MUST NOT change the contracts-level signatures or introduce a concrete transport dependency into `core/contracts`.
 
-The authoritative concrete dispatch policy is `docs/ssot/http-app-dispatch.md`.
+The remaining concrete middleware, argument-resolution, invocation, and response-mapping policy is governed by `docs/ssot/http-app-dispatch.md`. Canonical HttpApp action-service identity and admission are defined by the following section, `docs/ssot/tags.md`, and `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`.
 
-## HttpApp action id terminology
+## HttpApp logical handler and action service identity
 
-HttpApp ports use the term `actionId` for the stable implementation-owned action reference used during argument resolution and invocation.
+`RouteDefinition::handler()` and `RouteMatch::handler()` remain the existing format-neutral string fields. They carry an opaque logical handler identifier; the contracts package does not convert that value into a class name, callable, method reference, service-reference object, or executable representation.
 
-At the routing boundary, the same logical value is exposed as:
+For `platform/http-app`, the logical handler identifier is the exact service id of the application action service. The route declaration and the admitted action service use one byte-for-byte identifier:
 
 ```text
 RouteDefinition::handler()
-RouteMatch::handler()
+    === RouteMatch::handler()
+    === explicitly tagged action service id
 ```
 
-At the HttpApp boundary, that value is usually passed as:
+The action service is admitted through `ReservedTags::HTTP_APP_ACTION` (`http_app.action`) and the canonical Foundation `TagRegistry`. The effective service id MUST satisfy the HttpApp logical identifier grammar `\A[A-Za-z_][A-Za-z0-9_.:-]*\z`, remain within 256 bytes, and pass Foundation's canonical service-id admission. The effective tag contribution MUST use `priority = 0` and `meta = []`. Matching is exact and case-sensitive; no trimming, case folding, or identifier conversion is performed. A colon or double-colon sequence remains identifier data and does not authorize PHP static or instance method invocation. `HandlerResolver` owns semantic admission, verifies exact service-id membership, and resolves only the selected explicitly registered service through the canonical Foundation container. An untagged service or an autowire-resolvable class is not an admitted action.
 
-```text
-$actionId
+Routing remains format-neutral: it stores, compiles, hydrates, and returns the handler string without resolving action services, inspecting HttpApp tags, or acquiring a dependency on `platform/http-app`. The HttpApp-specific admission policy does not add a handler field, change `RouteDefinition` or `RouteMatch` schema version `1`, or alter their existing constructor, accessor, or exported representation.
+
+The format-neutral ports retain their existing parameter names and signatures:
+
+```php
+ArgumentResolverInterface::resolve(
+    string $actionId,
+    RouteMatch $match,
+    array $context = [],
+): array
+
+ActionInvokerInterface::invoke(
+    string $actionId,
+    array $arguments = [],
+): mixed
 ```
 
-The `actionId` value MUST be a non-empty safe single-line string.
+For HttpApp, `$actionId` carries the same exact logical identifier as `RouteMatch::handler()`; the concrete `ArgumentResolver` requires `$actionId === $match->handler()`. This owner-specific identity rule does not add a transport dependency or change either contracts-level method shape. The contracts package does not prescribe the runtime service-admission mechanism.
 
-The `actionId` value MUST NOT contain:
-
-- raw paths;
-- raw query values;
-- raw headers;
-- raw cookies;
-- raw request bodies;
-- raw response bodies;
-- credentials;
-- tokens;
-- private customer data;
-- environment-specific bytes.
-
-The contracts package MUST NOT prescribe how an `actionId` is resolved into a callable, controller, closure, service method, or another runtime-owned invocation target.
-
-The concrete HttpApp runtime resolves `RouteMatch::handler()` exclusively through explicit `action_id` registrations in the closed `http_app.handlers` record list.
-
-Logical handler identifiers remain configuration values, not structural configuration keys or implicit executable references. Their runtime admission and service-resolution policy belongs to `docs/ssot/http-app-dispatch.md`, not to the contracts package.
+The canonical action tag contract is defined by `docs/ssot/tags.md` and `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`. Remaining concrete middleware, argument-resolution, invocation, and response-mapping policy is governed by `docs/ssot/http-app-dispatch.md`.
 
 ## ArgumentResolverInterface
 
@@ -785,6 +782,8 @@ The canonical interface shape is:
 ```text
 resolve(string $actionId, RouteMatch $match, array $context = []): array
 ```
+
+The method shape remains format-neutral. The concrete HttpApp implementation requires `$actionId` to equal `$match->handler()` byte-for-byte and uses that same admitted logical service identity for action resolution.
 
 The returned array MUST be a named argument map:
 
@@ -860,6 +859,8 @@ The canonical interface shape is:
 invoke(string $actionId, array $arguments = []): mixed
 ```
 
+For HttpApp, `$actionId` is the exact logical service identifier admitted by `http_app.action`; the contracts-level method shape remains unchanged and does not define container lookup.
+
 The `arguments` array MUST be a named argument map:
 
 ```text
@@ -922,7 +923,7 @@ It provides:
 - `ActionDispatchMiddleware` as the canonical final effective global route contribution;
 - explicit route-specific middleware selection and invocation-local composition through the public HTTP Pipeline;
 - concrete argument resolver and action invoker implementations of the existing format-neutral ports;
-- explicit application-owned action resolution and deterministic HTTP response adaptation;
+- explicit action-service admission through `ReservedTags::HTTP_APP_ACTION`, exact logical handler-to-service identity, and deterministic HTTP response adaptation;
 - canonical application 404/405 exception mapping through the existing error contracts.
 
 The module MUST participate only when `platform.http-app` is selected in the effective target module plan and its required runtime dependencies are satisfied. Package installation alone MUST NOT activate application dispatch.
@@ -955,7 +956,7 @@ The runtime MUST use the existing `RouteDefinition` and `RouteMatch` metadata fo
 
 `platform/http-app` MUST preserve the contracts-level `RouterInterface`, `RouteDefinition`, `RouteMatch`, `ArgumentResolverInterface`, and `ActionInvokerInterface` boundaries. Transport-specific adaptation MUST remain outside `core/contracts`.
 
-Detailed application dispatch policy belongs to `docs/ssot/http-app-dispatch.md`. Canonical global middleware composition belongs to `docs/ssot/http-middleware-wiring.md`, and the reserved tag taxonomy remains owned by `docs/ssot/tags.md`.
+Canonical action-service admission belongs to `docs/ssot/tags.md` and `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`. Remaining detailed application dispatch policy belongs to `docs/ssot/http-app-dispatch.md`. Canonical global middleware composition belongs to `docs/ssot/http-middleware-wiring.md`.
 
 These are runtime ownership and integration rules, not dependencies of `core/contracts`.
 

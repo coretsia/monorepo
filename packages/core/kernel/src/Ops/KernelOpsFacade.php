@@ -30,6 +30,7 @@ use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\SpanInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
+use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
 use Coretsia\Foundation\Serialization\JsonLikeNormalizer;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Artifacts\Fingerprint\ConfigFingerprintInputBuilder;
@@ -48,6 +49,7 @@ use Coretsia\Kernel\Config\Exception\ConfigInvalidException;
 use Coretsia\Kernel\Config\Exception\ConfigReservedNamespaceException;
 use Coretsia\Kernel\Config\Source\ConfigSourceLocationBuilder;
 use Coretsia\Kernel\Config\Source\ConfigSourceSet;
+use Coretsia\Kernel\Container\Exception\ContainerCompileFailedException;
 use Coretsia\Kernel\Container\RuntimeContainerGraphCompiler;
 use Coretsia\Kernel\Module\Exception\ModuleResolutionException;
 use Coretsia\Kernel\Module\ModuleResolution;
@@ -320,6 +322,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
                 $containerGraph = $this->runtimeContainerGraphCompiler->compile(
                     moduleResolution: $prepared['moduleResolution'],
                     compiledConfig: $compiledConfig,
+                    applicationRoot: $prepared['bootstrapConfig']->applicationRoot(),
                 );
 
                 $fingerprintInput = $this->configFingerprintInputBuilder->build(
@@ -806,6 +809,8 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
             $exception instanceof ConfigReservedNamespaceException => $exception->reason(),
             $exception instanceof ConfigDirectiveMixedLevelException => $exception->reason(),
             $exception instanceof ConfigDirectiveTypeMismatchException => $exception->reason(),
+            $exception instanceof ContainerDefinitionInvalidException => $exception->reason(),
+            $exception instanceof ContainerCompileFailedException => $exception->reason(),
             default => null,
         };
     }

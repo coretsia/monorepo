@@ -23,8 +23,11 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
+use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Boot\BootstrapConfig;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Ops\KernelOpsSourceDefinitionProviderAdapter;
@@ -39,6 +42,7 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
         KernelOpsDefinitionOnlyProviderFixture::$defines = 0;
         KernelOpsDualProviderFixture::$instances = 0;
         KernelOpsDualProviderFixture::$defines = 0;
+        KernelOpsDualProviderFixture::$registers = 0;
 
         $plan = new ContainerProviderPlan([
             [
@@ -56,7 +60,11 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
         ]);
 
         $method = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
-        $providers = $method->invoke(null, $plan);
+        $providers = $method->invoke(
+            null,
+            $plan,
+            new ContainerGraphCompletenessValidator(),
+        );
 
         self::assertCount(2, $providers);
         self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[0]);
@@ -77,6 +85,7 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
         self::assertInstanceOf(TagRegistry::class, $tagRegistry);
         self::assertSame(1, KernelOpsDefinitionOnlyProviderFixture::$defines);
         self::assertSame(1, KernelOpsDualProviderFixture::$defines);
+        self::assertSame(1, KernelOpsDualProviderFixture::$registers);
         self::assertTrue($container->has(KernelOpsDefinitionOnlyService::class));
         self::assertTrue($container->has('fixture.alias'));
         self::assertSame(
@@ -98,6 +107,82 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
                 $tagRegistry->all('fixture.tag'),
             ),
         );
+    }
+
+    public function testApplicationOwnedDualProviderUsesOnlyDefinitionAdapter(): void
+    {
+        KernelOpsDualProviderFixture::$instances = 0;
+        KernelOpsDualProviderFixture::$defines = 0;
+        KernelOpsDualProviderFixture::$registers = 0;
+        $plan = new ContainerProviderPlan([
+            [
+                'moduleId' => null,
+                'providerClass' => KernelOpsDualProviderFixture::class,
+                'moduleOrder' => 0,
+                'providerOrder' => 0,
+            ],
+        ]);
+        $method = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
+        $providers = $method->invoke(
+            null,
+            $plan,
+            new ContainerGraphCompletenessValidator(),
+        );
+
+        self::assertCount(1, $providers);
+        self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[0]);
+        self::assertSame(1, KernelOpsDualProviderFixture::$instances);
+        self::assertSame(0, KernelOpsDualProviderFixture::$defines);
+        self::assertSame(0, KernelOpsDualProviderFixture::$registers);
+
+        $builder = new ContainerBuilder();
+        $builder->registerProviders($providers);
+        $container = $builder->build();
+
+        self::assertSame(1, KernelOpsDualProviderFixture::$defines);
+        self::assertSame(0, KernelOpsDualProviderFixture::$registers);
+        self::assertContains('fixture.dual-service', $container->serviceIds());
+        self::assertSame('dual-value', $container->get('fixture.dual-service')->parameter);
+    }
+
+    public function testProtectedApplicationContributionRejectsTheEntireSharedDefinitionBatch(): void
+    {
+        KernelOpsDefinitionOnlyProviderFixture::$defines = 0;
+        $plan = new ContainerProviderPlan([
+            [
+                'moduleId' => 'core.fixture',
+                'providerClass' => KernelOpsDefinitionOnlyProviderFixture::class,
+                'moduleOrder' => 0,
+                'providerOrder' => 0,
+            ],
+            [
+                'moduleId' => null,
+                'providerClass' => KernelOpsProtectedApplicationProviderFixture::class,
+                'moduleOrder' => 1,
+                'providerOrder' => 0,
+            ],
+        ]);
+        $method = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
+        $providers = $method->invoke(
+            null,
+            $plan,
+            new ContainerGraphCompletenessValidator(),
+        );
+        $builder = new ContainerBuilder();
+        $serviceIds = $builder->serviceIds();
+        $tagNames = $builder->tagRegistry()->tagNames();
+
+        try {
+            $builder->registerProviders($providers);
+
+            self::fail('Expected the protected application contribution to be rejected.');
+        } catch (ContainerDefinitionInvalidException $exception) {
+            self::assertSame(ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID, $exception->reason());
+        }
+
+        self::assertSame(1, KernelOpsDefinitionOnlyProviderFixture::$defines);
+        self::assertSame($serviceIds, $builder->serviceIds());
+        self::assertSame($tagNames, $builder->tagRegistry()->tagNames());
     }
 }
 
@@ -134,6 +219,7 @@ final class KernelOpsDualProviderFixture implements ServiceProviderInterface, Co
 {
     public static int $instances = 0;
     public static int $defines = 0;
+    public static int $registers = 0;
 
     public function __construct()
     {
@@ -142,6 +228,7 @@ final class KernelOpsDualProviderFixture implements ServiceProviderInterface, Co
 
     public function register(ContainerBuilder $builder): void
     {
+        ++self::$registers;
         $builder->registerDefinitionProvider($this);
     }
 
@@ -150,6 +237,17 @@ final class KernelOpsDualProviderFixture implements ServiceProviderInterface, Co
         ContainerDefinitionContext $context,
     ): void {
         ++self::$defines;
+        $definitions->classService('fixture.dual-service', KernelOpsDefinitionOnlyService::class, ['dual-value']);
+    }
+}
+
+final class KernelOpsProtectedApplicationProviderFixture implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        $definitions
+            ->classService('fixture.application-service', KernelOpsDefinitionOnlyService::class, ['application-value'])
+            ->classService(BootstrapConfig::class, KernelOpsDefinitionOnlyService::class, ['invalid-value']);
     }
 }
 

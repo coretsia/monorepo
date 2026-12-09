@@ -103,7 +103,7 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         $ref = static fn (string $id): array => ContainerValueReference::service($id)->toArray();
         $expected = [];
         $classes = [
-            HandlerResolver::class => [$ref(Container::class), $ref(ConfigRepositoryInterface::class)],
+            HandlerResolver::class => [$ref(Container::class), $ref(TagRegistry::class)],
             ArgumentResolver::class => [
                 $ref(HandlerResolver::class),
                 $ref(Container::class),
@@ -174,13 +174,12 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         }
         self::assertSame($expected, $set->toDescriptorStream());
         $required = [
-            'action.alias',
-            'action.second',
             HttpAppParityArgument::class,
             'route.z',
             'route.a',
             ConfigRepositoryInterface::class,
             Container::class,
+            TagRegistry::class,
             RouterInterface::class,
             ResponseFactoryInterface::class,
             StreamFactoryInterface::class,
@@ -197,7 +196,6 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         );
         self::assertNoRuntimeValues($set->toDescriptorStream());
         $changed = $config;
-        $changed['http_app']['handlers'] = [['action_id' => 'another.action', 'service_id' => 'another.service']];
         $changed['http_app']['arguments']['allow_container_types'] = ['App\\OtherType'];
         $changed['http_app']['route_middleware'] = ['another.middleware'];
         // Dynamic configuration changes required ids only, never constructor argument maps.
@@ -221,8 +219,9 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
     }
 
     #[DataProvider('missingBindings')]
-    public function testMissingConfiguredBindingsFailOnlyAtCanonicalMergedGraphValidation(string $missing): void
-    {
+    public function testMissingConfiguredBindingsAndActionTagTargetsFailOnlyAtCanonicalMergedGraphValidation(
+        string $missing,
+    ): void {
         $config = self::config();
         $config['foundation']['container']['autowire_concrete'] = true;
         $config['foundation']['container']['allow_reflection_for_concrete'] = true;
@@ -241,17 +240,28 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
             ->applyDefinitions($set)->build();
         self::assertFalse(\in_array($missing, $applied->serviceIds(), true));
         self::assertContains(ActionDispatchMiddleware::class, $applied->serviceIds());
-        self::assertContains($missing, $appSet->requiredServiceIds());
+
+        $actionTagTargets = self::actionServiceIds();
+        if (\in_array($missing, $actionTagTargets, true)) {
+            self::assertNotContains($missing, $appSet->requiredServiceIds());
+        } else {
+            self::assertContains($missing, $appSet->requiredServiceIds());
+        }
+
         self::assertFalse(\in_array($missing, $source->serviceIds(), true));
         self::assertContains(ActionDispatchMiddleware::class, $source->serviceIds());
         $counter = $source->get(HttpAppParityCounter::class);
         self::assertSame(0, $counter->actions);
         self::assertSame(0, $counter->middleware);
         $graph = self::compile($set);
+
         try {
             new ContainerGraphCompletenessValidator()->validate($graph, $set);
         } catch (ContainerDefinitionInvalidException $exception) {
-            self::assertSame('required-service-invalid', $exception->reason());
+            self::assertSame(
+                \in_array($missing, $actionTagTargets, true) ? 'reference-invalid' : 'required-service-invalid',
+                $exception->reason(),
+            );
             self::assertSame(
                 'CORETSIA_CONTAINER_DEFINITION_INVALID: container-definition-invalid',
                 $exception->getMessage(),
@@ -261,14 +271,14 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
             return;
         }
 
-        self::fail('missing-http-app-configured-binding-accepted');
+        self::fail('missing-http-app-graph-reference-accepted');
     }
 
     /** @return iterable<string, array{string}> */
     public static function missingBindings(): iterable
     {
-        yield 'handler-alias' => ['action.alias'];
-        yield 'direct-handler' => ['action.second'];
+        yield 'action-tag-alias' => ['_Show.item-edit:detail'];
+        yield 'direct-action-tag' => ['second.action'];
         yield 'concrete-argument' => [HttpAppParityArgument::class];
         yield 'first-route-middleware' => ['route.z'];
         yield 'second-route-middleware' => ['route.a'];
@@ -308,7 +318,73 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         new ContainerGraphCompletenessValidator()->validate($graph, $set);
         $payload = $graph->toArray();
         $appSet = self::definitions([new HttpAppServiceProvider()], $config);
-        foreach ($appSet->toDescriptorStream() as $operation) {
+        $appOperations = $appSet->toDescriptorStream();
+        self::assertSame(
+            [],
+            \array_values(
+                \array_filter(
+                    $appOperations,
+                    static fn (array $operation): bool => ($operation['tag'] ?? null) === ReservedTags::HTTP_APP_ACTION,
+                ),
+            ),
+        );
+        $fixtureOperations = self::definitions(
+            [new HttpAppParityFixtureProvider(null)],
+            $config,
+        )->toDescriptorStream();
+        self::assertContains(
+            [
+                'alias' => '_Show.item-edit:detail',
+                'kind' => 'alias',
+                'serviceId' => 'action.target',
+            ],
+            $fixtureOperations,
+        );
+        self::assertContains(
+            [
+                'kind' => 'tag',
+                'meta' => [],
+                'priority' => 0,
+                'serviceId' => '_Show.item-edit:detail',
+                'tag' => ReservedTags::HTTP_APP_ACTION,
+            ],
+            $fixtureOperations,
+        );
+        self::assertContains(
+            [
+                'kind' => 'tag',
+                'meta' => [],
+                'priority' => 0,
+                'serviceId' => 'second.action',
+                'tag' => ReservedTags::HTTP_APP_ACTION,
+            ],
+            $fixtureOperations,
+        );
+        $actionArguments = [ContainerValueReference::service(HttpAppParityCounter::class)->toArray()];
+        foreach (['action.target', 'second.action'] as $serviceId) {
+            self::assertContains(
+                [
+                    'arguments' => $actionArguments,
+                    'class' => HttpAppParityAction::class,
+                    'id' => $serviceId,
+                    'kind' => 'service.class',
+                    'shared' => false,
+                ],
+                $fixtureOperations,
+            );
+            self::assertSame(
+                [
+                    'arguments' => $actionArguments,
+                    'construction' => ['class' => HttpAppParityAction::class],
+                    'id' => $serviceId,
+                    'shared' => false,
+                    'type' => 'class',
+                ],
+                $payload['services'][$serviceId],
+            );
+        }
+        self::assertSame('action.target', $payload['aliases']['_Show.item-edit:detail']);
+        foreach ($appOperations as $operation) {
             if ($operation['kind'] === 'service.class') {
                 self::assertSame([
                     'arguments' => $operation['arguments'],
@@ -325,6 +401,15 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         foreach (self::tags() as $tag => [$id, $priority]) {
             self::assertSame([['id' => $id, 'meta' => [], 'priority' => $priority]], $payload['tags'][$tag]);
         }
+
+        self::assertSame(
+            \array_map(
+                static fn (string $id): array => ['id' => $id, 'meta' => [], 'priority' => 0],
+                self::actionServiceIds(),
+            ),
+            $payload['tags'][ReservedTags::HTTP_APP_ACTION],
+        );
+
         $envelope = new ArtifactEnvelopeFactory()->container(
             \str_repeat('a', 64),
             ['kind' => 'compiled', 'compiled' => true, ...$payload],
@@ -362,6 +447,10 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
             self::assertSame($router, $container->get(RouterMiddleware::class));
             self::assertSame($mapper, $container->get(ActionResponseMapper::class));
             self::assertSame($container, new \ReflectionProperty($resolver, 'container')->getValue($resolver));
+            self::assertSame(
+                $container->get(TagRegistry::class),
+                new \ReflectionProperty($resolver, 'tags')->getValue($resolver),
+            );
             self::assertSame(
                 $container,
                 new \ReflectionProperty($argumentResolver, 'container')->getValue($argumentResolver),
@@ -452,6 +541,15 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
             self::assertNotSame($routeFirst, $routeSecond);
             self::assertSame(2, $counter->middleware);
             $registry = $container->get(TagRegistry::class);
+            $actionEntries = $registry->all(ReservedTags::HTTP_APP_ACTION);
+            self::assertSame(
+                self::actionServiceIds(),
+                \array_map(static fn ($entry): string => $entry->id(), $actionEntries),
+            );
+            foreach ($actionEntries as $entry) {
+                self::assertSame(0, $entry->priority());
+                self::assertSame([], $entry->meta());
+            }
             foreach (self::tags() as $tag => [$id, $priority]) {
                 $entries = $registry->all($tag);
                 self::assertCount(1, $entries);
@@ -473,6 +571,12 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
         yield 'html-metrics' => [false];
     }
 
+    /** @return list<string> */
+    private static function actionServiceIds(): array
+    {
+        return ['_Show.item-edit:detail', 'second.action'];
+    }
+
     /** @return array<string, array{string, int}> */
     private static function tags(): array
     {
@@ -487,10 +591,6 @@ final class HttpAppProviderDefinitionsParityTest extends TestCase
     private static function config(): array
     {
         $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-        $app['handlers'] = [
-            ['action_id' => '_Show.item-edit:detail', 'service_id' => 'action.alias'],
-            ['action_id' => 'second.action', 'service_id' => 'action.second'],
-        ];
         $app['arguments']['allow_container_types'] = [HttpAppParityArgument::class];
         $app['route_middleware'] = ['route.z', 'route.a'];
 
@@ -574,12 +674,15 @@ final class HttpAppParityFixtureProvider implements ServiceProviderInterface, Co
             ->classService(StreamFactoryInterface::class, HttpAppParityStreamFactory::class)
             ->classService(HttpAppParityCounter::class, HttpAppParityCounter::class)
             ->classService('action.target', HttpAppParityAction::class, [$counter], shared: false);
-        if ($this->missing !== 'action.alias') {
-            $definitions->alias('action.alias', 'action.target');
+        if ($this->missing !== '_Show.item-edit:detail') {
+            $definitions->alias('_Show.item-edit:detail', 'action.target');
         }
-        if ($this->missing !== 'action.second') {
-            $definitions->classService('action.second', HttpAppParityAction::class, [$counter], shared: false);
+        if ($this->missing !== 'second.action') {
+            $definitions->classService('second.action', HttpAppParityAction::class, [$counter], shared: false);
         }
+        $definitions
+            ->tag(ReservedTags::HTTP_APP_ACTION, '_Show.item-edit:detail', priority: 0, meta: [])
+            ->tag(ReservedTags::HTTP_APP_ACTION, 'second.action', priority: 0, meta: []);
         if ($this->missing !== HttpAppParityArgument::class) {
             $definitions->classService(HttpAppParityArgument::class, HttpAppParityArgument::class);
         }

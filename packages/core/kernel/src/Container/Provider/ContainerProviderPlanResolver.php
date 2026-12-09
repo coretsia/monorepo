@@ -21,24 +21,32 @@ namespace Coretsia\Kernel\Container\Provider;
 use Coretsia\Contracts\Module\ModuleDescriptor;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\ModuleResolution;
 
 /**
  * Resolves the ordered container definition provider plan from one module
- * resolution snapshot.
+ * resolution snapshot and the authoritative application root.
  *
- * The resolver never instantiates providers. It validates declared provider
- * classes and returns class-name entries in topological module order followed
- * by module-declared provider order.
+ * The resolver never instantiates providers. Module-owned providers retain
+ * topological module order and module-declared provider order. Providers
+ * declared for the selected application target follow all enabled modules
+ * in their exact declaration order.
+ *
+ * Application provider declarations are trusted application-owned PHP source.
+ * They participate in container composition only and do not select runtime
+ * modules or declare installation requirements.
  *
  * @internal Kernel compile-time provider planning service.
  */
 final readonly class ContainerProviderPlanResolver
 {
     private const int MAX_PROVIDER_CLASS_BYTES = 512;
+    private const int MAX_ERROR_HANDLER_UNWIND = 256;
 
     public function resolve(
         ModuleResolution $resolution,
+        string $applicationRoot,
     ): ContainerProviderPlan {
         $entries = [];
         $seenProviders = [];
@@ -74,11 +82,358 @@ final readonly class ContainerProviderPlanResolver
             }
         }
 
+        $applicationOrder = \count($resolution->plan()->topologicalOrder());
+
+        foreach (
+            self::applicationProviderClasses(
+                $applicationRoot,
+                $resolution->plan()->app(),
+            ) as $providerOrder => $providerClass
+        ) {
+            self::assertDefinitionProviderClass($providerClass);
+
+            $providerKey = \strtolower($providerClass);
+
+            if (isset($seenProviders[$providerKey])) {
+                throw self::providerInvalid();
+            }
+
+            $seenProviders[$providerKey] = true;
+            $entries[] = [
+                'moduleId' => null,
+                'providerClass' => $providerClass,
+                'moduleOrder' => $applicationOrder,
+                'providerOrder' => $providerOrder,
+            ];
+        }
+
         try {
             return new ContainerProviderPlan($entries);
         } catch (\InvalidArgumentException $exception) {
             throw self::providerInvalid($exception);
         }
+    }
+
+    /**
+     * @return list<non-empty-string>
+     */
+    private static function applicationProviderClasses(
+        string $applicationRoot,
+        string $target,
+    ): array {
+        try {
+            return self::withoutProviderErrorHandler(
+                static function () use ($applicationRoot, $target): array {
+                    \clearstatcache(true);
+                    if (
+                        $applicationRoot === ''
+                        || \trim($applicationRoot) !== $applicationRoot
+                        || \str_contains($applicationRoot, "\r")
+                        || \str_contains($applicationRoot, "\n")
+                        || \preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $applicationRoot) === 1
+                        || !AppTarget::isKnown($target)
+                    ) {
+                        throw self::providerInvalid();
+                    }
+
+                    $root = \realpath($applicationRoot);
+
+                    if (!\is_string($root) || !\is_dir($root)) {
+                        throw self::providerInvalid();
+                    }
+
+                    $apps = self::optionalDeclarationChild($root, 'apps');
+
+                    if ($apps === null) {
+                        return [];
+                    }
+
+                    if (!\is_dir($apps)) {
+                        throw self::providerInvalid();
+                    }
+
+                    $path = self::optionalDeclarationChild($apps, 'providers.php');
+
+                    if ($path === null) {
+                        return [];
+                    }
+
+                    if (!\is_file($path) || !\is_readable($path)) {
+                        throw self::providerInvalid();
+                    }
+
+                    $declaration = self::withoutProviderOutput(
+                        static fn (): mixed => require $path,
+                    );
+
+                    if (!\is_array($declaration)) {
+                        throw self::providerInvalid();
+                    }
+
+                    $selected = [];
+
+                    foreach ($declaration as $app => $providers) {
+                        if (
+                            !\is_string($app)
+                            || !AppTarget::isKnown($app)
+                            || !\is_array($providers)
+                            || !\array_is_list($providers)
+                        ) {
+                            throw self::providerInvalid();
+                        }
+
+                        foreach ($providers as $providerClass) {
+                            if (
+                                !\is_string($providerClass)
+                                || !self::isProviderClassName($providerClass)
+                            ) {
+                                throw self::providerInvalid();
+                            }
+
+                            if ($app === $target) {
+                                $selected[] = $providerClass;
+                            }
+                        }
+                    }
+
+                    return $selected;
+                },
+            );
+        } catch (\Throwable) {
+            throw self::providerInvalid();
+        }
+    }
+
+    private static function optionalDeclarationChild(
+        string $directory,
+        string $name,
+    ): ?string {
+        if (
+            !\is_dir($directory)
+            || (\DIRECTORY_SEPARATOR !== '\\' && !\is_executable($directory))
+        ) {
+            throw self::providerInvalid();
+        }
+
+        $entries = \scandir($directory);
+
+        if (!\is_array($entries)) {
+            throw self::providerInvalid();
+        }
+
+        $path = \rtrim($directory, \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR . $name;
+
+        if (!\in_array($name, $entries, true)) {
+            if (\file_exists($path) || \is_link($path)) {
+                throw self::providerInvalid();
+            }
+
+            return null;
+        }
+
+        if (\is_link($path) || \realpath($path) !== $path) {
+            throw self::providerInvalid();
+        }
+
+        return $path;
+    }
+
+    /**
+     * Executes provider admission with a bounded error-handler stack boundary.
+     *
+     * @template T
+     * @param \Closure(): T $operation
+     * @return T
+     */
+    private static function withoutProviderErrorHandler(\Closure $operation): mixed
+    {
+        $errorRaised = false;
+        $guard = static function (
+            int $_severity,
+            string $_message,
+            string $_file,
+            int $_line,
+        ) use (&$errorRaised): never {
+            $errorRaised = true;
+
+            throw self::providerInvalid();
+        };
+        $boundary = static function (
+            int $severity,
+            string $message,
+            string $file,
+            int $line,
+        ) use ($guard): never {
+            $guard($severity, $message, $file, $line);
+        };
+
+        $initialErrorReporting = \error_reporting(0);
+        $boundaryReference = \WeakReference::create($boundary);
+
+        \set_error_handler($boundary);
+        \set_error_handler($guard);
+
+        unset($boundary);
+
+        try {
+            return $operation();
+        } finally {
+            $cleanupGuard = static function (): bool {
+                return true;
+            };
+            \set_error_handler($cleanupGuard);
+
+            try {
+                $handlerValid = self::restoreProviderErrorHandlers(
+                    $boundaryReference,
+                    $guard,
+                    $cleanupGuard,
+                );
+            } catch (\Throwable) {
+                $handlerValid = false;
+            } finally {
+                \error_reporting($initialErrorReporting);
+            }
+
+            if (!$handlerValid || $errorRaised) {
+                throw self::providerInvalid();
+            }
+        }
+    }
+
+    /**
+     * Executes a provider operation without forwarding observable output.
+     *
+     * The second capture buffer contains one premature closure of the inner
+     * capture. This is not a sandbox for arbitrary executable PHP.
+     *
+     * @template T
+     * @param \Closure(): T $operation
+     * @return T
+     */
+    private static function withoutProviderOutput(\Closure $operation): mixed
+    {
+        $level = \ob_get_level();
+        $hasOutput = false;
+        $captureClosed = false;
+        $valid = true;
+        $result = null;
+
+        $capture = static function (
+            string $output,
+            int $phase,
+        ) use (&$hasOutput, &$captureClosed): string {
+            $hasOutput = $hasOutput || $output !== '';
+
+            if (($phase & \PHP_OUTPUT_HANDLER_FINAL) !== 0) {
+                $captureClosed = true;
+            }
+
+            return '';
+        };
+
+        try {
+            for ($index = 0; $index < 2; ++$index) {
+                if (!\ob_start($capture)) {
+                    throw self::providerInvalid();
+                }
+            }
+
+            $result = $operation();
+            $valid = \ob_get_level() === $level + 2 && !$captureClosed;
+        } catch (\Throwable) {
+            $valid = false;
+        } finally {
+            while (\ob_get_level() > $level) {
+                $levelBeforeClose = \ob_get_level();
+                $pending = \ob_get_contents();
+
+                if ($pending === false) {
+                    $valid = false;
+                } elseif ($pending !== '') {
+                    $hasOutput = true;
+                }
+
+                if (!self::closeOutputBuffer(\ob_end_clean(...))) {
+                    $valid = false;
+                }
+
+                if (\ob_get_level() >= $levelBeforeClose) {
+                    $valid = false;
+                    break;
+                }
+            }
+        }
+
+        if (!$valid || $hasOutput || \ob_get_level() !== $level) {
+            throw self::providerInvalid();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Closing a buffer can execute an installed output handler.
+     *
+     * @param \Closure(): bool $close
+     */
+    private static function closeOutputBuffer(\Closure $close): bool
+    {
+        try {
+            return $close();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Restores the caller stack through a distinct provider-owned boundary.
+     *
+     * A removed boundary must not cause caller-owned handlers to be popped.
+     * This does not provide isolation from arbitrary executable PHP retaining
+     * or otherwise manipulating the protective boundary itself.
+     *
+     * @param \WeakReference<\Closure> $boundaryReference
+     */
+    private static function restoreProviderErrorHandlers(
+        \WeakReference $boundaryReference,
+        \Closure $guard,
+        \Closure $cleanupGuard,
+    ): bool {
+        $expected = [$cleanupGuard, $guard];
+        $unchanged = true;
+        $probe = static function (): bool {
+            return true;
+        };
+
+        for ($attempt = 0; $attempt < self::MAX_ERROR_HANDLER_UNWIND; ++$attempt) {
+            $current = \set_error_handler($probe);
+            \restore_error_handler();
+
+            $boundary = $boundaryReference->get();
+
+            if ($boundary === null) {
+                if ($current === $cleanupGuard) {
+                    \restore_error_handler();
+                }
+
+                return false;
+            }
+
+            if ($current === $boundary) {
+                \restore_error_handler();
+
+                return $unchanged && $attempt === 2;
+            }
+
+            $unchanged = $unchanged && $current === ($expected[$attempt] ?? null);
+
+            unset($boundary);
+
+            \restore_error_handler();
+        }
+
+        return false;
     }
 
     /**
@@ -114,25 +469,31 @@ final readonly class ContainerProviderPlanResolver
         string $providerClass,
     ): void {
         try {
-            $exists = \class_exists($providerClass);
+            self::withoutProviderErrorHandler(
+                static function () use ($providerClass): void {
+                    $exists = self::withoutProviderOutput(
+                        static fn (): bool => \class_exists($providerClass),
+                    );
+
+                    if (!$exists) {
+                        throw self::providerInvalid();
+                    }
+
+                    $reflection = new \ReflectionClass($providerClass);
+                    $constructor = $reflection->getConstructor();
+
+                    if (
+                        $reflection->getName() !== $providerClass
+                        || !$reflection->isInstantiable()
+                        || ($constructor !== null && $constructor->getNumberOfRequiredParameters() !== 0)
+                        || !$reflection->implementsInterface(ContainerDefinitionProviderInterface::class)
+                    ) {
+                        throw self::providerInvalid();
+                    }
+                },
+            );
         } catch (\Throwable $exception) {
             throw self::providerInvalid($exception);
-        }
-
-        if (!$exists) {
-            throw self::providerInvalid();
-        }
-
-        $reflection = new \ReflectionClass($providerClass);
-
-        if (
-            $reflection->getName() !== $providerClass
-            || !$reflection->isInstantiable()
-            || !$reflection->implementsInterface(
-                ContainerDefinitionProviderInterface::class,
-            )
-        ) {
-            throw self::providerInvalid();
         }
     }
 
@@ -147,8 +508,7 @@ final readonly class ContainerProviderPlanResolver
         }
 
         return \preg_match(
-            '/\A(?:[A-Za-z_][A-Za-z0-9_]*\\\\)+'
-                . '[A-Za-z_][A-Za-z0-9_]*\z/D',
+            '/\A(?:[A-Za-z_][A-Za-z0-9_]*\\\\)+' . '[A-Za-z_][A-Za-z0-9_]*\z/D',
             $providerClass,
         ) === 1;
     }

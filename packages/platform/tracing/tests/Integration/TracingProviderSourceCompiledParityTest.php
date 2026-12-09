@@ -56,6 +56,33 @@ use Psr\Log\NullLogger;
 
 final class TracingProviderSourceCompiledParityTest extends TestCase
 {
+    private string $applicationRoot = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $root = \sys_get_temp_dir()
+            . '/coretsia-selected-module-fixture-'
+            . \bin2hex(\random_bytes(8));
+
+        self::assertTrue(\mkdir($root, 0700));
+        $resolved = \realpath($root);
+        self::assertIsString($resolved);
+
+        $this->applicationRoot = \str_replace('\\', '/', $resolved);
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if (\is_dir($this->applicationRoot)) {
+            self::assertTrue(\rmdir($this->applicationRoot));
+        }
+
+        parent::tearDown();
+    }
+
     public function testTracingProviderDeclaresExactlyOneDirectClassBinding(): void
     {
         $definitions = new ContainerDefinitionBuilder();
@@ -79,8 +106,16 @@ final class TracingProviderSourceCompiledParityTest extends TestCase
         $config = ['foundation' => []];
         $foundation = self::resolution(false);
         $tracing = self::resolution(true);
-        $baselineGraph = $compiler->compile($foundation, $config)->toArray();
-        $selectedGraph = $compiler->compile($tracing, $config)->toArray();
+        $baselineGraph = $compiler->compile(
+            $foundation,
+            $config,
+            $this->applicationRoot,
+        )->toArray();
+        $selectedGraph = $compiler->compile(
+            $tracing,
+            $config,
+            $this->applicationRoot,
+        )->toArray();
 
         self::assertSame($baselineGraph['aliases'], $selectedGraph['aliases']);
         self::assertSame($baselineGraph['parameters'], $selectedGraph['parameters']);
@@ -103,11 +138,17 @@ final class TracingProviderSourceCompiledParityTest extends TestCase
 
         self::assertSame(
             [FoundationServiceProvider::class, TracingServiceProvider::class],
-            new ContainerProviderPlanResolver()->resolve($tracing)->providerClasses(),
+            new ContainerProviderPlanResolver()
+                ->resolve($tracing, $this->applicationRoot)
+                ->providerClasses(),
         );
         self::assertSame(
             $selectedGraph,
-            $compiler->compile($tracing, $config)->toArray(),
+            $compiler->compile(
+                $tracing,
+                $config,
+                $this->applicationRoot,
+            )->toArray(),
         );
     }
 
@@ -115,7 +156,9 @@ final class TracingProviderSourceCompiledParityTest extends TestCase
     {
         foreach ([false, true] as $enabled) {
             $resolution = self::resolution($enabled);
-            $providerClasses = new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses();
+            $providerClasses = new ContainerProviderPlanResolver()
+                ->resolve($resolution, $this->applicationRoot)
+                ->providerClasses();
             $builder = new ContainerBuilder(['foundation' => []]);
             $providers = [];
             foreach ($providerClasses as $providerClass) {
@@ -124,7 +167,11 @@ final class TracingProviderSourceCompiledParityTest extends TestCase
             }
             $builder->registerProviders($providers);
             $source = $builder->build();
-            $graph = self::compiler()->compile($resolution, ['foundation' => []]);
+            $graph = self::compiler()->compile(
+                $resolution,
+                ['foundation' => []],
+                $this->applicationRoot,
+            );
 
             $seeds = new RuntimeContainerSeedSet([
                 ConfigRepositoryInterface::class => new ArrayConfigRepository(['foundation' => []], []),

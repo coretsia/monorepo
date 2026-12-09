@@ -7131,19 +7131,19 @@ Forbidden:
 - CLI:
   - N/A (maintenance commands are owned by epic 3.80.0; not part of this epic)
 - HTTP:
-  - [x] request body boundary — HTTP runtime contract implemented and verified; consuming SAPI entrypoint integration delegated to epics 3.133.0 and 3.135.0:
-    - [x] consuming HTTP entrypoints MUST provide complete unread non-seekable PSR-7 request body streams; implementation delegated to the consumer-owned transport boundary in 3.133.0 and real HTTP bootstrap in 3.135.0
+  - [x] request body boundary — HTTP runtime contract implemented and verified; consuming SAPI entrypoint integration delegated to epics 3.140.0:
+    - [x] consuming HTTP entrypoints MUST provide complete unread non-seekable PSR-7 request body streams; implementation delegated to the consumer-owned transport boundary and real HTTP bootstrap in 3.140.0
     - [x] platform/http MUST NOT attempt to recover bytes consumed before the request entered the HTTP runtime
     - [x] seekable request bodies MAY have a nonzero initial cursor because HTTP body verification owns rewind and cursor restoration
     - [x] transport-specific stream construction and request-from-globals behavior remain outside platform/http
-  - [x] runtime readiness — `HttpRuntimeEntrypointGuard` implemented and integration-tested; production entrypoint invocation delegated to epic 3.135.0 through the shared HTTP bootstrap boundary defined by 3.133.0:
-    - [x] the owning HTTP entrypoint MUST invoke HttpRuntimeEntrypointGuard after canonical container composition but before resolving HttpKernelInterface or constructing the executable HTTP middleware pipeline; production integration delegated to 3.135.0
+  - [x] runtime readiness — `HttpRuntimeEntrypointGuard` implemented and integration-tested; production entrypoint invocation delegated to epic 3.140.0 through the shared HTTP bootstrap boundary defined by 3.140.0:
+    - [x] the owning HTTP entrypoint MUST invoke HttpRuntimeEntrypointGuard after canonical container composition but before resolving HttpKernelInterface or constructing the executable HTTP middleware pipeline; production integration delegated to 3.140.0
     - [x] readiness validation MAY resolve the required PSR-17 factory services through the existing canonical container without starting an HTTP UnitOfWork
-    - [x] failed readiness MUST prevent HTTP runtime construction and request execution without attempting fallback factory selection; production enforcement delegated to 3.135.0
-    - [x] pass the selected target's ModulePlan, canonical ConfigRepositoryInterface, effective PSR-17 bindings through the canonical container, and explicit owner-supplied RuntimeDriverContributions; production handoff delegated to 3.135.0
+    - [x] failed readiness MUST prevent HTTP runtime construction and request execution without attempting fallback factory selection; production enforcement delegated to 3.140.0
+    - [x] pass the selected target's ModulePlan, canonical ConfigRepositoryInterface, effective PSR-17 bindings through the canonical container, and explicit owner-supplied RuntimeDriverContributions; production handoff delegated to 3.140.0
     - [x] a successful HTTP module selection or Kernel driver matrix check alone MUST NOT imply that PSR-17 factories or transport adapters are executable
     - [x] the 3.50.0 integration harness MUST exercise this readiness boundary without introducing a production SAPI front controller
-    - [x] concrete SAPI and transport-specific readiness integration remains owned by epics 3.133.0 and 3.135.0
+    - [x] concrete SAPI and transport-specific readiness integration remains owned by epics 3.140.0
   - terminal fallback:
     - unmatched requests receive a deterministic safe fallback response before routing integration
     - concrete `/`, `/ping`, `/_alive`, `/error`, `/health*`, and `/metrics` behavior is deferred to epic 3.100.0
@@ -7881,7 +7881,7 @@ Docs:
   - [x] clarify that built-in selections automatically contribute ResponseFactoryInterface and StreamFactoryInterface bindings without requiring a consumer-owned DI provider
   - [x] document `http.factory=external` as the explicit custom-provider mode requiring application-owned declarative PSR-17 bindings
   - [x] clarify that installing a Composer package alone does not select platform.http or enable HTTP request handling
-  - [x] keep complete HTTP target bootstrap, front-controller, SAPI request construction, response emission, and browser-serving instructions deferred to epics 3.133.0 and 3.135.0
+  - [x] keep complete HTTP target bootstrap, front-controller, SAPI request construction, response emission, and browser-serving instructions deferred to epics 3.140.0
   - [x] do not introduce skeleton HTTP defaults, new entrypoint files, application DI provider registries, or runtime implementation discovery in this epic
 
 - [x] `docs/architecture/DEPENDENCIES.md`
@@ -8500,7 +8500,7 @@ N/A (integration tests use minimal kernel/http harness)
 
 ### DoD (MUST)
 
-- [x] Spec locked (this epic text reviewed + no open questions; deferred production HTTP entrypoint responsibilities explicitly delegated to epics 3.133.0 and 3.135.0)
+- [x] Spec locked (this epic text reviewed + no open questions; deferred production HTTP entrypoint responsibilities explicitly delegated to epics 3.140.0)
 - [x] Implementation complete
 - [x] Tests green
 - [x] Gates/Arch green
@@ -8564,8 +8564,8 @@ N/A (integration tests use minimal kernel/http harness)
   - [x] 3.100.0 owns full fallback routing and system endpoints
   - [x] 3.110.0 owns development diagnostics endpoints
   - [x] 3.120.0 and 3.130.0 own compiled routing and HTTP application dispatch
-  - [x] 3.133.0 and 3.135.0 own skeleton transport entrypoints and SAPI integration
-  - [x] 3.140.0, 3.150.0, and 3.160.0 own their respective optional HTTP middleware
+  - [x] 3.140.0 own skeleton transport entrypoints and SAPI integration
+  - [x] 3.150.0, 3.160.0, and 3.170.0 own their respective optional HTTP middleware
   - [x] 4.60.0 owns multipart upload parsing and quarantine
   - [x] 4.190.0 owns early and identity-aware rate limiting
   - [x] 3.50.0 MUST NOT implement any of these later capabilities merely because their middleware slots or configuration namespaces are reserved
@@ -8577,7 +8577,7 @@ N/A (integration tests use minimal kernel/http harness)
     - [x] If dedupe is needed, it MUST preserve first occurrence order (tagged first, then manual).
     - [x] MUST NOT re-sort anything (TagRegistry already sorted tagged portion).
 - [x] `HttpRuntimeEntrypointGuard` validates HTTP module participation through the existing ModulePlan and delegates driver matrix validation to RuntimeDriverResolver.
-- [x] HTTP entrypoint readiness contract is implemented and integration-tested before UnitOfWork begin with explicit owner-supplied RuntimeDriverContributions; incompatible Worker HTTP contributions are preserved and rejected through canonical Kernel driver matrix validation; production entrypoint invocation and enforcement are explicitly delegated to epic 3.135.0 through the shared transport boundary defined by epic 3.133.0.
+- [x] HTTP entrypoint readiness contract is implemented and integration-tested before UnitOfWork begin with explicit owner-supplied RuntimeDriverContributions; incompatible Worker HTTP contributions are preserved and rejected through canonical Kernel driver matrix validation; production entrypoint invocation and enforcement are explicitly delegated to epic 3.140.0 through the shared transport boundary defined by epic 3.140.0.
 - [x] Kernel contains no new platform/http module-id checks, runtime capability registry, or competing runtime entrypoint guard.
 - [x] no runtime service/container probing is used to establish HTTP module or driver availability.
 - [x] transport-specific extension, executable, and adapter readiness remain with their respective future runtime integration owners.
@@ -20311,1278 +20311,4376 @@ N/A (consumes routing artifact via `RouterInterface`)
 
 ---
 
-### 3.133.0 Target-aware skeleton HTTP front controllers + deterministic smoke (MUST) [IMPL] [REQUIRES REDESIGN]
+### 3.140.0 Consumer application bootstrap + working Web/API Skeleton (MUST) [CONTRACTS+IMPL+DOC]
 
 ---
 type: skeleton
 phase: 3
-epic_id: "3.133.0"
-owner_path: "packages/applications/skeleton/apps/"
+epic_id: "3.140.0"
+owner_path: "packages/applications/skeleton/"
 
-goal: "Надати стабільні target-aware HTTP front controllers для skeleton web/api та deterministic `composer serve` / `composer smoke:http` flow до появи platform/http; front-controller paths залишаються незмінними, а тимчасовий 503 fallback пізніше замінюється реальним HTTP runtime bootstrap."
+goal: "Забезпечити повноцінний consumer application Skeleton з canonical application-owned provider composition, готовою до використання PSR-7/17 implementation, vendor-independent classic SAPI transport, працездатними Web/API entrypoints та детермінованим виконанням application-owned routes через HttpApp; зберегти наявні CLI contracts, покращити класифіковану діагностику Kernel operations і виправити підтверджені дефекти DependencySync recovery lifecycle без створення паралельних runtime mechanisms."
 provides:
-- "Real stable HTTP entrypoints: `packages/applications/skeleton/apps/web/public/index.php` and `packages/applications/skeleton/apps/api/public/index.php`."
-- "Explicit canonical target ownership: each front controller hardcodes exactly one target, `web` or `api`."
-- "Shared non-public HTTP bootstrap seam that currently emits deterministic 503 and is replaced internally when platform/http becomes available."
-- "Target-aware dev server command using `--target=web|api`."
-- "Pure-PHP socket-based HTTP smoke checker with byte-exact body verification and no cURL dependency."
-- "Deterministic smoke orchestration: start one server, wait for readiness, execute one checker, and terminate the server."
-- "No request reflection, superglobal capture, request headers, cookies, request bodies, paths, env values, or process diagnostics in public output."
-- "Repo-root Composer entrypoints with CWD-independent script behavior."
+- "Canonical application-owned provider composition through one explicit application provider declaration file and the existing target-aware Kernel container provider plan."
+- "Deterministic application provider registration in consumer-declared order without duplicate runtime module prerequisites, configuration roots, or provider registries."
+- "Application-level composition roots that allow application services and declarative definition contributions to grow independently of Composer package metadata."
+- "Separation of application composition from runtime module selection, installation planning, and managed Composer requirements."
+- "A working Skeleton application with application-owned services, route declarations, and a browser-visible Hello Coretsia home page."
+- "Stable Web and API front controllers using one shared classic SAPI bootstrap."
+- "Canonical configured artifact runtime input resolution through one public Kernel facade reusing existing Bootstrap Phase A and artifact path resolution."
+- "One effective application-owned artifact cache location for preparation and configured HTTP startup without duplicated front-controller paths."
+- "Vendor-independent PSR-7 request construction and response emission using explicitly selected effective PSR-17 factory bindings."
+- "Working Skeleton-owned Nyholm PSR-7/17 default with replaceable consumer-owned implementation dependencies."
+- "Canonical Kernel artifact-only boot, HTTP readiness, Routing, HttpApp dispatch, error handling, UnitOfWork, and response finalization."
+- "Consumer-project development serving, HTTP smoke verification, and installed-consumer regression coverage."
+- "Verified installed-consumer application preparation through existing Kernel, Routing, and DependencySync commands."
+- "Application-owned deterministic Web and API preparation workflows through the existing CLI workflow configuration, command catalog, command runner, and Kernel UnitOfWork boundaries."
+- "Safe actionable command failure diagnostics and bounded DependencySync recovery-directory lifecycle."
+- "Canonical route handler dispatch through explicitly tagged application action services without a duplicate configuration-owned action-id-to-service-id mapping."
 
-tags_introduced: []
+tags_introduced:
+- "http_app.action"
 config_roots_introduced: []
 artifacts_introduced: []
-adr: none
+adr: "docs/adr/ADR-0030-canonical-runtime-container-definitions.md"
 ssot_refs:
 - "docs/architecture/PACKAGING.md"
+- "docs/architecture/STRUCTURE.md"
 - "docs/ssot/modes.md"
+- "docs/ssot/runtime-drivers.md"
+- "docs/ssot/artifact-generations.md"
+- "docs/ssot/artifacts-and-fingerprint.md"
+- "docs/ssot/routing-artifact.md"
+- "docs/ssot/http-middleware-wiring.md"
+- "docs/ssot/errors-boundary.md"
+- "docs/ssot/problem-details.md"
+- "docs/ssot/http-system-endpoints.md"
+- "docs/ssot/application-dependency-sync.md"
+- "docs/guides/commands.md"
+- "docs/ssot/modules-and-manifests.md"
+- "docs/adr/ADR-0024-kernel-module-plan-resolution.md"
+- "docs/ssot/runtime-container-definitions.md"
+- "docs/ssot/http-app-dispatch.md"
+- "docs/ssot/config-roots.md"
+- "docs/ssot/tags.md"
+- "docs/ssot/routing-and-http-app-contracts.md"
+- "docs/ssot/compiled-container.md"
+- "docs/adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md"
+- "docs/adr/ADR-0029-kernel-container-compile-artifact.md"
+- "docs/adr/ADR-0023-kernel-bootstrap-phase-a.md"
+- "docs/adr/ADR-0031-atomic-artifact-generations.md"
 ---
 
-> **REQUIRES REDESIGN BEFORE IMPLEMENTATION (MUST)**
->
-> Before implementation, redesign its scope against the current architecture, where `coretsia/framework` and `coretsia/skeleton` are independent Composer packages.
->
-> Reassess HTTP front-controller ownership, application bootstrap, consumer-facing `serve` and `smoke:http` commands, repository tooling boundaries, and integration with the real `platform/http` runtime.
->
-> The primary execution target MUST be an installed consumer application created through `composer create-project coretsia/skeleton`, not the framework monorepo itself.
->
-> Review this epic together with 3.135.0 to eliminate duplicated responsibilities, obsolete paths, temporary bootstrap assumptions, and unnecessary tooling.
->
-> All existing deliverables, implementation details, prerequisites, and acceptance criteria are provisional until the redesign is completed.
-
-- [ ] update `3.133.0 Target-aware skeleton HTTP front controllers + deterministic smoke` to define the shared consumer-owned HTTP transport boundary for `web|api`, including PSR-7 request construction from SAPI/server globals and HTTP response emission, without duplicating transport logic in `platform/http` or Kernel.
-- [ ] update `3.133.0` to require every consuming HTTP entrypoint to provide a complete unread non-seekable PSR-7 request body stream before dispatch; already-consumed bytes MUST NOT be reconstructed by `platform/http`.
-- [ ] update `3.133.0` to establish one shared HTTP bootstrap seam that supports the `HttpRuntimeEntrypointGuard` readiness contract delegated to epic 3.135.0, without introducing an alternative HTTP runtime construction or UnitOfWork lifecycle.
-- [ ] update `3.133.0` together with epic 3.135.0 to resolve ownership of future real `api` runtime activation explicitly; the `api` entrypoint MUST NOT enable request dispatch until the same request-body and readiness contracts are implemented and verified.
+- [x] Pre-stable versioning discipline (MUST):
+  - [x] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [x] update existing versioned baselines in place without appending new version snapshots
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Pre-stable documentation discipline (MUST):
+  - [x] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [x] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [x] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [x] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [x] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
-- Required deliverables:
-  - `packages/applications/skeleton/apps/web/public/` exists
-  - `packages/applications/skeleton/apps/api/public/` exists
-  - repo-root `composer.json` exists
-
-- Existing packaging enforcement retained unchanged:
+- Required existing deliverables:
+  - `packages/applications/skeleton/composer.json`
+  - `packages/applications/skeleton/config/app.php`
+  - `packages/applications/skeleton/coretsia`
+  - `packages/applications/skeleton/bin/dependency-sync.php`
+  - `packages/core/kernel/src/Boot/AppTarget.php`
+  - `packages/core/kernel/src/Boot/ArtifactRuntimeInput.php`
+  - `packages/core/kernel/src/Boot/ArtifactRuntimeBooter.php`
+  - `packages/core/kernel/src/Module/ModulePlan.php`
+  - `packages/core/kernel/src/Runtime/Driver/RuntimeDriverContributions.php`
+  - `packages/core/kernel/src/Runtime/Driver/HttpDriver.php`
+  - `packages/platform/http/src/Runtime/HttpRuntimeEntrypointGuard.php`
+  - `packages/platform/http/src/HttpKernelInterface.php`
+  - `packages/platform/http/src/Routing/FallbackRouterHandler.php`
+  - `packages/platform/routing/src/Runtime/CompiledRouter.php`
+  - `packages/platform/http-app/src/Middleware/RouterMiddleware.php`
+  - `packages/platform/http-app/src/Middleware/ActionDispatchMiddleware.php`
   - `tools/gates/no_skeleton_http_default_gate.php`
+  - `packages/core/contracts/src/Module/ModuleId.php`
+  - `packages/core/contracts/src/Module/ModuleDescriptor.php`
+  - `packages/core/contracts/src/Module/ModuleManifest.php`
+  - `packages/core/contracts/src/Module/ManifestReaderInterface.php`
+  - `packages/core/contracts/src/Runtime/AppTargetProviderInterface.php`
+  - `packages/core/contracts/src/Routing/RouteDefinition.php`
+  - `packages/core/contracts/src/Routing/RouteProviderInterface.php`
+  - `packages/core/kernel/src/Module/ComposerInstalledMetadataProvider.php`
+  - `packages/core/kernel/src/Module/ComposerManifestReader.php`
+  - `packages/core/kernel/src/Module/ModuleGraphResolver.php`
+  - `packages/core/kernel/src/Module/ModuleResolutionOrchestrator.php`
+  - `packages/core/kernel/src/Container/Provider/ContainerProviderPlanResolver.php`
+  - `packages/core/kernel/src/DependencySync/ProjectPackagePlanner.php`
+  - `packages/core/kernel/src/DependencySync/ProjectPackagePlan.php`
+  - `packages/core/kernel/src/DependencySync/ProjectDependencySync.php`
+  - `packages/core/kernel/src/DependencySync/Composer/ComposerManifestStore.php`
+  - `packages/core/kernel/src/DependencySync/Composer/ComposerRootReconciler.php`
+  - `packages/core/kernel/src/DependencySync/Composer/InstalledProjectVerifier.php`
+  - `packages/core/kernel/src/DependencySync/Verification/DependencySyncVerificationCodec.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionBuilder.php`
+  - `packages/core/foundation/src/Tag/ReservedTags.php`
+  - `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - `packages/core/kernel/src/Container/Provider/ContainerProviderPlan.php`
+  - `packages/core/kernel/src/Container/RuntimeContainerGraphCompiler.php`
+  - `packages/core/kernel/src/Artifacts/Compiler/ArtifactCompiler.php`
+  - `packages/core/kernel/src/Artifacts/Verifier/CacheVerifier.php`
+  - `packages/core/kernel/src/Ops/KernelOpsFacade.php`
+  - `packages/core/kernel/src/Ops/KernelOpsHostBooter.php`
+  - `packages/core/kernel/src/Provider/KernelServiceFactory.php`
+  - `packages/core/kernel/src/Boot/BootstrapConfig.php`
+  - `packages/core/kernel/src/Boot/BootstrapInput.php`
+  - `packages/core/kernel/src/Boot/BootstrapConfigResolver.php`
+  - `packages/core/kernel/src/Boot/BootstrapSourceResolver.php`
+  - `packages/core/kernel/src/Boot/BootstrapOverridesLoader.php`
+  - `packages/core/kernel/src/Boot/BootstrapArtifactsCacheDir.php`
+  - `packages/core/kernel/src/Boot/DotenvLoader.php`
+  - `packages/core/kernel/src/Boot/EnvRepositoryBuilder.php`
+  - `packages/core/kernel/src/Boot/Exception/BootstrapException.php`
+  - `packages/core/kernel/src/Artifacts/Paths/ArtifactPathResolver.php`
+  - `packages/core/kernel/src/Config/Source/ComposerPackageInstallPathResolver.php`
+  - `packages/core/kernel/src/Ops/KernelOpsHostSeedConfigLoader.php`
+  - `packages/core/kernel/src/Runtime/RuntimePathContext.php`
+  - `packages/core/kernel/src/Container/ContainerGraphCompletenessValidator.php`
+  - `packages/core/contracts/src/Config/ConfigRepositoryInterface.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionContext.php`
+  - `packages/core/kernel/src/Config/Loaders/ApplicationConfigLoader.php`
+  - `packages/core/kernel/config/kernel.php`
+  - `packages/core/kernel/config/rules.php`
+  - `packages/core/kernel/src/Config/ConfigKernel.php`
+  - `packages/core/kernel/src/Config/ConfigMerger.php`
+  - `packages/core/kernel/src/Config/ConfigValidator.php`
+  - `packages/core/kernel/src/Ops/KernelOpsSourceDefinitionProviderAdapter.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionProviderInterface.php`
+  - `packages/platform/cli/config/cli.php`
+  - `packages/platform/cli/config/rules.php`
+  - `packages/platform/cli/src/Workflow/WorkflowSchema.php`
+  - `packages/platform/cli/src/Workflow/WorkflowCatalog.php`
+  - `packages/platform/cli/src/Workflow/WorkflowRunner.php`
+  - `packages/platform/cli/src/Workflow/WorkflowStepInputFactory.php`
+  - `packages/platform/cli/src/Command/WorkflowListCommand.php`
+  - `packages/platform/cli/src/Command/WorkflowRunCommand.php`
+  - `packages/platform/cli/src/Catalog/CommandCatalog.php`
+  - `packages/platform/cli/src/Runner/CommandRunner.php`
+  - `packages/platform/cli/src/Input/CommandInputValidator.php`
+  - `packages/platform/cli/src/Command/ConfigCompileCommand.php`
+  - `packages/platform/cli/src/Command/CacheVerifyCommand.php`
+  - `packages/platform/routing/src/Console/RoutesValidateCommand.php`
+  - `packages/platform/routing/src/Console/RoutesCompileCommand.php`
+  - `packages/core/foundation/src/Tag/TagRegistry.php`
+  - `packages/core/foundation/src/Container/Container.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerValueReference.php`
+  - `packages/core/contracts/src/HttpApp/ActionInvokerInterface.php`
+  - `packages/core/contracts/src/HttpApp/ArgumentResolverInterface.php`
+  - `packages/platform/http-app/src/Action/HandlerResolver.php`
+  - `packages/platform/http-app/src/Action/ActionInvoker.php`
+  - `packages/platform/http-app/src/Action/ArgumentResolver.php`
+  - `packages/platform/http-app/src/Provider/HttpAppServiceProvider.php`
+  - `packages/platform/http-app/src/Exception/HttpAppDispatchException.php`
+  - `packages/platform/http-app/config/http_app.php`
+  - `packages/platform/http-app/config/rules.php`
+  - `packages/platform/routing/src/Artifacts/RoutesArtifactSchema.php`
 
-- Gate boundary:
-  - the gate forbids only repo-root `packages/applications/skeleton/config/http.php`
-  - application front controllers under `packages/applications/skeleton/apps/<http-app>/public/` are not HTTP config defaults
-  - this epic MUST NOT add an allowlist or exception to the gate
+- HTTP target directories:
+  - `apps/web/public/` and `apps/api/public/` MAY be created when absent.
+  - absence of an API directory is not a repository baseline failure.
 
-- New tooling boundary:
-  - `tools/http/serve` does not exist before this epic and is created here
-  - `tools/http/smoke` does not exist before this epic and is created here
-  - `tools/http/smoke-http` does not exist before this epic and is created here
-  - source files imported from another project are implementation inputs only
-  - imported implementations MUST be adapted completely to this epic and MUST NOT define compatibility requirements
+- Consumer installation:
+  - the Skeleton remains an independent Composer project distribution.
+  - the Framework metapackage retains its Kernel-only runtime dependency baseline.
+  - initial Composer installation establishes the Framework, Kernel, their required dependency closure, and the Skeleton-owned default Nyholm PSR-7/17 implementation.
+  - runtime package installation and removal use the existing explicit configuration-driven DependencySync plan, review, and apply operations.
+  - standard Composer operations remain available for consumer-owned third-party dependencies.
+  - standard lock-based Composer installation remains supported for development, CI/CD, and production deployment.
+  - application-owned provider declarations do not participate in installation planning.
+  - application code is loaded through the root project's explicit Composer autoload configuration.
+  - runtime module selection remains independent of application provider registration.
+  - the Skeleton ships `nyholm/psr7` as an explicit application-owned Composer requirement.
+  - shipped Web and API configuration selects `http.factory = nyholm`.
+  - the consumer MAY replace Nyholm with another supported implementation through ordinary Composer operations and explicit target-local factory configuration.
+  - external factory selection remains supported through application-owned declarative bindings.
+  - Framework and HTTP runtime packages MUST NOT introduce mandatory concrete PSR-7/17 implementation dependencies.
+  - no additional request-from-globals library, response emitter library, factory discovery library, or Coretsia-owned PSR-7 implementation is introduced.
+  - package installation alone does not activate runtime modules.
+  - the shipped application code MUST NOT require installation as a separate Composer package.
+  - the Skeleton MUST NOT require itself or declare a local repository solely to register its own application code.
 
-- Canonical target tokens already exist:
-  - `web`
-  - `api`
-  - `console`
-  - `worker`
+- Required runtime capabilities:
+  - canonical Kernel artifact-only boot.
+  - canonical target-local application provider composition.
+  - selected `platform.http`, `platform.routing`, and `platform.http-app` runtime modules.
+  - canonical required runtime dependency closure.
+  - effective compatible ResponseFactoryInterface, StreamFactoryInterface, ServerRequestFactoryInterface, and UriFactoryInterface bindings for the classic SAPI entrypoint.
+  - canonical Routing artifact readiness.
+  - canonical HttpApp and Problem Details composition.
+  - explicitly configured classic SAPI transport.
 
-- Scope boundary:
-  - this epic implements HTTP entrypoints only for `web|api`
-  - `console` remains owned by platform/cli
-  - `worker` remains owned by the worker runtime
+#### Compile-time deps (MUST)
+
+The consumer HTTP entrypoint MAY consume:
+
+- explicitly public Kernel configured artifact runtime input resolution, artifact-only runtime boot, BootstrapInput, AppTarget, BootstrapException, and ModulePlan APIs;
+- the documented HTTP readiness and execution entrypoints;
+- PSR-7/17 interfaces;
+- canonical Foundation declarative DI and reserved-tag APIs;
+- format-neutral Routing contracts and application-target port;
+- native PHP SAPI facilities;
+- effective PSR-17 factory interfaces resolved through canonical container bindings.
+
+Forbidden:
+
+- direct use of Kernel-internal configuration, module-resolution, artifact-hydration, or container-compilation services;
+- direct use of HTTP-internal stack builders and runtime factories;
+- repository tooling dependencies;
+- parallel module discovery, provider registration, container construction, or UnitOfWork execution.
+- concrete vendor-specific PSR-7/17 classes in Skeleton bootstrap, transport, providers, routes, or actions;
+- independent factory selection or runtime implementation discovery;
+- local demo Composer packages used solely to make root application providers discoverable;
+- reverse dependencies from Coretsia runtime packages to Skeleton application code.
 
 ### Entry points / integration points (MUST)
 
-- Repo-root Composer scripts:
-  - `composer serve`
-    - delegates to `@php tools/http/serve`
-    - accepts script arguments after `--`
-    - canonical target option: `--target=web|api`
-  - `composer smoke:http`
-    - delegates to `@php tools/http/smoke http`
-    - accepts script arguments after `--`
-    - canonical target option: `--target=web|api`
+- Consumer HTTP entrypoints:
+  - `apps/web/public/index.php`
+  - `apps/api/public/index.php`
+- Shared non-public bootstrap:
+  - `bootstrap/HttpFrontController.php`
+- Consumer Composer scripts:
+  - `composer serve -- --target=web`
+  - `composer serve -- --target=api`
+  - `composer smoke:http -- --target=web`
+  - `composer smoke:http -- --target=api`
 
-- Target ownership:
-  - `serve --target=web` selects `packages/applications/skeleton/apps/web/public`
-  - `serve --target=api` selects `packages/applications/skeleton/apps/api/public`
-  - `smoke http --target=<target>` starts and verifies the same target
-  - target selection changes only the selected skeleton docroot
-  - the public front controller independently declares the same canonical target
-  - no command-line value is passed into the front controller as runtime target state
+- Consumer dependency synchronization entrypoints:
+  - `php coretsia plan`
+  - `php coretsia review`
+  - `php coretsia apply`
+  - all three operations retain their existing project-owned DependencySync contracts.
+  - the project-root `coretsia` launcher delegates these operations to `bin/dependency-sync.php` before normal CLI host bootstrap.
+  - dependency synchronization does not participate in the normal `cli.command` catalog or Kernel UnitOfWork lifecycle.
+  - `apply` reconciles configuration-owned runtime module installation intent.
+  - preserves existing managed ownership, Composer effect authorization, locked replanning, fresh-process verification, and recovery semantics.
+  - no new dependency lifecycle commands or parallel module installation mechanism are introduced.
+  - no implicit dependency synchronization or artifact compilation occurs during runtime bootstrap.
 
-- Unsupported targets:
-  - `console|worker` fail deterministically for `serve`
-  - `console|worker` fail deterministically for `smoke http`
-  - no HTTP entrypoint is created for those targets by this epic
+- Target selection:
+  - HTTP front controllers declare their target explicitly.
+  - runtime target selection is independent of DependencySync `activeTargets`.
+  - development serving accepts only `web|api`.
+  - `console|worker` remain non-HTTP targets.
 
-### Deterministic CLI contract (MUST)
+- Application composition:
+  - application-owned container definition providers are declared through one canonical application-owned `apps/providers.php` file.
+  - the file returns a plain associative array keyed exclusively by canonical AppTarget values.
+  - every declared target contains an ordered list of container definition provider class names.
+  - any canonical target declaration MAY be omitted.
+  - an omitted target or an empty provider list contributes no application providers.
+  - omission of a target from the provider declaration does not disable that application target.
+  - absence of the declaration file preserves supported module-only application composition.
+  - an existing invalid or unreadable declaration file fails closed.
+  - the shipped Skeleton declares HomeServiceProvider for Web and API only.
+  - the same provider class MAY participate independently in multiple application targets.
+  - the authoritative ModuleResolution determines the selected application target.
+  - Kernel validates the complete declaration shape without autoloading providers belonging exclusively to unselected targets.
+  - only the selected target's provider classes participate in semantic provider admission, construction, and definition collection.
+  - application providers participate in the existing canonical container provider plan after all enabled runtime module providers.
+  - application providers execute in their exact declared list order.
+  - no alphabetical provider sorting, implicit priority calculation, or provider dependency ordering mechanism.
+  - existing canonical later-binding-wins and tag deduplication semantics remain authoritative.
+  - application-owned providers may act as application composition roots.
+  - an application composition root may contribute multiple application-owned service definitions, aliases, parameters, tags, and required service references.
+  - application code MAY delegate related declarative definition contributions to ordinary application-owned PHP classes using the existing ContainerDefinitionBuilder and ContainerDefinitionContext.
+  - delegated definition contributions do not introduce an independent provider registry, nested container, or secondary provider execution lifecycle.
+  - independently planned container definition providers remain explicitly declared in the corresponding target provider list.
+  - ordinary application services, actions, repositories, middleware, and RouteProviderInterface implementations do not require individual Kernel provider-plan registration.
+  - application providers implement the existing ContainerDefinitionProviderInterface.
+  - ServiceProviderInterface implementation is not required solely for source-host compatibility.
+  - source-host execution reuses the existing KernelOpsSourceDefinitionProviderAdapter.
+  - application provider declarations contain no runtime module prerequisites.
+  - no application.requires, requiredModules, provider-level module selection, or duplicate runtime dependency declaration.
+  - Bootstrap Phase A presets and moduleOverrides remain authoritative for runtime module selection.
+  - existing module metadata and ModuleGraphResolver remain authoritative for required runtime module dependency closure.
+  - actual application service dependencies use existing declarative service references and ContainerDefinitionBuilder::requireService() where applicable.
+  - ContainerGraphCompletenessValidator remains authoritative for compiled graph completeness.
+  - application provider declarations MUST NOT implicitly select, install, or enable runtime modules.
+  - application providers are not runtime modules.
+  - application providers MUST NOT appear in ModuleManifest, ModulePlan, preset roots, moduleOverrides, or release installation catalogs.
+  - source-host composition, artifact compilation, configuration hashing, and cache verification consume the same canonical application provider declaration policy.
+  - application provider admission occurs after successful Phase B configuration validation.
+  - application provider definitions consume the existing effective Phase B configuration snapshot.
+  - artifact-only runtime boot consumes compiled definitions without reading the application provider declaration file or executing source providers.
+  - Composer remains responsible for application class autoloading and dependency installation.
+  - no application provider declarations in Composer metadata, Bootstrap Phase A configuration, or Phase B configuration roots.
+  - no application module descriptor, secondary provider registry, registration DSL, implicit class discovery, or independent provider execution mechanism is introduced.
 
-The following rules apply to `tools/http/serve`, `tools/http/smoke`, and `tools/http/smoke-http`:
+- Application execution:
+  - the shipped Web and API application declares `GET /` through its application-owned RouteProviderInterface implementation.
+  - RouteDefinition::handler() directly identifies an explicitly registered HttpApp action service.
+  - HttpApp action admission uses the canonical Foundation TagRegistry and the reserved http_app.action tag.
+  - the route handler identifier and admitted action service identifier MUST match exactly.
+  - no action-id-to-service-id configuration mapping, implicit alias inference, or secondary action registry.
+  - action construction and lifecycle remain owned by the canonical Foundation container.
+  - HandlerResolver, ArgumentResolver, and ActionInvoker remain authoritative for action admission, argument resolution, and invocation.
+  - route handler identifiers remain opaque logical identifiers governed by the existing Routing grammar.
+  - handler identifiers are not PHP callables, executable method references, or filesystem paths.
+  - no change to RouteDefinition, RouteMatch, Routing artifact schemas, or Routing handler identifier grammar.
+  - Web `GET /` returns HTTP 200 and displays `Hello Coretsia`.
+  - API `GET /` returns HTTP 200 and deterministic JSON containing `Hello Coretsia`.
+  - neither response originates from a front-controller stub, special framework fallback, or development-only demo package.
 
-- long options use only `--name=value` form
-- boolean flags use only `--name`
-- split forms such as `--port 8080` are rejected
-- unknown options are rejected
-- duplicate options are rejected
-- missing option values are rejected
-- empty option values are rejected
-- option names are ASCII case-sensitive
-- positional arguments are forbidden except the exact `http` command accepted by `tools/http/smoke`
-- exact command layouts are:
-  - `tools/http/serve [options]`
-  - `tools/http/smoke http [options]`
-  - `tools/http/smoke-http [options]`
-- for `tools/http/smoke`, `http` must be the first argument after the script path
-- options may appear in any order after the command token
-- options before `http` are rejected
-- additional positional arguments are rejected
-- no option value is read from env or config
+- Artifact preparation:
+  - dependency synchronization and artifact compilation remain explicit operations.
+  - the shipped Skeleton provides application-owned preparation workflows through `apps/console/config/cli.php`.
+  - both workflow definitions belong to the Console target configuration, independently of the explicit application targets processed by their steps.
+  - Web and API target configuration MUST NOT own the shipped preparation workflow definitions.
+  - workflow discovery uses `php coretsia workflow:list`.
+  - Web preparation uses `php coretsia workflow:run prepare-web`.
+  - API preparation uses `php coretsia workflow:run prepare-api`.
+  - each preparation workflow executes exactly four existing commands in declared order:
+    - `config:compile --target=<target>`
+    - `routes:validate --app=<target>`
+    - `routes:compile --app=<target>`
+    - `cache:verify --target=<target>`
+  - each workflow declares its target explicitly through command-owned options.
+  - Kernel operations use the existing `target` option.
+  - Routing operations use the existing `app` option.
+  - workflow execution reuses the existing WorkflowSchema, WorkflowCatalog, WorkflowRunner, CommandCatalog, CommandInputValidator, and CommandRunner.
+  - each executed workflow step retains its existing independent Kernel CLI UnitOfWork.
+  - workflow execution stops after the first non-zero step exit code or propagated execution failure.
+  - workflow execution is not transactional across steps and does not roll back previously completed artifact publication.
+  - all underlying Kernel and Routing commands remain independently executable.
+  - no separate container compilation or preparation command is introduced.
+  - runtime boot and development serving MUST NOT invoke preparation workflows, compile, repair, or publish artifacts.
+  - the command-owning `console` target retains `platform.cli`, `platform.routing`, and `platform.http` for their existing CLI and maintenance commands.
+  - the shipped Console plan excludes `platform.http-app` and `platform.problem-details`.
+  - preparation workflows become available after the required command-owning packages are installed and selected for Console.
+  - project-owned DependencySync plan, review, and apply remain separate explicit operations and are not embedded into CLI workflows.
+  - the shipped application documents one complete preparation sequence from initial Composer installation to successful Web/API requests.
+  - no additional setup executable, compilation engine, workflow engine, command dispatcher, or runtime discovery mechanism is introduced.
 
-Host model:
+- Artifact consumption:
+  - the shipped HTTP entrypoints supply only the explicit application root and HTTP target to the shared application-owned bootstrap.
+  - configured HTTP startup resolves ArtifactRuntimeInput through the public Kernel ArtifactRuntimeInputResolver before artifact-only runtime hydration.
+  - configured artifact runtime input resolution reuses the existing canonical Bootstrap Phase A source and configuration resolution.
+  - ArtifactPathResolver remains the exclusive owner of target-specific artifact root construction.
+  - artifact preparation and configured HTTP startup consume the same effective artifactsCacheDir resolution policy.
+  - the shipped HTTP entrypoints MUST NOT declare hardcoded artifact roots or duplicate the artifact cache directory configuration.
+  - changing the effective artifactsCacheDir requires explicit preparation of affected target artifacts but MUST NOT require HTTP entrypoint source changes.
+  - preparation and configured HTTP startup MUST receive consistent effective Bootstrap Phase A inputs.
+  - configured runtime input resolution MAY read canonical Bootstrap Phase A sources but MUST NOT execute ConfigKernel Phase B, module discovery, provider composition, or artifact preparation.
+  - configured runtime input resolution MUST NOT fall back to another artifact root when the configured location is unavailable.
+  - ArtifactRuntimeInput retains its existing explicit application-root and artifact-root contract for hosts that already own resolved runtime locations.
+  - existing Worker child artifact-root handoff and source-independent explicit runtime boot remain unchanged.
+  - ArtifactRuntimeBooter consumes the resolved ArtifactRuntimeInput and exclusively owns immutable generation selection, validation, and runtime hydration.
+  - ArtifactRuntimeBooter MUST NOT resolve Bootstrap Phase A or read source configuration.
+  - the hydrated ModulePlan::app() MUST equal the explicitly declared HTTP target.
 
-- accepted `--host` values are exactly:
-  - `localhost`
-  - `127.0.0.1`
-  - `0.0.0.0`
-- every other hostname or IPv4 literal is rejected
-- IPv6 host syntax is out of scope for this epic
-- whitespace, control bytes, URI syntax, ports, paths, and user-info are forbidden inside `--host`
+- Development command boundary:
+  - commands execute from the installed consumer project.
+  - scripts resolve the consumer application root from their own location.
+  - long options use exact `--name=value` syntax.
+  - unknown, duplicate, empty, and malformed options fail deterministically.
+  - host selection is limited to `localhost` and `127.0.0.1`, normalized to `127.0.0.1`.
+  - ports are ASCII decimal integers in `1..65535`.
+  - development serving is not a production process supervisor.
 
-Canonical host derivation:
+- Smoke ownership:
+  - `composer smoke:http` verifies an already running development server.
+  - the smoke command does not start, supervise, or terminate a server.
+  - automated integration tests own server startup and bounded cleanup.
+  - no nested serve wrapper, checker subprocess, ready/stop filesystem IPC, or Worker lifecycle implementation is introduced.
 
-- requested `localhost`:
-  - bind host = `127.0.0.1`
-  - connect host = `127.0.0.1`
-- requested `127.0.0.1`:
-  - bind host = `127.0.0.1`
-  - connect host = `127.0.0.1`
-- requested `0.0.0.0`:
-  - bind host = `0.0.0.0`
-  - connect host = `127.0.0.1`
+### Canonical route handler and action service composition (MUST)
 
-Usage:
+- [x] Action identity:
+  - [x] preserves RouteDefinition::handler() and RouteMatch::handler() as opaque logical identifier strings.
+  - [x] the matched handler identifier directly equals the explicitly registered action service id.
+  - [x] preserves the existing Routing logical identifier grammar and exact byte-for-byte identifier comparison.
+  - [x] no case folding, trimming, class-name conversion, namespace inference, or implicit action-id-to-service-id mapping.
+  - [x] the logical identifier Catalog::index does not authorize PHP static or instance method invocation.
+  - [x] actions continue to use the existing invokable-object contract.
+- [x] Explicit action admission:
+  - [x] introduces one canonical reserved DI tag: http_app.action.
+  - [x] semantic ownership belongs exclusively to platform/http-app.
+  - [x] application-owned definition providers register action services through existing Foundation declarative service definitions.
+  - [x] action services are explicitly admitted through ReservedTags::HTTP_APP_ACTION.
+  - [x] action admission consumes the existing canonical TagRegistry.
+  - [x] the tag's service id is the action identifier consumed by RouteDefinition::handler().
+  - [x] no action_id metadata, service_id metadata, executable callable metadata, or secondary identifier mapping.
+  - [x] canonical action tag contributions use priority=0 and meta=[].
+  - [x] action selection is exact service-id membership, not priority-based selection.
+  - [x] HandlerResolver owns semantic admission of the effective http_app.action tag contributions.
+  - [x] validates the effective canonical tag entries during handler resolution, before resolving the selected action service.
+  - [x] validates action service identifiers against the existing logical handler identifier grammar and canonical Foundation service-id admission.
+  - [x] validates actual tag priority=0 and meta=[].
+  - [x] invalid effective action tag contributions fail through the existing REASON_HANDLER_INVALID boundary.
+  - [x] validates tag descriptors without resolving or instantiating their target services.
+  - [x] consumes TagRegistry::all() without re-sorting, re-deduplicating, or reconstructing discarded tag contributions.
+  - [x] no HttpApp-specific semantic validation in Foundation TagRegistry, ContainerCompiler, or ContainerGraphCompletenessValidator.
+  - [x] no eager action service resolution during HandlerResolver construction, container hydration, or HTTP pipeline construction.
+  - [x] preserves canonical Foundation tag deduplication.
+  - [x] no additional ActionRegistry, action discovery engine, provider registry, or container implementation.
+- [x] Handler resolution:
+  - [x] HandlerResolver remains the exclusive HttpApp handler admission and service resolution owner.
+  - [x] an untagged service MUST NOT be admitted as an action even when explicitly registered and invokable.
+  - [x] an autowire-resolvable concrete class MUST NOT be admitted solely because Container::has() returns true.
+  - [x] admitted action service ids are resolved through the existing canonical Foundation container.
+  - [x] preserves explicit service registration checks independently of autowiring.
+  - [x] resolves only the selected action service and never resolves all tagged actions eagerly.
+  - [x] preserves existing object, __invoke(), reflection, callable, and argument admission contracts.
+  - [x] preserves existing handler-unmapped, handler-unavailable, and handler-invalid reason semantics for their corresponding admission failures.
+  - [x] no arbitrary method dispatch, controller discovery, class construction, or callable string execution.
+- [x] Graph completeness:
+  - [x] action service definitions and action tag targets participate in the existing canonical container graph.
+  - [x] existing ContainerGraphCompletenessValidator remains authoritative for action tag target and service dependency completeness.
+  - [x] missing action tag targets fail through the existing reference-invalid graph validation contract.
+  - [x] missing explicitly required argument and route middleware services preserve the existing required-service-invalid contract.
+  - [x] MUST NOT introduce redundant requireService() declarations solely to preserve obsolete handler-mapping failure reasons.
+  - [x] no special-case action tag validation in ContainerGraphCompletenessValidator.
+  - [x] configured argument injection and route middleware allowlists retain existing required-service validation.
+  - [x] no route provider execution during Kernel container graph compilation.
+  - [x] no reverse dependency from Routing to HttpApp.
+  - [x] routes:validate and routes:compile retain their existing Routing declaration validation scope.
+  - [x] absence of a corresponding admitted action for an otherwise valid logical route handler remains a canonical dispatch-time failure.
+  - [x] MUST NOT claim Routing declaration validation independently proves successful HttpApp action admission or invocation.
+- [x] Configuration ownership:
+  - [x] completely removes http_app.handlers from canonical package defaults, configuration rules, production configuration consumers, declarative service definitions, positive test fixtures, and current-state documentation.
+  - [x] removes the obsolete action_id-to-service_id record validation and lookup-map contract.
+  - [x] http_app.handlers is no longer a supported configuration key, including when its supplied value is an empty list.
+  - [x] explicitly supplied http_app.handlers values fail through the existing strict unknown-key configuration validation contract.
+  - [x] action service registration and admission are owned exclusively by canonical declarative container definitions and ReservedTags::HTTP_APP_ACTION.
+  - [x] no ignored, deprecated, optional, or compatibility handlers configuration key.
+  - [x] no parallel configuration-based handler mapping or compatibility fallback.
+  - [x] references to the removed configuration key remain permitted only in explicit rejection tests and regression assertions verifying its absence from defaults, rules, effective configuration, configuration provenance, and generated artifacts.
+  - [x] preserves strict rejection of unknown configuration keys.
+  - [x] preserves all unrelated HttpApp configuration subtrees, defaults, and validation rules.
+  - [x] http_app.route_middleware and http_app.arguments retain their independent admission policies.
+- [x] Existing dispatch lifecycle:
+  - [x] preserves RouterMiddleware, RouteDispatchState, ActionDispatchMiddleware, HandlerResolver, ArgumentResolver, ActionInvoker, and ActionResponseMapper ownership boundaries.
+  - [x] preserves one selected action instance for argument resolution and invocation.
+  - [x] preserves reserved endpoint handoffs and guarded route middleware execution.
+  - [x] preserves existing HTTP errors, response mapping, observability, redaction, and UnitOfWork semantics.
+  - [x] no new HTTP dispatch engine, route artifact field, action artifact, or runtime discovery source.
 
-- `serve` binds the PHP built-in server to the canonical bind host
-- `serve` readiness probes use the canonical connect host
-- `smoke` passes the canonical bind host to `serve`
-- `smoke` readiness and cleanup probes use the canonical connect host
-- `smoke` passes the canonical connect host to `smoke-http`
-- `smoke-http` always connects through the canonical connect host
-- `smoke-http` uses the canonical connect host in the HTTP `Host` field
-- `localhost` is never passed to sockets or the PHP built-in server after canonicalization
+### Installed-consumer command correctness and regression closure (MUST)
 
-Port validation:
-
-- ASCII decimal digits only
-- range `1..65535`
-- no sign, whitespace, decimal point, exponent, or leading/trailing data
-
-Timeout validation:
-
-- ASCII decimal digits only
-- range `1..60`
-- default is exactly `5` seconds
-- applies to `tools/http/smoke` readiness and cleanup waits
-- applies to `tools/http/smoke-http` connect and response reads
-- timeout measurement uses monotonic `hrtime(true)`
-- wall-clock time, timezone, and system date do not participate
-- each bounded phase receives one total deadline
-- reading a partial chunk does not reset or extend a deadline
-- `smoke` readiness polling interval is exactly `50` milliseconds
-- `smoke` cleanup-port polling interval is exactly `50` milliseconds
-
-Process result:
-
-- successful finite commands exit with status `0`
-- deterministic command failure exits with status `1`
-- successful `serve` remains active until externally terminated
-- every explicit command failure writes exactly one JSON line to stderr:
-  - `{"schema":1,"code":"<CODE>"}\n`
-- no command writes a PHP warning, stack trace, previous exception message, usage dump, or child-process output
-
-Process execution and ephemeral IPC contract:
-
-- platform null sink is:
-  - `NUL` when `PHP_OS_FAMILY === 'Windows'`
-  - `/dev/null` on every other supported OS
-- every `proc_open` command uses an argument vector
-- no child process inherits parent terminal streams implicitly
-- stdout/stderr pipes are not used for readiness, control, or child diagnostics
-- temporary IPC paths and contents never appear in stdout, stderr, HTTP output, or exceptions
-
-`proc_open` options:
-
-- on Windows:
-  - `bypass_shell = true`
-  - `suppress_errors = true`
-- on every other supported OS:
-  - no platform-specific process option is required
-- on Windows, every `proc_open` call explicitly uses `bypass_shell = true`
-- command arrays MUST NOT rely on implicit `cmd.exe` behavior
-
-Bounded process termination:
-
-- every termination deadline uses monotonic `hrtime(true)`
-- process status is polled every `50` milliseconds
-- graceful termination phase:
-  - requests normal process termination
-  - waits for at most the selected timeout
-- hard termination phase runs only if the process remains active:
-  - on POSIX, requests signal `9`
-  - on Windows, repeats `proc_terminate` using native process termination
-  - waits for at most one additional selected-timeout interval
-- no process wait resets or extends its current deadline
-- `proc_close` is called only after the process is observed inactive
-- a process that remains active after the hard-termination deadline is a deterministic cleanup failure
-
-`smoke` ephemeral control directory:
-
-- before starting `serve`, `smoke` creates one private directory under `sys_get_temp_dir()`
-- directory basename is exactly:
-  - `coretsia-http-smoke-` followed by `bin2hex(random_bytes(16))`
-- the generated suffix is internal collision-avoidance state only and does not participate in observable output
-- directory creation uses exclusive semantics
-- directory permissions are `0700` where the platform supports Unix permission modes
-- an existing path, symlink, or failed directory creation maps to `CORETSIA_SMOKE_INTERNAL_FAILURE`
-- the directory contains only:
-  - `ready`
-  - `ready.tmp`
-  - `stop`
-  - `stop.tmp`
-- these files are ephemeral runtime IPC files, not generated artifacts
-- `smoke` owns creation and final removal of the directory
-- failure to remove owned IPC files or the directory after process startup maps to `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
-- failure to remove the owned control directory before any child process was successfully started maps to `CORETSIA_SMOKE_INTERNAL_FAILURE`
-- control-directory cleanup is idempotent; repeated invocation performs no duplicate output and does not change an already selected failure unless cleanup itself fails
-
-Atomic IPC file publication:
-
-- `ready.tmp` and `stop.tmp` are created with exclusive-create semantics
-- publication sequence is exact:
-  1. confirm that both temporary and final destination paths are absent
-  2. open the temporary path as a new regular file
-  3. write all expected bytes using a complete-write loop
-  4. flush the stream
-  5. close the stream
-  6. atomically rename the temporary file to its final filename in the same directory
-- partial writes are never accepted
-- rename never replaces an existing destination
-- temporary and final paths must remain regular non-symlink paths
-- readiness publication failure maps inside `serve` to `CORETSIA_SERVE_INTERNAL_FAILURE`
-- stop publication failure inside `smoke` skips orderly stop and proceeds to bounded hard termination
-- temporary IPC bytes are never read until publication rename has completed
-
-Readiness IPC:
-
-- `serve` receives the control directory through internal option `--control-dir=<absolute-path>`
-- when no `--control-dir` is provided, direct interactive `serve` behavior remains unchanged
-- when `--control-dir` is provided:
-  - `--quiet` is required
-  - the directory must already exist
-  - the directory must not be a symlink
-  - `ready`, `ready.tmp`, `stop`, and `stop.tmp` must initially be absent
-- after built-in-server TCP readiness, `serve` publishes `ready` through the exact atomic IPC file-publication contract
-- readiness bytes are exactly:
-  - `CORETSIA_SERVE_READY target=<target> bind=<bind-host>:<port> url=http://<connect-host>:<port>\n`
-- readiness is established only when:
-  - `ready` exists
-  - `ready` is a regular file
-  - its complete contents equal the expected readiness bytes
-  - the serve wrapper is still active
-  - the post-readiness TCP probe succeeds
-- malformed, oversized, unexpected, or symlinked readiness state maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-
-Stop IPC:
-
-- cleanup publishes `stop` with exact bytes `CORETSIA_SERVE_STOP\n` through the atomic IPC file-publication contract
-- while active, `serve` polls for `stop` every `50` milliseconds
-- `serve` accepts stop only when:
-  - `stop` is a regular file
-  - its contents equal `CORETSIA_SERVE_STOP\n` byte-for-byte
-- valid stop state triggers orderly built-in-server termination and serve-wrapper exit status `0`
-- malformed or symlinked stop state maps to `CORETSIA_SERVE_INTERNAL_FAILURE`
-- EOF and stdin bytes have no serve-control semantics
-
-Child descriptors:
-
-- `serve` → PHP built-in server:
-  - stdin = platform null sink
-  - stdout = platform null sink
-  - stderr = platform null sink
-- `smoke` → `serve`:
-  - stdin = platform null sink
-  - stdout = platform null sink
-  - stderr = platform null sink
-- `smoke` → `smoke-http`:
-  - stdin = platform null sink
-  - stdout = platform null sink
-  - stderr = platform null sink
-
-Unexpected failure containment:
-
-- each CLI script has one top-level failure boundary
-- expected validation, process, socket, and response failures map to their documented codes
-- every other caught `Throwable` maps to a script-local internal failure code:
-  - `tools/http/serve` → `CORETSIA_SERVE_INTERNAL_FAILURE`
-  - `tools/http/smoke` → `CORETSIA_SMOKE_INTERNAL_FAILURE`
-  - `tools/http/smoke-http` → `CORETSIA_SMOKE_HTTP_INTERNAL_FAILURE`
-- previous Throwable objects are not retained after mapping
-- Throwable messages, classes, traces, files, and line numbers are never copied into output
-- PHP warnings produced by filesystem, process, stream, or socket operations are suppressed or converted inside the top-level failure boundary
-- any temporary error handler is restored before command termination
+- [x] Shipped application preparation:
+  - [x] the shipped Nyholm dependency and target-local factory configuration provide complete HTTP factory graph references.
+  - [x] config:compile publishes a valid Kernel generation for each prepared Web/API target.
+  - [x] routes:validate and routes:compile discover exactly one shipped home route per target through the existing application-aware source host.
+  - [x] cache:verify reports clean after successful preparation.
+  - [x] legitimate empty application route tables remain supported.
+  - [x] preserves existing graph-reference and required-service validation.
+  - [x] external factory selection without required bindings remains a valid fail-closed configuration.
+  - [x] preserves existing target isolation, CLI output, exit codes, and UnitOfWork boundaries.
+  - [x] no changes to CLI dispatch, Routing compilation, or container validation are introduced solely to accommodate missing prerequisites.
+- [x] Application-owned preparation workflows:
+  - [x] ships explicit prepare-web and prepare-api definitions through the existing cli.workflows.definitions configuration contract.
+  - [x] reuses the existing Console target-local split configuration loading mechanism.
+  - [x] both preparation workflows are loaded exclusively through the authoritative Console Phase B configuration.
+  - [x] preparation workflow definitions do not participate in the effective Web, API, or Worker configuration.
+  - [x] no cross-target configuration loading or workflow discovery mechanism is introduced.
+  - [x] the preparation workflows are application-owned configuration, not platform.cli package defaults or additional built-in commands.
+  - [x] the existing WorkflowSchema validates the complete definition structure.
+  - [x] the existing WorkflowCatalog validates command availability through the final Console CommandCatalog.
+  - [x] both preparation workflows execute the existing Kernel and Routing commands in their declared order.
+  - [x] each step receives its explicitly declared target or app option through the existing WorkflowStepInputFactory and CommandInputValidator.
+  - [x] each executed step retains exactly one independent Kernel CLI UnitOfWork.
+  - [x] the composite workflow command does not introduce an enclosing UnitOfWork.
+  - [x] successful preparation publishes the selected target Kernel generation and Routing artifact and verifies the Kernel generation as clean.
+  - [x] both Routing steps report exactly one shipped home route for the selected target.
+  - [x] successful workflow execution returns one completed result through the existing CLI output pipeline.
+  - [x] preserves exact fail-fast, exit-code, output aggregation, and redaction semantics.
+  - [x] completed effects of earlier steps are not rolled back when a later step fails.
+  - [x] invalid or unavailable referenced commands fail through the existing workflow catalog validation boundary.
+  - [x] consumers that remove command-owning modules MUST update or remove the affected application-owned workflow definitions.
+  - [x] no automatic installation or selection of runtime modules from workflow command references.
+  - [x] no changes to the existing workflow engine, CLI command contracts, configuration schema, or workflow discovery policy solely to support the shipped preparation definitions.
+  - [x] no implicit workflow execution during DependencySync, HTTP bootstrap, development serving, or smoke verification.
+- [x] DependencySync recovery directory lifecycle:
+  - [x] corrects recovery snapshot ownership, retention, discard, and empty-parent cleanup through the existing ComposerManifestStore and ComposerSyncCoordinator.
+  - [x] preserves the existing plan, review, and apply operation contracts.
+  - [x] plan, review, preflight-determined no-op apply, and failures before recovery material becomes necessary MUST NOT create recovery receipts or recovery directories.
+  - [x] create the recovery directory lazily only when required to persist the existing pre-effect recovery snapshot; complete required recovery material before the first manifest mutation or Composer effect.
+  - [x] ComposerSyncCoordinator remains the exclusive owner of recovery receipt discard orchestration.
+  - [x] after Composer effects have started, the current operation's recovery receipt is discarded only after successful effects and successful fresh-process verification.
+  - [x] preserves existing controlled pre-start receipt discard when Composer execution has not started and the existing publication or restoration contract confirms recovery evidence is no longer required.
+  - [x] preserves existing manifest restoration through restorePreComposerState() when Composer process startup fails after candidate publication.
+  - [x] successful controlled pre-start restoration permits discard of the current operation's owned receipt and safe empty-parent pruning.
+  - [x] failed or uncertain restoration preserves required recovery evidence and existing RECOVERY_REQUIRED semantics.
+  - [x] no receipt is discarded merely because Composer execution did not start.
+  - [x] the fresh-process verifier remains read-only with respect to recovery storage and MUST NOT discard recovery receipts.
+  - [x] remove the empty `var/dependency-sync/recovery` directory and then the empty `var/dependency-sync` parent only if owned by DependencySync and safe to remove.
+  - [x] an apply operation requiring Composer resolution may temporarily create recovery material even when the resulting dependency graph is unchanged; successful completion removes that material according to the canonical cleanup contract.
+  - [x] an explicitly invoked successful apply may prune an existing empty owned recovery directory under the existing project lock; read-only commands MUST NOT perform cleanup.
+  - [x] perform bounded, non-recursive empty-parent pruning under existing exclusive synchronization.
+  - [x] never delete var/, the persistent synchronization lock, unrelated files, other receipts, unknown entries, or paths outside the authoritative application root.
+  - [x] do not follow symlinks or unsafe filesystem indirections.
+  - [x] preserve every required recovery receipt after manifest mutation, Composer execution, or fresh-process verification failure.
+  - [x] preserve existing RECOVERY_REQUIRED semantics.
+  - [x] a receipt identity collision MUST NOT modify or delete pre-existing recovery material.
+  - [x] reject a new ordinary effectful apply while retained recovery evidence requires recovery.
+  - [x] preserve truthful operation outcomes: optional empty-parent pruning failure after verified successful effects MUST NOT be represented as failed Composer execution or rollback.
+  - [x] required receipt-discard failures remain subject to the existing recovery contract.
+  - [x] preserve exact argv, existing script/plugin authorizations, constrained Composer scope, locked replanning, protected third-party identities, and fresh-process verification.
+  - [x] preserve the existing recovery receipt storage format and original composer.json.original and optional composer.lock.original snapshots.
+  - [x] no new recovery metadata, recovery schema, recovery manager, transaction engine, or automatic destructive rollback.
 
 ### Skeleton HTTP packaging boundary (MUST)
 
-- HTTP-facing skeleton apps MAY ship their canonical executable front controller:
-  - `packages/applications/skeleton/apps/web/public/index.php`
-  - `packages/applications/skeleton/apps/api/public/index.php`
-
-- A front controller:
-  - is an application entrypoint
-  - is not a config root
-  - MUST NOT own module selection
-  - MUST NOT own runtime-driver selection
-  - MUST NOT embed environment-specific HTTP configuration
-
-- Default HTTP config remains forbidden:
-  - `packages/applications/skeleton/config/http.php` MUST remain absent
-  - the existing `no_skeleton_http_default_gate.php` remains unchanged
-  - no path-specific allowlist is introduced
+- HTTP front controllers are executable application entrypoints, not framework configuration defaults.
+- shared bootstrap code remains outside every public docroot.
+- the Skeleton root `config/http.php` MUST remain absent.
+- shipped Web and API targets explicitly select Nyholm through their target-local `config/http.php` files.
+- the Skeleton-owned factory selection is an application override, not a framework package default.
+- the HTTP package default remains `http.factory = external`.
+- the shipped Nyholm implementation remains an explicitly replaceable application-owned dependency.
+- canonical HTTP package defaults and Kernel module selection policy remain unchanged.
+- HttpApp package defaults and rules are updated exclusively according to the canonical tagged action admission contract defined above.
+- `tools/gates/no_skeleton_http_default_gate.php` remains unchanged.
+- no gate exception or allowlist entry is introduced.
 
 ### Deliverables (MUST)
 
 #### Creates
 
-- [ ] Before implementation, re-review this epic against the current runtime-driver ownership boundary: `RuntimeDriverResolver` remains Kernel matrix-only; owner packages/adapters own their package/module prerequisites, adapter/transport/executable readiness, and `RuntimeDriverContributions` carry selected canonical drivers only.
+Configured artifact runtime input resolution:
+- [x] `packages/core/kernel/src/Boot/ArtifactRuntimeInputResolver.php`
+  - [x] final readonly stateless public Kernel facade
+  - [x] namespace `Coretsia\Kernel\Boot`
+  - [x] owns exclusively the orchestration of configured artifact runtime input resolution
+  - [x] exact public entrypoint:
+    - [x] `public function resolve(BootstrapInput $input): ArtifactRuntimeInput`
+  - [x] supports standalone construction through `new ArtifactRuntimeInputResolver()` before runtime container hydration
+  - [x] has no constructor dependency parameters, retained container, or mutable resolution state
+  - [x] consumer entrypoints MUST NOT construct or resolve internal Kernel dependencies to obtain this facade
+  - [x] accepts the existing immutable BootstrapInput without introducing an additional input contract
+  - [x] preserves the explicitly supplied application root, application target, and Bootstrap Phase A overrides
+  - [x] supports every canonical AppTarget independently of DependencySync activeTargets
+  - [x] constructs the existing KernelOpsHostSeedConfigLoader with KernelServiceFactory::composerPackageInstallPathResolver()
+  - [x] invokes the existing KernelOpsHostSeedConfigLoader::load() exactly once per resolution
+  - [x] consumes the canonical kernel configuration subtree returned by the existing seed configuration loader
+  - [x] obtains BootstrapConfigResolver through KernelServiceFactory::standaloneBootstrapConfigResolver()
+  - [x] obtains ArtifactPathResolver through the existing KernelServiceFactory::artifactPathResolver()
+  - [x] MUST NOT duplicate Bootstrap Phase A dependency construction already owned by KernelServiceFactory
+  - [x] MUST NOT construct a temporary dependency container solely to obtain Bootstrap Phase A services
+  - [x] reuses the existing BootstrapConfigResolver and its canonical BootstrapSourceResolver
+  - [x] resolves Bootstrap Phase A configuration exactly once per invocation
+  - [x] preserves existing package defaults, application configuration, dotenv, system environment, explicit input overrides, and source precedence semantics
+  - [x] delegates all Bootstrap Phase A input admission, configuration validation, and normalization to their existing canonical owners
+  - [x] obtains the effective artifactsCacheDir exclusively through the existing resolved BootstrapConfig
+  - [x] delegates target-specific artifact root construction exclusively to ArtifactPathResolver::artifactRoot()
+  - [x] constructs the existing ArtifactRuntimeInput from the resolved application root and canonical artifact root
+  - [x] delegates runtime path validation and normalization to the existing ArtifactRuntimeInput contract
+  - [x] returns the resolved ArtifactRuntimeInput without retaining invocation-local state
+  - [x] propagates the existing BootstrapException with its original error code and reason unchanged
+  - [x] propagates the existing seed configuration loading failure without introducing a new exception class or reason
+  - [x] preserves existing ArtifactRuntimeInput construction failures
+  - [x] no exception normalization, HTTP status mapping, recovery, retry, or diagnostic rendering
+  - [x] MUST NOT suppress resolution failures or replace invalid inputs with default or previously resolved values
+  - [x] MUST NOT classify location resolution failures as invalid artifact generations
+  - [x] MUST NOT introduce additional configuration defaults, configuration keys, configuration roots, or source precedence rules
+  - [x] MUST NOT introduce additional validators, validation rules, path normalization, or path construction logic
+  - [x] MUST NOT independently read or parse application configuration, dotenv files, system environment, or package configuration files
+  - [x] MUST NOT duplicate the canonical artifact cache directory default or target-specific path construction
+  - [x] MUST NOT introduce an additional package configuration loader or Bootstrap Phase A resolution mechanism
+  - [x] MUST NOT construct or execute KernelOpsHostBooter, KernelOpsFacade, or DependencySync operations
+  - [x] MUST NOT perform module discovery, module resolution, preset loading, or runtime module selection
+  - [x] MUST NOT execute ConfigKernel Phase B or application provider admission and registration
+  - [x] MUST NOT construct a source container or hydrate a runtime container
+  - [x] MUST NOT inspect artifact availability, generation pointers, manifests, payloads, or individual artifact files
+  - [x] MUST NOT perform artifact discovery, compilation, verification, publication, repair, or cleanup
+  - [x] MUST NOT create, modify, or remove files or directories
+  - [x] MUST NOT search or fall back to an alternative artifact root
+  - [x] MUST NOT invoke ArtifactRuntimeBooter or initiate a runtime execution lifecycle
+  - [x] no stdout, stderr, or HTTP output
+  - [x] no new context keys or ContextStore access
+  - [x] no spans, metrics, or log events
+  - [x] no UnitOfWork construction or execution
+  - [x] no reset contributions, reset tags, or reset orchestration
+  - [x] no runtime service registration, container seeds, or compiled runtime definitions
+  - [x] no dependency on Skeleton, HTTP, CLI, Routing, Worker, or repository tooling
+  - [x] preserves the existing explicit ArtifactRuntimeInput construction contract
+  - [x] preserves the existing source-independent ArtifactRuntimeBooter contract
+  - [x] configured runtime input resolution remains strictly separate from artifact-only runtime hydration
+  - [x] changing the effective artifactsCacheDir changes the resolved target-specific artifact root through the existing canonical resolution chain without requiring consumer entrypoint path changes
 
-- [ ] `skeleton/bootstrap/HttpFrontController.php`
-  - [ ] declares final class `Coretsia\Skeleton\Bootstrap\HttpFrontController`
-  - [ ] file is outside every public docroot
-  - [ ] requiring the file only declares the class
-  - [ ] requiring the file emits no output, headers, status, warnings, or side effects
-  - [ ] exact typed public constant:
-    - [ ] `public const string BOOT_NOT_READY_BODY`
-    - [ ] exact value: `{"schema":1,"code":"CORETSIA_HTTP_BOOT_NOT_READY","message":"boot not ready"}\n`
-  - [ ] public static entrypoint:
-    - [ ] `public static function run(string $target): void`
-  - [ ] accepts exactly:
-    - [ ] `web`
-    - [ ] `api`
-  - [ ] any other target throws fixed `LogicException('http-front-controller-target-invalid')`
-  - [ ] target validation occurs before any status, header, or output side effect
-  - [ ] current Phase-2 behavior:
-    - [ ] removes `X-Powered-By`
-    - [ ] sets status `503`
-    - [ ] sets `Content-Type: application/json; charset=utf-8`
-    - [ ] sets `Cache-Control: no-store`
-    - [ ] sets `Content-Length` from exact body bytes
-    - [ ] outputs `BOOT_NOT_READY_BODY` exactly once
-  - [ ] body is ASCII-only, LF-only, and ends with exactly one LF
-  - [ ] performs no JSON encoding at request time
-  - [ ] reads no superglobals
-  - [ ] reads no config or env
-  - [ ] requires no vendor autoloader or HTTP runtime
-  - [ ] performs no request reflection
-  - [ ] contains no timestamp, path, host, port, target, header, cookie, query, body, process, or exception data in output
-  - [ ] is the stable bootstrap seam whose internal fallback is replaced by platform/http in Phase 3
+Shared HTTP bootstrap:
+- [x] `packages/applications/skeleton/bootstrap/HttpFrontController.php`
+  - [x] final application-owned bootstrap class
+  - [x] requiring the file only declares the class
+  - [x] exact entrypoint:
+    - [x] `public static function run(string $applicationRoot, string $target): void`
+  - [x] does not accept a separate artifactRoot argument
+  - [x] accepts exactly `web|api`
+  - [x] rejects unsupported targets before HTTP side effects
+  - [x] resolves the consumer Composer autoloader from the explicit application root
+  - [x] missing or unavailable autoload fails through the fixed pre-runtime failure response
+  - [x] Composer autoload admission verifies availability of both ArtifactRuntimeBooter and ArtifactRuntimeInputResolver
+  - [x] preserves silent autoload admission and existing output-buffer and error-handler cleanup
+  - [x] protects Composer initialization and required public Kernel class autoloading through the same silent admission boundary
+  - [x] uses an outer protective output buffer and an inner capture buffer
+  - [x] rejects premature capture buffer closure or replacement even when the final buffer level appears unchanged
+  - [x] rejects observable output and captured PHP diagnostics even when autoload initialization otherwise succeeds
+  - [x] rejects caught evaluation warnings and unexpected error-handler changes
+  - [x] handles nested output handler failures without abandoning cleanup of remaining autoload-owned buffers
+  - [x] preserves caller-owned output buffers and their existing contents
+  - [x] restores the original caller error-handler stack, severity masks, and error_reporting value after controlled completion
+  - [x] performs bounded error-handler cleanup and verifies progress during output buffer cleanup
+  - [x] does not consume internal Kernel containment services before Composer autoload admission
+  - [x] unsafe autoload initialization fails through the existing http-autoload-unavailable HTTP 503 response
+  - [x] failed autoload admission prevents configured runtime input resolution
+  - [x] the containment boundary is not a sandbox for arbitrary executable PHP
+  - [x] constructs the existing BootstrapInput from the explicit application root and admitted AppTarget
+  - [x] converts the already admitted HTTP target through the canonical AppTarget enum
+  - [x] leaves all other BootstrapInput overrides unspecified
+  - [x] constructs and invokes ArtifactRuntimeInputResolver only after successful Composer autoload admission
+  - [x] resolves ArtifactRuntimeInput exactly once through the public Kernel facade
+  - [x] passes the returned ArtifactRuntimeInput unchanged to ArtifactRuntimeBooter::boot()
+  - [x] no direct artifact root construction or duplicated cache directory default
+  - [x] no direct application configuration, dotenv, or system environment resolution
+  - [x] no dependency on internal Kernel Phase A resolvers or artifact path helpers
+  - [x] delegates runtime hydration exclusively to `ArtifactRuntimeBooter::boot()`
+  - [x] resolves the effective `ModulePlan` and `ConfigRepositoryInterface` from the returned container
+  - [x] verifies exact equality between `ModulePlan::app()` and the declared target
+  - [x] verifies explicit platform.http participation through the hydrated authoritative ModulePlan::hasEnabledModule() contract before resolving HTTP-owned services
+  - [x] absence of selected platform.http participation produces a fixed HTTP 503 runtime readiness failure through StartupFailureResponder
+  - [x] this failure remains representable without loading any class from platform/http
+  - [x] MUST NOT resolve or implicitly autowire HttpRuntimeEntrypointGuard when platform.http is not selected
+  - [x] does not infer runtime module participation from class availability or Container::has()
+  - [x] preserves the existing HttpRuntimeEntrypointGuard module admission check for supported external HTTP entrypoints
+  - [x] does not independently resolve module selection, dependency closure, or installation state
+  - [x] supplies `RuntimeDriverContributions::fromDrivers([], [])` for this standalone classic SAPI entrypoint
+  - [x] empty contributions represent the absence of additional selected owner contributions, not a replacement for supplied contributions
+  - [x] invokes the existing `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()` with the effective config, ModulePlan, contributions, and container
+  - [x] invokes the HTTP-owned `assertServerRequestFactoriesAllowed()` readiness API
+  - [x] obtains the effective ServerRequestFactoryInterface, UriFactoryInterface, and StreamFactoryInterface services from the canonical container
+  - [x] constructs SapiTransport with those explicitly supplied services
+  - [x] no direct concrete factory construction or alternative factory selection
+  - [x] independently requires the effective `kernel.runtime.http_driver` to equal `HttpDriver::CLASSIC->value` for this standalone SAPI host
+  - [x] does not implement or repeat Kernel driver matrix validation
+  - [x] verifies SAPI transport readiness before resolving `HttpKernelInterface`
+  - [x] constructs the effective request through SapiTransport::createRequest()
+  - [x] preserves the admitted request method for response emission semantics
+  - [x] resolves the canonical HttpKernelInterface only after all readiness checks and request construction succeed
+  - [x] calls HttpKernelInterface::handle() exactly once with the constructed request
+  - [x] passes the returned finalized response to SapiTransport::emit() exactly once
+  - [x] failure handling:
+    - [x] canonical runtime Throwable normalization and reporting remain exclusively owned by platform/errors
+    - [x] canonical HTTP error response adaptation and rendering remain exclusively owned by platform/problem-details
+    - [x] application execution reuses the existing HttpErrorHandlingMiddleware through the canonical HTTP pipeline
+    - [x] does not independently resolve or invoke ErrorHandlerInterface, ExceptionMapperInterface, ErrorDescriptorToProblemDetailsAdapter, ProblemDetailsJsonRenderer, or HttpErrorHandlingMiddleware
+    - [x] does not catch and reprocess a Throwable already handled by the canonical runtime error boundary
+    - [x] preserves every successfully returned canonical HTTP error response without replacing, re-rendering, or reclassifying it
+    - [x] delegates emergency pre-runtime and unhandled transport failure presentation exclusively to StartupFailureResponder
+    - [x] classifies HttpFactoryReadinessException through its exact reason() and selection() accessors
+    - [x] consumes HttpRuntimeReadinessException exclusively for classified non-factory HTTP runtime readiness failures
+    - [x] keeps configured artifact runtime input resolution and artifact-only runtime boot in separate failure handling boundaries
+    - [x] consumes the existing public BootstrapException exclusively for classified configured startup resolution failures
+    - [x] classified BootstrapException produces the fixed http-bootstrap-invalid HTTP 503 response through StartupFailureResponder
+    - [x] MUST NOT classify BootstrapException as a missing or invalid artifact generation
+    - [x] unexpected configured runtime input resolution failures, including existing package seed configuration loading failures, produce the existing fixed infrastructure HTTP 500 response
+    - [x] MUST NOT inspect Throwable messages to classify package configuration loading or other resolution failures
+    - [x] failed configured runtime input resolution prevents ArtifactRuntimeBooter invocation
+    - [x] MUST NOT retry with a hardcoded, default, or previously resolved artifact root
+    - [x] no raw bootstrap values, environment values, artifact locations, package paths, or Throwable diagnostics in public responses
+    - [x] consumes the existing public ArtifactRuntimeBootException contract for artifact-runtime boot failures
+    - [x] consumes the existing public RuntimeDriverConflictException and RuntimeDriverInvalidConfigException contracts for Kernel driver readiness failures
+    - [x] distinguishes unavailable factory implementations from invalid effective bindings and mismatched selections
+    - [x] distinguishes explicitly classified invalid client transport input from infrastructure and readiness failures
+    - [x] invalid client transport input produces HTTP 400
+    - [x] explicitly classified dependency, factory, artifact, runtime-driver, or transport readiness failures produce HTTP 503
+    - [x] selected Routing readiness failure produces HTTP 503 with generic runtime preparation guidance
+    - [x] unexpected infrastructure failures outside explicitly classified readiness boundaries produce HTTP 500 when response emission has not committed
+    - [x] unexpected factory autoloading or construction failures MUST NOT produce concrete dependency installation guidance
+    - [x] missing or invalid artifact generations MUST NOT be misclassified as missing factory implementations
+    - [x] Routing readiness failures MUST NOT claim an unavailable factory implementation or a specific artifact failure cause
+    - [x] Throwable escaping HttpKernel::handle() without a returned response is treated as an unhandled runtime infrastructure failure
+    - [x] does not retry error normalization, reporting, middleware execution, response finalization, or UnitOfWork completion after an escaped runtime failure
+    - [x] an escaped runtime infrastructure failure MAY produce one fixed emergency HTTP 500 response only when native response emission has not committed
+    - [x] MUST NOT directly depend on internal Routing exception classes
+    - [x] no arbitrary Throwable message matching or inspection of raw previous Throwable diagnostics
+    - [x] no direct HTML, JSON, or Problem Details rendering
+    - [x] MUST NOT attempt a second response after response emission has committed
+    - [x] normal successful execution and canonically handled application errors never use StartupFailureResponder
+  - [x] MUST NOT start or complete a UnitOfWork directly
+  - [x] MUST NOT perform reset orchestration or mutate canonical context keys
+  - [x] MUST NOT invoke providers, module discovery, source-host boot, or artifact compilation
+  - [x] retains no request, response, container, or runtime state beyond the invocation
+  - [x] a correctly prepared shipped Skeleton MUST return its application-owned HTTP 200 home response
+  - [x] loads StartupFailureResponder before attempting consumer Composer autoload
+  - [x] explicitly loads the required application-owned bootstrap classes from the shared non-public bootstrap directory
+  - [x] does not assume classes outside src/ are discoverable through the App PSR-4 namespace
+  - [x] loads PSR-dependent transport code only after successful consumer Composer autoload admission
+  - [x] does not introduce an additional bootstrap autoloader
+  - [x] startup failure presentation remains available when consumer Composer dependencies are unavailable
+  - [x] constructs ArtifactRuntimeBooter through its existing public artifact-only entrypoint
+  - [x] obtains the canonical HttpRuntimeEntrypointGuard from the hydrated container
+  - [x] MUST NOT independently construct replacement runtime-driver or readiness services
 
-- [ ] `packages/applications/skeleton/apps/web/public/index.php`
-  - [ ] real stable web front controller
-  - [ ] CWD-independent require of `skeleton/bootstrap/HttpFrontController.php`
-  - [ ] calls exactly:
-    - [ ] `HttpFrontController::run('web')`
-  - [ ] contains no target inference
-  - [ ] reads no superglobals
-  - [ ] contains no fallback response implementation of its own
-  - [ ] contains no executable code after the `run()` call
+SAPI transport:
+- [x] `packages/applications/skeleton/bootstrap/SapiTransport.php`
+  - [x] final stateless application-owned classic SAPI transport adapter
+  - [x] owns only PSR-7 request construction and HTTP response emission
+  - [x] receives effective factory dependencies explicitly:
+    - [x] `ServerRequestFactoryInterface`
+    - [x] `UriFactoryInterface`
+    - [x] `StreamFactoryInterface`
+  - [x] uses PSR-7 message interfaces, PSR-17 factory interfaces, and native PHP SAPI facilities
+  - [x] no concrete vendor implementation imports
+  - [x] no container dependency, service locator, or factory selection
+  - [x] no independent PSR-7 message, URI, stream, or factory implementation
+  - [x] request construction:
+    - [x] exact API:
+      - [x] `public function createRequest(): ServerRequestInterface`
+    - [x] consumes the authoritative SAPI request inputs
+    - [x] preserves the exact admitted HTTP method
+    - [x] derives the request URI from the direct SAPI scheme, validated authority, and original request target
+    - [x] admits origin-form request targets for classic application HTTP execution
+    - [x] rejects malformed or unsupported request-target forms safely
+    - [x] preserves the original encoded path and query string
+    - [x] preserves the admitted original origin-form request target through ServerRequestInterface::withRequestTarget()
+    - [x] verifies that the resulting request target and URI path/query remain consistent with the admitted transport input
+    - [x] MUST NOT decode, normalize, collapse, or redirect paths
+    - [x] verifies that URI factory construction did not silently change routing-relevant encoded path bytes
+    - [x] does not trust forwarded proxy headers for scheme, authority, or client identity
+    - [x] preserves admitted HTTP Host and request header values available through the authoritative SAPI representation
+    - [x] does not claim preservation of raw wire-level header order, original header-name casing, or repeated header fields already merged by PHP or the web server
+    - [x] rejects observable ambiguous header-source collisions
+    - [x] validates the resulting PSR-7 request method, authority, encoded path, and query against the admitted transport input
+    - [x] MUST NOT silently accept vendor-induced changes to routing-relevant request inputs
+    - [x] handles SAPI Content-Type and Content-Length fields explicitly
+    - [x] recognizes CONTENT_TYPE and HTTP_CONTENT_TYPE as alternate SAPI representations of the same logical header
+    - [x] recognizes CONTENT_LENGTH and HTTP_CONTENT_LENGTH as alternate SAPI representations of the same logical header
+    - [x] admits identical values supplied through these corresponding SAPI representations as one logical header value
+    - [x] rejects conflicting values through the existing invalid client transport input classification
+    - [x] MUST NOT reject ordinary valid requests solely because PHP exposes equivalent Content-Type or Content-Length values through both SAPI representations
+    - [x] MUST NOT append duplicate logical header values for equivalent SAPI representations
+    - [x] rejects other observable ambiguous header-source collisions rather than silently overwriting values
+    - [x] preserves the HTTP protocol version
+    - [x] supplies query parameters through the existing SAPI query input
+    - [x] supplies cookies through the existing SAPI cookie input
+    - [x] supplies only explicitly admitted SAPI server parameters
+    - [x] preserves REMOTE_ADDR for canonical trusted-proxy and debug admission
+    - [x] MUST NOT copy the complete process environment into request server parameters
+    - [x] requires `enable_post_data_reading=0` before request execution
+    - [x] opens `php://input` as a readable binary stream
+    - [x] wraps the existing stream through StreamFactoryInterface::createStreamFromResource()
+    - [x] supplies the complete unread body to the PSR-7 request
+    - [x] closes the owned stream on failed request construction
+    - [x] successful construction transfers stream ownership to the returned request
+    - [x] does not buffer, parse, decode, or reconstruct the request body
+    - [x] no automatic multipart parsing or uploaded-file normalization is introduced
+    - [x] no independent body-size policy or JSON parser
+  - [x] response emission:
+    - [x] exact API:
+      - [x] `public function emit(ResponseInterface $response, string $requestMethod): void`
+    - [x] verifies that response emission has not already committed output
+    - [x] validates emission-relevant status, header names, and header values before committing output
+    - [x] does not permit CR, LF, or NUL header injection
+    - [x] preserves effective response status and admitted end-to-end response headers
+    - [x] preserves repeated header fields, including Set-Cookie
+    - [x] native SAPI owns HTTP transport framing
+    - [x] does not emit application-provided transfer framing or unsupported protocol-upgrade headers
+    - [x] HEAD responses emit no body bytes
+    - [x] bodyless HTTP statuses emit no body bytes
+    - [x] respects the applicable Content-Length restrictions for bodyless responses
+    - [x] seekable response streams are rewound before emission
+    - [x] non-seekable response streams are consumed from their supplied readable position
+    - [x] emits response bodies through bounded chunk reads
+    - [x] does not materialize the entire streaming response
+    - [x] does not invent Content-Length for unknown-length streams
+    - [x] does not perform application response mapping, compression, content negotiation, or response finalization
+    - [x] emission failure after response commitment MUST NOT trigger a second response
+    - [x] performs all possible response admission checks before the first native emission effect
+    - [x] treats emission as irreversible after native response publication begins
+    - [x] MUST NOT rely exclusively on headers_sent() to determine whether a replacement response is safe
+    - [x] preserves emission failure classification across the front-controller boundary without retaining request-local state between invocations
+    - [x] preserves the selected response status when native header() processing encounters a Location header
+    - [x] admits only final HTTP responses supported by classic SAPI emission
+    - [x] does not emulate informational responses, protocol upgrades, or successful CONNECT tunnelling
+    - [x] handles hop-by-hop response headers and Connection-nominated header fields without forwarding unsupported transport framing
+    - [x] validates explicitly supplied Content-Length against the applicable response-body semantics
+    - [x] handles HEAD, 204, 205, and 304 response-body restrictions explicitly
+    - [x] detects failed, empty-progress, or otherwise invalid response stream reads without an unbounded emission loop
+    - [x] MUST NOT append a second error response after any output bytes have been emitted, including when PHP output buffering delays headers_sent()
+  - [x] errors:
+    - [x] malformed transport request input fails through a fixed safe reason
+    - [x] factory or stream infrastructure failure remains distinguishable from invalid client input
+    - [x] no raw request data or previous Throwable diagnostics in public failure responses
+    - [x] no error normalization or Problem Details rendering
+    - [x] distinguishes explicitly classified invalid SAPI input from PSR-17 factory construction failures
+    - [x] MUST NOT classify every InvalidArgumentException or Throwable from a PSR-17 implementation as an invalid client request
+    - [x] uses one transport-owned bounded invalid-request classification consumable by HttpFrontController
+    - [x] preserves unexpected factory and stream failures as infrastructure failures
+  - [x] no context keys, spans, metrics, logs, UnitOfWork, or reset contributions
+  - [x] retains no request, response, or stream state beyond the invocation
 
-- [ ] `packages/applications/skeleton/apps/api/public/index.php`
-  - [ ] real stable API front controller
-  - [ ] CWD-independent require of `skeleton/bootstrap/HttpFrontController.php`
-  - [ ] calls exactly:
-    - [ ] `HttpFrontController::run('api')`
-  - [ ] contains no target inference
-  - [ ] reads no superglobals
-  - [ ] contains no fallback response implementation of its own
-  - [ ] contains no executable code after the `run()` call
+- [x] `packages/applications/skeleton/bootstrap/SapiTransportException.php`
+  - [x] final class extends RuntimeException
+  - [x] namespace `App\Bootstrap`
+  - [x] owns bounded classic SAPI transport failure classification
+  - [x] public typed reason constants:
+    - [x] `REASON_INVALID_REQUEST = 'http-transport-request-invalid'`
+    - [x] `REASON_NOT_READY = 'http-transport-not-ready'`
+    - [x] `REASON_INFRASTRUCTURE_FAILURE = 'http-transport-infrastructure-failure'`
+    - [x] `REASON_EMISSION_INVALID = 'http-transport-emission-invalid'`
+    - [x] `REASON_EMISSION_COMMITTED = 'http-transport-emission-committed'`
+  - [x] private constructor
+  - [x] admits only fixed reason tokens through its named constructors
+  - [x] exact named constructors:
+    - [x] `public static function invalidRequest(): self`
+    - [x] `public static function notReady(): self`
+    - [x] `public static function infrastructureFailure(): self`
+    - [x] `public static function emissionInvalid(): self`
+    - [x] `public static function emissionCommitted(): self`
+  - [x] exact accessors:
+    - [x] `public function reason(): string`
+    - [x] `public function committed(): bool`
+  - [x] exception message equals the admitted fixed reason token
+  - [x] preserves RuntimeException compatibility
+  - [x] committed() returns true exclusively for REASON_EMISSION_COMMITTED
+  - [x] a committed failure never authorizes a replacement response
+  - [x] does not retain a previous Throwable
+  - [x] no raw request, response, stream, factory, or infrastructure diagnostics
+  - [x] no Composer autoload dependency
+  - [x] no PSR-7/17 dependency
+  - [x] explicitly loaded by HttpFrontController before SapiTransport execution
+  - [x] no error normalization, reporting, exception mapping, or response rendering
+  - [x] no context, observability, UnitOfWork, or reset dependency
 
-- [ ] `tools/http/serve`
-  - [ ] new pure-PHP executable script
-  - [ ] strict argument parser
-  - [ ] CWD-independent repo-root discovery through `__DIR__`
-  - [ ] accepts exactly:
-    - [ ] `--target=<target>`
-    - [ ] `--host=<host>`
-    - [ ] `--port=<port>`
-    - [ ] `--quiet`
-    - [ ] `--control-dir=<absolute-path>` as an orchestration-only IPC option
-  - [ ] defaults:
-    - [ ] `target = web`
-    - [ ] `host = 127.0.0.1`
-    - [ ] `port = 8080`
-    - [ ] `quiet = false`
-    - [ ] `control-dir = null`
-  - [ ] `--control-dir` rules:
-    - [ ] path must be absolute
-    - [ ] path must already exist as a directory
-    - [ ] path must not be a symlink
-    - [ ] path must contain none of the reserved IPC files before startup
-    - [ ] option is valid only together with `--quiet`
-    - [ ] invalid control-directory state maps to `CORETSIA_SERVE_INVALID_ARGUMENT`
-    - [ ] rejected path is never included in failure output
-  - [ ] MUST NOT accept:
-    - [ ] `--app`
-    - [ ] `--docroot`
-    - [ ] `--router`
-    - [ ] env overrides
-    - [ ] arbitrary PHP binary
-    - [ ] arbitrary child command
-  - [ ] target mapping is exact:
-    - [ ] `web` → `packages/applications/skeleton/apps/web/public`
-    - [ ] `api` → `packages/applications/skeleton/apps/api/public`
-  - [ ] target validation occurs after syntactic argument parsing:
-    - [ ] `web|api` are accepted HTTP targets
-    - [ ] `console|worker` fail with `CORETSIA_SERVE_TARGET_NOT_HTTP`
-    - [ ] every other target fails with `CORETSIA_SERVE_TARGET_INVALID`
-  - [ ] target comparison is exact ASCII and case-sensitive
-  - [ ] router is always `<resolved-docroot>/index.php`
-  - [ ] missing docroot fails with `CORETSIA_SERVE_DOCROOT_MISSING`
-  - [ ] missing front controller fails with `CORETSIA_SERVE_FRONT_CONTROLLER_MISSING`
-  - [ ] invalid arguments fail with `CORETSIA_SERVE_INVALID_ARGUMENT`
-  - [ ] occupied port fails with `CORETSIA_SERVE_PORT_UNAVAILABLE`
-  - [ ] port availability is checked before `proc_open` through a temporary bind to the canonical bind host and selected port
-  - [ ] the temporary socket is closed before the PHP built-in server is started
-  - [ ] failure of the preflight bind maps only to `CORETSIA_SERVE_PORT_UNAVAILABLE`
-  - [ ] readiness polling connects through the canonical connect host
-  - [ ] child startup failure fails with `CORETSIA_SERVE_START_FAILED`
-  - [ ] unexpected post-readiness child exit fails with `CORETSIA_SERVE_CHILD_EXITED`
-  - [ ] every other unexpected failure fails with `CORETSIA_SERVE_INTERNAL_FAILURE`
-  - [ ] starts the PHP built-in server through `proc_open`
-  - [ ] after `proc_open`, polls both:
-    - [ ] child process status
-    - [ ] TCP reachability of the canonical connect host and selected port
-  - [ ] fixed startup timeout is exactly `5` seconds
-  - [ ] readiness polling uses a fixed sleep interval of `50` milliseconds
-  - [ ] child exit before TCP readiness maps to `CORETSIA_SERVE_START_FAILED`
-  - [ ] startup timeout maps to `CORETSIA_SERVE_START_FAILED`
-  - [ ] partial readiness diagnostics are never emitted
-  - [ ] the readiness line is emitted only after a TCP connection succeeds
-  - [ ] command is an argument vector using exactly:
-    - [ ] `PHP_BINARY`
-    - [ ] `-n`
-    - [ ] `-d`
-    - [ ] `expose_php=0`
-    - [ ] `-d`
-    - [ ] `display_errors=0`
-    - [ ] `-d`
-    - [ ] `html_errors=0`
-    - [ ] `-d`
-    - [ ] `log_errors=0`
-    - [ ] `-S`
-    - [ ] `<bind-host>:<port>`
-    - [ ] `-t`
-    - [ ] resolved target docroot
-    - [ ] resolved target `index.php`
-  - [ ] `-n` prevents ambient `php.ini`, scanned INI files, `auto_prepend_file`, and `auto_append_file` from changing the stub server
-  - [ ] built-in-server child environment is inherited only after removing every environment key whose ASCII case-insensitive name equals `PHP_CLI_SERVER_WORKERS`
-  - [ ] environment values are not used to select target, host, port, docroot, router, response, or process count
-  - [ ] the built-in server always remains a single owned child process
-  - [ ] MUST NOT use shell interpolation or a command string
-  - [ ] child working directory is the repo root
-  - [ ] child stdin/stdout/stderr use the exact platform-null descriptor contract
-  - [ ] retains the child process handle
-  - [ ] registers shutdown cleanup
-  - [ ] forwards/handles supported termination signals where available
-  - [ ] terminates and closes the child on shutdown
-  - [ ] does not create a server log
-  - [ ] does not include child output in diagnostics
-  - [ ] normal mode without `--control-dir` prints exactly these readiness bytes:
-    - [ ] `CORETSIA_SERVE_READY target=<target> bind=<bind-host>:<port> url=http://<connect-host>:<port>\n`
-  - [ ] `--quiet` suppresses readiness stdout
-  - [ ] when `--control-dir` is present, readiness is always published through the exact atomic ready-file protocol
-  - [ ] `--quiet` does not suppress ready-file publication
-  - [ ] `--quiet` suppresses only the readiness line; it does not suppress deterministic failure output
-  - [ ] after readiness, the parent remains alive while the child server is running
-  - [ ] while active, the parent polls:
-    - [ ] built-in-server child status
-    - [ ] the optional control-directory stop file
-  - [ ] when no control directory exists, stdin has no command semantics
-  - [ ] when a control directory exists, only the exact atomic stop-file protocol requests orderly shutdown
-  - [ ] valid stop state:
-    - [ ] is never written to stdout or stderr
-    - [ ] triggers termination and closure of the built-in-server child
-    - [ ] causes the serve wrapper to exit with status `0`
-    - [ ] produces no failure payload
-  - [ ] built-in-server child shutdown uses the bounded process-termination contract with timeout `5`
-  - [ ] failure to terminate the built-in-server child after the hard-termination phase:
-    - [ ] emits `CORETSIA_SERVE_INTERNAL_FAILURE`
-    - [ ] exits with status `1`
-  - [ ] unexpected child termination after readiness:
-    - [ ] emits `{"schema":1,"code":"CORETSIA_SERVE_CHILD_EXITED"}\n` to stderr
-    - [ ] exits with status `1`
-  - [ ] orderly shutdown requested through the valid atomic stop-file protocol or a supported parent termination signal exits without failure output
-  - [ ] failure output is one JSON line on stderr:
-    - [ ] `{"schema":1,"code":"<CODE>"}\n`
-  - [ ] failure output contains no host, port, path, process id, command, exception message, or child output
+Front controllers:
+- [x] `packages/applications/skeleton/apps/web/public/index.php`
+  - [x] real Web HTTP entrypoint
+  - [x] derives the consumer application root through `__DIR__`
+  - [x] requires the shared non-public `bootstrap/HttpFrontController.php`
+  - [x] supplies the exact target `web`
+  - [x] supplies only the explicit application root and Web target to HttpFrontController::run()
+  - [x] no artifactRoot argument, hardcoded cache directory, or artifact path construction
+  - [x] no configuration reads or independent runtime location resolution
+  - [x] invokes the shared bootstrap exactly once
+  - [x] contains no independent request construction, response emission, runtime boot, or fallback response logic
+  - [x] contains no executable code after the bootstrap call
 
-- [ ] `tools/http/smoke`
-  - [ ] pure-PHP deterministic smoke orchestrator
-  - [ ] accepts exactly:
-    - [ ] positional command `http`
-    - [ ] `--target=<target>`
-    - [ ] `--host=<host>`
-    - [ ] `--port=<port>`
-    - [ ] `--timeout=<seconds>`
-  - [ ] defaults:
-    - [ ] `target = web`
-    - [ ] `host = 127.0.0.1`
-    - [ ] `port = 8080`
-    - [ ] `timeout = 5`
-  - [ ] target validation occurs after syntactic argument parsing:
-    - [ ] `web|api` are accepted HTTP targets
-    - [ ] `console|worker` fail with `CORETSIA_SMOKE_TARGET_NOT_HTTP`
-    - [ ] every other target fails with `CORETSIA_SMOKE_TARGET_INVALID`
-  - [ ] target comparison is exact ASCII and case-sensitive
-  - [ ] rejects `all|cli|db|config` and unknown commands deterministically
-  - [ ] creates one private ephemeral control directory before process startup
-  - [ ] immediately after successful directory creation, registers one idempotent cleanup boundary
-  - [ ] the cleanup boundary is valid before any child process exists
-  - [ ] every path after control-directory creation executes that cleanup boundary
-  - [ ] starts exactly one serve child through an argument-vector `proc_open` command:
-    - [ ] `PHP_BINARY`
-    - [ ] repo-root `tools/http/serve`
-    - [ ] `--target=<target>`
-    - [ ] `--host=<bind-host>`
-    - [ ] `--port=<port>`
-    - [ ] `--quiet`
-    - [ ] `--control-dir=<absolute-control-directory>`
-  - [ ] MUST NOT invoke the serve child through Composer
-  - [ ] serve-child stdin/stdout/stderr use the platform null sink
-  - [ ] expected readiness bytes are constructed exactly as:
-    - [ ] `CORETSIA_SERVE_READY target=<target> bind=<bind-host>:<port> url=http://<connect-host>:<port>\n`
-  - [ ] readiness polling checks:
-    - [ ] serve-wrapper process status
-    - [ ] existence and type of the `ready` file
-    - [ ] exact byte contents of the `ready` file
-  - [ ] readiness-file polling uses a fixed `50`-millisecond interval
-  - [ ] readiness-file reading has a fixed `512`-byte budget
-  - [ ] child exit before valid readiness maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-  - [ ] malformed, truncated, unexpected, oversized, or symlinked readiness state maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-  - [ ] after exact readiness-file validation, one TCP probe must succeed against the canonical connect host and selected port
-  - [ ] failure of the post-readiness TCP probe maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-  - [ ] readiness timeout maps to `CORETSIA_SMOKE_SERVER_NOT_READY`
-  - [ ] TCP reachability without the exact owned readiness file never establishes server ownership
-  - [ ] executes exactly one checker child through an argument-vector `proc_open` command:
-    - [ ] `PHP_BINARY`
-    - [ ] repo-root `tools/http/smoke-http`
-    - [ ] `--host=<connect-host>`
-    - [ ] `--port=<port>`
-    - [ ] `--timeout=<timeout>`
-  - [ ] checker stdin/stdout/stderr use the exact platform-null descriptor contract
-  - [ ] no checker output pipe is created
-  - [ ] checker exit status `0` means smoke success
-  - [ ] any non-zero checker exit status maps to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] checker `proc_open` failure maps to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] checker child has a parent-enforced total process deadline of exactly:
-    - [ ] `(2 * timeout) + 2` seconds
-  - [ ] the deadline uses monotonic `hrtime(true)`
-  - [ ] checker process status is polled every `50` milliseconds
-  - [ ] checker timeout:
-    - [ ] calls `proc_terminate`
-    - [ ] waits for at most one additional `timeout` interval
-    - [ ] maps to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] checker termination uses the bounded process-termination contract
-  - [ ] checker remaining active after hard termination still maps to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] a checker that remains active after bounded hard termination:
-    - [ ] prevents successful smoke completion
-    - [ ] does not prevent serve-wrapper cleanup from executing
-    - [ ] maps the pending smoke result to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] checker termination failure never bypasses serve-wrapper cleanup
-  - [ ] checker process handle is closed only after the checker is inactive
-  - [ ] checker timeout does not bypass serve cleanup
-  - [ ] serve-wrapper `proc_open` failure maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-  - [ ] post-readiness serve-wrapper exit before checker completion maps to `CORETSIA_SMOKE_HTTP_FAILED`
-  - [ ] retains the serve-process handle
-  - [ ] immediately after successful `proc_open`, attaches the serve-process handle to the already-registered cleanup boundary
-  - [ ] serve-wrapper `proc_open` failure removes the owned control directory before emitting `CORETSIA_SMOKE_SERVER_START_FAILED`
-  - [ ] cleanup executes for every post-spawn path:
-    - [ ] readiness success
-    - [ ] readiness timeout
-    - [ ] serve-wrapper early exit
-    - [ ] checker startup failure
-    - [ ] checker failure
-    - [ ] successful checker completion
-    - [ ] unexpected caught failure
-  - [ ] cleanup publishes `stop` with exact bytes `CORETSIA_SERVE_STOP\n` through the shared atomic IPC file-publication contract
-  - [ ] if `stop.tmp` or `stop` already exists, or atomic publication otherwise fails:
-    - [ ] orderly stop is skipped
-    - [ ] bounded process termination begins
-    - [ ] the publication failure itself is not emitted separately
-  - [ ] cleanup waits up to the selected timeout for orderly wrapper termination
-  - [ ] if the wrapper remains active, cleanup applies the bounded process-termination contract
-  - [ ] failure to make the wrapper inactive after hard termination maps to `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
-  - [ ] no process output pipes exist
-  - [ ] cleanup closes every process handle only after the corresponding process is inactive
-  - [ ] cleanup captures the final serve-wrapper exit status before closing its process handle
-  - [ ] after an established readiness handshake, serve-wrapper exit status must be exactly `0`
-  - [ ] a non-zero serve-wrapper exit during cleanup maps to `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
-  - [ ] cleanup removes `ready`, `ready.tmp`, `stop`, and `stop.tmp`
-  - [ ] cleanup removes the owned control directory
-  - [ ] port-release verification is performed only when the exact readiness handshake was previously completed
-  - [ ] when readiness was never established:
-    - [ ] a reachable port is treated as externally owned
-    - [ ] cleanup does not wait for that port to close
-    - [ ] cleanup does not classify that external listener as an orphan
-  - [ ] when readiness was established:
-    - [ ] cleanup polls the canonical connect host and selected port for at most the selected timeout
-    - [ ] the port must become unreachable
-  - [ ] cleanup never waits without a fixed deadline
-  - [ ] server cleanup failure occurs when any of the following is true:
-    - [ ] the serve wrapper remains active after bounded termination attempts
-    - [ ] an owned, readiness-confirmed port remains reachable
-    - [ ] after an established readiness handshake, the serve wrapper exits with a non-zero status
-    - [ ] any owned `ready`, `ready.tmp`, `stop`, or `stop.tmp` path cannot be removed
-    - [ ] the owned control directory cannot be removed
-  - [ ] server cleanup failure maps to `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
-  - [ ] cleanup failure takes precedence over every pending success or failure result
-  - [ ] when cleanup succeeds, the previously selected success or failure result is preserved
-  - [ ] smoke writes its final failure payload only after cleanup has completed
-  - [ ] successful smoke completion requires:
-    - [ ] the exact readiness handshake was completed
-    - [ ] checker exited with status `0`
-    - [ ] serve wrapper is no longer active
-    - [ ] serve wrapper exited with status `0`
-    - [ ] the readiness-confirmed port is no longer reachable
-    - [ ] every owned IPC file and the control directory were removed
-  - [ ] silent on success
-  - [ ] deterministic failure codes:
-    - [ ] `CORETSIA_SMOKE_INVALID_ARGUMENT`
-    - [ ] `CORETSIA_SMOKE_TARGET_NOT_HTTP`
-    - [ ] `CORETSIA_SMOKE_TARGET_INVALID`
-    - [ ] `CORETSIA_SMOKE_SERVER_START_FAILED`
-    - [ ] `CORETSIA_SMOKE_SERVER_NOT_READY`
-    - [ ] `CORETSIA_SMOKE_HTTP_FAILED`
-    - [ ] `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
-    - [ ] `CORETSIA_SMOKE_INTERNAL_FAILURE`
-  - [ ] failure output is exactly one JSON line on stderr:
-    - [ ] `{"schema":1,"code":"<CODE>"}\n`
-  - [ ] child stdout/stderr and child failure payloads are not forwarded
-  - [ ] no profiles, env overrides, cURL, database checks, CLI checks, JUnit, GitHub annotations, colors, progress output, or dynamic logs remain
+- [x] `packages/applications/skeleton/apps/api/public/index.php`
+  - [x] real API HTTP entrypoint
+  - [x] derives the consumer application root through `__DIR__`
+  - [x] requires the shared non-public `bootstrap/HttpFrontController.php`
+  - [x] supplies the exact target `api`
+  - [x] supplies only the explicit application root and API target to HttpFrontController::run()
+  - [x] no artifactRoot argument, hardcoded cache directory, or artifact path construction
+  - [x] no configuration reads or independent runtime location resolution
+  - [x] invokes the shared bootstrap exactly once
+  - [x] contains no independent request construction, response emission, runtime boot, or fallback response logic
+  - [x] contains no executable code after the bootstrap call
 
-- [ ] `tools/http/smoke-http`
-  - [ ] pure-PHP checker only
-  - [ ] MUST NOT start, stop, or manage a server
-  - [ ] MUST NOT call `proc_open`
-  - [ ] MUST NOT use ext-curl, cURL, HTTP clients, or external executables
-  - [ ] CWD-independent repo-root discovery through `__DIR__`
-  - [ ] loads `skeleton/bootstrap/HttpFrontController.php`
-  - [ ] reads only `HttpFrontController::BOOT_NOT_READY_BODY`
-  - [ ] MUST NOT call `HttpFrontController::run()`
-  - [ ] accepts exactly:
-    - [ ] `--host=<host>`
-    - [ ] `--port=<port>`
-    - [ ] `--timeout=<seconds>`
-  - [ ] defaults:
-    - [ ] host `127.0.0.1`
-    - [ ] port `8080`
-    - [ ] timeout `5`
-  - [ ] request path is fixed to `/`
-  - [ ] `--url`, `--path`, query, fragment, user-info, scheme selection, and arbitrary endpoint selection are unsupported
-  - [ ] opens connection through `stream_socket_client`
-  - [ ] connection establishment has one total `<timeout>`-second deadline
-  - [ ] connection refusal, DNS-free connect failure, or connect timeout maps to `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-  - [ ] request write failure or incomplete request write maps to `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-  - [ ] after a successful request write, response reading has a new total `<timeout>`-second deadline
-  - [ ] response-read timeout maps to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] socket warnings and platform diagnostics are never emitted
-  - [ ] writes exact request:
-    - [ ] `GET / HTTP/1.1`
-    - [ ] deterministic `Host`
-    - [ ] `Connection: close`
-    - [ ] empty body
-  - [ ] exact request bytes terminate with `\r\n\r\n`
-  - [ ] `Host` is emitted exactly as `<connect-host>:<port>`
-  - [ ] the original requested token `localhost` or `0.0.0.0` never appears in request bytes after canonicalization
-  - [ ] no additional request headers are emitted
-  - [ ] reads response with a fixed total response budget of `65536` bytes
-  - [ ] status line plus complete header section, including terminating `\r\n\r\n`, has a separate maximum of `16384` bytes
-  - [ ] exceeding either the header-section budget or total response budget maps to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] EOF before a complete HTTP header section maps to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] the header section must end with exact `\r\n\r\n`
-  - [ ] status line grammar is exactly:
-    - [ ] `HTTP/1.1 SP <three ASCII decimal digits> [SP <reason phrase>] CRLF`
-  - [ ] reason phrase:
-    - [ ] may be empty
-    - [ ] otherwise contains only ASCII HTAB, SP, and visible bytes `0x21..0x7E`
-  - [ ] status line contains no NUL, ESC, bare CR, bare LF, or another C0 control byte
-  - [ ] malformed version, separators, status digits, or reason phrase maps to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] malformed status or header lines map to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] obsolete folded header lines are rejected
-  - [ ] each header line grammar is exactly:
-    - [ ] `<field-name>:<optional-field-value>\r\n`
-  - [ ] `field-name` is immediately followed by `:`
-  - [ ] whitespace before `:` is forbidden
-  - [ ] optional leading and trailing field-value whitespace consists only of ASCII SP or HTAB
-  - [ ] an empty field value is syntactically valid unless the specific required-header contract rejects it
-  - [ ] a header line without `:` maps to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] header names must be non-empty ASCII HTTP token values
-  - [ ] header values containing CR, LF, NUL, ESC, or another C0 control byte other than horizontal tab are rejected
-  - [ ] required singleton headers occur exactly once:
-    - [ ] `Content-Type`
-    - [ ] `Cache-Control`
-    - [ ] `Content-Length`
-  - [ ] missing or duplicate required singleton headers map to `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-  - [ ] forbidden headers occur zero times:
-    - [ ] `Set-Cookie`
-    - [ ] `Location`
-    - [ ] `X-Powered-By`
-    - [ ] `Transfer-Encoding`
-  - [ ] any forbidden-header occurrence maps to `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-  - [ ] `Content-Length`:
-    - [ ] contains ASCII decimal digits only
-    - [ ] contains no sign, whitespace, comma, decimal point, or exponent
-    - [ ] is parsed without integer overflow
-    - [ ] does not exceed `65536 - <status-and-header-section-byte-length>`
-    - [ ] the subtraction is checked before use and cannot underflow
-    - [ ] response reading never allocates a buffer based solely on the received `Content-Length`
-  - [ ] body length must equal the parsed `Content-Length`
-  - [ ] trailing bytes beyond `Content-Length` map to `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-  - [ ] parses status line and headers deterministically
-  - [ ] header names are compared ASCII case-insensitively
-  - [ ] header values are compared byte-exactly after removing only optional leading and trailing ASCII SP/HTAB
-  - [ ] internal whitespace is preserved
-  - [ ] repeated header fields are never comma-joined before validation
-  - [ ] failure validation order is exact:
-    1. connection establishment and request write
-    2. total response byte budget and header-section framing
-    3. status-line grammar and individual header-line grammar
-    4. required singleton header cardinality and forbidden-header absence
-    5. `Content-Length` syntax, overflow, and response-budget validation
-    6. body framing against the parsed `Content-Length`
-    7. expected status code
-    8. required header values
-    9. expected body bytes
-  - [ ] the first failed stage determines the only emitted failure code
-  - [ ] exact mappings:
-    - [ ] stage 1 → `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-    - [ ] stages 2, 3, 5, or 6 → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] stage 4 or 8 → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] stage 7 → `CORETSIA_SMOKE_HTTP_STATUS_MISMATCH`
-    - [ ] stage 9 → `CORETSIA_SMOKE_HTTP_BODY_MISMATCH`
-  - [ ] asserts:
-    - [ ] status exactly `503`
-    - [ ] `Content-Type` exactly `application/json; charset=utf-8`
-    - [ ] `Cache-Control` exactly `no-store`
-    - [ ] `Content-Length` value is exactly the canonical unsigned base-10 ASCII representation of `strlen(BOOT_NOT_READY_BODY)`
-    - [ ] the expected `Content-Length` contains no leading zero
-    - [ ] numeric equality with a non-canonical representation is insufficient
-    - [ ] no `Set-Cookie`
-    - [ ] no `Location`
-    - [ ] no `X-Powered-By`
-    - [ ] no `Transfer-Encoding`
-    - [ ] body equals `BOOT_NOT_READY_BODY` byte-for-byte
-    - [ ] body ends with exactly one LF
-  - [ ] does not accept URL, path, query, arbitrary expected status, regex, headers, body, method, request headers, or payload file
-  - [ ] silent on success
-  - [ ] deterministic failure codes:
-    - [ ] `CORETSIA_SMOKE_HTTP_INVALID_ARGUMENT`
-    - [ ] `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-    - [ ] `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] `CORETSIA_SMOKE_HTTP_STATUS_MISMATCH`
-    - [ ] `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] `CORETSIA_SMOKE_HTTP_BODY_MISMATCH`
-    - [ ] `CORETSIA_SMOKE_HTTP_INTERNAL_FAILURE`
-  - [ ] failure output is one JSON line on stderr:
-    - [ ] `{"schema":1,"code":"<CODE>"}\n`
-  - [ ] failure output contains no URL, host, port, response body, response header value, path, exception message, or socket diagnostic
+Application composition:
+- [x] `packages/applications/skeleton/apps/providers.php`
+  - [x] canonical application-owned provider composition declaration
+  - [x] returns a plain PHP array keyed by canonical application target values
+  - [x] imports the existing canonical Coretsia\Kernel\Boot\AppTarget enum
+  - [x] uses canonical AppTarget enum values as application target declaration keys
+  - [x] the shipped file contains exactly:
+    - [x] `AppTarget::Web->value => [HomeServiceProvider::class]`
+    - [x] `AppTarget::Api->value => [HomeServiceProvider::class]`
+  - [x] includes the canonical Skeleton license header and an explanatory file-level docblock
+  - [x] the docblock documents application provider ownership, target selection, declaration order, omitted-target behavior, and independence from runtime module selection
+  - [x] provides an explicitly documented application composition entrypoint without introducing a registrar object or additional registration SPI
+  - [x] Console and Worker declarations are omitted in the shipped Skeleton
+  - [x] provider classes are declared through PHP class-string constants
+  - [x] preserves exact declared provider ordering within each target list
+  - [x] permits application owners to add, remove, or reorder independently planned application providers
+  - [x] permits the same provider class to be declared independently for multiple targets
+  - [x] omitted targets contribute no application providers
+  - [x] no runtime module prerequisites, module selection, or dependency installation declarations
+  - [x] no provider instantiation or direct service registration
+  - [x] uses only literal ordered provider lists, PHP provider class-string constants, and canonical AppTarget enum values
+  - [x] no executable callbacks, environment reads, dynamic discovery, conditional provider selection, or service construction
+  - [x] no mutable registration object or additional provider registration interface
+  - [x] no configuration root wrapper or Composer metadata
+  - [x] no output or runtime side effects
+  - [x] remains outside every public HTTP document root
+  - [x] remains explicitly application-owned and editable
+
+- [x] `packages/applications/skeleton/src/Home/Provider/HomeServiceProvider.php`
+  - [x] final class
+  - [x] namespace `App\Home\Provider`
+  - [x] implements the existing `ContainerDefinitionProviderInterface`
+  - [x] acts as the shipped application-owned composition root
+  - [x] exposes the existing declarative define() contract
+  - [x] does not require ServiceProviderInterface or an additional register() implementation
+  - [x] source-host compatibility is provided by the existing KernelOpsSourceDefinitionProviderAdapter
+  - [x] define() is the single declarative wiring entrypoint
+  - [x] MAY delegate related declarative contributions to ordinary application-owned PHP classes through the supplied ContainerDefinitionBuilder and ContainerDefinitionContext
+  - [x] delegated contributions MUST NOT independently register providers, construct containers, or execute a separate provider lifecycle
+  - [x] no automatic discovery or instantiation of unrelated application classes
+  - [x] requires the existing `AppTargetProviderInterface`
+  - [x] registers HomeAction::class as a shared application action service with the explicit logical service id HomeAction::ID
+  - [x] supplies AppTargetProviderInterface through an explicit service reference
+  - [x] admits HomeAction::ID through ReservedTags::HTTP_APP_ACTION
+  - [x] action tag priority is 0
+  - [x] action tag metadata is []
+  - [x] the action service id directly equals the handler identifier declared by HomeRouteProvider
+  - [x] no additional http_app.handlers configuration registration
+  - [x] no independent action-id-to-service-id mapping
+  - [x] preserves canonical graph completeness validation for every required application service dependency
+  - [x] MUST NOT introduce a separate required-module list or independently validate module dependency closure
+  - [x] MUST NOT silently skip mandatory application definitions when their required service bindings are unavailable
+  - [x] registers `HomeRouteProvider::class` as a shared service
+  - [x] contributes HomeRouteProvider through `ReservedTags::ROUTING_ROUTE_PROVIDER`
+  - [x] route provider priority is `0`
+  - [x] route provider tag metadata is `[]`
+  - [x] no concrete PSR-7/17 implementation bindings
+  - [x] no runtime service resolution during definition construction
+  - [x] no independent provider registry or module discovery
+  - [x] is declared for Web and API through the shipped application-owned apps/providers.php file
+  - [x] does not declare runtime module prerequisites or participate in module selection
+  - [x] uses existing declarative service references and required-service declarations for actual container dependencies
+  - [x] registering additional ordinary application services does not require changes to Composer metadata or the Kernel provider list
+  - [x] does not implement a module metadata or module selection interface
+  - [x] does not contribute a ModuleId
+  - [x] does not modify presets or runtime module dependencies
+  - [x] no context mutation, observability, or reset contribution
+
+- [x] `packages/applications/skeleton/src/Home/Routing/HomeRouteProvider.php`
+  - [x] final stateless class
+  - [x] namespace `App\Home\Routing`
+  - [x] implements the existing `RouteProviderInterface`
+  - [x] is an ordinary application-owned tagged runtime service, not a container definition provider
+  - [x] is registered and tagged through HomeServiceProvider::define()
+  - [x] does not require an independent entry in apps/providers.php or Composer metadata
+  - [x] `public function id(): string` returns `app.home.routes`
+  - [x] provider identity is a stable Routing provider identifier, not a runtime ModuleId
+  - [x] `public function routes(): array` returns exactly one RouteDefinition:
+    - [x] `name = home`
+    - [x] `methods = ['GET']`
+    - [x] `pathTemplate = '/'`
+    - [x] `handler = HomeAction::ID`
+    - [x] the resulting canonical logical handler value is `home`
+    - [x] the handler directly identifies the admitted HomeAction service
+  - [x] no route requirements, defaults, or route-specific middleware
+  - [x] no request-dependent route declaration
+  - [x] no direct route matching or artifact compilation
+  - [x] no context, observability, or reset dependency
+
+- [x] `packages/applications/skeleton/src/Home/Http/Action/HomeAction.php`
+  - [x] final readonly invokable application action
+  - [x] namespace `App\Home\Http\Action`
+  - [x] declares the stable logical action service identifier:
+    - [x] `public const string ID = 'home';`
+  - [x] the identifier is consumed by the existing RouteDefinition handler and declarative container service definition
+  - [x] no separate configuration-owned action identifier mapping
+  - [x] constructor receives exactly:
+    - [x] `AppTargetProviderInterface`
+  - [x] exact entrypoint:
+    - [x] `public function __invoke(): string|array`
+  - [x] obtains the authoritative selected target through AppTargetProviderInterface::app()
+  - [x] Web action returns a complete deterministic HTML document
+  - [x] API action returns `['message' => 'Hello Coretsia']`
+  - [x] unsupported invocation targets fail with a fixed safe LogicException
+  - [x] Web document:
+    - [x] valid HTML5 document
+    - [x] UTF-8 encoding declaration
+    - [x] responsive viewport declaration
+    - [x] document title `Hello Coretsia`
+    - [x] primary heading `Hello Coretsia.`
+    - [x] contains a concise successful application startup message
+    - [x] contains a bounded technical information section:
+      - [x] `Application target: web`
+      - [x] `HTTP runtime: Coretsia`
+      - [x] `Application dispatch: HttpApp`
+    - [x] application target is obtained through AppTargetProviderInterface and is not inferred from the request
+    - [x] uses semantic HTML and minimal embedded CSS
+    - [x] remains readable on desktop and mobile
+    - [x] no JavaScript, external stylesheet, external font, image, CDN, or additional package dependency
+    - [x] no current time, random value, request-derived data, or filesystem-dependent content
+  - [x] public technical information safety:
+    - [x] exposes only fixed capability labels and the canonical application target
+    - [x] does not expose raw configuration, environment, absolute paths, Composer lock metadata, installed package inventory, service identifiers, or PHP diagnostic output
+    - [x] does not expose debug state, private runtime metadata, or raw exception details
+    - [x] does not invoke phpinfo(), Composer discovery, or Kernel Ops diagnostic commands
+  - [x] HTTP response construction remains owned by HttpApp
+  - [x] Web response:
+    - [x] status `200`
+    - [x] `Content-Type: text/html; charset=utf-8`
+    - [x] deterministic HTML bytes
+  - [x] API response:
+    - [x] status `200`
+    - [x] `Content-Type: application/json`
+    - [x] exact body `{"message":"Hello Coretsia"}\n`
+  - [x] no direct serialization, response construction, response emission, or lifecycle orchestration
+  - [x] no request inspection, filesystem, environment, or configuration reads
+  - [x] no owner-local spans, metrics, logging, or reset contribution
+
+Application-owned CLI workflow configuration:
+- [x] `packages/applications/skeleton/apps/console/config/cli.php`
+  - [x] returns the application-owned Console target-local cli configuration subtree
+  - [x] owns both shipped Web and API preparation workflow definitions
+  - [x] the explicit workflow step target is independent of the Console configuration ownership
+  - [x] no corresponding preparation workflow definitions in the application-root config/cli.php or Web/API target-local cli.php files
+  - [x] uses the existing cli.workflows.definitions configuration contract
+  - [x] no repeated cli root wrapper
+  - [x] declares exactly two initial workflow definitions:
+    - [x] prepare-web
+    - [x] prepare-api
+  - [x] prepare-web:
+    - [x] summary = `Prepare the web target.`
+    - [x] contains exactly four ordered steps:
+      - [x] command = `config:compile`, arguments = [], options = ['target' => 'web']
+      - [x] command = `routes:validate`, arguments = [], options = ['app' => 'web']
+      - [x] command = `routes:compile`, arguments = [], options = ['app' => 'web']
+      - [x] command = `cache:verify`, arguments = [], options = ['target' => 'web']
+  - [x] prepare-api:
+    - [x] summary = `Prepare the api target.`
+    - [x] contains exactly four ordered steps:
+      - [x] command = `config:compile`, arguments = [], options = ['target' => 'api']
+      - [x] command = `routes:validate`, arguments = [], options = ['app' => 'api']
+      - [x] command = `routes:compile`, arguments = [], options = ['app' => 'api']
+      - [x] command = `cache:verify`, arguments = [], options = ['target' => 'api']
+  - [x] every workflow definition contains exactly summary and steps
+  - [x] every step contains exactly command, arguments, and options
+  - [x] uses literal deterministic configuration values only
+  - [x] no executable callbacks, loops, dynamic workflow generation, environment reads, or service construction
+  - [x] no nested workflow execution or composite workflow steps
+  - [x] no project-owned DependencySync operations or Composer scripts as workflow steps
+  - [x] no duplication of platform.cli package defaults
+  - [x] no command catalog overrides
+  - [x] no output formatting or redaction overrides
+  - [x] no new configuration root or workflow schema
+  - [x] remains explicitly consumer-owned and editable
+
+Target-local application configuration:
+- [x] `packages/applications/skeleton/apps/web/config/http.php`
+  - [x] returns the root-specific `http` configuration override
+  - [x] contains exactly `factory = nyholm`
+  - [x] no repeated `http` root wrapper
+  - [x] no duplication of package defaults
+  - [x] no executable configuration or factory construction
+
+- [x] `packages/applications/skeleton/apps/api/config/http.php`
+  - [x] returns the root-specific `http` configuration override
+  - [x] contains exactly `factory = nyholm`
+  - [x] no repeated `http` root wrapper
+  - [x] no duplication of package defaults
+  - [x] no executable configuration or factory construction
+
+Development server:
+- [x] `packages/applications/skeleton/bin/serve.php`
+  - [x] consumer-owned development server command
+  - [x] resolves the consumer application root through `__DIR__`
+  - [x] accepts exactly:
+    - [x] `--target=<web|api>`
+    - [x] `--host=<localhost|127.0.0.1>`
+    - [x] `--port=<port>`
+  - [x] defaults:
+    - [x] `target = web`
+    - [x] `host = 127.0.0.1`
+    - [x] `port = 8080`
+  - [x] validates options according to the deterministic development command contract
+  - [x] selects only the declared target public docroot and front controller
+  - [x] checks required docroot and front-controller availability
+  - [x] verifies all required native PHP process lifecycle capabilities before starting the server process
+  - [x] missing process creation, status polling, termination, closing, or bounded-wait capabilities fail before child process acquisition
+  - [x] MUST NOT start a server process that cannot be controlled and cleaned up through the required native PHP capabilities
+  - [x] starts one PHP built-in server using an exact argument vector
+  - [x] uses `PHP_BINARY`
+  - [x] does not use `-n` or discard required installed PHP extensions and configuration
+  - [x] supplies explicit development SAPI overrides:
+    - [x] `enable_post_data_reading=0`
+    - [x] `expose_php=0`
+    - [x] `display_errors=0`
+    - [x] `html_errors=0`
+    - [x] empty `auto_prepend_file`
+    - [x] empty `auto_append_file`
+  - [x] removes inherited `PHP_CLI_SERVER_WORKERS` configuration
+  - [x] uses the selected target `index.php` as the router script
+  - [x] child working directory is the consumer application root
+  - [x] Windows process execution explicitly bypasses the shell
+  - [x] does not export raw child diagnostics
+  - [x] does not claim owned server readiness based solely on TCP reachability
+  - [x] known occupied-port failures fail deterministically
+  - [x] retains ownership of its directly started server process
+  - [x] performs bounded cleanup during supported orderly termination
+  - [x] does not claim cleanup guarantees after uncatchable process termination
+  - [x] no Worker supervision, nested process orchestration, or filesystem IPC
+  - [x] no implicit Composer synchronization or artifact compilation
+  - [x] failure output uses fixed safe codes and exit status `1`
+
+HTTP smoke checker:
+- [x] `packages/applications/skeleton/bin/smoke-http.php`
+  - [x] consumer-owned read-only HTTP smoke checker
+  - [x] accepts exactly:
+    - [x] `--target=<web|api>`
+    - [x] `--host=<localhost|127.0.0.1>`
+    - [x] `--port=<port>`
+    - [x] `--timeout=<seconds>`
+  - [x] defaults:
+    - [x] `target = web`
+    - [x] `host = 127.0.0.1`
+    - [x] `port = 8080`
+    - [x] `timeout = 5`
+  - [x] timeout is an ASCII decimal integer in `1..60`
+  - [x] uses the native PHP HTTP stream transport
+  - [x] requires the necessary PHP HTTP stream capability explicitly
+  - [x] performs one GET request to `/_alive`
+  - [x] disables redirect following
+  - [x] uses explicit connection-close behavior and bounded stream timeouts
+  - [x] reads at most one byte beyond the expected response-body length
+  - [x] requires HTTP status `200`
+  - [x] requires `Content-Type: text/plain; charset=utf-8`
+  - [x] requires `Cache-Control: no-store`
+  - [x] requires the exact response body `ALIVE`, without a trailing LF
+  - [x] MUST NOT expect a fixed Content-Length header when transport framing does not require it
+  - [x] verifies endpoint readiness only; the target option does not authenticate the remote server's application target
+  - [x] system endpoint smoke success alone is insufficient evidence of working Skeleton application dispatch
+  - [x] successful application home-route execution is verified independently by installed-consumer end-to-end tests
+  - [x] does not start, stop, or supervise processes
+  - [x] does not introduce a second HTTP message parser
+  - [x] successful verification is silent and exits `0`
+  - [x] failure emits one fixed safe diagnostic and exits `1`
+  - [x] never exports response bodies, request metadata, host diagnostics, or previous Throwable messages
+
+- [x] `packages/platform/http/src/Exception/HttpFactoryReadinessException.php`
+  - [x] final class extends RuntimeException
+  - [x] public deterministic HTTP factory readiness failure
+  - [x] public typed reason constants:
+    - [x] `REASON_IMPLEMENTATION_UNAVAILABLE = 'http-factory-implementation-unavailable'`
+    - [x] `REASON_CONTRACT_INVALID = 'http-factory-contract-invalid'`
+    - [x] `REASON_SELECTION_MISMATCH = 'http-factory-selection-mismatch'`
+  - [x] admits only the exact reason constants
+  - [x] exact named constructors:
+    - [x] `public static function implementationUnavailable(string $selection): self`
+    - [x] `public static function contractInvalid(string $selection): self`
+    - [x] `public static function selectionMismatch(string $selection): self`
+  - [x] exact accessors:
+    - [x] `public function reason(): string`
+    - [x] `public function selection(): string`
+  - [x] selection admits only the canonical configured factory identifiers:
+    - [x] `external`
+    - [x] `nyholm`
+    - [x] `guzzlehttp`
+    - [x] `laminas`
+    - [x] `slim`
+  - [x] exception message equals the existing fixed reason token
+  - [x] preserves existing RuntimeException compatibility
+  - [x] does not retain a previous Throwable
+  - [x] no raw implementation class names, Composer metadata, paths, or configuration values beyond the admitted selection token
+  - [x] no context, observability, or reset dependency
+
+- [x] `packages/platform/http/src/Exception/HttpRuntimeReadinessException.php`
+  - [x] final class extends RuntimeException
+  - [x] public deterministic HTTP runtime readiness failure
+  - [x] public typed reason constants:
+    - [x] `REASON_MODULE_NOT_ENABLED = 'http-runtime-module-not-enabled'`
+    - [x] `REASON_ROUTING_READINESS_INVALID = 'http-routing-artifact-readiness-invalid'`
+    - [x] `REASON_ROUTING_READINESS_UNAVAILABLE = 'http-routing-artifact-readiness-unavailable'`
+  - [x] admits only the exact reason constants
+  - [x] exact named constructors:
+    - [x] `public static function moduleNotEnabled(): self`
+    - [x] `public static function routingInvalid(): self`
+    - [x] `public static function routingUnavailable(): self`
+  - [x] exact accessor:
+    - [x] `public function reason(): string`
+  - [x] exception message equals the admitted fixed reason token
+  - [x] preserves RuntimeException compatibility
+  - [x] does not retain a previous Throwable
+  - [x] does not expose internal Routing exception identities, container diagnostics, artifact paths, or rejected configuration values
+  - [x] does not classify factory implementation failures
+  - [x] does not implement error normalization, exception mapping, reporting, or HTTP response rendering
+  - [x] no context, observability, or reset dependency
+
+- [x] `packages/applications/skeleton/bootstrap/StartupFailureResponder.php`
+  - [x] final stateless application-owned emergency SAPI failure responder
+  - [x] owns fixed safe failure presentation only when the canonical HTTP runtime cannot produce a usable response
+  - [x] covers pre-runtime readiness failures, invalid transport input, and unhandled runtime infrastructure failures before response commitment
+  - [x] does not participate in normal application error handling
+  - [x] does not receive, normalize, map, redact, report, or inspect Throwable instances
+  - [x] consumes only explicitly classified bounded failure categories supplied by HttpFrontController
+  - [x] is not an alternative ErrorHandler, exception mapper, Problem Details renderer, or HTTP middleware
+  - [x] can operate without a Composer autoloader or concrete PSR-7/17 implementation
+  - [x] uses native PHP SAPI status, header, and output facilities
+  - [x] receives explicitly selected target and fixed failure classification
+  - [x] never inspects Composer packages, configuration files, or Throwable messages
+  - [x] accepts only canonical bounded startup failure categories
+  - [x] Web failure presentation:
+    - [x] returns a complete deterministic HTML5 error document
+    - [x] displays a concise startup failure heading
+    - [x] displays the fixed safe reason description
+    - [x] displays applicable installation or preparation instructions
+    - [x] displays the actual selected failure HTTP status
+    - [x] styling is consistent with the shipped Web home page
+    - [x] no external resources, JavaScript, or additional package dependencies
+  - [x] missing built-in factory implementation:
+    - [x] HTTP status `503`
+    - [x] heading `HTTP factory implementation unavailable`
+    - [x] identifies only the admitted selected implementation
+    - [x] explains that the selected concrete PSR-7/17 implementation is unavailable
+    - [x] explains that the shipped Skeleton initially requires Nyholm but the consumer owns and may replace that dependency
+    - [x] does not claim that Framework or HTTP runtime packages install concrete implementations
+    - [x] displays the exact matching Composer installation command
+    - [x] displays alternative supported implementations:
+      - [x] `composer require nyholm/psr7`
+      - [x] `composer require guzzlehttp/psr7`
+      - [x] `composer require laminas/laminas-diactoros`
+      - [x] `composer require slim/psr7`
+    - [x] explicitly states that these commands represent alternative implementation choices
+    - [x] instructs the consumer to install the replacement implementation, configure all affected targets, remove the previous dependency when no longer required, and rebuild affected runtime artifacts
+    - [x] instructs the user to configure the matching target-local `http.factory` value
+    - [x] instructs the user to execute the applicable shipped preparation workflow after correcting the selected factory dependency and configuration
+    - [x] uses the fixed target-local prepare-web or prepare-api workflow guidance
+  - [x] external factory readiness failure:
+    - [x] explains that external mode requires explicit application-owned factory bindings
+    - [x] identifies the required response, stream, server-request, and URI factory interfaces
+    - [x] does not claim that any particular vendor package is missing
+  - [x] incompatible or mismatched built-in factory:
+    - [x] explains that the effective factory bindings do not satisfy the configured selection
+    - [x] does not claim that a Composer package is absent
+    - [x] instructs the user to correct factory configuration or application-owned DI bindings
+  - [x] configured runtime input resolution failure:
+    - [x] adds the public typed reason constant `REASON_BOOTSTRAP_INVALID = 'http-bootstrap-invalid'`
+    - [x] admits the new reason without a factory selection
+    - [x] HTTP status `503`
+    - [x] heading `Application bootstrap configuration invalid`
+    - [x] description `The application could not resolve its startup configuration.`
+    - [x] instructs the consumer to correct the effective Bootstrap Phase A configuration and prepare the affected target
+    - [x] uses the existing fixed target-local prepare-web or prepare-api workflow guidance
+    - [x] does not claim that an artifact generation is missing or invalid
+    - [x] does not claim that a concrete factory implementation or Composer dependency is missing
+    - [x] no raw configuration values, environment values, file paths, or Throwable diagnostics
+    - [x] preserves the existing Web HTML and API JSON response contracts
+    - [x] preserves existing HEAD and response commitment semantics
+    - [x] unexpected resolver infrastructure failures continue to use the existing infrastructure HTTP 500 response
+  - [x] missing or invalid runtime artifacts:
+    - [x] HTTP status `503`
+    - [x] displays fixed runtime preparation guidance
+    - [x] Web artifact preparation guidance references `php coretsia workflow:run prepare-web`
+    - [x] API artifact preparation guidance references `php coretsia workflow:run prepare-api`
+    - [x] preparation guidance assumes the documented dependency synchronization and applicable factory prerequisites have been satisfied
+    - [x] workflow names are fixed application-owned guidance values selected through the admitted HTTP target
+    - [x] does not execute or independently resolve workflow definitions
+    - [x] does not introduce a second preparation command sequence
+    - [x] includes the documented factory installation and configuration prerequisites
+    - [x] MUST NOT claim that a particular factory is missing when effective configuration could not be hydrated
+    - [x] no independent source configuration loading
+  - [x] missing HTTP runtime module participation:
+    - [x] HTTP status `503`
+    - [x] displays fixed safe HTTP runtime preparation guidance
+    - [x] explains that the prepared application target does not enable the required HTTP runtime module
+    - [x] references the documented runtime module selection, dependency synchronization, and target preparation requirements
+    - [x] does not claim that platform/http or any concrete factory implementation is absent from the Composer installation
+    - [x] remains available without loading platform/http classes
+    - [x] no independent module discovery, Composer inspection, or module selection
+  - [x] selected Routing readiness failure:
+    - [x] HTTP status `503`
+    - [x] displays fixed safe runtime preparation guidance
+    - [x] explains that the selected Routing runtime could not establish artifact readiness
+    - [x] references the applicable shipped preparation workflow
+    - [x] MUST NOT claim that an artifact is specifically missing, malformed, unreadable, or incompatible unless that exact classification is available through an admitted public contract
+    - [x] MUST NOT claim that a concrete PSR-7/17 implementation is missing
+    - [x] no raw container or internal Routing diagnostics
+  - [x] unhandled infrastructure failure:
+    - [x] HTTP status `500`
+    - [x] displays a fixed generic safe failure response
+    - [x] no unsupported package installation or artifact failure diagnosis
+    - [x] no exception message, error descriptor, stack trace, or previous Throwable details
+  - [x] API failure presentation:
+    - [x] deterministic fixed JSON response shapes
+    - [x] preserves actual HTTP status semantics
+    - [x] no HTML output
+    - [x] no raw request or runtime diagnostics
+  - [x] response safety:
+    - [x] `Cache-Control: no-store`
+    - [x] correct Content-Type for the selected target
+    - [x] exact Content-Length when applicable
+    - [x] HEAD requests emit no body bytes
+    - [x] no response replacement after emission commitment
+    - [x] no raw Throwable, stack trace, service id, environment value, filesystem path, or request-derived value
+    - [x] no automatic package installation, configuration mutation, or artifact preparation
+  - [x] no application ErrorHandler, ExceptionMapperRegistry, error reporter, or Problem Details rendering implementation
+  - [x] emergency JSON output is a fixed transport-owned response and does not claim to be a canonical Problem Details response
+  - [x] canonical application/problem+json responses remain exclusively owned by platform/problem-details
+  - [x] no dependency on selected Errors or Problem Details runtime services
+  - [x] no construction of fallback containers, PSR-7 responses, or PSR-17 factories
+  - [x] no context keys, spans, metrics, log events, UnitOfWork, or reset contributions
+
+Tests:
+- [x] `packages/core/kernel/tests/Integration/ArtifactRuntimeInputResolverTest.php`
+  - [x] exercises the actual public standalone ArtifactRuntimeInputResolver entrypoint
+  - [x] uses existing isolated application fixtures and canonical package defaults
+  - [x] verifies the returned value is the existing ArtifactRuntimeInput
+  - [x] verifies canonical default artifact root resolution for Web, API, Console, and Worker
+  - [x] verifies a custom artifactsCacheDir for every canonical AppTarget
+  - [x] verifies explicit target selection independently of DependencySync activeTargets
+  - [x] verifies canonical application configuration and package default precedence
+  - [x] verifies canonical dotenv overrides
+  - [x] verifies strict_dotenv and allow_system source policy behavior
+  - [x] verifies explicit BootstrapInput artifactsCacheDir override precedence
+  - [x] verifies equivalence with existing canonical ArtifactPathResolver results
+  - [x] verifies preparation and configured runtime input resolution produce the same artifact root for equivalent effective Phase A inputs
+  - [x] verifies Bootstrap Phase A source resolution occurs exactly once per invocation
+  - [x] verifies repeated resolution observes changed effective configuration without retaining a previous resolved root
+  - [x] verifies invalid artifact cache directory overrides preserve existing BootstrapException error codes and reasons
+  - [x] verifies invalid unrelated Phase A inputs preserve canonical Phase A rejection
+  - [x] verifies configuration evaluation output is rejected through the existing source admission boundary
+  - [x] verifies configured runtime input resolution preserves the caller error-handler stack after controlled package and application configuration loading failures
+  - [x] verifies disabling an active configuration error handler followed by a PHP warning does not expose stdout or stderr diagnostics
+  - [x] verifies the existing package seed configuration failure and BootstrapException classifications remain distinct
+  - [x] verifies valid location resolution does not require an existing artifact generation
+  - [x] verifies the resolver does not create files, directories, generation pointers, or lock files
+  - [x] verifies no fallback to an existing default artifact root when the effective custom location differs
+  - [x] verifies no module discovery, preset file loading, ConfigKernel Phase B execution, or provider execution
+  - [x] verifies no source-host container construction or runtime container hydration
+  - [x] publishes distinct valid test generations through existing canonical generation publication helpers
+  - [x] verifies ArtifactRuntimeBooter consumes the generation at the configured custom artifact root
+  - [x] verifies the hydrated RuntimePathContext contains the resolved custom artifact root
+  - [x] verifies a missing configured generation fails through ArtifactRuntimeBootException even when a valid default-root generation exists
+  - [x] verifies explicit ArtifactRuntimeInput construction and artifact-only boot remain independent of source configuration
+  - [x] verifies the configured resolver does not become a runtime seed or compiled runtime service
+  - [x] no duplicate Bootstrap Phase A validation or artifact path test implementation
+  - [x] verifies restricted application configuration filesystem admission fails through the existing BootstrapException REASON_OVERRIDES_INVALID
+  - [x] verifies restricted dotenv filesystem admission fails through the existing BootstrapException REASON_DOTENV_LOAD_FAILED
+  - [x] verifies filesystem admission warnings never produce a successfully resolved default artifact root
+  - [x] verifies absent optional configuration sources preserve canonical default resolution
+  - [x] verifies an existing empty dotenv source remains valid
+  - [x] verifies dangling dotenv symlinks preserve the existing classified failure
+  - [x] verifies filesystem admission failures do not expose raw paths or diagnostics through stdout or stderr
+  - [x] uses isolated subprocesses for PHP open_basedir restriction scenarios
+
+- [x] `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+  - [x] verifies exact Web and API target declarations
+  - [x] verifies shared non-public bootstrap ownership
+  - [x] verifies consumer-root-relative application root derivation
+  - [x] verifies Web and API front controllers supply only applicationRoot and target
+  - [x] verifies neither front controller contains a hardcoded artifact root or artifactsCacheDir value
+  - [x] verifies the exact two-argument HttpFrontController::run() contract
+  - [x] verifies the shared bootstrap uses the public ArtifactRuntimeInputResolver
+  - [x] verifies the shared bootstrap does not directly consume internal Kernel configuration or artifact path resolution services
+  - [x] verifies the returned ArtifactRuntimeInput is supplied to the existing ArtifactRuntimeBooter
+  - [x] verifies no independent configuration loading or fallback artifact location is introduced
+  - [x] verifies consumer Composer script registration
+  - [x] verifies the serve script declares exactly the canonical Composer timeout-disabling helper followed by @php bin/serve.php
+  - [x] verifies the smoke:http script retains its independent @php bin/smoke-http.php entrypoint
+  - [x] verifies development serving does not introduce a global Composer process-timeout override
+  - [x] verifies absence of repository tooling dependencies
+  - [x] verifies absence of alternate runtime boot, artifact compilation, and UnitOfWork orchestration
+  - [x] verifies absence of root Skeleton HTTP defaults
+  - [x] verifies the shipped Nyholm production root requirement
+  - [x] verifies exact Web and API target-local Nyholm factory overrides
+  - [x] verifies absence of mandatory concrete PSR-7/17 requirements in Framework and HTTP runtime package manifests
+  - [x] verifies the existing root HTTP-default gate remains unchanged
+  - [x] verifies the shipped canonical apps/providers.php declaration exists
+  - [x] verifies the file returns exactly the shipped Web and API provider declaration lists
+  - [x] verifies each list contains HomeServiceProvider::class
+  - [x] verifies Console and Worker provider declarations are omitted
+  - [x] verifies no application provider declaration is duplicated in target-local Kernel configuration
+  - [x] verifies no application-specific runtime module prerequisite list is introduced
+  - [x] verifies no additional provider registry or registration DSL is introduced
+  - [x] verifies App namespace Composer autoload registration
+  - [x] verifies the Skeleton composer.json contains no application provider inventory or extra.coretsia.application declaration
+  - [x] verifies no application provider configuration is introduced into Bootstrap Phase A
+  - [x] verifies HomeServiceProvider implements the canonical ContainerDefinitionProviderInterface
+  - [x] verifies ordinary application route providers remain registered through declarative service definitions and tags
+  - [x] verifies HomeAction declares its stable logical service identifier exactly once
+  - [x] verifies HomeServiceProvider registers the shared HomeAction service through that identifier
+  - [x] verifies HomeAction is admitted through ReservedTags::HTTP_APP_ACTION
+  - [x] verifies HomeRouteProvider uses the same logical action service identifier
+  - [x] verifies no shipped Web or API http_app.php configuration file is required for action registration
+  - [x] verifies no configuration-owned action-id-to-service-id mapping is introduced
+  - [x] verifies the shipped application-owned apps/console/config/cli.php exists
+  - [x] verifies the file returns the Console target-local cli configuration subtree without a repeated root wrapper
+  - [x] verifies both preparation workflows belong exclusively to the Console configuration
+  - [x] verifies no duplicate preparation workflow definitions exist in the application-root, Web, or API configuration
+  - [x] verifies exact initial prepare-web and prepare-api workflow definitions
+  - [x] verifies exactly four ordered steps in each preparation workflow
+  - [x] verifies the canonical target option for Kernel commands and app option for Routing commands
+  - [x] verifies all preparation step arguments are empty
+  - [x] verifies the definitions are admitted by the existing WorkflowSchema
+  - [x] verifies no project-owned DependencySync command, Composer script, nested workflow, or additional preparation executable is introduced
+  - [x] verifies platform.cli package defaults remain unchanged
+  - [x] verifies existing CLI workflow schema and command contracts remain unchanged
+
+- [x] `tools/tests/Integration/SkeletonHttpEntrypointReadinessTest.php`
+  - [x] uses an isolated installed consumer project
+  - [x] verifies missing autoload, missing artifacts, invalid artifacts, and mismatched target handling
+  - [x] verifies Composer autoload admission failures raised through PHP user errors produce the fixed HTTP 503 response
+  - [x] verifies autoload initialization output cannot leak into the public emergency response
+  - [x] verifies autoload initialization failures after diagnostic output preserve the fixed pre-runtime failure classification
+  - [x] verifies autoload admission restores the previous error handler and preserves caller-owned output buffers
+  - [x] verifies silent successful Composer autoload admission does not retain an additional output buffer
+  - [x] verifies premature closure of the autoload capture buffer followed by output produces the fixed HTTP 503 response without diagnostic leakage
+  - [x] verifies capture buffer replacement fails even when the final buffer level is unchanged
+  - [x] verifies nested output handler Throwable does not prevent cleanup of remaining autoload-owned buffers
+  - [x] verifies caught PHP warnings do not permit successful autoload admission
+  - [x] verifies disabled, removed, repeated, or additional error handlers cause autoload admission failure
+  - [x] verifies complete caller error-handler stack and severity mask restoration
+  - [x] verifies original error_reporting restoration after successful admission and controlled failure
+  - [x] verifies removal of both autoload-owned handlers does not remove caller-owned handler frames
+  - [x] verifies diagnostic output and handler failures during ArtifactRuntimeInputResolver class autoloading remain inside the silent admission boundary
+  - [x] verifies unsafe Composer autoload admission prevents configured runtime input resolution and artifact-only boot
+  - [x] verifies missing or incompatible effective PSR-17 bindings
+  - [x] verifies rejection of non-classic HTTP driver selections
+  - [x] verifies a valid target Kernel generation without selected platform.http participation produces HTTP 503
+  - [x] verifies missing HTTP module participation is rejected before resolving HttpRuntimeEntrypointGuard or HttpKernelInterface
+  - [x] verifies identical rejection with Foundation concrete-class autowiring enabled and disabled
+  - [x] verifies an installed but unselected HTTP module does not activate HTTP runtime services
+  - [x] verifies missing HTTP module participation can be reported when platform/http classes are unavailable
+  - [x] verifies no implicit guard construction or fallback HTTP runtime composition
+  - [x] verifies missing module participation does not produce unsupported Composer package or factory installation claims
+  - [x] verifies readiness failure before HttpKernel resolution and UnitOfWork execution
+  - [x] verifies exact fixed safe failure responses
+  - [x] verifies no raw diagnostics or partial response leakage
+  - [x] verifies missing selected built-in PSR-7/17 implementations independently
+  - [x] verifies correct factory installation guidance for nyholm, guzzlehttp, laminas, and slim
+  - [x] verifies missing external bindings produce external configuration guidance
+  - [x] verifies mismatched factory bindings do not produce misleading installation guidance
+  - [x] verifies missing or invalid artifacts do not produce an unsupported factory diagnosis
+  - [x] verifies a valid Kernel generation with a missing Routing artifact fails before HttpKernel resolution
+  - [x] verifies a valid Kernel generation with an invalid Routing artifact fails before HttpKernel resolution
+  - [x] verifies Routing readiness failures produce safe runtime preparation guidance without factory installation claims
+  - [x] verifies missing and invalid Routing artifacts produce HTTP 503 through the typed HTTP runtime readiness boundary
+  - [x] verifies missing or incompatible Routing readiness bindings fail through the admitted HttpRuntimeReadinessException reasons
+  - [x] verifies failed selected Routing readiness service construction produces generic runtime readiness guidance without recovering discarded owner exceptions
+  - [x] verifies no internal Routing exception type or Throwable message is required by the application bootstrap
+  - [x] verifies unexpected infrastructure failures outside classified readiness boundaries produce HTTP 500
+  - [x] verifies an existing factory binding whose construction fails is not classified as a missing implementation or Routing readiness failure
+  - [x] verifies emergency responses remain available without Composer autoload or PSR-17 factories
+  - [x] verifies no ErrorHandler, Problem Details middleware, or runtime reporter is independently constructed or invoked during failed bootstrap
+  - [x] verifies canonical Kernel driver exceptions retain their existing classification
+  - [x] verifies unexpected factory construction failures remain distinguishable from classified factory implementation unavailability
+  - [x] verifies deterministic Web HTML and API JSON startup failure responses
+  - [x] verifies actual failure status and Web status agree
+  - [x] verifies HEAD startup failures emit no body bytes
+  - [x] verifies no implicit Composer execution or artifact preparation
+  - [x] verifies configured runtime input resolution executes only after successful Composer autoload admission
+  - [x] verifies unavailable required public Kernel boot classes fail through existing autoload admission
+  - [x] verifies invalid effective Bootstrap Phase A configuration produces the fixed http-bootstrap-invalid HTTP 503 response
+  - [x] verifies malformed dotenv or invalid artifact cache directory configuration preserves the classified bootstrap failure boundary
+  - [x] verifies configured bootstrap failures are distinct from missing or invalid artifact generations
+  - [x] verifies failed configured runtime input resolution prevents artifact boot, HTTP readiness, HttpKernel resolution, and UnitOfWork execution
+  - [x] verifies unexpected package seed configuration loading failures produce the existing fixed infrastructure HTTP 500 response
+  - [x] verifies package configuration evaluation output cannot leak into the public emergency response
+  - [x] verifies controlled Composer package install-path resolution failures produce the existing fixed infrastructure HTTP 500 response without diagnostic leakage
+  - [x] verifies premature capture buffer closure during package configuration evaluation cannot expose diagnostic output through Web or API responses
+  - [x] verifies nested output handler failures during package configuration evaluation preserve the fixed infrastructure HTTP 500 response
+  - [x] verifies unexpected error-handler changes during package configuration evaluation fail through the existing infrastructure failure boundary
+  - [x] verifies failed seed configuration loading prevents configured runtime input resolution from producing an ArtifactRuntimeInput
+  - [x] verifies failed seed configuration loading never reaches ArtifactRuntimeBooter
+  - [x] verifies configured bootstrap failures never expose raw source values, artifact roots, or package paths
+  - [x] verifies configured bootstrap failures do not produce unsupported factory or dependency installation claims
+  - [x] verifies deterministic Web HTML, API JSON, and HEAD response behavior for the new classified bootstrap failure
+  - [x] verifies a missing configured custom generation never falls back to a previously valid default-root generation
+
+- [x] `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - [x] creates an isolated installed consumer project from the actual Skeleton distribution
+  - [x] reuses existing repository integration support for installing actual Coretsia package distributions
+  - [x] uses real Composer installation of the selected concrete PSR-7/17 implementation in each isolated consumer fixture
+  - [x] MUST NOT assume concrete PSR-7/17 implementations are installed in the monorepo vendor directory
+  - [x] uses admitted deterministic test dependency versions or reproducible fixture lock state where applicable
+  - [x] does not substitute class aliases, synthetic factory implementations, or mocked Composer installation results for the required real vendor implementation coverage
+  - [x] no mandatory concrete PSR-7/17 dependency is introduced into Framework, HTTP runtime packages, or the monorepo production requirement set
+  - [x] uses the shipped application provider, route provider, action, and target configuration
+  - [x] MUST NOT inject substitute welcome routes, application providers, factory stubs, or fallback handlers to make the shipped home route pass
+  - [x] performs initial DependencySync plan/review/apply
+  - [x] verifies doctor, help, and list through the actual installed consumer launcher
+  - [x] verifies existing config:validate, config:debug, config:hash, and debug:modules operations for the prepared HTTP targets
+  - [x] preserves existing CLI output envelopes, target ownership, and exit-code contracts
+  - [x] uses the shipped application-owned apps/providers.php declaration without additional provider registration
+  - [x] verifies Web and API independently consume their explicitly declared application provider lists
+  - [x] verifies Console source-host composition does not instantiate the shipped HTTP application provider
+  - [x] verifies the shipped application composition root registers all required application-owned services
+  - [x] verifies HomeRouteProvider is obtained through canonical declarative service registration and TagRegistry
+  - [x] verifies no independent route provider declaration in Composer metadata or apps/providers.php is required
+  - [x] verifies the shipped home route directly references the admitted HomeAction service identifier
+  - [x] verifies HomeAction admission through the canonical hydrated TagRegistry
+  - [x] verifies successful Web and API action invocation without http_app.handlers configuration
+  - [x] verifies no additional handler registration configuration file is injected into the actual shipped Skeleton fixture
+  - [x] verifies the source and compiled container graphs preserve equivalent action service and action tag definitions
+  - [x] verifies an untagged invokable service cannot be dispatched as an HttpApp action
+  - [x] verifies action admission failures retain the existing canonical HTTP error flow
+  - [x] verifies normal application extension through the existing composition root without Composer manifest changes
+  - [x] verifies changed application definitions are admitted through the existing explicit preparation workflows
+  - [x] verifies the application is absent from ModuleManifest and ModulePlan
+  - [x] verifies the shipped moduleOverrides contain no application module identifier
+  - [x] follows the exact ordered consumer startup workflow documented in the Skeleton README
+  - [x] MUST NOT perform undocumented setup operations to make the home route pass
+  - [x] verifies repeated DependencySync execution
+  - [x] verifies the unchanged shipped Skeleton using its initial Nyholm requirement and target-local factory configuration
+  - [x] MUST NOT install Nyholm manually or supply replacement HTTP configuration to make the default startup workflow pass
+  - [x] verifies ordinary consumer replacement of the default Nyholm dependency in isolated installations:
+    - [x] guzzlehttp/psr7
+    - [x] laminas/laminas-diactoros
+    - [x] slim/psr7
+  - [x] installs the selected replacement through Composer and removes the initial Nyholm root requirement
+  - [x] verifies Nyholm is absent from the resulting installation when no remaining dependency requires it
+  - [x] configures the corresponding target-local factory selection and rebuilds affected runtime artifacts
+  - [x] verifies successful Web/API execution with the replacement implementation
+  - [x] no additional request-from-globals or response emitter library installed
+  - [x] verifies custom external factory binding through a separate explicit integration fixture
+  - [x] discovers the shipped preparation workflows through the actual installed consumer `workflow:list` command
+  - [x] verifies the unchanged shipped workflow definitions are loaded through canonical Console target-local configuration
+  - [x] verifies both workflows are available through the authoritative Console WorkflowCatalog
+  - [x] verifies the effective Web and API configurations do not contain the shipped preparation workflow definitions
+  - [x] verifies changes limited to Console preparation workflow definitions do not affect Web or API Kernel generation fingerprints
+  - [x] verifies prepare-api and prepare-web are discovered in canonical workflow-name order
+  - [x] prepares Web through `php coretsia workflow:run prepare-web`
+  - [x] prepares API through `php coretsia workflow:run prepare-api`
+  - [x] uses the shipped application-owned workflow definitions without test-injected replacement definitions
+  - [x] verifies each workflow independently produces a successful completed result through the existing CLI output pipeline
+  - [x] verifies exactly four executed steps in the canonical declared order
+  - [x] verifies every executed step receives the intended explicit application target
+  - [x] verifies each step returns exit code 0 and the workflow returns exit code 0
+  - [x] verifies both Routing step results report exactly one shipped home route per target
+  - [x] verifies each Kernel generation is complete
+  - [x] verifies the selected target Routing artifact contains the expected shipped route
+  - [x] verifies the final cache:verify step reports clean
+  - [x] verifies preparation of one target does not publish or modify the other target's artifacts
+  - [x] verifies repeated successful preparation preserves canonical equivalent artifact generation identities and deterministic Routing artifact content
+  - [x] verifies underlying Kernel and Routing commands remain independently executable in a dedicated verification scenario
+  - [x] does not execute undocumented individual preparation commands before the shipped preparation workflow merely to make the workflow pass
+  - [x] verifies successful initial and repeated synchronization leave no empty owned recovery directories when no recovery evidence remains
+  - [x] verifies real classic SAPI execution through the shipped front controllers
+  - [x] verifies Web `GET /` returns:
+    - [x] HTTP 200
+    - [x] `Content-Type: text/html; charset=utf-8`
+    - [x] deterministic complete HTML document
+    - [x] contains the exact primary heading `Hello Coretsia.`
+    - [x] repeated equivalent requests return identical HTML body bytes
+    - [x] contains no raw runtime diagnostics or sensitive technical information
+  - [x] verifies API `GET /` returns:
+    - [x] HTTP 200
+    - [x] `Content-Type: application/json`
+    - [x] exact body `{"message":"Hello Coretsia"}\n`
+  - [x] verifies canonical `GET /_alive` behavior
+  - [x] verifies canonical 404 and 405 behavior
+  - [x] verifies exact deterministic Allow header for method mismatch
+  - [x] verifies target-local provider and configuration isolation
+  - [x] verifies complete unread JSON, form-encoded, and multipart body preservation using explicitly test-owned routes
+  - [x] verifies encoded path and query preservation
+  - [x] verifies canonical body-size and JSON parsing behavior
+  - [x] verifies HEAD and bodyless response emission
+  - [x] verifies repeated Set-Cookie header emission
+  - [x] verifies seekable and non-seekable streaming response emission
+  - [x] verifies response finalization remains HTTP-owned
+  - [x] verifies bounded owned-server cleanup
+  - [x] verifies no implicit dependency synchronization or artifact compilation during HTTP execution
+  - [x] verifies real preparation workflow fail-fast behavior using an isolated consumer failure fixture
+  - [x] verifies a failed configuration compilation prevents subsequent Routing validation, Routing publication, and cache verification
+  - [x] verifies a failed Routing validation prevents subsequent Routing publication and cache verification
+  - [x] verifies completed earlier effects remain governed by their owning command publication contracts
+  - [x] verifies the existing workflow result and exit-code contract for completed failed steps
+  - [x] verifies propagated execution failures retain the existing CLI error boundary
+  - [x] verifies explicit JSON workflow output uses the existing coretsia.cli-output@1 envelope
+  - [x] preserves existing WorkflowRunner, CommandRunner, UnitOfWork, output aggregation, and redaction semantics
+  - [x] no duplicate workflow execution test infrastructure or substitute command services in the installed-consumer positive path
+  - [x] verifies exact admitted method and URI preservation across all supported PSR-17 implementations
+  - [x] verifies safe handling of observable SAPI header collisions
+  - [x] verifies ordinary PHP built-in server requests with equivalent CONTENT_TYPE and HTTP_CONTENT_TYPE representations are admitted
+  - [x] verifies ordinary PHP built-in server requests with equivalent CONTENT_LENGTH and HTTP_CONTENT_LENGTH representations are admitted
+  - [x] verifies equivalent SAPI representations produce exactly one logical PSR-7 header value
+  - [x] verifies conflicting SAPI representations fail through the fixed invalid client transport input classification
+  - [x] verifies complete unread request-body preservation remains unchanged
+  - [x] verifies response status preservation with Location headers
+  - [x] verifies HEAD, 204, 205, and 304 emission semantics independently
+  - [x] verifies unsupported informational and protocol-upgrade responses fail safely
+  - [x] verifies no second response is emitted after partial output or buffered response commitment
+  - [x] verifies zero-progress and failed stream reads cannot create an unbounded response emission loop
+  - [x] verifies malformed client input remains distinguishable from factory and stream infrastructure failures
+  - [x] verifies that application-owned external factory construction failures cannot establish invalid client transport input or transport readiness classifications merely by throwing SapiTransportException
+  - [x] verifies actual installed-consumer application errors execute through the selected canonical Errors and Problem Details modules
+  - [x] verifies an admitted application action throwing a Throwable produces the canonical application/problem+json response
+  - [x] verifies unmatched routes and method-not-allowed results preserve canonical HTTP error handling
+  - [x] verifies canonically handled application errors do not invoke StartupFailureResponder
+  - [x] verifies canonical HTTP error responses preserve their status, Content-Type, body, and finalized headers through SapiTransport emission
+  - [x] verifies canonical method-not-allowed Allow headers are preserved
+  - [x] verifies no duplicate Throwable normalization, reporting, UnitOfWork execution, or response finalization
+  - [x] verifies an unhandled runtime infrastructure failure before response commitment produces at most one fixed emergency HTTP 500 response
+  - [x] verifies an emission failure after commitment never triggers a second response
+  - [x] uses the existing canonical error middleware and runtime services rather than substitute error handlers or renderers
+  - [x] verifies changing only the application-owned artifactsCacheDir configuration relocates Web and API artifact preparation and configured HTTP startup
+  - [x] verifies custom location preparation uses the existing prepare-web and prepare-api workflows
+  - [x] verifies the relocated Kernel generations and Routing artifacts exist under their respective configured target-specific roots
+  - [x] verifies both actual shipped HTTP home responses succeed from the configured custom artifact location
+  - [x] verifies cache:verify reports clean for both targets using the configured location
+  - [x] verifies the previous default-root generations may remain present without becoming runtime fallbacks
+  - [x] verifies missing custom-root preparation fails closed before the new generations are prepared
+  - [x] verifies canonical dotenv cache directory overrides are consumed consistently by preparation and configured HTTP startup
+  - [x] verifies no HTTP entrypoint source modifications, additional setup script, or manual artifact-root synchronization are required
+
+- [x] `tools/tests/Integration/SkeletonHttpDevelopmentCommandsTest.php`
+  - [x] verifies consumer Composer serve and smoke:http command execution
+  - [x] verifies the Composer serve command disables its inherited process timeout through the canonical Composer script helper
+  - [x] verifies the development server remains available beyond an explicitly shortened Composer process timeout
+  - [x] verifies argument pass-through to serve.php remains unchanged after disabling the Composer process timeout
+  - [x] verifies supported orderly termination preserves owned server process cleanup
+  - [x] verifies no project-wide Composer process-timeout override is introduced
+  - [x] verifies CWD-independent direct script execution
+  - [x] verifies option, target, host, port, and timeout rejection
+  - [x] verifies occupied-port failure without terminating unrelated listeners
+  - [x] verifies missing required native PHP process lifecycle capabilities fail before server process acquisition
+  - [x] verifies unavailable proc_get_status or proc_terminate cannot leave an unmanaged development server
+  - [x] verifies unavailable process lifecycle capabilities preserve fixed safe failure output and exit status 1
+  - [x] verifies the requested listener remains unoccupied after process capability admission failure
+  - [x] verifies smoke against an already running server
+  - [x] verifies smoke does not start or terminate any server
+  - [x] verifies exact silent success and safe failure output
+  - [x] verifies development serving consumes the configured artifact location through the existing shipped HTTP front controller
+  - [x] verifies smoke:http succeeds against a development server using a correctly prepared custom artifact location
+  - [x] verifies no additional artifact location option or independent cache directory resolution is introduced into development commands
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanIncludesApplicationProvidersTest.php`
+  - [x] verifies application providers follow all enabled module providers
+  - [x] verifies declared application provider ordering
+  - [x] verifies provider ordering is preserved exactly as declared in apps/providers.php
+  - [x] verifies no alphabetical sorting or additional application provider priority policy
+  - [x] verifies reversing application provider declaration order reverses the corresponding provider-plan order
+  - [x] verifies only the selected target's declared provider list is appended
+  - [x] verifies duplicate identities are evaluated within the selected complete provider plan
+  - [x] verifies sharing a provider class between different target declarations is supported
+  - [x] verifies no application-specific required-module list participates in provider planning
+  - [x] verifies application provider entries contain no synthetic module identity
+  - [x] verifies application providers do not alter ModuleManifest or ModulePlan
+  - [x] verifies duplicate provider rejection across module and application declarations
+  - [x] verifies non-definition-provider rejection
+  - [x] verifies application providers participate in the existing providerClasses() sequence
+  - [x] verifies provider planning does not instantiate providers
+  - [x] verifies applications with and without apps/providers.php use the same canonical resolve() entrypoint and provider-plan assembly mechanism
+  - [x] verifies every planning invocation explicitly supplies an authoritative application root
+  - [x] verifies application providers follow enabled modules that contribute no provider classes
+  - [x] verifies definition-only application providers are admitted through the existing provider SPI
+  - [x] verifies an application composition root can contribute multiple ordinary application-owned services without independent provider registrations
+  - [x] verifies delegates contributing ordinary declarative definitions do not create an additional provider ordering group
+
+- [x] `packages/core/kernel/tests/Integration/ApplicationProviderDeclarationAdmissionTest.php`
+  - [x] verifies admission of the canonical application-root apps/providers.php declaration
+  - [x] verifies loading is independent of the current working directory
+  - [x] verifies authoritative application-root path ownership
+  - [x] verifies absence of the declaration file preserves module-only provider planning
+  - [x] verifies empty declaration arrays and empty target provider lists
+  - [x] verifies declarations containing one, two, three, or all four canonical targets
+  - [x] verifies omitted target declarations contribute no application providers
+  - [x] verifies omission of a target does not alter runtime module selection
+  - [x] verifies exact selected-target provider ordering
+  - [x] verifies the same provider class may be declared independently for multiple targets
+  - [x] rejects unknown target keys, invalid declaration shapes, null values, non-list target values, and malformed provider class-name strings
+  - [x] rejects unsupported nested declaration fields, including required-module declarations
+  - [x] verifies malformed complete declaration shape fails closed
+  - [x] verifies unreadable files, non-regular files, unsafe symlinks, dangling declaration symlinks, and declaration evaluation failures fail closed
+  - [x] verifies unavailable provider classes belonging exclusively to unselected targets are not autoloaded
+  - [x] verifies unselected target providers are not instantiated or semantically admitted
+  - [x] rejects unavailable, non-instantiable, or incompatible selected-target provider classes
+  - [x] rejects duplicate provider identities within the selected provider plan
+  - [x] verifies application provider declarations do not participate in runtime module selection
+  - [x] verifies no duplicated application-specific module prerequisites are required
+  - [x] verifies changed declaration order is observed by a subsequent independent planning operation
+  - [x] verifies no require_once behavior or retained declaration cache
+  - [x] verifies ordinary application services do not require independent container provider registration
+  - [x] verifies no application provider declarations are consumed from Composer metadata or configuration roots
+  - [x] verifies no source-directory, namespace, or Composer classmap scanning
+  - [x] verifies safe canonical provider-invalid diagnostics
+  - [x] rejects an invalid application root and an existing non-directory apps path
+  - [x] verifies an absent apps directory preserves supported module-only composition
+  - [x] verifies declaration output is rejected without corrupting the canonical CLI output boundary
+  - [x] verifies PHP declaration evaluation failures do not expose raw filesystem paths or source diagnostics
+  - [x] verifies invocation-local output capture and error handling state are restored
+
+- [x] `packages/core/kernel/tests/Integration/ApplicationProviderSourceCompiledParityTest.php`
+  - [x] verifies application-owned definitions through canonical source-host composition
+  - [x] verifies equivalent compiled container definitions
+  - [x] verifies target-local application provider isolation
+  - [x] verifies application-owned service resolution
+  - [x] verifies application-owned route provider tag parity
+  - [x] verifies definition-only providers are adapted by the existing KernelOpsSourceDefinitionProviderAdapter
+  - [x] verifies source-host and compiled provider planning consume the same authoritative application root and selected target declaration
+  - [x] verifies both execution paths consume equivalent effective Phase B definition configuration
+  - [x] verifies application-owned providers contribute definitions through the same canonical define() contract
+  - [x] verifies dual-interface application providers cannot introduce source-only registration effects
+  - [x] verifies application composition-root contributions enter the same canonical definition graph
+  - [x] verifies multiple application service definitions can be contributed through one planned application provider
+  - [x] verifies changed application provider declarations affect existing graph fingerprints when resulting canonical definitions change
+  - [x] verifies equivalent graph definitions preserve equivalent graph identity
+  - [x] verifies admitted later-binding-wins behavior when application provider declaration order changes
+  - [x] verifies existing first-wins tag deduplication behavior remains unchanged
+  - [x] verifies no Composer manifest mutation is required when changing application provider composition
+  - [x] verifies a change limited to another target's declaration list does not modify the selected target's effective provider plan or canonical graph fingerprint
+  - [x] verifies artifact-only runtime boot does not read apps/providers.php
+  - [x] verifies changed application definitions participate in existing generation fingerprint calculation
+  - [x] verifies cache verification detects changed application definitions
+  - [x] verifies artifact-only boot does not execute source providers
+  - [x] verifies equivalent application contribution admission in source-host and compiled graph execution
+  - [x] verifies application-owned service and alias bindings cannot override any existing protected runtime seed identity
+  - [x] verifies application-owned service and alias bindings cannot override compile-host-only service identities
+  - [x] verifies application-owned contributions cannot override source-host-owned BootstrapConfig and EnvRepositoryInterface bindings
+  - [x] verifies protected compile-host and source-operations-host implementation classes cannot be declared under alternative application service ids
+  - [x] verifies case-variant PHP class identities cannot bypass application contribution admission
+  - [x] verifies forbidden compile-host and source-operations-host classes cannot be used as application-owned class-method factories
+  - [x] verifies protected binding admission covers service.class, service.factory.class-method, and service.factory.service-method definitions
+  - [x] verifies exact service-id comparison remains independent of case-insensitive PHP class identity comparison
+  - [x] verifies admitted descriptor values remain unchanged
+  - [x] verifies protected service and alias binding failures produce definition-invalid
+  - [x] verifies protected tag target failures produce reference-invalid
+  - [x] verifies forbidden contributions cannot be concealed by later provider definitions
+  - [x] verifies forbidden operations cannot be concealed by subsequent operations within the same application provider
+  - [x] verifies preceding module-owned descriptor operations are not subjected to application-owned contribution admission
+  - [x] verifies ordinary application class-method and service-method factory definitions remain supported
+  - [x] verifies source-host rejection occurs before application definitions replace existing source runtime bindings
+  - [x] verifies ordinary application service references to admitted runtime seeds remain supported
+  - [x] verifies ordinary application definitions preserve existing later-binding-wins semantics
+  - [x] verifies existing module-owned compile-host service registration remains unaffected
+  - [x] verifies every provider define() invocation occurs exactly once per composition
+  - [x] verifies one shared ordered source definition batch remains authoritative
+  - [x] verifies final graph completeness validation remains independent of contribution ownership admission
+  - [x] no second graph compilation or independent application definition validator
+  - [x] verifies missing actual application service dependencies fail through existing graph completeness validation
+  - [x] verifies application-owned required-service declarations reuse ContainerDefinitionBuilder::requireService()
+  - [x] verifies no application-specific required-module validator is introduced
+  - [x] verifies an admitted module exclusion is not silently reversed by application provider registration
+  - [x] verifies throwing application provider constructors produce provider-invalid in both source-host and compiled graph execution
+  - [x] verifies throwing application provider define() implementations produce provider-invalid in both execution paths
+  - [x] verifies ordinary and already classified provider constructor failures both produce provider-invalid consistently with the existing compiler construction boundary
+  - [x] verifies already classified ContainerDefinitionInvalidException reasons originating from define() remain unchanged in both execution paths
+  - [x] verifies application declaration admission failures preserve their canonical provider-invalid classification
+  - [x] verifies source-only register() implementations of dual-interface application providers are never executed
+  - [x] verifies unrelated source-host infrastructure failures retain the existing host-boot-failed fallback
+  - [x] verifies ArtifactRuntimeInputResolver is protected by the existing application contribution admission policy
+  - [x] verifies protected resolver service ids, alias ids, implementation classes, class-method factories, and tag targets are rejected through existing reason contracts
+  - [x] verifies the configured resolver cannot enter application-owned runtime definitions under an alternative service identity
+
+- [x] `packages/platform/http/tests/Unit/HttpFactoryReadinessExceptionTest.php`
+  - [x] verifies exact named constructors, reason tokens, and selection accessors
+  - [x] verifies rejection of unsupported reason and selection values
+  - [x] verifies no previous Throwable retention
+  - [x] verifies safe exception messages
 
 #### Modifies
 
-- [ ] repo-root `composer.json` — add scripts:
-  - [ ] `serve` → `@php tools/http/serve`
-  - [ ] `smoke:http` → `@php tools/http/smoke http`
-  - [ ] script arguments remain pass-through after Composer `--`
+- [x] `packages/core/kernel/src/Boot/BootstrapOverridesLoader.php`
+  - [x] preserves the existing public and internal application overrides loading contracts
+  - [x] preserves all existing Bootstrap Phase A override keys, admission, normalization, and precedence semantics
+  - [x] corrects the existing PHP error-handler restoration boundary used during application configuration evaluation
+  - [x] installs a distinct protective error-handler boundary below the active evaluation handler
+  - [x] tracks the protective boundary through WeakReference without retaining an additional strong reference
+  - [x] rejects disabled error handlers and repeated caller-owned handler installations
+  - [x] restores the original caller error-handler stack and severity masks
+  - [x] detects removal of both loader-owned handlers without unwinding caller-owned handler frames
+  - [x] performs bounded error-handler cleanup
+  - [x] suppresses native PHP warning output during guarded evaluation even when the active evaluation handler is disabled
+  - [x] restores the original error_reporting value after successful loading and controlled failure
+  - [x] preserves existing output-buffer containment and cleanup semantics
+  - [x] guards existing application configuration filesystem admission with a temporary PHP error handler
+  - [x] classifies filesystem admission warnings through the existing REASON_OVERRIDES_INVALID contract
+  - [x] MUST NOT treat a configuration file access warning as an absent optional configuration file
+  - [x] preserves missing-file, dangling-symlink, regular-file, and readability admission semantics
+  - [x] restores the caller error handler after filesystem admission success and failure
+  - [x] no raw filesystem warnings, application paths, or PHP diagnostics
+  - [x] preserves the existing BootstrapException error code and REASON_OVERRIDES_INVALID classification
+  - [x] no additional configuration loader, public API, configuration key, or source precedence rule
+  - [x] no context keys, spans, metrics, log events, UnitOfWork, or reset contributions
+  - [x] the containment boundary is not a sandbox for arbitrary executable PHP
 
-- [ ] `docs/architecture/PACKAGING.md`
-  - [ ] register stable HTTP entrypoints:
-    - [ ] `packages/applications/skeleton/apps/web/public/index.php`
-    - [ ] `packages/applications/skeleton/apps/api/public/index.php`
-  - [ ] document explicit front-controller target ownership
-  - [ ] document shared non-public `HttpFrontController` bootstrap seam
-  - [ ] document that console and worker use non-HTTP host entrypoints owned by their respective epics
-  - [ ] document that HTTP front-controller paths remain stable when Phase 3 replaces the temporary fallback
+- [x] `packages/core/kernel/src/Boot/DotenvLoader.php`
+  - [x] preserves all existing public and internal dotenv layer loading contracts
+  - [x] preserves canonical dotenv file ordering, template expansion, preloaded layer reuse, parsing, entry validation, and source provenance
+  - [x] moves existing dotenv file admission into the existing guarded parseFile() execution boundary
+  - [x] extends the private parseFile() return contract to distinguish an absent dotenv file from a present valid dotenv file
+  - [x] readLayers() skips only the explicitly absent-file result
+  - [x] preserves an existing empty dotenv file as a valid empty source layer
+  - [x] preserves existing dangling-symlink, regular-file, and readability admission semantics
+  - [x] classifies filesystem admission warnings through the existing REASON_DOTENV_LOAD_FAILED contract
+  - [x] MUST NOT treat a dotenv file access warning as an absent optional source
+  - [x] reuses the existing PHP error-handler boundary without introducing another file loader or validation mechanism
+  - [x] restores the caller error handler after missing-file, successful-read, and controlled failure outcomes
+  - [x] no raw filesystem warnings, dotenv values, file paths, or PHP diagnostics
+  - [x] no changes to Bootstrap Phase A source precedence or effective configuration resolution
+  - [x] no additional public API, configuration keys, or environment sources
+  - [x] no context keys, spans, metrics, log events, UnitOfWork, or reset contributions
 
-### Verification (TEST EVIDENCE) (MUST)
+- [x] `packages/applications/skeleton/composer.json`
+  - [x] preserves `type = project`
+  - [x] preserves the existing PHP and Kernel-only Framework metapackage requirements
+  - [x] adds `nyholm/psr7: ^1.8` to production require
+  - [x] Nyholm remains an application-owned root requirement outside DependencySync-managed requirements
+  - [x] permits ordinary Composer replacement or removal of the concrete implementation dependency
+  - [x] no mandatory Nyholm dependency is introduced into Framework or runtime package manifests
+  - [x] no automatic Composer scripts that invoke DependencySync or artifact compilation
+  - [x] adds PSR-4 autoload:
+    - [x] `App\` → `src/`
+  - [x] application-owned provider composition is declared exclusively through the canonical apps/providers.php file
+  - [x] Composer remains responsible for application class autoloading and package dependency installation
+  - [x] no `extra.coretsia.application` provider declaration contract is introduced
+  - [x] no application provider class inventory or application composition metadata in composer.json
+  - [x] no top-level runtime-package `extra.coretsia.moduleId`
+  - [x] preserves the existing DependencySync-owned `extra.coretsia.dependencySync` metadata contract
+  - [x] preserves the root Composer autoload configuration
+  - [x] Composer class autoloading remains independent of application provider admission
+  - [x] adding ordinary application services or changing application provider composition does not require Composer manifest mutation
+  - [x] preserves existing managedRequire, lastAppliedRequire, and MANAGED_STATE_CONFLICT semantics
+  - [x] no new managed state fields or dependency lock files
+  - [x] adds Composer scripts:
+    - [x] `serve` executes exactly two ordered script entries:
+      - [x] `Composer\Config::disableProcessTimeout`
+      - [x] `@php bin/serve.php`
+    - [x] `smoke:http` → `@php bin/smoke-http.php`
+  - [x] disables the Composer process timeout specifically for the long-running serve command
+  - [x] MUST NOT introduce a project-wide process-timeout override solely for development serving
+  - [x] preserves the existing Composer timeout policy for unrelated commands
+  - [x] preserves argument pass-through after `--`
+  - [x] no automatic dependency synchronization or artifact compilation
+  - [x] no additional SAPI transport package requirements
+  - [x] no local path repository or demo Composer package
+  - [x] no self-requirement
+  - [x] no monorepo tooling references
 
-- [ ] `composer serve -- --target=web`
-  - [ ] selects `packages/applications/skeleton/apps/web/public`
-  - [ ] serves the web front controller
-  - [ ] returns deterministic 503 fallback
+- [x] `packages/applications/skeleton/config/app.php`
+  - [x] replaces the empty initial Bootstrap Phase A configuration
+  - [x] selects activeTargets:
+    - [x] `api`
+    - [x] `console`
+    - [x] `web`
+  - [x] selects the canonical `micro` preset
+  - [x] uses only canonical runtime module identifiers in moduleOverrides
+  - [x] runtime module identifiers correspond to the package and mode architecture defined by sections 9 and 10 of `docs/architecture/STRUCTURE.md`
+  - [x] no application identity, provider class, application namespace, or synthetic application module is added to include or exclude
+  - [x] does not introduce application provider configuration into Bootstrap Phase A
+  - [x] application provider declarations belong exclusively to the canonical apps/providers.php file
+  - [x] presets and moduleOverrides remain the authoritative application-owned runtime module selection inputs
+  - [x] existing mandatory module requirements and module dependency closure remain unchanged
+  - [x] no duplicated application provider runtime module prerequisites
+  - [x] application provider composition remains owned by the canonical Kernel provider planner
+  - [x] excludes from the Console target:
+    - [x] `platform.http`
+    - [x] `platform.http-app`
+    - [x] `platform.problem-details`
+  - [x] retains canonical Console CLI and Routing command availability
+  - [x] preserves the existing platform.cli and platform.routing selection required by the shipped preparation workflows
+  - [x] workflow configuration does not introduce additional runtime module selection roots
+  - [x] no workflow definitions or workflow execution configuration in Bootstrap Phase A
+  - [x] does not select the Worker target
+  - [x] no new Bootstrap Phase A keys
+  - [x] no factory implementation selection
+  - [x] no provider construction or executable configuration
+  - [x] preserves canonical Bootstrap configuration and preset precedence
+  - [x] explicitly declares the existing canonical Bootstrap Phase A defaults:
+    - [x] `appEnv = local`
+    - [x] `debug = false`
+    - [x] `artifactsCacheDir = var/cache`
+  - [x] exposes editable application-owned defaults without introducing new Bootstrap Phase A keys or changing their canonical default values
+  - [x] documents directly above artifactsCacheDir that artifact preparation and configured HTTP startup consume the same effective artifact cache location
+  - [x] documents that changing the effective artifactsCacheDir requires explicit preparation of affected target artifacts
+  - [x] documents that preparation and configured HTTP startup require consistent Bootstrap Phase A inputs
+  - [x] removes the obsolete requirement to manually update artifactRoot in HTTP front controllers
+  - [x] preserves the explicitly declared canonical artifactsCacheDir default `var/cache`
 
-- [ ] `composer serve -- --target=api`
-  - [ ] selects `packages/applications/skeleton/apps/api/public`
-  - [ ] serves the API front controller
-  - [ ] returns the same deterministic 503 fallback
+- [x] `packages/platform/http/src/Runtime/HttpRuntimeEntrypointGuard.php`
+  - [x] documents the guard as an intentionally supported HTTP entrypoint integration API
+  - [x] removes the contradictory class-level `@internal` classification
+  - [x] preserves the existing constructor and assertEntrypointAllowed() signature
+  - [x] extends the existing BUILTIN_FACTORY_CLASSES mapping with:
+    - [x] `serverRequest`
+    - [x] `uri`
+  - [x] exact additional class identities:
+    - [x] nyholm:
+      - [x] `serverRequest = Nyholm\Psr7\Factory\Psr17Factory`
+      - [x] `uri = Nyholm\Psr7\Factory\Psr17Factory`
+    - [x] guzzlehttp:
+      - [x] `serverRequest = GuzzleHttp\Psr7\HttpFactory`
+      - [x] `uri = GuzzleHttp\Psr7\HttpFactory`
+    - [x] laminas:
+      - [x] `serverRequest = Laminas\Diactoros\ServerRequestFactory`
+      - [x] `uri = Laminas\Diactoros\UriFactory`
+    - [x] slim:
+      - [x] `serverRequest = Slim\Psr7\Factory\ServerRequestFactory`
+      - [x] `uri = Slim\Psr7\Factory\UriFactory`
+  - [x] introduces the exact additional readiness API:
+    - [x] `public function assertServerRequestFactoriesAllowed(ConfigRepositoryInterface $config, ContainerInterface $container): void`
+  - [x] validates effective ServerRequestFactoryInterface and UriFactoryInterface bindings
+  - [x] for built-in selections, verifies exact selected class identities
+  - [x] for external selection, verifies effective interface compatibility without concrete-class restrictions
+  - [x] reuses the existing factory selection and compatibility validation logic
+  - [x] no duplicate selection table or independent factory resolver
+  - [x] preserves existing response and stream readiness checks
+  - [x] preserves ordinary HTTP entrypoints that receive an already constructed PSR-7 request
+  - [x] request-construction factory requirements apply only to entrypoints that construct server requests
+  - [x] no SAPI globals, transport, request construction, or emission logic
+  - [x] preserves existing driver and conditional Routing readiness validation
+  - [x] preserves the existing HTTP module, driver, factory, and selected Routing readiness validation order
+  - [x] replaces the existing HTTP module-not-enabled RuntimeException with HttpRuntimeReadinessException::moduleNotEnabled()
+  - [x] replaces the existing incompatible Routing readiness binding RuntimeException with HttpRuntimeReadinessException::routingInvalid()
+  - [x] classifies failures while resolving the selected RoutingArtifactReadinessInterface or invoking its assertReady() method through HttpRuntimeReadinessException::routingUnavailable()
+  - [x] routingUnavailable() means that selected Routing readiness could not be established, not that a specific artifact failure cause has been recovered
+  - [x] does not distinguish missing artifacts from other failures when the canonical container has intentionally discarded the original failure identity
+  - [x] limits this classification boundary exclusively to selected Routing readiness service resolution and readiness assertion
+  - [x] does not reclassify preceding factory construction failures or unrelated infrastructure failures as Routing readiness failures
+  - [x] preserves existing Kernel runtime-driver exception contracts
+  - [x] does not inspect Throwable messages, previous Throwable diagnostics, or internal Routing exception classes
+  - [x] no change to Routing artifact loading, validation, or shared immutable route-table ownership
+  - [x] no Routing readiness service resolution when platform.routing is not selected
+  - [x] no direct HTTP-to-Routing implementation dependency
+  - [x] no ErrorHandler invocation, exception mapping, Problem Details rendering, or UnitOfWork execution during readiness validation
+  - [x] replaces existing factory implementation, effective contract, and selection mismatch RuntimeException construction with HttpFactoryReadinessException
+  - [x] preserves exact existing factory readiness reason tokens
+  - [x] preserves invalid selection validation through the existing configuration boundary
+  - [x] missing selected built-in factory classes produce implementationUnavailable()
+  - [x] missing or incompatible effective factory bindings produce contractInvalid()
+  - [x] incompatible effective built-in factory identity produces selectionMismatch()
+  - [x] missing external bindings are not misclassified as an unavailable built-in implementation
+  - [x] catches canonical missing-service failures only where needed for factory contract classification
+  - [x] unexpected factory construction failures MUST NOT be silently classified as missing Composer packages
+  - [x] readiness failures contain no raw vendor exception details
+  - [x] no Composer execution or automatic package installation
+  - [x] no HTTP response rendering
+  - [x] implementationUnavailable() is used only when a required selected built-in factory class is actually unavailable
+  - [x] a Throwable raised while autoloading or constructing a factory is not by itself evidence of a missing Composer package
+  - [x] uses the effective container binding admission contract to distinguish an absent required factory binding from a failure inside an existing binding
+  - [x] MUST NOT misclassify a nested missing dependency of an existing factory as an absent factory implementation
+  - [x] preserves the existing canonical container failure boundary for unexpected infrastructure failures
+  - [x] checks effective factory binding presence through the canonical container has() contract before resolving the binding
+  - [x] distinguishes an absent factory binding from a failure inside an existing factory binding
+  - [x] MUST NOT translate nested factory dependency failures into unavailable implementation diagnostics
+  - [x] distinguishes declarative factory graph completeness from actual installed factory availability
 
-- [ ] `composer smoke:http -- --target=web`
-  - [ ] starts one server
-  - [ ] verifies exact response
-  - [ ] terminates the server
-  - [ ] succeeds silently
+- [x] `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - [x] reuses the existing canonical BUILTIN_FACTORY_CLASSES mapping
+  - [x] registers the selected response, stream, server-request, and URI factory implementations
+  - [x] each distinct selected concrete factory class is registered exactly once
+  - [x] adds canonical interface aliases for:
+    - [x] `ServerRequestFactoryInterface`
+    - [x] `UriFactoryInterface`
+  - [x] preserves ResponseFactoryInterface and StreamFactoryInterface aliases
+  - [x] shared multi-interface factory implementations retain one shared service identity
+  - [x] split factory implementations retain distinct shared service identities
+  - [x] external selection contributes no concrete factory definitions or replacement aliases
+  - [x] does not make request-construction factory bindings unconditional requirements for transport-independent HTTP execution
+  - [x] preserves canonical declarative DI and source/compiled parity
+  - [x] no class probing or factory instantiation during definition production
+  - [x] no concrete implementation Composer dependencies
+  - [x] no additional http.factory values or configuration keys
+  - [x] preserves all unrelated provider definitions, middleware tags, priorities, and lifecycle contracts
 
-- [ ] `composer smoke:http -- --target=api`
-  - [ ] starts one server
-  - [ ] verifies exact response
-  - [ ] terminates the server
-  - [ ] succeeds silently
+- [x] `packages/core/foundation/src/Tag/ReservedTags.php`
+  - [x] introduces the canonical reserved tag constant:
+    - [x] `public const string HTTP_APP_ACTION = 'http_app.action';`
+  - [x] declares HTTP_APP_ACTION after the existing HTTP_MIDDLEWARE_* constants and before KERNEL_HOOK_AFTER_UOW
+  - [x] registers HTTP_APP_ACTION in the corresponding canonical ALL list position
+  - [x] preserves existing byte-order registry enumeration
+  - [x] preserves existing tag registry ordering and unrelated constants
+  - [x] Foundation owns the tag identifier only
+  - [x] semantic action admission and dispatch remain owned by platform/http-app
 
-- [ ] direct `tools/http/smoke-http` without a server:
-  - [ ] fails with `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-  - [ ] starts no server
+- [x] `packages/platform/http-app/config/http_app.php`
+  - [x] completely removes the existing 'handlers' => [] declaration
+  - [x] removes the complete Explicit action handler registrations documentation block
+  - [x] removes obsolete file-level handler registration and action_id/service_id mapping descriptions
+  - [x] documents that action admission uses canonical declarative service registration and ReservedTags::HTTP_APP_ACTION independently of runtime configuration
+  - [x] distinguishes action tag admission from configuration-owned route middleware and argument service allowlists
+  - [x] preserves exactly the remaining top-level configuration subtrees in their existing relative order:
+    - [x] route_middleware
+    - [x] arguments
+    - [x] response
+    - [x] tracing
+    - [x] metrics
+    - [x] logging
+  - [x] preserves all unrelated configuration default values and comments
+  - [x] no replacement action registration configuration key
+  - [x] no empty or ignored compatibility handlers key
+  - [x] no additional configuration root
 
-- [ ] occupied serve port:
-  - [ ] fails with `CORETSIA_SERVE_PORT_UNAVAILABLE`
-  - [ ] emits only exact deterministic JSON failure output
+- [x] `packages/platform/http-app/config/rules.php`
+  - [x] completely removes the handlers entry from the canonical keys map
+  - [x] removes the complete nested action_id and service_id record rules
+  - [x] removes obsolete handlers configuration examples and semantic handler-record validation descriptions
+  - [x] preserves exactly the remaining configuration rules and their relative ordering
+  - [x] explicitly supplied handlers keys, including empty lists and null values, are rejected through the existing unknown-key validation contract
+  - [x] does not introduce special-case removed-key validation, a replacement handler registration key, or a compatibility schema
+  - [x] preserves schemaVersion=1 and configRoot=http_app
+  - [x] preserves additionalKeys=false
+  - [x] preserves all unrelated configuration validation rules
+  - [x] updates file-level configuration contract documentation
+  - [x] no compatibility handler mapping or custom configuration validator
 
-### Tests (MUST)
+- [x] `packages/platform/http-app/src/Action/HandlerResolver.php`
+  - [x] remains the exclusive handler admission and service resolution owner
+  - [x] replaces ConfigRepositoryInterface constructor dependency with explicitly supplied TagRegistry
+  - [x] exact constructor:
+    - [x] `public function __construct(Container $container, TagRegistry $tags)`
+  - [x] completely removes the obsolete registrations property
+  - [x] completely removes HandlerResolver::validateRegistrations()
+  - [x] removes the obsolete ConfigRepositoryInterface import and constructor dependency
+  - [x] removes every http_app.handlers configuration read
+  - [x] removes the obsolete http-app-handlers-invalid registration validation message
+  - [x] removes action_id/service_id record parsing and lookup-map construction
+  - [x] replaces the obsolete immutable registration-map class documentation with canonical tagged action admission documentation
+  - [x] retains no configuration-backed handler admission, compatibility lookup, or secondary action registry
+  - [x] consumes canonical TagRegistry::all(ReservedTags::HTTP_APP_ACTION) membership
+  - [x] validates admitted action service identifiers using the existing logical identifier and Foundation service-id admission policies
+  - [x] validates effective action tag identities, actual priorities, and metadata during resolve() before resolving any action service
+  - [x] rejects malformed effective action tag contributions through REASON_HANDLER_INVALID
+  - [x] preserves REASON_HANDLER_UNMAPPED for an absent requested action identity in an otherwise valid effective tag registry
+  - [x] constructor retains only the explicitly supplied Container and TagRegistry dependencies
+  - [x] no eagerly constructed action registration map or cached tag snapshot
+  - [x] compares the requested action identifier directly against the tagged service id
+  - [x] preserves exact identifier comparison without trimming or normalization
+  - [x] rejects untagged action identifiers through REASON_HANDLER_UNMAPPED
+  - [x] preserves the existing explicit container service registration check before get()
+  - [x] resolves only the admitted selected action service
+  - [x] preserves REASON_HANDLER_UNAVAILABLE for missing or unresolvable admitted services
+  - [x] preserves REASON_HANDLER_INVALID for inadmissible resolved action instances
+  - [x] preserves the existing reflectAction() implementation and public internal contract
+  - [x] retains no resolved action instances, reflection results, or request-local state
+  - [x] no action-id-to-service-id lookup mapping
+  - [x] no use of implicit concrete-class autowiring for action admission
+  - [x] no additional registry, resolver, constructor fallback, or nullable dependency
 
-- Contract:
-  - [ ] `tools/tests/Contract/RepoRootHttpSmokeComposerScriptsContractTest.php`
-    - [ ] repo-root `composer.json` contains exact `serve` script:
-      - [ ] `@php tools/http/serve`
-    - [ ] repo-root `composer.json` contains exact `smoke:http` script:
-      - [ ] `@php tools/http/smoke http`
-    - [ ] no duplicate or alternative serve/smoke script entry exists
-    - [ ] scripts contain no shell operator, platform-specific executable, env assignment, or CWD-dependent path
+- [x] `packages/platform/http-app/src/Provider/HttpAppServiceProvider.php`
+  - [x] completely removes HandlerResolver::validateRegistrations() invocation
+  - [x] completely removes the $handlers local variable and every read of the obsolete handlers configuration subtree
+  - [x] removes the complete required-service declaration loop derived from the obsolete handlers configuration
+  - [x] removes obsolete handler configuration validation and mapping documentation
+  - [x] preserves semantic configuration validation for argument and route middleware allowlists
+  - [x] does not reconstruct an action registration list from configuration, route declarations, or container service inventories
+  - [x] does not duplicate application-owned action service definitions or action tag contributions
+  - [x] preserves required-service declarations for configured argument container types and route middleware
+  - [x] explicitly requires the existing TagRegistry service
+  - [x] supplies Container and TagRegistry service references to HandlerResolver
+  - [x] HandlerResolver declarative constructor arguments contain exactly the canonical Container and TagRegistry service references
+  - [x] no ConfigRepositoryInterface reference in HandlerResolver constructor arguments
+  - [x] retains ConfigRepositoryInterface as an explicit dependency for the existing configuration-dependent HttpApp services
+  - [x] preserves ConfigRepositoryInterface dependencies required by ArgumentResolver and RouteMiddlewareSelector
+  - [x] action-tag service target completeness remains validated by the existing canonical container graph validator
+  - [x] preserves existing ActionInvoker, ArgumentResolver, RouterMiddleware, ActionDispatchMiddleware, and ActionResponseMapper definitions
+  - [x] preserves existing contract aliases, middleware tags, priorities, and error mapper registration
+  - [x] no additional ActionRegistry service, action discovery service, or source-only registration path
 
-  - [ ] `tools/tests/Contract/HttpSmokeEphemeralIpcContractTest.php`
-    - [ ] smoke/serve IPC does not rely on non-blocking `proc_open` pipes
-    - [ ] no `stream_select()` call receives a process pipe
-    - [ ] readiness uses only the atomic ready-file protocol
-    - [ ] orderly stop uses only the atomic stop-file protocol
-    - [ ] IPC directory and filenames match the exact contract
-    - [ ] IPC paths are absent from public diagnostics
-    - [ ] temporary IPC state is not classified as a generated artifact
+- [x] `packages/core/kernel/src/Container/Provider/ContainerProviderPlanResolver.php`
+  - [x] remains the sole canonical compile-time container provider planner
+  - [x] preserves its existing dependency-free construction contract
+  - [x] preserves existing module provider resolution from one ModuleResolution snapshot
+  - [x] extends the existing canonical planning entrypoint:
+    - [x] `public function resolve(ModuleResolution $resolution, string $applicationRoot): ContainerProviderPlan`
+  - [x] applicationRoot is an explicitly supplied mandatory non-empty authoritative application root
+  - [x] every planning invocation uses the same canonical module and application provider admission and ordering implementation
+  - [x] absence of the application declaration file contributes an empty application provider list
+  - [x] all production and test callers explicitly supply the authoritative application root
+  - [x] no resolveForApplication(), module-only compatibility entrypoint, nullable application-root parameter, default value, or fallback application-root discovery
+  - [x] no alternative provider-plan implementation
+  - [x] application declaration admission:
+    - [x] resolves exactly `apps/providers.php` relative to the supplied authoritative application root
+    - [x] MUST NOT infer the application root from the current working directory, Composer installation directory, provider namespace, or selected target directory
+    - [x] validates the application root and declaration path before loading
+    - [x] admits only an existing authoritative application root directory
+    - [x] distinguishes an absent apps directory or declaration file from an invalid existing apps path
+    - [x] rejects an existing non-directory apps path
+    - [x] rejects unsafe filesystem indirections before declaration evaluation
+    - [x] does not treat filesystem admission or inspection failures as an absent optional declaration
+    - [x] an absent application declaration file contributes no application providers
+    - [x] an existing unreadable, non-regular, malformed, or otherwise inadmissible declaration fails closed
+    - [x] does not follow declaration-file or apps-directory symlinks that violate the authoritative application-root boundary
+    - [x] does not treat unsafe filesystem indirections or dangling declaration symlinks as ordinary absence
+    - [x] loads the declaration through an isolated PHP require scope
+    - [x] preserves the existing CLI output boundary when evaluating the application-owned declaration
+    - [x] declaration evaluation MUST NOT contribute stdout output to the canonical command result
+    - [x] rejects observable declaration output through the existing provider-invalid failure boundary
+    - [x] contains ordinary PHP include/read diagnostics without exposing raw declaration paths
+    - [x] restores any invocation-local output capture or error handling state on both success and failure
+    - [x] no process-global error handler replacement retained beyond declaration admission
+    - [x] no claim of sandboxing arbitrary trusted PHP source or containing uncatchable process termination
+    - [x] does not use require_once or retain the declaration between independent planning operations
+    - [x] admits only the returned plain PHP array
+    - [x] admits an empty declaration array
+    - [x] admits only exact canonical AppTarget keys
+    - [x] each declared target value MUST be a list of valid provider class-name strings
+    - [x] validates the complete returned declaration shape
+    - [x] rejects unknown target keys, null values, non-list target values, invalid class-name strings, and unsupported nested declarations
+    - [x] reuses existing provider class-name validation
+    - [x] structural validation of unselected target declarations MUST NOT autoload or instantiate their provider classes
+    - [x] PHP declaration evaluation failures map to the existing provider-invalid boundary
+    - [x] application declaration files are trusted application-owned PHP source, not an untrusted-code sandbox
+    - [x] no additional configuration loader, schema engine, Composer metadata reader, or provider registry
+  - [x] target ownership:
+    - [x] derives the selected target exclusively from ModuleResolution::plan()->app()
+    - [x] reuses the existing canonical AppTarget contract
+    - [x] does not independently infer, resolve, or select an application target
+    - [x] selects exactly the provider list belonging to the authoritative target
+    - [x] omitted target declarations contribute no application providers
+    - [x] empty target lists contribute no application providers
+    - [x] does not merge provider lists across targets
+    - [x] application provider class availability and interface compatibility are checked only for the selected target
+    - [x] the same provider class MAY be declared independently for multiple targets
+    - [x] supported programmatic and module-only applications retain their existing behavior
+  - [x] module selection independence:
+    - [x] application provider declarations contain no runtime module prerequisite list
+    - [x] no application.requires or equivalent required-module validation is introduced
+    - [x] existing ModuleSelectionFactory, ModuleGraphResolver, ModulePlanResolver, and ModuleResolutionOrchestrator remain authoritative for runtime module selection and dependency closure
+    - [x] does not inspect provider definitions to infer runtime module requirements
+    - [x] does not modify ModuleManifest or ModulePlan
+    - [x] does not implicitly install, enable, disable, or exclude modules
+    - [x] actual application service dependencies remain subject to existing graph completeness validation
+  - [x] provider ordering and admission:
+    - [x] preserves topological module provider ordering
+    - [x] preserves module-declared provider ordering
+    - [x] appends selected application providers after all enabled module providers
+    - [x] application provider ordering follows exact declaration-list order
+    - [x] no alphabetical sorting, inferred dependencies, or additional priority policy
+    - [x] reuses existing provider class-name and ContainerDefinitionProviderInterface admission
+    - [x] application providers remain instantiable through the existing parameterless provider construction contract
+    - [x] rejects providers requiring unsupported constructor arguments without instantiating them during planning
+    - [x] does not require ServiceProviderInterface
+    - [x] rejects case-insensitive duplicate provider identities across the complete selected provider plan
+    - [x] duplicate provider identities are evaluated independently for each selected target
+    - [x] does not instantiate providers during planning
+    - [x] does not introduce a synthetic ModuleId for application providers
+    - [x] independently planned provider identities remain distinct from ordinary runtime service identities
+    - [x] classifies provider class autoloading and semantic admission failures through the existing provider-invalid boundary
+  - [x] no application source scanning, namespace scanning, Composer classmap scanning, secondary registry, or runtime provider discovery
+  - [x] no dependency on ComposerManifestStore, ComposerInstalledMetadataProvider, ProjectDependencySync, BootstrapConfig, or ConfigKernel
+  - [x] no new context keys, spans, metrics, log events, or reset contributions
+  - [x] no retained application declaration or provider-plan cache between independent planning operations
+  - [x] public failure diagnostics contain no raw declaration values, class names, service identifiers, or filesystem paths
 
-  - [ ] `tools/tests/Contract/HttpFrontControllerFallbackContractTest.php`
-    - [ ] class file can be required without producing output or headers
-    - [ ] class is final
-    - [ ] exact constant value is independently asserted as:
-      - [ ] `{"schema":1,"code":"CORETSIA_HTTP_BOOT_NOT_READY","message":"boot not ready"}\n`
-    - [ ] constant is ASCII-only
-    - [ ] constant contains LF only
-    - [ ] constant ends with exactly one LF
-    - [ ] constant contains no target, timestamp, host, port, path, request, process, or exception data
-    - [ ] `run('invalid')` throws exactly `LogicException('http-front-controller-target-invalid')`
-    - [ ] invalid-target exception contains no rejected target value
+- [x] `packages/core/kernel/src/Container/Provider/ContainerProviderPlan.php`
+  - [x] preserves one immutable ordered provider-plan representation
+  - [x] preserves existing module provider entry fields
+  - [x] extends the internal `moduleId` entry field to admit null exclusively for application-owned provider entries
+  - [x] application-owned entries MUST NOT contain a synthetic module identifier
+  - [x] application-owned entries form one terminal provider-order group
+  - [x] application group order follows the complete ModulePlan topological module order
+  - [x] ContainerProviderPlanResolver assigns application moduleOrder equal to the number of entries in ModulePlan::topologicalOrder()
+  - [x] the application group follows all modules, including enabled modules without provider declarations
+  - [x] all application-owned entries belong to exactly one terminal ordering group
+  - [x] null moduleId MUST NOT bypass provider-order validation or complete provider identity uniqueness
+  - [x] rejects multiple application ordering groups, mixed ownership within a group, and module-owned entries after the application group
+  - [x] application providerOrder starts at zero and remains contiguous
+  - [x] module-owned entries MUST NOT follow application-owned entries
+  - [x] preserves module identity validation for module-owned entries
+  - [x] preserves complete provider identity uniqueness
+  - [x] preserves entries() and providerClasses() ordering
+  - [x] providerClasses() includes both module-owned and application-owned providers
+  - [x] stores no provider instances, application roots, Composer documents, or runtime services
+  - [x] remains an internal compile-time value and is not a generated artifact payload
 
-  - [ ] `tools/tests/Contract/HttpSkeletonFrontControllersDeclareCanonicalTargetsTest.php`
-    - [ ] web front controller calls shared bootstrap with exactly `web`
-    - [ ] api front controller calls shared bootstrap with exactly `api`
-    - [ ] both use CWD-independent paths
-    - [ ] neither front controller reads superglobals
-    - [ ] neither duplicates fallback response bytes
-    - [ ] no HTTP front controller exists under console or worker skeleton apps
+- [x] `packages/core/kernel/src/Container/ContainerGraphCompletenessValidator.php`
+  - [x] preserves the existing canonical compiled graph completeness validation contract
+  - [x] exposes one internal application-owned definition contribution admission method
+  - [x] consumes existing canonical definition descriptor operations without constructing or compiling another graph
+  - [x] reuses RuntimeContainerSeedIds::all()
+  - [x] reuses the existing COMPILE_HOST_SERVICE_IDS and SOURCE_OPERATIONS_HOST_SERVICE_IDS inventories
+  - [x] adds ArtifactRuntimeInputResolver::class to the existing COMPILE_HOST_SERVICE_IDS inventory
+  - [x] treats ArtifactRuntimeInputResolver as a protected pre-runtime-only identity through the existing forbidden runtime service inventory
+  - [x] inclusion in the forbidden runtime service inventory MUST NOT imply source-host service registration
+  - [x] preserves the existing registered compile-host service set owned by KernelServiceProvider::register()
+  - [x] protects the configured pre-runtime resolver through the existing compile-host-only definition admission policy
+  - [x] rejects application-owned service and alias bindings using the protected resolver identity
+  - [x] rejects application-owned declarations of the resolver implementation under alternative service ids
+  - [x] preserves existing case-insensitive PHP implementation class admission
+  - [x] rejects protected resolver class-method factory and tag contributions through the existing application contribution admission
+  - [x] rejects resolver-owned forbidden bindings through existing final compiled graph completeness validation
+  - [x] preserves existing definition-invalid and reference-invalid reason semantics
+  - [x] no additional protected-service inventory, validator, or runtime artifact schema
+  - [x] additionally protects existing source-host-owned BootstrapConfig and EnvRepositoryInterface binding identities from application-owned contributions
+  - [x] rejects application-owned service and alias binding definitions using protected service identities
+  - [x] applies protected binding identity admission to all existing service definition kinds:
+    - [x] service.class
+    - [x] service.factory.class-method
+    - [x] service.factory.service-method
+  - [x] rejects application-owned service.class definitions using forbidden compile-host or source-operations-host implementation classes
+  - [x] rejects application-owned service.factory.class-method definitions using forbidden compile-host or source-operations-host factory classes
+  - [x] compares forbidden PHP class identities case-insensitively, independently of exact service-id comparison
+  - [x] derives forbidden class identity comparison exclusively from the existing compile-host and source-operations-host inventories
+  - [x] preserves exact byte-for-byte service and alias identifier semantics
+  - [x] does not normalize or rewrite admitted definition descriptor values
+  - [x] preserves existing final graph completeness validation and module-owned provider behavior
+  - [x] no additional class discovery, service instantiation, or runtime security sandbox
+  - [x] rejects application-owned tag contributions targeting protected service identities
+  - [x] protected service and alias binding violations produce the existing definition-invalid reason
+  - [x] forbidden application implementation and class-method factory identities produce the existing definition-invalid reason
+  - [x] protected tag target violations produce the existing reference-invalid reason
+  - [x] preserves ordinary references to admitted runtime seed services
+  - [x] preserves ordinary application service, alias, parameter, and tag contributions
+  - [x] application contribution admission does not require the complete graph or resolve service instances
+  - [x] final graph reference resolution and required-service completeness remain owned by existing validate()
+  - [x] no independent protected-service registry or duplicated protected-service inventories
+  - [x] no additional graph compilation, service resolution, or provider execution
+  - [x] no change to existing compiled artifact schemas
 
-  - [ ] `tools/tests/Contract/SmokeHttpIsSocketCheckerOnlyTest.php`
-    - [ ] rejects ext-curl and cURL symbols
-    - [ ] rejects `proc_open`
-    - [ ] rejects env reads
-    - [ ] rejects server-start, URL, path, query, regex, preview, arbitrary-header, and expected-payload options
-    - [ ] checker reads the canonical bootstrap body constant
+- [x] `packages/core/kernel/src/Container/RuntimeContainerGraphCompiler.php`
+  - [x] extends the existing canonical graph compilation entrypoint:
+    - [x] `public function compile(ModuleResolution $moduleResolution, array $compiledConfig, string $applicationRoot): DefinitionGraph`
+  - [x] applicationRoot is explicitly supplied, mandatory, non-nullable, and has no default value
+  - [x] delegates provider planning exclusively to ContainerProviderPlanResolver::resolve()
+  - [x] supplies the existing ModuleResolution and authoritative application root to the canonical provider planner
+  - [x] consumes the resulting ordered ContainerProviderPlan through the existing provider instantiation, definition collection, merge, compilation, and completeness validation pipeline
+  - [x] the existing compiledConfig snapshot remains the sole configuration input to ContainerDefinitionContext
+  - [x] applications without an application provider declaration use the same canonical compile() entrypoint and compilation implementation
+  - [x] all production artifact compilation, configuration hashing, cache verification, and affected test callers explicitly supply the authoritative application root
+  - [x] no compileForApplication(), module-only compatibility entrypoint, nullable application-root parameter, default value, or fallback root discovery
+  - [x] no BootstrapConfig dependency or additional configuration loading
+  - [x] no independent graph compiler or duplicate definition collection implementation
+  - [x] consumes the complete ordered module and application provider plan
+  - [x] instantiates providers only through the existing provider instantiation mechanism
+  - [x] invokes define() through the existing ContainerDefinitionContext and ContainerDefinitionBuilder
+  - [x] identifies application-owned provider entries through their null moduleId
+  - [x] validates each application-owned definition contribution through the existing ContainerGraphCompletenessValidator application contribution admission method
+  - [x] performs application contribution admission after the provider's single define() invocation and before merging definition sets
+  - [x] rejects protected binding contributions even when a later provider would replace the same binding
+  - [x] preserves admitted ContainerDefinitionInvalidException reason values
+  - [x] preserves existing module-owned provider definition collection behavior
+  - [x] preserves final complete graph validation after the canonical ordered definition merge
+  - [x] no second graph compilation or independent application definition validator
+  - [x] preserves one ordered definition merge
+  - [x] preserves existing later-binding-wins semantics
+  - [x] preserves runtime seed and compile-host service protection
+  - [x] preserves ContainerGraphCompletenessValidator execution after definition merging
+  - [x] no application-specific container or separate graph compilation
+  - [x] preserves existing failure and observability boundaries
+  - [x] preserves canonical graph rejection when required service references are unresolved
+  - [x] preserves ContainerCompiler reference validation and subsequent ContainerGraphCompletenessValidator execution
+  - [x] MUST NOT introduce placeholder factory bindings, source-only bindings, or validation bypasses
+  - [x] verifies required application target service references and equivalent graph inputs on every affected caller
 
-- Integration:
-  - [ ] `tools/tests/Integration/ServeSmokeAndSmokeHttpCliContractTest.php`
-    - [ ] split option forms are rejected
-    - [ ] duplicate options are rejected
-    - [ ] unknown options are rejected
-    - [ ] empty values are rejected
-    - [ ] invalid host, port, and timeout values are rejected
-    - [ ] `localhost` canonicalizes to `127.0.0.1`
-    - [ ] `0.0.0.0` uses bind host `0.0.0.0` and connect host `127.0.0.1`
-    - [ ] `console|worker` map to the exact target-not-HTTP codes
-    - [ ] unknown targets map to the exact target-invalid codes
-    - [ ] every failure exits with status `1`
-    - [ ] every failure emits exactly one safe JSON line
-    - [ ] the shared option grammar is verified independently for all three scripts
-    - [ ] `serve` and `smoke` reject invalid target case variants
-    - [ ] `smoke-http` rejects `--url` and `--path`
-    - [ ] every script works from a non-repository current working directory
-    - [ ] hostile or similarly named env values do not alter defaults or parsing
-    - [ ] internal failure output contains only the script-local internal code
+- [x] `packages/core/kernel/src/Artifacts/Compiler/ArtifactCompiler.php`
+  - [x] supplies the mandatory authoritative applicationRoot argument to the existing RuntimeContainerGraphCompiler::compile() invocation
+  - [x] supplies the existing ModuleResolution, validated compiled configuration, and BootstrapConfig::applicationRoot()
+  - [x] preserves its existing public compile() signature
+  - [x] preserves exactly one ConfigKernel compilation per operation
+  - [x] preserves configuration validation before application declaration loading and graph compilation
+  - [x] preserves the same compiled graph instance for fingerprint construction and artifact payload publication
+  - [x] preserves existing publication, generation reuse, failure, and observability semantics
+  - [x] no direct application provider declaration loading or provider planning in ArtifactCompiler
+  - [x] no independent fingerprint calculation or artifact schema
 
-  - [ ] `tools/tests/Integration/ServeLifecycleControlTest.php`
-    - [ ] serve emits readiness only after TCP reachability
-    - [ ] exact atomic stop-file protocol terminates the wrapper and built-in server
-    - [ ] orderly control shutdown exits with status `0`
-    - [ ] orderly control shutdown emits no failure output
-    - [ ] selected port is no longer reachable after successful shutdown
-    - [ ] built-in-server stdin uses the platform null sink
-    - [ ] canonical `ready` and valid `stop` files are regular files rather than symlinks
-    - [ ] pre-existing reserved IPC files or symlinks cause `CORETSIA_SERVE_INVALID_ARGUMENT`
-    - [ ] malformed or symlinked `stop` state causes `CORETSIA_SERVE_INTERNAL_FAILURE`
-    - [ ] smoke-side readiness validation rejects any non-canonical ready-file state before TCP ownership confirmation
-    - [ ] control-directory paths never appear in output
-    - [ ] `serve` does not delete the caller-owned control directory
-    - [ ] after orderly serve shutdown, the control directory contains no unexpected paths beyond the reserved IPC filenames
-    - [ ] the test owner can remove all remaining reserved IPC files and the control directory
-    - [ ] atomic `ready` file contains exactly one LF-terminated readiness line
-    - [ ] atomic `ready` file uses canonical bind and connect hosts
-    - [ ] direct serve without `--control-dir` emits the same readiness bytes to stdout
-    - [ ] unexpected post-readiness child exit maps to `CORETSIA_SERVE_CHILD_EXITED`
+- [x] `packages/core/kernel/src/Artifacts/Verifier/CacheVerifier.php`
+  - [x] supplies the mandatory authoritative applicationRoot argument to the existing RuntimeContainerGraphCompiler::compile() invocation
+  - [x] supplies the existing ModuleResolution, validated compiled configuration, and BootstrapConfig::applicationRoot()
+  - [x] preserves its existing public verification signature
+  - [x] preserves exactly one ConfigKernel compilation per operation
+  - [x] preserves configuration validation before application declaration loading and graph compilation
+  - [x] independently recomputes the expected application-aware container graph through the existing graph compiler
+  - [x] preserves canonical fingerprint and generation verification
+  - [x] preserves read-only verification and existing cache state classification
+  - [x] no direct application declaration loading, provider planning, artifact repair, or publication
 
-  - [ ] `tools/tests/Integration/ServeIgnoresAmbientPhpConfigurationTest.php`
-    - [ ] runs with a synthetic hostile `PHPRC`
-    - [ ] runs with a synthetic hostile `PHP_INI_SCAN_DIR`
-    - [ ] hostile INI attempts to configure:
-      - [ ] `auto_prepend_file`
-      - [ ] `auto_append_file`
-      - [ ] `display_errors`
-      - [ ] `expose_php`
-    - [ ] runs with `PHP_CLI_SERVER_WORKERS=4`
-    - [ ] response remains the exact canonical fallback
-    - [ ] no prepend/append bytes appear
-    - [ ] no `X-Powered-By` appears
-    - [ ] `PHP_CLI_SERVER_WORKERS` does not change readiness, response, or shutdown behavior
-    - [ ] orderly shutdown leaves no listener on the selected port
-    - [ ] cleanup leaves no IPC file or control directory
+- [x] `packages/core/kernel/src/Ops/KernelOpsFacade.php`
+  - [x] uses the existing RuntimeContainerGraphCompiler::compile() during configuration hash calculation with the explicitly supplied mandatory applicationRoot argument
+  - [x] supplies the existing prepared ModuleResolution, validated compiled configuration, and authoritative BootstrapConfig::applicationRoot()
+  - [x] preserves existing KernelOpsInterface signatures
+  - [x] preserves the existing configuration validation boundary before application declaration loading
+  - [x] no additional configuration compilation, application root discovery, or direct provider declaration loading
+  - [x] preserves the existing prepared module-resolution and configuration snapshot
+  - [x] application provider definitions participate in the existing container graph fingerprint
+  - [x] preserves existing Kernel Ops result schemas
+  - [x] preserves existing error mapping, observability, and caller-owned UnitOfWork boundaries
+  - [x] does not duplicate provider planning or application declaration admission
+  - [x] preserves each command's existing documented operation result and exit semantics
+  - [x] extends handledReason() to recognize the existing ContainerDefinitionInvalidException and ContainerCompileFailedException
+  - [x] propagates only their existing bounded reason() values
+  - [x] preserves container-graph-invalid as an actionable handled failure for unresolved graph references
+  - [x] preserves classified compilation failures through config:hash, config:compile, and cache:verify
+  - [x] does not translate graph validation failures into dirty or invalid artifact results
+  - [x] preserves the existing handled-error OpsResult boundary
+  - [x] preserves existing Kernel Ops operation identifiers and result envelope fields
+  - [x] preserves operation-failed exclusively for unexpected unclassified failures
+  - [x] does not expose provider classes, service ids, raw definitions, exception messages, or previous Throwable details
 
-  - [ ] `tools/tests/Integration/HttpStubSmokeTest.php`
-    - [ ] matrix:
-      - [ ] target `web`
-      - [ ] target `api`
-    - [ ] invokes `tools/http/smoke http --target=<target>`
-    - [ ] verifies status, required headers, forbidden headers, content length, and exact body bytes
-    - [ ] verifies silent success
-    - [ ] verifies server process is terminated after the smoke run
-    - [ ] verifies every owned IPC file and the smoke control directory are removed after the smoke run
-    - [ ] every normal success and checker-failure path performs cleanup
-    - [ ] final output is emitted only after cleanup
-    - [ ] cleanup failure overrides an earlier success or failure result with `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`
+- [x] `packages/core/kernel/src/Ops/KernelOpsHostSeedConfigLoader.php`
+  - [x] preserves the existing constructor and load() contracts
+  - [x] preserves exact Foundation and Kernel package configuration loading through ComposerPackageInstallPathResolver
+  - [x] documents reuse by both the existing source operations host and configured artifact runtime input resolution
+  - [x] remains the existing internal package seed configuration loader
+  - [x] preserves existing exact package configuration paths and associative-map admission
+  - [x] introduces one private silent execution helper shared by exact Composer package install-path resolution and each package configuration file evaluation
+  - [x] retains ComposerPackageInstallPathResolver as the exclusive owner of package install-path resolution
+  - [x] retains loadRequiredMap() as the existing owner of exact package configuration file admission and associative-map validation
+  - [x] preserves the existing Foundation and Kernel loading order
+  - [x] isolates Composer installed-path resolution and each package configuration evaluation independently
+  - [x] a failed or unsafe loading operation MUST NOT continue to subsequent package configuration evaluation
+  - [x] rejects observable output reaching the loader-owned capture boundary even when the resolved package path or returned configuration array is otherwise valid
+  - [x] prevents ordinary PHP output, flushed output, warnings, user errors, and Throwable diagnostics from reaching the caller output during supported controlled loading failures
+  - [x] uses an outer protective output buffer and an inner capture buffer to contain output when the evaluated source prematurely closes the inner buffer
+  - [x] rejects premature capture buffer closure or replacement even when the final output buffer level appears unchanged
+  - [x] preserves caller-owned output buffers and their existing contents
+  - [x] handles nested output handler failures without abandoning cleanup of remaining loader-owned buffers
+  - [x] performs output buffer cleanup only above the original caller-owned buffer level
+  - [x] verifies progress during output buffer cleanup and MUST NOT retry indefinitely when cleanup cannot progress
+  - [x] installs a temporary error handler for each guarded loading operation
+  - [x] installs a distinct protective error-handler boundary below the active evaluation handler
+  - [x] tracks the protective boundary through WeakReference without retaining an additional strong reference
+  - [x] rejects disabled error handlers and repeated caller-owned handler installations
+  - [x] restores the original caller error-handler stack and severity masks
+  - [x] detects removal of both loader-owned handlers without unwinding caller-owned handler frames
+  - [x] performs bounded error-handler cleanup
+  - [x] suppresses native PHP warning output during guarded loading even when the active evaluation handler is disabled
+  - [x] restores the original error_reporting value after successful loading and controlled failure
+  - [x] rejects unexpected error-handler changes made during the guarded loading operation
+  - [x] restores the previous caller error handler after successful loading and controlled failure
+  - [x] MUST NOT remove caller-owned error handlers when the evaluated source has already removed the loader-owned handler
+  - [x] MUST NOT retain additional output buffers or error handlers after controlled completion
+  - [x] preserves the existing fixed seed configuration loading failure classification for unsafe loading and cleanup failures
+  - [x] reuses one loader-local containment implementation without introducing a new configuration loader, public API, or independent configuration validation policy
+  - [x] the containment boundary is not a sandbox for arbitrary executable PHP
+  - [x] preserves the existing fixed kernel-ops-host-seed-config-load-failed failure contract
+  - [x] preserves existing failure behavior for unavailable or invalid package configuration
+  - [x] does not expose raw package paths, PHP diagnostics, configuration values, or previous Throwable messages
+  - [x] preserves the existing Foundation and Kernel configuration return shape
+  - [x] no new public entrypoint or additional package configuration loading mechanism
+  - [x] no application configuration loading, dotenv parsing, preset loading, or Phase A resolution
+  - [x] no changes to DependencySync package configuration loading or failure contracts
+  - [x] no context keys, spans, metrics, log events, UnitOfWork, or reset contributions
 
-  - [ ] `tools/tests/Integration/SmokeHttpDoesNotManageServerTest.php`
-    - [ ] without a running server, `smoke-http` fails with `CORETSIA_SMOKE_HTTP_NOT_REACHABLE`
-    - [ ] no server process is started
-    - [ ] no log or temporary diagnostic file is created
+- [x] `packages/core/kernel/src/Provider/KernelServiceFactory.php`
+  - [x] introduces one internal standalone Bootstrap Phase A construction entrypoint:
+    - [x] `public static function standaloneBootstrapConfigResolver(): BootstrapConfigResolver`
+  - [x] composes the existing Bootstrap Phase A services without requiring ContainerInterface
+  - [x] reuses the existing bootstrapOverridesLoader(), dotenvLoader(), and moduleIdSetNormalizer() construction methods
+  - [x] creates one DotenvLoader instance and supplies the same instance to BootstrapSourceResolver and EnvRepositoryBuilder
+  - [x] centralizes shared Bootstrap Phase A service construction through private typed construction methods:
+    - [x] `private static function createBootstrapConfigResolver(BootstrapSourceResolver $sourceResolver): BootstrapConfigResolver`
+    - [x] `private static function createBootstrapSourceResolver(BootstrapOverridesLoader $overridesLoader, DotenvLoader $dotenvLoader, EnvRepositoryBuilder $envRepositoryBuilder): BootstrapSourceResolver`
+    - [x] `private static function createEnvRepositoryBuilder(DotenvLoader $dotenvLoader): EnvRepositoryBuilder`
+  - [x] existing container-based bootstrapConfigResolver(), bootstrapSourceResolver(), and envRepositoryBuilder() methods reuse the same private construction methods
+  - [x] preserves existing container-based factory signatures
+  - [x] preserves existing dependency type admission and failure semantics
+  - [x] preserves the exact source-host BootstrapSourceResolver service identity shared with BootstrapConfigResolver
+  - [x] preserves existing KernelServiceProvider registration and shared-service semantics
+  - [x] performs dependency construction only
+  - [x] no configuration file reads, environment reads, source resolution, or effective configuration resolution
+  - [x] no additional package defaults loader
+  - [x] no new container, service registry, or runtime composition mechanism
+  - [x] no ArtifactRuntimeInputResolver registration in source-host or compiled runtime definitions
+  - [x] remains an internal Kernel service construction helper
+  - [x] no new context keys, spans, metrics, log events, UnitOfWork, or reset contributions
 
-  - [ ] `tools/tests/Integration/SmokeHttpFailureMappingTest.php`
-    - [ ] uses a synthetic local socket responder with fixed response fixtures
-    - [ ] malformed status line → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] incomplete header section → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] response over `65536` bytes → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] status/header section over `16384` bytes → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] `Content-Length` larger than the remaining total response budget → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] wrong status → `CORETSIA_SMOKE_HTTP_STATUS_MISMATCH`
-    - [ ] missing or duplicate required header → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] forbidden header → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] malformed `Content-Length` → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] body-length mismatch → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] wrong body bytes → `CORETSIA_SMOKE_HTTP_BODY_MISMATCH`
-    - [ ] every failure output contains no raw response data
-    - [ ] missing `Content-Length` → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] duplicate `Content-Length` → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] syntactically malformed single `Content-Length` → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] numerically correct but non-canonical `Content-Length` representation → `CORETSIA_SMOKE_HTTP_HEADER_MISMATCH`
-    - [ ] whitespace before a header colon → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] missing header colon → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
-    - [ ] header mismatch takes precedence over body comparison
-    - [ ] status mismatch takes precedence over header-value and body mismatch
-    - [ ] response framing failure takes precedence over every semantic mismatch
-    - [ ] response-read timeout → `CORETSIA_SMOKE_HTTP_RESPONSE_INVALID`
+- [x] `packages/core/kernel/src/Ops/KernelOpsHostBooter.php`
+  - [x] resolves the canonical provider plan through ContainerProviderPlanResolver::resolve() with the explicitly supplied mandatory applicationRoot argument
+  - [x] supplies the existing target-local ModuleResolution and authoritative application root from the prepared target BootstrapConfig
+  - [x] reads application provider declarations only after successful validation of the complete target-local Phase B configuration
+  - [x] uses the same application provider declaration admission as application-aware artifact compilation
+  - [x] preserves the existing complete Phase B configuration as the source-host definition context
+  - [x] preserves configuration validation before application-aware provider planning
+  - [x] reuses the existing sourceProviders() and KernelOpsSourceDefinitionProviderAdapter boundaries
+  - [x] application-owned providers execute through the existing definition-provider adapter and canonical define() contract
+  - [x] application providers implementing both ContainerDefinitionProviderInterface and ServiceProviderInterface MUST NOT introduce source-only registration effects
+  - [x] application-owned provider adaptation preserves source-host and compiled definition parity
+  - [x] sourceProviders() consumes complete provider-plan entries, including their moduleId ownership field
+  - [x] selects the existing definition-provider adapter for every application-owned provider independently of whether it also implements ServiceProviderInterface
+  - [x] supplies explicit provider ownership to KernelOpsSourceDefinitionProviderAdapter using the canonical provider-plan entry moduleId
+  - [x] application ownership is determined exclusively by moduleId === null
+  - [x] application-owned provider contributions are admitted before the final shared definition batch is applied
+  - [x] rejects attempts to override runtime seed, compile-host, and source-host-owned service bindings
+  - [x] MUST NOT rely on subsequent host-owned factory or instance installation to silently replace prohibited application definitions
+  - [x] preserves existing module-owned compile-host registration and source provider adaptation
+  - [x] preserves existing host-owned tag-target validation as an independent final source-host invariant
+  - [x] no additional protected-service inventory, provider registry, or source graph compilation
+  - [x] classifies every application provider construction failure through the existing ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID contract, consistently with RuntimeContainerGraphCompiler::instantiateProvider()
+  - [x] preserves already classified ContainerDefinitionInvalidException reasons originating from application provider declaration admission and delegated define() execution
+  - [x] does not replace an admitted definition failure reason with provider-invalid merely because it occurred during source-host composition
+  - [x] does not globally classify unrelated source-host infrastructure failures as provider-invalid
+  - [x] existing module-owned provider adaptation semantics remain unchanged
+  - [x] definition-only application providers do not require an additional ServiceProviderInterface implementation
+  - [x] no additional provider configuration loader or Composer manifest admission
+  - [x] consumes the same ordered application-aware provider plan as artifact compilation
+  - [x] preserves existing source definition-provider adaptation
+  - [x] preserves host-owned service and tag-target protection
+  - [x] preserves explicit target ownership
+  - [x] application providers declared for one target MUST NOT be implicitly inherited by another target
+  - [x] the same provider class MAY participate independently in multiple explicitly declared targets
+  - [x] route compilation consumes application route providers through the existing target-local source host
+  - [x] makes the shipped application route provider available through the existing selected-target source host and canonical TagRegistry
+  - [x] preserves the Console command-owning module boundary while composing the Web/API source host independently
+  - [x] no separate application provider registration mechanism
+  - [x] preserves existing source-host failure containment
+  - [x] preserves safely classified provider admission and declarative definition failures through the existing KernelOpsFailedException contract
+  - [x] propagates admitted owner reason tokens for failures reached through target-local source-host execution during existing CLI commands
+  - [x] preserves the generic host-boot-failed fallback for unexpected unclassified source-host failures
+  - [x] preserves the existing ultra-early CliHostBootstrap failure contract independently of normal command execution
+  - [x] does not introduce a secondary CLI bootstrap diagnostic pipeline
+  - [x] existing Routing command adapters and CliExceptionMapper consume the admitted KernelOpsFailedException reasons without new command or mapper implementations
+  - [x] preserves the public KernelOpsFailedException contract
+  - [x] never propagates raw provider construction or definition Throwable diagnostics
 
-  - [ ] `tools/tests/Integration/ServePortUnavailableDeterministicTest.php`
-    - [ ] starts `tools/http/serve` on an already occupied port
-    - [ ] asserts `CORETSIA_SERVE_PORT_UNAVAILABLE`
-    - [ ] asserts exact one-line JSON failure output
-    - [ ] asserts no child output, path, host, port, PID, command, or exception diagnostic is exposed
+- [x] `packages/core/kernel/src/Ops/KernelOpsSourceDefinitionProviderAdapter.php`
+  - [x] preserves the existing definition-only source-host adaptation mechanism
+  - [x] preserves the existing ContainerDefinitionProviderInterface dependency
+  - [x] receives an explicit mandatory application ownership flag derived from the canonical provider-plan entry
+  - [x] constructor has no default ownership value or nullable compatibility argument
+  - [x] preserves canonical define() delegation and provider ordering
+  - [x] invokes the delegated provider define() method exactly once
+  - [x] identifies only the definition descriptor operations contributed by the current application-owned provider
+  - [x] reuses existing ContainerDefinitionBuilder::build() and ContainerDefinitionSet::toDescriptorStream() access
+  - [x] determines the existing descriptor operation count before invoking the delegated application provider
+  - [x] validates the complete appended descriptor suffix after the single define() invocation
+  - [x] validates every appended operation before binding collision semantics are applied
+  - [x] MUST NOT derive application contributions from a difference between final service-id maps
+  - [x] preserves repeated operations targeting the same service id within one provider contribution
+  - [x] does not revalidate preceding module-owned contributions as application-owned definitions
+  - [x] no additional descriptor collection API or Foundation builder modification
+  - [x] validates application-owned contributions through the same ContainerGraphCompletenessValidator application contribution admission method used by RuntimeContainerGraphCompiler
+  - [x] performs admission before the shared definition set is applied to the source container
+  - [x] MUST NOT re-execute providers or independently apply their definitions
+  - [x] propagates existing ContainerDefinitionInvalidException unchanged
+  - [x] classifies otherwise unclassified application-owned delegated provider definition failures through the existing ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID contract
+  - [x] preserves existing module-owned provider adaptation and failure semantics
+  - [x] preserves one shared ordered source definition collection and application batch
+  - [x] preserves safe public failure classification through the owning KernelOpsHostBooter boundary
+  - [x] no additional provider adapter, registration mechanism, or definition collection pipeline
 
-  - [ ] `tools/tests/Integration/SmokeOccupiedPortDoesNotEstablishReadinessTest.php`
-    - [ ] starts an unrelated synthetic listener on the selected port
-    - [ ] invokes `tools/http/smoke http`
-    - [ ] external TCP reachability is not accepted as smoke readiness
-    - [ ] smoke never invokes `smoke-http` against the unrelated listener
-    - [ ] failure maps to `CORETSIA_SMOKE_SERVER_START_FAILED`
-    - [ ] the unrelated listener remains active and is not treated as an owned orphan
-    - [ ] cleanup does not wait for the unrelated listener to terminate
+- [x] `packages/core/kernel/src/DependencySync/Composer/ComposerSyncCoordinator.php`
+  - [x] remains the sole canonical DependencySync Composer effect orchestrator
+  - [x] preserves existing configuration-driven apply semantics
+  - [x] preserves existing manifest reconciliation, pre-effect state comparison, protected-root verification, constrained Composer execution, and fresh-process verification
+  - [x] checks for retained recovery evidence under the existing exclusive project lock before admitting ordinary effectful apply
+  - [x] retained recovery admission is shared by changed-manifest and unchanged-manifest apply execution paths
+  - [x] performs the applicable recovery admission before candidate manifest publication, constrained Composer update, authorized broad update, or authorized vendor repair
+  - [x] existing allowRepair and allowBroadUpdate flags do not authorize bypassing retained recovery evidence
+  - [x] no independent recovery admission implementation in individual Composer effect paths
+  - [x] read-only plan and review preserve their existing independent execution contracts
+  - [x] rejects ordinary effectful apply when an incomplete previous operation still requires recovery
+  - [x] returns the existing RECOVERY_REQUIRED failure category with admitted safe receipt context
+  - [x] distinguishes failure during the current effectful operation from admission rejection caused by previously retained recovery evidence
+  - [x] returns RECOVERY_REQUIRED with the admitted existing recoveryReceiptId when a previous incomplete operation blocks ordinary apply
+  - [x] does not invent an original causeCode that cannot be recovered from the existing receipt format
+  - [x] preserves existing causeCode reporting for failures observed during the current operation
+  - [x] rejects inadmissible recovery storage through the existing RECOVERY_STORAGE_FAILED boundary
+  - [x] selects retained receipt evidence deterministically without discarding or modifying any retained receipt
+  - [x] admits retained recovery storage under the existing exclusive project lock
+  - [x] distinguishes structurally valid retained recovery receipts from malformed or unsafe recovery storage
+  - [x] validates the complete recovery storage entry set before selecting a deterministic retained receipt identity
+  - [x] an otherwise valid retained receipt MUST NOT conceal another malformed or unsafe recovery storage entry
+  - [x] deterministic receipt selection does not imply permission to discard any retained receipt
+  - [x] MUST NOT establish a replacement recovery baseline from unresolved intermediate installation state
+  - [x] invokes successful receipt discard and safe empty-parent pruning through ComposerManifestStore
+  - [x] preserves existing discardBeforeProcessStart() and handlePreStartComposerFailure() execution boundaries
+  - [x] preserves existing restorePreComposerState() ownership and project-state identity checks
+  - [x] permits owned receipt discard after a controlled pre-start failure only when the existing failure and restoration contracts establish that recovery evidence is no longer required
+  - [x] preserves original failure classification after successful controlled pre-start cleanup
+  - [x] preserves required recovery material when manifest restoration fails or project state cannot be safely established
+  - [x] safe empty-parent pruning applies to successful owned receipt discard in both verified-success and controlled pre-start cleanup paths
+  - [x] no removal or weakening of existing pre-start restoration behavior
+  - [x] permits safe empty-parent pruning after an explicitly invoked successful no-op apply
+  - [x] distinguishes required receipt-discard failure from optional empty-parent pruning failure
+  - [x] preserves required recovery material after effectful operation or fresh-process verification failure
+  - [x] read-only plan and review MUST NOT discard recovery evidence
+  - [x] preserves existing execution authorization and verification protocol contracts
+  - [x] distinguishes unavailable process outcomes from ordinary Composer lock validation failures
+  - [x] MUST NOT authorize broad update solely because the preflight process runner could not establish a usable execution outcome
+  - [x] no implicit recovery, marker replacement, or destructive rollback
 
-### DoD (MUST)
+- [x] `packages/core/kernel/src/DependencySync/Process/DependencySyncProcessRunner.php`
+  - [x] preserves existing exact process argv, execution authorization, timeout, capture, and cleanup contracts
+  - [x] preserves the existing classified failure boundary for failures established before process startup
+  - [x] MUST NOT report failures reached after process startup through the controlled pre-start failure contract
+  - [x] Windows capture stream rewind failure after process completion produces an unsuccessful execution result through the existing result contract
+  - [x] Windows stdout or stderr capture read failure produces an unsuccessful execution result through the existing result contract
+  - [x] POSIX pipe capture distinguishes a failed read from an empty non-blocking read or EOF
+  - [x] preserves any detected POSIX capture read failure until the final execution outcome is returned
+  - [x] later successful reads MUST NOT erase an earlier capture read failure
+  - [x] preserves existing bounded capture, process timeout, and cleanup behavior after a capture read failure
+  - [x] returns a negative exit code and empty stdout and stderr when either capture stream becomes unavailable
+  - [x] uses a negative exit code for unavailable post-start process outcomes
+  - [x] MUST NOT represent capture failure as an ordinary non-zero process exit
+  - [x] preserves the actual timedOut outcome
+  - [x] does not expose partial or unavailable capture data
+  - [x] permits ComposerSyncCoordinator to retain recovery evidence after post-start execution failures
+  - [x] preserves fresh-process verification failure semantics
+  - [x] no new process execution mechanism, result schema, or recovery lifecycle owner
 
-- [ ] Web and API have real stable public front-controller paths.
-- [ ] Each front controller declares exactly one canonical target.
-- [ ] No target is inferred from path, request, env, config, host, or command-line runtime data.
-- [ ] `HttpFrontController` is outside public docroots.
-- [ ] The temporary 503 response is owned by the shared HTTP bootstrap seam.
-- [ ] `_boot_not_ready_payload.php` does not exist.
-- [ ] Web and API return the same byte-exact fallback body.
-- [ ] The fallback body is encoded statically and not generated at request time.
-- [ ] Status is exactly 503.
-- [ ] Required headers are deterministic.
-- [ ] Cookies, redirects, `X-Powered-By`, request reflection, and dynamic diagnostics are absent.
-- [ ] No superglobal is read by the Phase-2 fallback.
-- [ ] `serve` and `smoke http` use canonical `--target`.
-- [ ] `serve` accepts only HTTP targets `web|api`.
-- [ ] `console|worker` are rejected deterministically and receive no HTTP entrypoints.
-- [ ] `smoke` starts exactly one server and always terminates it.
-- [ ] `smoke-http` is a checker only and never starts a server.
-- [ ] No cURL or external HTTP client dependency remains.
-- [ ] No env-controlled smoke behavior remains.
-- [ ] No profiles, arbitrary expectations, dynamic logs, previews, colors, JUnit, or GitHub annotations remain.
-- [ ] Success paths are silent except for the optional deterministic `serve` readiness line.
-- [ ] Failure output is a fixed one-line JSON shape containing only schema and code.
-- [ ] Port collision produces `CORETSIA_SERVE_PORT_UNAVAILABLE`.
-- [ ] All scripts are CWD-independent.
-- [ ] Child process commands use argument vectors without shell interpolation.
-- [ ] A successful smoke run leaves no serve wrapper or PHP built-in server process.
-- [ ] Cleanup has fixed deadlines and reports `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED` instead of waiting indefinitely.
-- [ ] No default skeleton `config/http.php` is introduced.
-- [ ] HTTP front controllers are classified as executable app entrypoints, not default HTTP configuration
-- [ ] `tools/gates/no_skeleton_http_default_gate.php` remains unchanged
-- [ ] No gate allowlist or front-controller exception is introduced
-- [ ] Front-controller paths can remain unchanged when platform/http replaces the temporary fallback.
-- [ ] `smoke`, `smoke-http`, and `serve` are created by this epic rather than treated as existing Coretsia files.
-- [ ] Imported source code establishes no compatibility surface.
-- [ ] CLI option grammar, host, port, timeout, duplicate-option, and exit-status behavior are deterministic.
-- [ ] `serve` emits readiness only after the target port accepts connections.
-- [ ] `smoke` suppresses all child diagnostics and emits only its own deterministic failure payload.
-- [ ] Exact fallback bytes are independently protected by a contract test rather than verified only through the shared constant.
-- [ ] HTTP response parsing has a fixed byte budget and rejects malformed or ambiguous framing.
-- [ ] `smoke` accepts readiness only from the exact serve-wrapper readiness handshake plus TCP reachability.
-- [ ] A pre-existing listener cannot be mistaken for the smoke-owned PHP server.
-- [ ] Port-release verification is performed only for a readiness-confirmed owned server.
-- [ ] Every post-spawn smoke path performs bounded cleanup before final output.
-- [ ] Cleanup failure has deterministic precedence over every prior smoke result.
-- [ ] Built-in-server stdin uses the platform null sink and serve orchestration control exists only through atomic filesystem IPC.
-- [ ] Process descriptor mappings and platform null sinks are exact and cross-OS.
-- [ ] Every CLI script has a safe internal-failure code and one top-level failure boundary.
-- [ ] Socket connect, request-write, response-read, parsing, status, header, and body failures have exact precedence.
-- [ ] Repo-root Composer serve and HTTP-smoke entrypoints are protected by a contract test.
-- [ ] `docs/architecture/PACKAGING.md` documents the final target-aware front-controller and bootstrap ownership model.
-- [ ] Cross-OS orchestration does not depend on non-blocking `proc_open` pipes or `stream_select()` over process descriptors.
-- [ ] Smoke/serve readiness and stop control use private atomic ephemeral filesystem IPC.
-- [ ] Every owned IPC file and directory is removed after success or failure.
-- [ ] Built-in-server execution ignores ambient php.ini, scanned INI files, prepend/append files, and `PHP_CLI_SERVER_WORKERS`.
-- [ ] Windows process creation explicitly bypasses `cmd.exe`.
-- [ ] The checker child has a parent-enforced monotonic deadline.
-- [ ] Required-header cardinality is validated before parsing and applying `Content-Length`.
-- [ ] HTTP failure precedence is executable without circular or unavailable input dependencies.
-- [ ] IPC cleanup is registered immediately after control-directory creation, before process startup.
-- [ ] Atomic IPC publication uses exclusive temporary files, complete writes, flush, close, and same-directory rename.
-- [ ] Serve, checker, and wrapper termination have bounded graceful and hard-termination phases.
-- [ ] Successful smoke completion requires serve-wrapper exit status `0`.
-- [ ] A non-zero wrapper exit during cleanup maps to `CORETSIA_SMOKE_SERVER_CLEANUP_FAILED`.
-- [ ] Total HTTP response budget includes status line, headers, separator, and body.
-- [ ] `Content-Length` cannot exceed the remaining total response budget.
-- [ ] No stale stdin-pipe or readiness-output terminology remains after adoption of filesystem IPC.
-- [ ] The shared atomic IPC publication contract is referenced rather than partially duplicated in smoke cleanup.
-- [ ] Server cleanup failure triggers include process state, wrapper exit status, owned port state, and IPC removal.
-- [ ] IPC directory deletion remains owned by `smoke`, not by `serve`.
-- [ ] `tools/http/smoke` accepts only the exact layout `smoke http [options]`.
-- [ ] HTTP `Host` uses the canonical connect host rather than the original requested host token.
-- [ ] HTTP header-line colon and whitespace grammar is deterministic.
-- [ ] Expected `Content-Length` uses one canonical decimal byte representation.
-- [ ] All contract and integration tests pass.
+- [x] `packages/core/kernel/src/DependencySync/Composer/ComposerManifestStore.php`
+  - [x] preserves root Composer document ownership and provenance
+  - [x] preserves unrelated Composer metadata, configuration, and application-owned declarations
+  - [x] preserves existing canonical manifest write and restoration boundaries
+  - [x] extends existing discardRecoverySnapshot() with bounded non-recursive empty-parent pruning
+  - [x] extends existing cleanupIncompleteReceipt() failure cleanup to prune only safely removable empty owned parents
+  - [x] preserves the existing exact recovery receipt filename allowlist
+  - [x] preserves required recovery snapshots after effectful execution failure
+  - [x] successful no-op cleanup is invoked explicitly by ComposerSyncCoordinator under the existing project synchronization lock
+  - [x] never removes var/, the persistent synchronization lock, unrelated entries, or other retained recovery receipts
+  - [x] fixes existing recovery receipt ownership violation in writeRecoverySnapshot()
+  - [x] distinguishes a receipt directory created by the current invocation from a pre-existing receipt directory
+  - [x] cleanupIncompleteReceipt() MUST operate only on an incomplete receipt created by the current invocation
+  - [x] an existing receipt identity collision fails without modifying or deleting any existing receipt files
+  - [x] MUST NOT invoke receipt cleanup for a directory whose creation was not successfully completed by the current invocation
+  - [x] preserves original manifest and lock snapshots byte-for-byte after receipt identity collisions
+  - [x] validates the complete receipt entry set and file types before deleting any receipt file
+  - [x] parent-directory pruning MUST NOT remove or modify pre-existing receipts or unrelated entries
+  - [x] distinguishes required receipt-discard failures from best-effort empty-parent pruning failures
+  - [x] exposes the minimum bounded recovery receipt inspection capability required by ComposerSyncCoordinator
+  - [x] distinguishes absent recovery storage, empty recovery storage, retained receipts, and inadmissible recovery storage
+  - [x] reuses the existing recovery receipt identity grammar and exact recovery snapshot filename allowlist
+  - [x] shares canonical recovery receipt structural and file-type admission between retained receipt inspection and receipt discard
+  - [x] does not introduce separate receipt validation implementations with divergent admission rules
+  - [x] preserves fail-closed behavior for malformed receipt directories and incomplete retained snapshots
+  - [x] never treats malformed, unknown, or symlinked recovery entries as evidence that recovery is unnecessary
+  - [x] does not independently decide whether a new dependency operation is authorized
 
----
+- [x] `packages/core/contracts/src/Kernel/Ops/Exception/KernelOpsFailedException.php`
+  - [x] extends the existing bounded reason allowlist with admitted declarative provider and container failure categories:
+    - [x] `provider-invalid`
+    - [x] `definition-invalid`
+    - [x] `reference-invalid`
+    - [x] `required-service-invalid`
+  - [x] preserves existing operation-failed and host-boot-failed reasons
+  - [x] preserves CORETSIA_KERNEL_OPS_FAILED
+  - [x] preserves constructor signature and safe message format
+  - [x] does not retain a previous Throwable
+  - [x] does not import Foundation exception classes into Contracts
+  - [x] updates reason() return-type documentation to match the admitted reason set
 
-### 3.135.0 Web app entrypoint: real boot + module registration + browser-visible output (MUST) [IMPL] [REQUIRES REDESIGN]
+Tests:
+- [x] `packages/core/kernel/tests/Contract/KernelCompileHostServicesAreNotRuntimeDefinitionsContractTest.php`
+  - [x] preserves the existing exact COMPILE_HOST_SERVICE_IDS test inventory representing registered source-host compile-time services
+  - [x] MUST NOT add ArtifactRuntimeInputResolver::class to the expected registered source-host service inventory
+  - [x] extends testCompletenessValidatorRejectsEveryCompileHostServiceBinding() with ArtifactRuntimeInputResolver::class independently of the registered source-host service inventory
+  - [x] verifies ArtifactRuntimeInputResolver is absent from source-host service registration
+  - [x] verifies ArtifactRuntimeInputResolver is absent from RuntimeContainerSeedIds::all()
+  - [x] distinguishes forbidden compiled runtime identities from services actually registered by KernelServiceProvider::register()
+  - [x] verifies the resolver is absent from Kernel runtime definition bindings and required-service declarations
+  - [x] verifies compiled graph validation rejects the forbidden resolver service binding
+  - [x] verifies existing source-host Phase A construction preserves the shared BootstrapSourceResolver identity
+  - [x] preserves existing exact runtime seed and compile-host exclusion contracts
 
----
-type: skeleton
-phase: 3
-epic_id: "3.135.0"
-owner_path: "packages/applications/skeleton/apps/web/"
+- [x] `packages/core/kernel/tests/Unit/KernelOpsHostSeedConfigLoaderIsWarningSafeTest.php`
+  - [x] verifies silent successful loading preserves the existing Foundation and Kernel configuration return shape
+  - [x] verifies output from either package configuration file fails through the existing fixed seed configuration loading exception
+  - [x] verifies ordinary output followed by a successful array return is rejected
+  - [x] verifies output followed by Throwable or PHP user error does not leak
+  - [x] verifies explicitly flushed output is not forwarded
+  - [x] verifies premature closure of the inner capture buffer followed by output is rejected without leaking into caller-owned buffers
+  - [x] verifies capture buffer replacement is rejected even when the final buffer level is unchanged
+  - [x] verifies nested output handler Throwable does not prevent cleanup of remaining loader-owned buffers
+  - [x] verifies premature removal of the loader-owned error handler is rejected
+  - [x] verifies additional error handlers installed during package configuration evaluation are rejected and removed
+  - [x] verifies the original caller error-handler stack remains intact after controlled loading failures
+  - [x] verifies set_error_handler(null) is rejected without retaining loader-owned handler frames
+  - [x] verifies disabled-handler cleanup with both custom and default caller handlers
+  - [x] verifies repeated installation of the caller-owned callable does not hide retained loader-owned handlers
+  - [x] verifies removal of both loader-owned handlers does not cause caller-owned handler removal
+  - [x] verifies the original caller handler severity masks remain unchanged
+  - [x] verifies the original error_reporting value is restored after successful loading and controlled failure
+  - [x] verifies a PHP warning after disabling the active error handler produces no stdout or stderr diagnostic leakage
+  - [x] verifies bounded cleanup of additional error-handler frames
+  - [x] verifies package install-path resolution warnings fail through the existing fixed seed configuration loading exception
+  - [x] verifies observable output during package install-path resolution is rejected without leaking
+  - [x] uses an isolated subprocess fixture for Composer InstalledVersions failure scenarios without replacing the authoritative Composer metadata in the parent test process
+  - [x] verifies failed Foundation configuration evaluation prevents subsequent Kernel configuration evaluation
+  - [x] verifies silent successful package-path resolution and package configuration loading preserve the existing return contract
+  - [x] verifies containment failures do not expose raw output, PHP warnings, package paths, or previous Throwable diagnostics
+  - [x] verifies caller-owned output buffers and their contents are preserved
+  - [x] verifies the previous PHP error handler is restored after successful loading and controlled failure
+  - [x] verifies no loader-owned output buffer remains after controlled completion
+  - [x] preserves all existing unavailable-file, invalid-return, warning, and Throwable failure assertions
 
-goal: "Замість Phase-2 stub (503 boot-not-ready) забезпечити реальну точку входу web-app: kernel boot → container → platform/http + platform/http-app, щоб можна було зайти в браузері і отримати 200 з demo output."
-provides:
-- "Реальний boot для `packages/applications/skeleton/apps/web/public/index.php` через core/kernel (mode preset + artifacts) без runtime сканувань"
-- "Мінімальний app-module (у skeleton) з DI реєстрацією demo action/service"
-- "Детермінований dev server flow: compile artifacts → serve → GET / повертає стабільний JSON/HTML"
+- [x] `packages/core/foundation/tests/Unit/ReservedTagsRegistryTest.php`
+  - [x] extends the exact canonical reserved tag inventory with http_app.action
+  - [x] preserves all existing tag identity and ordering assertions
+  - [x] verifies HTTP_APP_ACTION has the exact canonical value http_app.action
+  - [x] verifies the updated complete reserved tag inventory and canonical ordering
+  - [x] verifies exact membership through ReservedTags::isKnown()
 
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
+- [x] `packages/platform/http-app/tests/Unit/HandlerResolverTest.php`
+  - [x] replaces configuration-record fixtures with explicit Foundation service definitions and TagRegistry action contributions
+  - [x] verifies exact tagged action service identity admission
+  - [x] verifies admitted logical identifiers including Catalog::index
+  - [x] verifies registered but untagged invokable services are rejected
+  - [x] verifies unregistered autowire-resolvable concrete classes cannot bypass explicit action admission
+  - [x] distinguishes untagged concrete classes, invalid FQCN action tag identifiers, and valid logical action identifiers without explicit service bindings
+  - [x] verifies tagged valid logical identifiers without explicit service bindings fail through REASON_HANDLER_UNAVAILABLE
+  - [x] verifies an autowire-resolvable concrete class with a Routing-compatible logical identifier remains unavailable without an explicit service binding
+  - [x] uses an explicitly declared non-namespaced concrete-class fixture where necessary to isolate the existing autowire policy from handler identifier grammar rejection
+  - [x] verifies invalid tag identifiers, non-zero priorities, and non-empty metadata fail through REASON_HANDLER_INVALID
+  - [x] verifies invalid tag admission does not resolve any action service
+  - [x] verifies tagged aliases preserve existing explicit container resolution semantics
+  - [x] replaces former multiple-action-id-to-one-service mapping scenarios with explicitly declared and independently tagged logical service aliases where equivalent behavior is required
+  - [x] verifies aliases use the existing canonical Foundation alias resolution and sharing semantics
+  - [x] verifies an alias requires its own explicit action tag when used as a route handler identifier
+  - [x] verifies the exact HandlerResolver retained dependency properties are container and tags
+  - [x] removes the obsolete registrations property reflection assertion
+  - [x] removes configuration repository mocks used exclusively for handler registration
+  - [x] verifies canonical first-wins tag deduplication instead of obsolete duplicate action_id registration-record rejection
+  - [x] verifies no configuration-owned action registration map is reconstructed
+  - [x] verifies non-selected actions are not resolved
+  - [x] preserves inherited __invoke(), object admission, reflection, shared/non-shared resolution, and safe failure assertions
+  - [x] no obsolete validateRegistrations() tests or compatibility mapping fixtures
 
-adr: none
-ssot_refs:
-- "docs/ssot/modes.md"
-- "docs/ssot/routing-artifact.md"
----
+- [x] `packages/platform/http-app/tests/Contract/HttpAppConfigRulesContractTest.php`
+  - [x] updates exact default subtree assertions by removing handlers
+  - [x] updates exact schemaVersion=1 ruleset assertions by removing the handlers rule and its action_id/service_id record rules
+  - [x] preserves exact ordering and values of every unrelated configuration subtree
+  - [x] removes obsolete successful handlers configuration admission scenarios
+  - [x] removes obsolete handler registration record structural validation scenarios
+  - [x] removes obsolete duplicate action_id and invalid action_id/service_id semantic configuration validation scenarios
+  - [x] removes handlers from invalidProviderInputs() required-list scenarios
+  - [x] removes obsolete http-app-handlers-invalid exception message assertions
+  - [x] verifies the canonical defaults without handlers pass existing strict configuration validation
+  - [x] verifies explicitly supplied handlers values fail with unknown-key, including:
+    - [x] an empty list
+    - [x] a previously valid action_id/service_id registration list
+    - [x] null
+  - [x] verifies rejection identifies root=http_app and path=handlers
+  - [x] verifies removed handler declarations cannot enter the effective validated configuration through application configuration overrides
+  - [x] preserves all unrelated configuration structure, source precedence, configuration provenance, and validation assertions
+  - [x] updates testCanonicalConfigCompilationAndArtifactHydrationPreserveRegistrationValuesAndSourcePaths() to verify remaining configuration-owned allowlist values and canonical source paths
+  - [x] removes the obsolete handlers fixture from the application-owned configuration file
+  - [x] removes obsolete compiled and hydrated handler registration value assertions
+  - [x] removes obsolete handler registration provenance assertions
+  - [x] preserves the complete ConfigKernel, CompiledConfigBuilder, ArtifactSchemaValidator, ConfigValueSourceArtifactHydrator, and ArrayConfigRepository verification pipeline
+  - [x] verifies compiled and hydrated HttpApp configuration contains no handlers subtree
+  - [x] verifies configuration provenance contains no handler registration key paths
+  - [x] preserves canonical route middleware list ordering and indexed provenance assertions
+  - [x] preserves rejection of noncanonical value-derived configuration source paths
+  - [x] removes obsolete action service ids from requiredServiceIds() assertions
+  - [x] includes TagRegistry in the applicable required-service assertions
+  - [x] preserves required-service assertions for configured route middleware and argument container types
+  - [x] no removal or weakening of existing configuration artifact hydration and provenance coverage
+  - [x] preserves provider-owned semantic validation for argument and route middleware allowlists
+  - [x] action identifier and action tag semantic admission coverage belongs to HandlerResolverTest
+  - [x] no compatibility configuration mapping or additional validation implementation
 
-> **REQUIRES REDESIGN BEFORE IMPLEMENTATION (MUST)**
->
-> This epic MUST be redesigned together with 3.133.0 before implementation.
->
-> Reconcile HTTP front-controller ownership, real application bootstrap, runtime module selection, consumer-facing serving commands, and deterministic smoke verification.
->
-> All existing implementation details, prerequisites, and acceptance criteria are provisional until both epics have been reviewed against the current packaging architecture and completed HTTP runtime.
+- [x] `packages/platform/http-app/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [x] removes the obsolete http_app.handlers fixture configuration
+  - [x] explicitly tags the existing action.ok, action.fail, action.type, action.json, and action.unsupported fixture services through ReservedTags::HTTP_APP_ACTION
+  - [x] preserves their existing service identities and runtime behavior
+  - [x] preserves repeated application action execution and primary failure propagation assertions
+  - [x] preserves existing Foundation NoopTracer, NoopMeter, and NoopLogger coverage
+  - [x] preserves existing route middleware admission and failure isolation
+  - [x] preserves canonical action invocation, response mapping, and exception reason assertions
+  - [x] no replacement configuration-owned action registration fixture
 
-- [ ] update `3.135.0 Web app entrypoint` to implement real PSR-7 request construction and HTTP response emission through the shared consumer-owned transport boundary established by epic 3.133.0, reusing `platform/http` PSR-15 request handling without introducing duplicate SAPI adapters, emitters, or runtime lifecycle ownership.
-- [ ] update `3.135.0` to ensure that PSR-7 request construction supplies a complete unread non-seekable request body stream before HTTP runtime dispatch, preserving the existing `platform/http` request-body verification and reconstruction contract.
-- [ ] update `3.135.0` to invoke `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()` after canonical container composition but before resolving `HttpKernelInterface`, constructing the executable HTTP middleware pipeline, or beginning an HTTP UnitOfWork.
-- [ ] update `3.135.0` to pass the selected target's `ModulePlan`, canonical `ConfigRepositoryInterface`, canonical container containing the final effective PSR-17 bindings, and explicit owner-supplied `RuntimeDriverContributions` to the readiness guard.
-- [ ] update `3.135.0` to preserve all owner-supplied Worker HTTP driver contributions without silently replacing them with an empty contribution set; empty contributions are permitted only when the owning entrypoint has no additional selected drivers.
-- [ ] update `3.135.0` to fail deterministically before HTTP runtime construction and request execution when the selected factory implementation is unavailable, required PSR-17 bindings are missing or incompatible, effective factory identities differ from the configured built-in selection, or the Kernel-owned runtime driver matrix rejects the supplied contributions.
-- [ ] update `3.135.0` to prohibit fallback factory selection, alternative container construction, duplicate runtime-driver compatibility validation, or HTTP UnitOfWork startup before successful readiness validation; transport-specific adapter readiness remains owned by the corresponding transport integration.
-- [ ] update `3.135.0` integration tests to verify successful HTTP dispatch, complete unread non-seekable request bodies, fail-closed readiness before runtime construction and UnitOfWork begin, preservation of incompatible Worker HTTP contributions, and absence of fallback factory selection.
-- [ ] update `3.135.0 Web app entrypoint` to document the complete HTTP application setup in `packages/applications/skeleton/README.md`, including Composer installation, explicit target module selection, config-driven `http.factory` selection with automatic PSR-17 bindings for built-in implementations, application-owned declarative DI bindings only for `http.factory=external`, canonical container validation, implementation replacement, and real SAPI request/response handling without modifying Kernel or platform/http.
+- [x] `packages/platform/http-app/tests/Contract/HttpAppProviderDefinitionsParityTest.php`
+  - [x] verifies HandlerResolver receives explicit Container and TagRegistry service references
+  - [x] verifies source and compiled action service/tag definition parity
+  - [x] verifies action service tag targets participate in existing graph completeness validation
+  - [x] removes obsolete action service ids from the HttpAppServiceProvider requiredServiceIds() assertions
+  - [x] adds the explicitly required TagRegistry service to the exact requiredServiceIds() assertions
+  - [x] updates the expected HandlerResolver declarative constructor argument descriptors to contain Container and TagRegistry references
+  - [x] removes all handlers configuration mutations from descriptor-stream stability scenarios
+  - [x] preserves descriptor-stream stability assertions for configured argument and route middleware allowlists
+  - [x] verifies application action registration changes are represented by application-owned service definitions and tag contributions rather than HttpApp configuration
+  - [x] verifies action tag contributions participate in canonical source and compiled definition parity
+  - [x] updates action fixture aliases and logical action service identities without changing their existing shared/non-shared semantics
+  - [x] adds action tag contributions through the existing application fixture definition providers
+  - [x] verifies missing action tag targets produce reference-invalid
+  - [x] preserves required-service-invalid assertions for missing configured argument and route middleware services
+  - [x] verifies the distinction between source definition application and final production graph completeness validation
+  - [x] no redundant action requireService() declarations or weakened graph validation
+  - [x] preserves configured route middleware and argument allowlist required-service validation
+  - [x] preserves all unrelated declarative provider definitions and contract aliases
 
-### Dependencies (MUST)
+- [x] `packages/platform/http-app/tests/Unit/ArgumentResolverAllowlistTest.php`
+  - [x] updates HandlerResolver construction to explicitly supply TagRegistry
+  - [x] replaces obsolete handler mappings with admitted tagged action services
+  - [x] preserves all existing argument admission and invocation assertions
 
-#### Preconditions (MUST)
+- [x] `packages/platform/http-app/tests/Unit/ActionInvokerTest.php`
+  - [x] updates HandlerResolver construction to explicitly supply TagRegistry
+  - [x] replaces obsolete handler mappings with admitted tagged action services
+  - [x] preserves all existing argument admission and invocation assertions
 
-- Epic prerequisites:
-  - 1.280.0–1.340.0 — core/kernel boot/config/artifacts/container compile baseline exists
-  - 3.10.0 + 3.40.0 — errors + problem-details exist (щоб 500/404 мали канонічний flow)
-  - 3.50.0 — platform/http runtime exists
-  - 3.120.0 — platform/routing exists (routes artifact)
-  - 3.130.0 — platform/http-app exists (router middleware + action invoker)
-  - 3.133.0 — front controller stub exists (index.php + serve script)
+- [x] `packages/platform/http-app/tests/Integration/HttpAppRepeatedRequestsIsolationTest.php`
+  - [x] replaces obsolete configuration mapping fixtures with explicitly tagged action services
+  - [x] updates exact HandlerResolver state assertions
+  - [x] preserves request isolation and absence of retained action or reflection state
 
-- Required deliverables (exact paths):
-  - `packages/applications/skeleton/apps/web/public/index.php` (from 3.133.0)
+- [x] `packages/platform/http-app/tests/Integration/ActionDispatchMiddlewareObservabilityTest.php`
+  - [x] replaces obsolete handler registration records with canonical tagged action services
+  - [x] updates affected logical handler and service identities to match exactly
+  - [x] preserves existing missing-handler, unavailable-service, invalid-action, middleware, reserved-route, observability, and canonical error-flow assertions
 
-- Required config roots/keys:
-  - `app.*`, `foundation.*`, `kernel.*`, `http.*`, `routing.*`, `http_app.*` — з відповідних пакетів / skeleton app config
-  - `database.*` — не обов’язково (не блокує demo)
+- [x] `packages/platform/http-app/tests/Integration/MatchedRouteMiddlewareAndActionDispatchTest.php`
+  - [x] replaces obsolete handler registration records with canonical tagged action services
+  - [x] updates affected logical handler and service identities to match exactly
+  - [x] preserves existing missing-handler, unavailable-service, invalid-action, middleware, reserved-route, observability, and canonical error-flow assertions
 
-- Required tags:
-  - `cli.command` (для compile flow, якщо використовується CLI)
-  - `http.middleware.*` (platform/http)
-  - `routing.route_provider` (platform/routing)
-  - `error.mapper` (platform/errors)
+- [x] `packages/platform/http-app/tests/Integration/NotFound405GoThroughCanonicalErrorFlowTest.php`
+  - [x] replaces obsolete handler registration records with canonical tagged action services
+  - [x] updates affected logical handler and service identities to match exactly
+  - [x] updates the existing missing-handler-class fixture so its handler and tagged service identity satisfy the canonical Routing logical identifier grammar
+  - [x] preserves the explicit proof that the container can autowire the fixture but HttpApp refuses dispatch without an explicit service binding
+  - [x] verifies invalid FQCN action tag identifiers independently from missing explicit service bindings
+  - [x] no Routing identifier grammar extension or weakened autowire admission assertion
+  - [x] preserves existing missing-handler, unavailable-service, invalid-action, middleware, reserved-route, observability, and canonical error-flow assertions
+  - [x] updates testMissingConfiguredBindingsFailProductionGraphValidationButNotSourceApplication() to distinguish missing tagged action targets from missing explicitly required services
+  - [x] verifies missing action tag targets through reference-invalid
+  - [x] preserves required-service-invalid for missing configured argument and route middleware bindings
+  - [x] removes obsolete assertions that action service ids originate from HttpAppServiceProvider::define() required-service declarations
+  - [x] preserves source-host admission behavior without introducing final graph completeness validation into ContainerBuilder
 
-- Required contracts / ports:
-  - (optional) `Coretsia\\Contracts\\Context\\ContextAccessorInterface`
-  - `Psr\\Http\\Message\\ServerRequestInterface`
-  - `Psr\\Http\\Server\\RequestHandlerInterface`
+- [x] `packages/platform/http-app/tests/Integration/ReservedEndpointsRemainOwnedByHttpTest.php`
+  - [x] replaces obsolete handler registration records with canonical tagged action services
+  - [x] updates affected logical handler and service identities to match exactly
+  - [x] preserves existing missing-handler, unavailable-service, invalid-action, middleware, reserved-route, observability, and canonical error-flow assertions
 
-#### Compile-time deps (deptrac-enforceable) (MUST)
+- [x] `packages/platform/http-app/tests/Integration/RouteSpecificMiddlewareExecutionTest.php`
+  - [x] replaces obsolete handler registration records with canonical tagged action services
+  - [x] updates affected logical handler and service identities to match exactly
+  - [x] preserves existing missing-handler, unavailable-service, invalid-action, middleware, reserved-route, observability, and canonical error-flow assertions
 
-Depends on:
-- N/A (skeleton + glue)
+- [x] `packages/platform/http/tests/Unit/MiddlewareManualAppendAndDedupeTest.php`
+  - [x] removes obsolete http_app.handlers fixture configuration
+  - [x] removes the action_id/service_id registration-record parameter and its obsolete PHPDoc from roleInstances()
+  - [x] supplies the existing action TagRegistry explicitly to HandlerResolver
+  - [x] aligns the action.show route handler with its explicitly registered and tagged action service identity
+  - [x] updates all affected roleInstances() invocation sites
+  - [x] preserves existing ArgumentResolver and RouteMiddlewareSelector configuration dependencies
+  - [x] preserves existing middleware composition, ordering, execution-role, and deduplication assertions
+  - [x] no test-local replacement action registration mapping
 
-Forbidden:
-- вводити нові runtime пакети у skeleton без mode-політики
+- [x] `tools/tests/Unit/DependencySyncConsumerManifestBoundaryTest.php`
+  - [x] replaces the obsolete two-requirement Skeleton manifest assertion with the exact shipped production requirement set:
+    - [x] `php: ^8.4`
+    - [x] `coretsia/framework` using the canonical public release constraint
+    - [x] `nyholm/psr7: ^1.8`
+  - [x] verifies the concrete PSR-7/17 implementation remains an application-owned requirement
+  - [x] preserves the distinction between the Kernel-only Framework metapackage and the Skeleton-owned concrete implementation dependency
+  - [x] preserves the existing prohibition of monorepo repository declarations in the shipped Skeleton
+  - [x] preserves the existing project-owned DependencySync adapter boundary assertions
+  - [x] no weakening of the exact initial consumer dependency boundary
 
-### Entry points / integration points (MUST)
+- [x] `packages/core/kernel/tests/Unit/ComposerRootReconcilerTest.php`
+  - [x] verifies preservation of application-owned root autoload configuration
+  - [x] verifies preservation of protected third-party root requirements
+  - [x] preserves existing reconciliation and deterministic output behavior
+  - [x] verifies the shipped Nyholm requirement remains project-owned and outside managedRequire and lastAppliedRequire
+  - [x] verifies ordinary replacement of Nyholm with another third-party root requirement does not restore the removed Nyholm dependency during subsequent reconciliation
 
-- Browser entrypoint:
-  - `packages/applications/skeleton/apps/web/public/index.php` MUST dispatch to real boot when artifacts are ready
-- Dev flow:
-  - `tools/http/serve` SHOULD compile required artifacts deterministically before starting server
+- [x] `packages/platform/http/tests/Unit/HttpPsrFactorySelectionTest.php`
+  - [x] verifies the complete four-interface built-in factory mapping
+  - [x] verifies one shared concrete service for nyholm and guzzlehttp
+  - [x] verifies four distinct factory services for laminas and slim
+  - [x] verifies the exact effective interface aliases
+  - [x] verifies external mode contributes no implementation aliases
+  - [x] verifies request factories are not unconditional HTTP runtime requirements
 
-### Deliverables (MUST)
+- [x] `packages/platform/http/tests/Unit/HttpRuntimeEntrypointGuardTest.php`
+  - [x] verifies effective server-request and URI factory readiness
+  - [x] verifies missing, incompatible, and mismatched selected factory rejection
+  - [x] verifies external implementation compatibility
+  - [x] preserves ordinary HTTP response/stream-only readiness
+  - [x] verifies no factory fallback or implicit implementation discovery
+  - [x] verifies typed HttpFactoryReadinessException failures
+  - [x] verifies typed HttpRuntimeReadinessException failures
+  - [x] verifies exact admitted non-factory readiness reason constants and named constructors
+  - [x] verifies fixed exception messages and absence of retained previous Throwables
+  - [x] verifies missing HTTP module admission fails before driver or service resolution
+  - [x] verifies missing and incompatible selected Routing readiness bindings
+  - [x] verifies exceptions during selected Routing readiness service resolution and assertReady() invocation produce routingUnavailable()
+  - [x] verifies Routing readiness classification does not require internal Routing exception identities
+  - [x] verifies preceding factory construction failures remain outside the Routing readiness failure classification
+  - [x] verifies unselected Routing modules never trigger readiness service resolution
+  - [x] preserves existing Kernel driver failure classification and readiness ordering
+  - [x] verifies exact reason() and selection() values
+  - [x] verifies unchanged fixed failure message tokens
+  - [x] verifies unavailable selected built-in implementations remain distinguishable from missing external bindings
+  - [x] verifies unexpected construction failures are not misclassified as unavailable implementations
+  - [x] updates existing container test doubles to declare truthful has() results for their admitted service bindings
+  - [x] verifies absent factory bindings are rejected before get() execution
+  - [x] verifies an existing binding whose get() execution fails remains distinguishable from an absent binding
+  - [x] verifies unexpected nested dependency failures preserve the existing infrastructure failure boundary
+  - [x] preserves existing readiness failure precedence and service-resolution ordering assertions
+  - [x] no unconditional has() success stub that conceals missing-binding scenarios
 
-#### Creates
+- [x] `packages/platform/http/tests/Integration/HttpPsrFactoryBootstrapReadinessTest.php`
+  - [x] verifies selected built-in request-construction factory readiness
+  - [x] preserves transport-independent HTTP bootstrap regression coverage
+  - [x] verifies external binding failures remain explicit
+  - [x] updates existing ContainerInterface test doubles for the canonical has()-before-get() binding admission contract
+  - [x] preserves existing factory readiness and HttpKernel resolution ordering assertions
+  - [x] verifies actual factory resolution failures remain distinguishable from missing effective bindings
+  - [x] preserves ordinary response/stream-only HTTP readiness without requiring request-construction factories
 
-- [ ] Before implementation, re-review this epic against the current runtime-driver ownership boundary: `RuntimeDriverResolver` remains Kernel matrix-only; owner packages/adapters own their package/module prerequisites, adapter/transport/executable readiness, and `RuntimeDriverContributions` carry selected canonical drivers only.
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] verifies request and URI factory class definitions and aliases
+  - [x] verifies shared and split implementation identity semantics
+  - [x] preserves source/compiled parity for ordinary HTTP runtime composition
 
-App config (minimal, для demo):
-- [ ] `packages/applications/skeleton/apps/web/config/app.php`
-  - [ ] returns subtree with stable `id` used for `packages/applications/skeleton/var/cache/<appId>/...`
-  - [ ] returns subtree with default `mode` = `express` for demo
-  - [ ] runtime reads these values as global config keys `app.id` and `app.mode`
-- [ ] `packages/applications/skeleton/apps/web/config/http_app.php`
-  - [ ] returns subtree only (no repeated root)
-  - [ ] MUST define deterministic `http_app.handlers.map` for the demo handler ids used by compiled routes
-- [ ] Normative:
-  - [ ] this epic MUST NOT introduce `packages/applications/skeleton/apps/web/config/modules.php` as a runtime module-selection path
-  - [ ] module selection for web boot MUST remain kernel-owned and single-choice:
-    - [ ] selected preset / mode files
-    - [ ] composer metadata discovery
-  - [ ] this epic MAY add application-local app code (`AppModule`, providers, route provider, actions),
-    but it MUST NOT add a parallel modules-list config file that bypasses the cemented ModulePlan policy
+- [x] `tools/tests/Integration/DependencySyncConsumerProjectTest.php`
+  - [x] verifies successful initial plan/review/apply with the shipped Skeleton configuration
+  - [x] distinguishes existing minimal DependencySync consumer fixtures from the actual shipped Skeleton distribution fixture
+  - [x] existing minimal consumer fixtures explicitly declare their required Bootstrap Phase A test configuration instead of relying on the shipped Skeleton config/app.php remaining empty
+  - [x] preserves existing single-target, multi-target, preset override, protected-root, and recovery regression scenarios
+  - [x] does not globally change existing single-target assertions to match the new shipped three-target application
+  - [x] the actual shipped Skeleton verification scenario consumes its complete production Composer manifest, root autoload configuration, Bootstrap Phase A configuration, target-local Phase B configuration, and application-owned apps/providers.php declaration
+  - [x] the actual shipped Skeleton fixture verifies activeTargets = [api, console, web]
+  - [x] the actual shipped Skeleton fixture installs its original Nyholm requirement through real Composer resolution
+  - [x] reuses existing consumer repository preparation, Composer execution, fixture copying, and cleanup mechanisms
+  - [x] no duplicate DependencySync consumer fixture infrastructure
+  - [x] verifies application provider declarations do not enter the module selection graph
+  - [x] verifies no synthetic application module or root self-requirement is generated
+  - [x] verifies DependencySync preserves the application-owned apps/providers.php file byte-for-byte
+  - [x] verifies plan, review, and apply do not read, evaluate, or validate the application provider declaration file
+  - [x] verifies application provider declaration changes do not alter runtime module installation planning
+  - [x] verifies no application-specific module prerequisite list is consumed by DependencySync
+  - [x] verifies changing only application provider declarations does not alter configuration-driven package planning or managed Composer requirement calculation
+  - [x] verifies plan, review, and apply do not autoload or instantiate application providers
+  - [x] verifies application provider changes do not require Composer manifest or managed state mutations
+  - [x] verifies preservation of root Composer autoload configuration
+  - [x] verifies the shipped Nyholm dependency remains application-owned during initial and repeated DependencySync operations
+  - [x] verifies subsequent DependencySync preserves a successfully installed replacement implementation without restoring Nyholm
+  - [x] verifies repeated synchronization is a deterministic no-op
+  - [x] verifies runtime module overrides remain independent of application provider declarations
+  - [x] verifies standard lock-based consumer installation remains supported
 
-Demo module & action (показати “реєстрацію сервісів”):
-- [ ] `packages/applications/skeleton/apps/web/src/Module/AppModule.php`
-- [ ] `packages/applications/skeleton/apps/web/src/Provider/AppServiceProvider.php`
-- [ ] `packages/applications/skeleton/apps/web/src/Routing/AppRouteProvider.php`
-  - [ ] implements `Coretsia\Contracts\Routing\RouteProviderInterface`
-  - [ ] provides deterministic route definitions for the demo web app
-  - [ ] MUST define `GET /` with a stable `handlerId` consumed by `platform/http-app`
-- [ ] `packages/applications/skeleton/apps/web/src/Http/Action/HomeAction.php`
-  - [ ] returns deterministic response (JSON: `{ "ok": true, "app": "<appId>" }`)
-  - [ ] handler id used by the route provider MUST be mapped in `packages/applications/skeleton/apps/web/config/http_app.php`
+- [x] `tools/tests/Integration/DependencySyncFreshProcessVerificationTest.php`
+  - [x] verifies fresh-process module plans contain only canonical selected runtime modules
+  - [x] verifies application provider declarations do not alter expected installed runtime module metadata or ModulePlan identities
+  - [x] verifies fresh-process dependency verification does not evaluate apps/providers.php
+  - [x] verifies fresh-process dependency verification does not introduce application provider discovery or container composition
+  - [x] verifies preservation of application-owned Composer requirements
+  - [x] preserves locked replanning, installed-state verification, and recovery regression coverage
+  - [x] verifies successful effects remove their own recovery receipt and safely prune empty owned recovery directories
+  - [x] verifies read-only and preflight-determined no-op paths do not create recovery material
+  - [x] verifies successful unchanged-result Composer effects discard temporary recovery material
+  - [x] verifies failed effects preserve required recovery receipts
 
-Real boot:
-- [ ] `packages/applications/skeleton/apps/web/public/_boot_web.php`
-  - [ ] MUST:
-    - [ ] build Kernel runtime for selected `app.id` / `app.mode`
-    - [ ] refuse with deterministic 503 payload if required artifacts missing
-      (`packages/applications/skeleton/var/cache/<appId>/container.php`, `packages/applications/skeleton/var/cache/<appId>/config.php`, `packages/applications/skeleton/var/cache/<appId>/routes.php`)
-    - [ ] on success: create request from globals → dispatch via http kernel → emit response
-- [ ] `tools/tests/Integration/WebEntryPointHelloEndToEndTest.php`
-  - [ ] starts built-in server → GET `/` → asserts 200 + deterministic body
-  - [ ] MUST prove that the matched app route `/` wins over `platform/http` fallback `/`
-  - [ ] assertion target MUST be the demo app response body from `HomeAction`, not the fallback “Hello Coretsia” page
-- [ ] `tools/tests/Integration/WebEntryPointMissingArtifactsReturns503Test.php`
-  - [ ] starts built-in server without required artifacts → GET `/` → asserts deterministic 503 body from `_boot_not_ready_payload.php`
+- [x] `packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerUsesProviderPlanTest.php`
+  - [x] preserves the existing graph compiler constructor dependency contract
+  - [x] updates all compile() invocations to supply the explicitly prepared authoritative application root
+  - [x] verifies compile() consumes application provider declarations from that root
+  - [x] verifies applications with and without apps/providers.php use the same canonical compile() implementation
+  - [x] verifies absence of application providers preserves existing module-only graph composition behavior
+  - [x] verifies application provider declarations are not consumed from compiled configuration
+  - [x] verifies module and application providers participate in one canonical definition collection and graph compilation
+  - [x] preserves existing provider-plan ordering behavior
+  - [x] verifies no independent application configuration loading occurs during graph compilation
 
-#### Modifies
+- [x] `tools/tests/Integration/DependencySyncFailureRecoveryTest.php`
+  - [x] preserves existing effectful apply failure and recovery scenarios
+  - [x] verifies successful receipt discard and safe empty-parent pruning
+  - [x] verifies pre-effect failure removes only incomplete recovery material owned by the current invocation
+  - [x] preserves testComposerStartFailureRestoresPublishedCandidateAndDiscardsRecovery()
+  - [x] preserves testPreStartCleanupFailureIsNotMaskedByComposerFailure()
+  - [x] preserves testPreStartRestoreDetectsConcurrentStateAndRetainsRecovery()
+  - [x] preserves testPreStartRestorePermissionOutcomePreservesRecoverySemantics()
+  - [x] preserves existing manifest publication failure and recovery ordering assertions
+  - [x] verifies successful controlled pre-start restoration and receipt discard also prune safely removable empty recovery parents
+  - [x] verifies unsuccessful restoration retains required recovery evidence
+  - [x] verifies effectful apply failure preserves the original recovery baseline
+  - [x] verifies a retained recovery-required receipt blocks subsequent ordinary effectful apply
+  - [x] verifies retained recovery evidence blocks both changed-manifest and unchanged-manifest Composer effect paths
+  - [x] verifies retained recovery evidence cannot be bypassed through existing broad-update or vendor-repair authorization flags
+  - [x] verifies rejection occurs before new candidate manifest publication or effectful Composer process execution
+  - [x] verifies the original retained recovery snapshots remain byte-identical
+  - [x] verifies read-only plan and review preserve retained recovery evidence
+  - [x] verifies original recovery snapshots remain unchanged across rejected subsequent operations
+  - [x] verifies cleanup preserves unrelated files and the persistent project lock
+  - [x] verifies optional empty-parent pruning failure does not misrepresent verified Composer effects
+  - [x] no separate recovery test infrastructure
+  - [x] verifies retained valid recovery evidence produces RECOVERY_REQUIRED before new ordinary Composer effects
+  - [x] verifies rejection does not invent an unavailable original causeCode
+  - [x] verifies inadmissible recovery storage produces RECOVERY_STORAGE_FAILED without modifying retained content
+  - [x] verifies deterministic admission when multiple retained recovery receipts exist
 
-- [ ] `packages/applications/skeleton/apps/web/public/index.php`
-  - [ ] replace stub call with:
-    - [ ] call `_boot_web.php` when ready
-    - [ ] keep `_boot_not_ready_payload.php` as fallback payload (single source for 503 body)
-- [ ] `packages/applications/skeleton/apps/web/src/Provider/AppServiceProvider.php`
-  - [ ] registers `HomeAction`
-  - [ ] registers `AppRouteProvider`
-  - [ ] adds tag `routing.route_provider` for `AppRouteProvider` using the owner public constant from `platform/routing`
-- [ ] `tools/http/serve`
-  - [ ] before starting server, run deterministic compile chain (single-choice):
-    - [ ] `coretsia config:compile`
-    - [ ] `coretsia routes:compile`
-  - [ ] `tools/http/serve` MUST resolve selected HTTP app target via `--app=<web|api>` with default = `web`
-  - [ ] compile + serve flow in this epic is executed for the selected app target only
-  - [ ] docroot MUST resolve to `packages/applications/skeleton/apps/<app>/public`
-  - [ ] NOTE:
-    - [ ] `container.php` is produced by `config:compile`; `container:compile` is NOT a separate required step here.
-  - [ ] MUST remain CWD-independent and repo-root anchored
+- [x] `packages/core/kernel/tests/Unit/ComposerManifestStoreTest.php`
+  - [x] reproduces the existing duplicate recovery receipt identity failure
+  - [x] verifies pre-existing recovery snapshots remain byte-identical after an attempted duplicate receipt creation
+  - [x] verifies cleanup of an incomplete receipt created by the current invocation
+  - [x] verifies complete receipt entry and file-type admission before deletion
+  - [x] verifies successful receipt discard prunes empty owned recovery parents
+  - [x] verifies unrelated entries, retained receipts, symlinks, var directory, and persistent project lock are preserved
+  - [x] verifies repeated cleanup remains safe
+  - [x] verifies parent pruning failure is not represented as a rollback of verified Composer effects
+  - [x] verifies retained recovery storage inspection and receipt discard reuse the same canonical receipt structure admission
+  - [x] verifies a valid retained receipt cannot conceal another malformed or unsafe recovery entry
+  - [x] verifies retained receipt inspection never modifies recovery snapshot bytes
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrationTest.php`
+  - [x] verifies the authoritative target-local ModuleResolution and application root are supplied to application-aware provider planning
+  - [x] verifies application declaration loading occurs after successful Phase B configuration validation
+  - [x] verifies no final selected-target provider planning, application declaration loading, application provider autoloading, or final provider registration occurs before successful Phase B configuration validation
+  - [x] preserves the existing baseline provider composition required by configuration and compile-host services
+  - [x] does not prohibit the existing baseline provider loading and registration required to perform Phase B configuration validation
+  - [x] preserves the existing requirement that Phase B configuration validation completes before final provider planning and registration
+  - [x] preserves the existing source-host configuration compilation and validation ordering assertions
+  - [x] preserves actual invalid Console configuration rejection
+  - [x] preserves existing safe host-boot failure behavior
+  - [x] no weakening or removal of the existing source-host ordering contract
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostBootFailureIsSafeTest.php`
+  - [x] updates existing source assertions for the explicit ContainerGraphCompletenessValidator dependency supplied to sourceProviders()
+  - [x] preserves existing source provider adaptation and final container construction ordering assertions
+  - [x] verifies the existing generic host-boot-failed fallback remains available for unexpected unclassified failures
+  - [x] preserves existing deterministic public failure message and absence of previous Throwable diagnostics
+  - [x] preserves existing stdout and stderr safety assertions
+  - [x] no weakening of existing source-host failure containment coverage
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsCompileUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] verifies exactly one application-aware provider planning invocation
+  - [x] verifies the prepared ModuleResolution and existing compiled configuration snapshot are reused
+  - [x] verifies no additional configuration loading or Composer manifest reading occurs during provider planning
+  - [x] preserves all existing single-resolution and single-compilation assertions
+  - [x] verifies the existing authoritative BootstrapConfig application root reaches application-aware graph compilation
+  - [x] verifies exactly one selected-target application provider planning operation
+  - [x] verifies no independent application declaration loading in artifact compilation or cache verification owners
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] verifies exactly one application-aware provider planning invocation
+  - [x] preserves independent expected-generation computation
+  - [x] preserves existing single-resolution and read-only verification assertions
+  - [x] verifies the existing authoritative BootstrapConfig application root reaches application-aware graph compilation
+  - [x] verifies exactly one selected-target application provider planning operation
+  - [x] verifies no independent application declaration loading in artifact compilation or cache verification owners
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest.php`
+  - [x] verifies admitted provider and declarative definition reasons remain actionable
+  - [x] verifies unresolved required services remain fail-closed
+  - [x] verifies generic operation-failed remains limited to unexpected failures
+  - [x] preserves existing Bootstrap, ModuleResolution, and configuration failure assertions
+  - [x] verifies propagation of existing ContainerCompileFailedException reason tokens
+  - [x] verifies ContainerDefinitionInvalidException and ContainerCompileFailedException reasons through the existing Kernel Ops handled-result boundary
+  - [x] distinguishes handled Kernel operation results from target-local source-host KernelOpsFailedException failures
+  - [x] verifies target-local Routing command failures preserve admitted KernelOpsFailedException reason tokens
+  - [x] preserves the existing independent ultra-early CLI bootstrap failure contract
+  - [x] reproduces unresolved HTTP factory graph references with the existing external factory selection
+  - [x] verifies config:hash, config:compile, and cache:verify preserve container-graph-invalid through the handled-error boundary
+  - [x] verifies failed graph compilation produces exit code 1 rather than a dirty or invalid artifact result
+  - [x] verifies config:validate does not claim runtime container or HTTP factory readiness
+  - [x] verifies valid factory bindings permit successful graph compilation without changing validation policy
+
+- [x] `packages/core/kernel/tests/Unit/KernelOpsFailedExceptionIsSafeTest.php`
+  - [x] verifies the expanded exact reason allowlist
+  - [x] preserves existing public error code and message format
+  - [x] verifies arbitrary reasons and raw diagnostic messages remain rejected
+
+- [x] `packages/core/kernel/tests/Integration/ArtifactPipelineTestSupport.php`
+  - [x] supplies the authoritative fixture application root to every direct RuntimeContainerGraphCompiler::compile() invocation
+  - [x] reuses existing temporary application root preparation and cleanup
+  - [x] module-only fixtures explicitly use an application root without apps/providers.php
+  - [x] no compatibility wrapper, nullable argument, or default application root
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanUsesTopologicalModuleOrderTest.php`
+  - [x] updates every direct provider planning invocation to supply an explicit authoritative fixture application root
+  - [x] preserves all existing module ordering, provider ordering, duplicate detection, and provider interface admission assertions
+  - [x] no implicit application provider registration in existing module-only fixtures
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanPreservesDeclaredProviderOrderTest.php`
+  - [x] updates every direct provider planning invocation to supply an explicit authoritative fixture application root
+  - [x] preserves all existing module ordering, provider ordering, duplicate detection, and provider interface admission assertions
+  - [x] no implicit application provider registration in existing module-only fixtures
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsDuplicateProviderTest.php`
+  - [x] updates every direct provider planning invocation to supply an explicit authoritative fixture application root
+  - [x] preserves all existing module ordering, provider ordering, duplicate detection, and provider interface admission assertions
+  - [x] no implicit application provider registration in existing module-only fixtures
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsNonDefinitionProviderTest.php`
+  - [x] updates every direct provider planning invocation to supply an explicit authoritative fixture application root
+  - [x] preserves all existing module ordering, provider ordering, duplicate detection, and provider interface admission assertions
+  - [x] no implicit application provider registration in existing module-only fixtures
+
+- [x] `packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerAcceptsRuntimeSeedReferencesTest.php`
+  - [x] supplies the explicitly prepared authoritative fixture application root to every graph compilation invocation
+  - [x] preserves existing graph completeness, runtime seed protection, and fingerprint assertions
+  - [x] no compatibility compilation entrypoint
+
+- [x] `packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerRejectsRuntimeSeedOverrideTest.php`
+  - [x] supplies the explicitly prepared authoritative fixture application root to every graph compilation invocation
+  - [x] preserves existing graph completeness, runtime seed protection, and fingerprint assertions
+  - [x] no compatibility compilation entrypoint
+
+- [x] `packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerRejectsMissingRequiredServiceTest.php`
+  - [x] supplies the explicitly prepared authoritative fixture application root to every graph compilation invocation
+  - [x] preserves existing graph completeness, runtime seed protection, and fingerprint assertions
+  - [x] no compatibility compilation entrypoint
+
+- [x] `packages/core/kernel/tests/Integration/ContainerGraphFingerprintIsStableTest.php`
+  - [x] supplies the explicitly prepared authoritative fixture application root to every graph compilation invocation
+  - [x] preserves existing graph completeness, runtime seed protection, and fingerprint assertions
+  - [x] no compatibility compilation entrypoint
+
+- [x] `packages/platform/metrics/tests/Integration/MetricsSelectedModuleBindingParityTest.php`
+  - [x] updates affected direct provider planning and runtime graph compilation invocations
+  - [x] supplies explicitly prepared authoritative fixture application roots
+  - [x] preserves existing selected-module composition, source/compiled parity, fallback, and observability assertions
+  - [x] no additional module selection or provider discovery mechanism
+
+- [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsSelectedModuleBindingParityTest.php`
+  - [x] updates affected direct provider planning and runtime graph compilation invocations
+  - [x] supplies explicitly prepared authoritative fixture application roots
+  - [x] preserves existing selected-module composition, source/compiled parity, fallback, and observability assertions
+  - [x] no additional module selection or provider discovery mechanism
+
+- [x] `packages/platform/tracing/tests/Integration/TracingProviderSourceCompiledParityTest.php`
+  - [x] updates affected direct provider planning and runtime graph compilation invocations
+  - [x] supplies explicitly prepared authoritative fixture application roots
+  - [x] preserves existing selected-module composition, source/compiled parity, fallback, and observability assertions
+  - [x] no additional module selection or provider discovery mechanism
+
+- [x] `packages/platform/tracing/tests/Integration/TracingPropagationApplicationUsageSmokeTest.php`
+  - [x] updates affected direct provider planning and runtime graph compilation invocations
+  - [x] supplies explicitly prepared authoritative fixture application roots
+  - [x] preserves existing selected-module composition, source/compiled parity, fallback, and observability assertions
+  - [x] no additional module selection or provider discovery mechanism
+
+- [x] `packages/platform/tracing/tests/Integration/TracingModuleSelectionAndFallbackTest.php`
+  - [x] updates affected direct provider planning and runtime graph compilation invocations
+  - [x] supplies explicitly prepared authoritative fixture application roots
+  - [x] preserves existing selected-module composition, source/compiled parity, fallback, and observability assertions
+  - [x] no additional module selection or provider discovery mechanism
+
+- [x] `tools/tests/Integration/HelloRouteE2ETest.php`
+  - [x] supplies the actual isolated consumer application root to every RuntimeContainerGraphCompiler::compile() invocation
+  - [x] preserves existing graph compilation, invalid-definition rejection, and application dispatch assertions
+  - [x] no substitute application root or production compatibility wrapper
+  - [x] replaces obsolete configuration-owned handler mappings with explicitly registered and tagged action services
+  - [x] removes handlers from appConfig()
+  - [x] removes obsolete hydrated http_app.handlers value assertions
+  - [x] removes obsolete handler action_id and service_id configuration provenance assertions
+  - [x] preserves configuration provenance assertions for http_app.arguments.allow_container_types and http_app.route_middleware
+  - [x] verifies the effective configuration and hydrated configuration artifact contain no handlers subtree
+  - [x] aligns the hello.show:detail route handler with its explicitly registered and tagged logical action service identity
+  - [x] updates affected exact graph service-id assertions
+  - [x] preserves the existing non-shared action service lifecycle
+  - [x] verifies the compiled container graph contains the canonical http_app.action tag contribution
+  - [x] verifies equivalent action tag admission in source and hydrated runtime containers
+  - [x] preserves existing route-specific middleware, guarded dispatch, and same-instance action invocation evidence
+  - [x] verifies equivalent source and compiled handler admission
+  - [x] preserves existing real route matching and application action execution assertions
+  - [x] replaces the obsolete handler configuration mutation in assertGraphFailures() with an isolated declarative action tag targeting an absent service
+  - [x] exercises the missing action tag target through the actual canonical graph compilation and completeness validation pipeline
+  - [x] verifies reference-invalid for the missing action tag target
+  - [x] preserves required-service-invalid for missing configured argument and route middleware services
+  - [x] preserves negative handler admission scenarios through the existing HttpApp dispatch boundary
+  - [x] no synthetic http_app.handlers configuration or redundant required-service declaration
+
+- [x] `packages/platform/routing/tests/Integration/RoutingEntryPointReadinessTest.php`
+  - [x] updates selected Routing readiness failure assertions to consume HttpRuntimeReadinessException
+  - [x] verifies missing and invalid Routing artifacts produce REASON_ROUTING_READINESS_UNAVAILABLE through the canonical HTTP guard
+  - [x] verifies incompatible readiness bindings produce REASON_ROUTING_READINESS_INVALID
+  - [x] updates the existing direct Throwable identity propagation assertion to verify canonical typed readiness classification
+  - [x] preserves independent Routing owner artifact failure assertions through RoutesArtifactReader
+  - [x] updates existing missing factory binding assertions to account for the canonical has()-before-get() factory admission contract
+  - [x] preserves readiness failure precedence and service-resolution ordering evidence
+  - [x] preserves selected and unselected Routing module behavior
+  - [x] preserves shared immutable route-table identity
+  - [x] no weakening of Routing artifact validation or owner-specific diagnostic contracts
+
+- [x] `packages/platform/routing/tests/Integration/ArtifactOnlyRoutingBootTest.php`
+  - [x] updates assertReadinessRejected() to verify HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE
+  - [x] preserves independent exact Routing artifact failure reason assertions through RoutesArtifactReader
+  - [x] verifies compiled container failure sanitization does not prevent canonical HTTP readiness classification
+  - [x] preserves artifact-only boot without source-provider execution
+  - [x] preserves existing immutable route-table sharing and replacement-generation assertions
+  - [x] preserves Kernel generation bytes, member set, and current-generation identity
+  - [x] no dependency on raw previous Throwables or internal compiled container failure messages
+
+- [x] `packages/core/kernel/tests/Unit/ComposerSyncCoordinatorTest.php`
+  - [x] verifies post-start process capture failures do not authorize controlled pre-start restoration or recovery receipt discard
+  - [x] verifies required recovery evidence remains available after post-start capture failure with unchanged manifest and lock identities
+  - [x] verifies preflight capture failures do not authorize broad Composer updates in changed-manifest and unchanged-manifest apply paths
+  - [x] verifies unavailable preflight execution outcomes do not create recovery receipts or mutate the project state
+  - [x] verifies post-effect lock validation capture failures retain recovery evidence with the existing COMPOSER_EXECUTION_FAILED causeCode
+  - [x] verifies fresh-process verifier capture failures retain recovery evidence with the existing VERIFICATION_EXECUTION_FAILED causeCode
+  - [x] verifies capture read failures in either stdout or stderr preserve the existing unavailable process outcome semantics
+  - [x] verifies POSIX and Windows capture failure outcomes cannot authorize successful apply or recovery receipt discard
+
+- [x] `packages/core/kernel/tests/Unit/DependencySyncProcessRunnerTest.php`
+  - [x] preserves existing exact argv, stdin, bounded capture, timeout, and executable admission regression coverage
+  - [x] verifies failed stdout and stderr capture reads produce unavailable execution outcomes rather than normal process exits
+  - [x] verifies Windows capture rewind and read failures preserve the actual timedOut outcome
+  - [x] verifies POSIX capture read failures cannot be erased by later successful reads
+  - [x] verifies unavailable capture outcomes expose neither partial stdout nor partial stderr
+  - [x] verifies ordinary successful and non-zero process exits preserve their existing result semantics
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest.php`
+  - [x] supplies the explicit ContainerGraphCompletenessValidator dependency to sourceProviders()
+  - [x] preserves existing module-owned provider order and single shared definition batch coverage
+  - [x] verifies application-owned provider ordering after module-owned providers
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest.php`
+  - [x] supplies the explicit ContainerGraphCompletenessValidator dependency to sourceProviders()
+  - [x] preserves existing module-owned definition-only and dual-provider adaptation coverage
+  - [x] verifies application-owned dual providers execute exclusively through the definition-provider adapter
+  - [x] verifies application-owned register() methods are never invoked
+  - [x] verifies application-owned protected contribution rejection before shared definition application
+
+- [x] `packages/core/kernel/tests/Contract/KernelOpsDoesNotDuplicateConfigPipelineContractTest.php`
+  - [x] admits the existing ContainerGraphCompletenessValidator as an explicitly resolved source-host preparation service
+  - [x] preserves the closed reviewed source-host dependency inventory
+  - [x] preserves all existing duplicate configuration pipeline prohibitions
+  - [x] verifies application contribution admission does not introduce independent source graph compilation
+  - [x] verifies configured artifact runtime input resolution reuses the existing seed configuration loader
+  - [x] verifies configured artifact runtime input resolution constructs the existing seed configuration loader exactly once
+  - [x] verifies configured artifact runtime input resolution invokes the standalone Phase A construction entrypoint exactly once
+  - [x] verifies KernelOpsHostSeedConfigLoader reuses one private containment mechanism for package install-path resolution and package configuration evaluation
+  - [x] preserves the existing exact package configuration file inventory and single configuration require expression
+  - [x] preserves the existing ComposerPackageInstallPathResolver ownership
+  - [x] MUST NOT introduce a second package defaults loader or direct Composer installed metadata resolution in ArtifactRuntimeInputResolver
+  - [x] verifies ArtifactRuntimeInputResolver contains no direct configuration file include or require operation
+  - [x] verifies standalone Phase A construction reuses the existing KernelServiceFactory construction mechanism
+  - [x] verifies container-based and standalone Phase A construction share the same underlying typed service construction methods
+  - [x] preserves existing source-host package defaults loading and configuration pipeline ownership
+
+- [x] `packages/core/kernel/tests/Integration/BootstrapOverridesLoaderReadsOnlyAppPhpTest.php`
+  - [x] preserves all existing application override admission and configuration source isolation assertions
+  - [x] verifies set_error_handler(null) during application configuration evaluation is rejected
+  - [x] verifies repeated installation of the caller-owned callable is rejected
+  - [x] verifies disabled-handler cleanup with both custom and default caller handlers
+  - [x] verifies removal of both loader-owned handlers preserves caller-owned handler frames
+  - [x] verifies complete caller error-handler stack and severity mask restoration
+  - [x] verifies original error_reporting restoration after success and controlled failure
+  - [x] verifies a PHP warning after disabling the active error handler cannot leak through stdout or stderr
+  - [x] verifies the existing BootstrapException error code and REASON_OVERRIDES_INVALID remain unchanged
+  - [x] preserves all existing output-buffer and error-handler regression assertions
+  - [x] verifies application configuration filesystem admission warnings fail through REASON_OVERRIDES_INVALID
+  - [x] verifies a restricted application configuration path is not treated as an absent override file
+  - [x] verifies filesystem admission preserves caller error-handler state
+  - [x] verifies restricted-path diagnostics do not leak through stdout or stderr
+  - [x] uses an isolated subprocess for PHP open_basedir restriction scenarios
+
+Docs:
+- [x] `docs/ssot/tags.md`
+  - [x] registers http_app.action as a reserved DI tag owned by platform/http-app
+  - [x] adds the exact http_app.action ownership rule to Reserved Prefixes
+  - [x] adds exactly one http_app.action entry to Reserved Tag Registry
+  - [x] registers platform/http-app as the exclusive semantic owner
+  - [x] preserves existing prefix ownership and reserved tag registry entries
+  - [x] adds the normative http_app.action contract section
+  - [x] documents action tag semantic admission during HandlerResolver::resolve()
+  - [x] documents REASON_HANDLER_INVALID for malformed effective action tag contributions
+  - [x] documents canonical ReservedTags::HTTP_APP_ACTION identity
+  - [x] defines exact action service-id membership semantics
+  - [x] defines canonical priority=0 and meta=[] contribution values
+  - [x] defines action identifier and tagged service-id equality
+  - [x] preserves existing canonical TagRegistry deduplication
+  - [x] action selection does not depend on tag discovery priority
+  - [x] references canonical HttpApp handler admission and invocation contracts
+  - [x] no separate action registry or runtime discovery policy
+
+- [x] `docs/ssot/artifacts-and-fingerprint.md`
+  - [x] documents the mandatory authoritative applicationRoot argument of RuntimeContainerGraphCompiler::compile()
+  - [x] documents authoritative application-root propagation through ArtifactCompiler, CacheVerifier, and configuration hash operations
+  - [x] preserves exactly one ConfigKernel compilation and one resulting graph per operation
+  - [x] preserves the existing canonical container graph fingerprint bucket
+  - [x] documents that application-owned definitions participate in canonical graph identity
+  - [x] preserves the existing exclusion of provider-plan metadata, provider class inventories, declaration file paths, and source provider instances from graph fingerprint inputs
+  - [x] no independent application provider declaration fingerprint or new fingerprint bucket
+  - [x] preserves existing generation identity, publication, reuse, and verification semantics
+  - [x] documents configured runtime input resolution through the public ArtifactRuntimeInputResolver
+  - [x] preserves canonical Bootstrap Phase A ownership of effective artifactsCacheDir resolution
+  - [x] preserves ArtifactPathResolver as the exclusive owner of target-specific artifact root construction
+  - [x] documents the shared artifact location policy for preparation, verification, and configured runtime startup
+  - [x] distinguishes configured location resolution from generation selection and runtime hydration
+  - [x] preserves authoritative resolved BootstrapConfig reuse by existing compile-host operations
+  - [x] no repeated Phase A resolution solely to obtain paths already derived from an authoritative BootstrapConfig
+  - [x] no new fingerprint inputs, artifact payload fields, location registry, or generated locator
+
+- [x] `packages/applications/skeleton/README.md`
+  - [x] restructures the complete README around one canonical consumer application lifecycle
+  - [x] preserves the existing license header
+  - [x] preserves unrelated valid configuration, dependency ownership, security, and operational requirements
+  - [x] removes obsolete descriptions of unavailable HTTP application execution
+  - [x] removes duplicated installation sequences and conflicting runtime capability descriptions
+  - [x] document structure:
+    - [x] Requirements
+    - [x] Quick start
+    - [x] Project structure
+    - [x] Application composition
+    - [x] Runtime modules and dependency synchronization
+    - [x] Configuration
+    - [x] Environment configuration
+    - [x] Command-line interface
+    - [x] Runtime artifacts
+    - [x] Web server and deployment
+    - [x] Troubleshooting
+    - [x] Extending the application
+    - [x] Runtime diagnostics
+    - [x] Security / Redaction
+    - [x] Version control
+  - [x] Requirements:
+    - [x] PHP 8.4 or later within the supported Composer constraint
+    - [x] Composer
+    - [x] the shipped Nyholm PSR-7/17 implementation is installed through the Skeleton Composer requirements
+    - [x] required SAPI configuration
+    - [x] the concrete implementation dependency remains replaceable by the consumer
+    - [x] Framework and HTTP runtime packages remain independent of concrete implementation requirements
+  - [x] Quick start:
+    - [x] documents exactly one complete initial installation and execution sequence
+    - [x] creates the application using `composer create-project coretsia/skeleton my-site`
+    - [x] enters the application root
+    - [x] runs `php coretsia plan`
+    - [x] runs `php coretsia review`
+    - [x] runs `php coretsia apply`
+    - [x] explains the difference between the initial Framework/Kernel bootstrap with the shipped Nyholm dependency and configuration-driven runtime module installation
+    - [x] uses the shipped Nyholm dependency and target-local HTTP configuration without additional installation or configuration steps
+    - [x] no manual managed state editing or undocumented setup operation is required by the documented Quick start
+    - [x] alternative factory implementation selection is documented separately under Configuration
+    - [x] prepares the Web application using `php coretsia workflow:run prepare-web`
+    - [x] explains that the shipped preparation workflow compiles the Kernel generation, validates routes, compiles the Routing artifact, and verifies the Kernel generation in declared order
+    - [x] does not require separate manual execution of the four underlying commands during the default Quick start
+    - [x] starts the development server
+    - [x] opens the documented local Web URL
+    - [x] describes the expected Hello Coretsia home page
+    - [x] optionally verifies the running server through smoke:http
+    - [x] documents equivalent API preparation using `php coretsia workflow:run prepare-api` without repeating the complete initial Composer installation
+    - [x] no undocumented prerequisite or additional setup script
+  - [x] Project structure:
+    - [x] documents the actual shipped application directories and files
+    - [x] distinguishes application-owned src, target-local apps, shared bootstrap, configuration, bin, and runtime directories
+    - [x] documents exact Web and API public document roots
+  - [x] Application composition:
+    - [x] documents the canonical application-owned apps/providers.php declaration
+    - [x] explains the distinction between provider registration, runtime module selection, and ordinary application configuration
+    - [x] documents canonical Web, API, Console, and Worker target keys
+    - [x] documents optional target declarations and empty provider lists
+    - [x] explains that omission of a provider declaration does not disable an application target
+    - [x] demonstrates independently declared Web and API application providers
+    - [x] demonstrates sharing the same provider class between multiple targets
+    - [x] explains that application provider execution follows exact declaration-list order after enabled runtime module providers
+    - [x] documents existing later-binding-wins and tag deduplication behavior
+    - [x] explains HomeServiceProvider as the shipped application composition root
+    - [x] distinguishes container definition providers from ordinary application services and tagged runtime extension providers
+    - [x] explains that ordinary application services do not require individual provider-list registration
+    - [x] documents application-owned declarative definition delegation through the existing ContainerDefinitionBuilder and ContainerDefinitionContext
+    - [x] documents independently planned application providers through the corresponding apps/providers.php target list
+    - [x] distinguishes Composer PSR-4 class autoloading from canonical Kernel provider admission
+    - [x] documents existing declarative service references and required-service contracts
+    - [x] explains that module dependencies remain governed exclusively by canonical module metadata, presets, and moduleOverrides
+    - [x] no duplicated application-specific required-module declaration
+    - [x] no application provider registration instructions through Composer metadata or configuration roots
+    - [x] documents App namespace and application-owned provider, route provider, and HomeAction
+    - [x] explicitly states that application providers are not runtime modules
+    - [x] documents explicit preparation of affected runtime artifacts after composition changes
+  - [x] Runtime modules and dependency synchronization:
+    - [x] documents current canonical Micro preset capabilities
+    - [x] removes obsolete pre-HTTP Micro dependency examples
+    - [x] documents shipped Web/API/Console installation membership
+    - [x] documents runtime module overrides using only canonical module identities
+    - [x] references the canonical mode map and package catalog
+    - [x] preserves configuration-owned installation intent
+    - [x] documents plan/review/apply semantics, effect authorization flags, managed ownership, protected roots, locked replanning, fresh verification, and recovery behavior
+    - [x] documents that runtime package installation and removal follow configuration changes and explicit plan/review/apply
+    - [x] documents that ordinary Composer require/remove/update operations remain available for third-party dependencies
+    - [x] documents that standard lock-based composer install remains supported for deployment
+    - [x] documents that DependencySync does not automatically modify application source code or compile runtime artifacts
+    - [x] references the existing explicit Kernel and Routing artifact preparation sequence after dependency changes
+    - [x] MUST NOT instruct the consumer to manually rewrite managedRequire or lastAppliedRequire
+    - [x] does not repeat the complete Quick start command sequence
+    - [x] distinguishes application provider registration from module selection
+  - [x] Configuration:
+    - [x] preserves existing Bootstrap Phase A and Phase B ownership rules
+    - [x] documents shipped activeTargets, preset, and Console exclusions
+    - [x] documents the shipped target-local `http.factory = nyholm` configuration
+    - [x] documents the four supported built-in factory selections and external declarative factory bindings
+    - [x] documents ordinary Composer replacement of the shipped concrete implementation
+    - [x] provides exact alternative package names and corresponding factory selection values
+    - [x] explains that the previous implementation may be removed when no other dependency requires it
+    - [x] requires consistent configuration of every affected target and explicit runtime artifact preparation after replacement
+    - [x] distinguishes Skeleton application defaults from the unchanged HTTP package default `external`
+    - [x] documents all four effective factory interfaces required by classic SAPI transport
+    - [x] preserves transport-independent HTTP factory requirements
+    - [x] documents HttpApp configuration independently of application action registration
+    - [x] explains that application actions are registered through declarative container definitions and admitted through the canonical HTTP_APP_ACTION tag
+    - [x] explains that no http_app.handlers configuration mapping is required
+    - [x] documents application-owned apps/console/config/cli.php
+    - [x] explains that both preparation workflows belong to the Console configuration regardless of their explicit operation targets
+    - [x] explains the existing cli.workflows.definitions configuration contract
+    - [x] documents the shipped prepare-web and prepare-api workflow definitions
+    - [x] documents that workflow definitions remain explicitly consumer-owned and editable
+    - [x] explains that workflow command references do not select or install runtime modules
+    - [x] explains that removing command-owning modules requires updating or removing affected workflow definitions
+    - [x] preserves the distinction between Console target-local configuration ownership and explicitly declared workflow step targets
+    - [x] distinguishes Bootstrap Phase A config/app.php from ordinary Phase B application configuration
+    - [x] explains that application provider registration belongs to apps/providers.php rather than configuration roots
+    - [x] preserves existing configuration precedence and list replacement semantics for ordinary configuration values
+    - [x] explains that application provider declarations do not select or install runtime modules
+  - [x] Command-line interface:
+    - [x] preserves the distinction between project-owned DependencySync commands and packaged CLI commands
+    - [x] documents the existing project-owned plan, review, and apply entrypoints
+    - [x] preserves their existing arguments, authorization flags, execution scope, machine-output contracts, and exit statuses
+    - [x] documents serve and smoke:http options and defaults
+    - [x] documents the existing-server smoke verification contract
+    - [x] preserves explicit target arguments for Kernel and Routing operations
+    - [x] documents `php coretsia workflow:list`
+    - [x] documents `php coretsia workflow:run prepare-web`
+    - [x] documents `php coretsia workflow:run prepare-api`
+    - [x] documents the exact underlying preparation command order and command-owned target options
+    - [x] explains the existing fail-fast workflow execution contract
+    - [x] explains that workflow execution is not transactional across steps
+    - [x] explains that previously completed artifact publication is not rolled back when a subsequent step fails
+    - [x] documents explicit JSON output through the existing workflow:run --format=json option
+    - [x] preserves independent execution of the underlying Kernel and Routing commands for diagnostics and selective preparation
+    - [x] does not describe preparation workflow names as built-in Framework commands
+    - [x] does not embed project-owned DependencySync operations into normal CLI workflows
+  - [x] Runtime artifacts:
+    - [x] documents explicit Kernel and Routing artifact preparation through the shipped prepare-web and prepare-api workflows
+    - [x] distinguishes the application-owned workflow orchestration from the existing independent Kernel and Routing artifact owners
+    - [x] documents individual artifact commands where selective execution or troubleshooting is required
+    - [x] documents canonical target-local artifact locations
+    - [x] documents artifactsCacheDir as the application-owned base artifact location input
+    - [x] documents canonical target-specific artifact root derivation through existing Kernel policy
+    - [x] explains that configured HTTP startup and artifact preparation consume the same effective Bootstrap Phase A location
+    - [x] documents changing artifactsCacheDir and explicitly preparing the affected targets again
+    - [x] MUST NOT instruct consumers to manually synchronize artifact roots in Web or API front controllers
+    - [x] documents that preparation and configured HTTP startup require consistent effective Bootstrap Phase A inputs
+    - [x] explains that a missing configured generation does not fall back to an existing generation at a previous location
+    - [x] explains why runtime execution does not compile or repair artifacts
+    - [x] distinguishes Kernel cache verification from Routing artifact readiness
+    - [x] documents explicit re-execution of the applicable preparation workflow after dependency, configuration, or application definition changes
+    - [x] distinguishes canonical artifact fingerprint verification from complete installed package identity verification
+    - [x] does not present a clean existing generation fingerprint as proof that every installed package version or reference remains unchanged
+  - [x] Web server and deployment:
+    - [x] documents the PHP built-in server development flow
+    - [x] documents production Web and API public document roots as `apps/web/public` and `apps/api/public`, respectively
+    - [x] documents the shipped Apache rewrite configuration through `apps/web/public/.htaccess` and `apps/api/public/.htaccess`
+    - [x] documents that each Apache configuration uses its corresponding target-local `index.php` as the front controller
+    - [x] documents direct serving of existing public files and front-controller forwarding for other requests
+    - [x] documents the Apache `mod_rewrite` and applicable `AllowOverride` requirements for `.htaccess` operation
+    - [x] documents that Nginx requires its own server-level configuration for equivalent front-controller request forwarding
+    - [x] explicitly states that `.htaccess` is Apache-specific and is not a universal HTTP server configuration mechanism
+    - [x] documents that shared bootstrap, application configuration, Composer dependencies, and other internal application files must remain outside HTTP document roots and must not be directly accessible over HTTP
+    - [x] documents the configured HTTP startup location-resolution boundary before artifact-only runtime hydration
+    - [x] documents availability of the canonical Bootstrap Phase A source inputs required by configured startup
+    - [x] documents consistent effective configuration and environment source policy between artifact preparation and deployed HTTP processes
+    - [x] distinguishes configured Skeleton startup from explicit artifact-only runtime hosts that already own resolved artifact locations
+    - [x] documents standard lock-based Composer installation for deployment, including --no-dev where appropriate
+    - [x] distinguishes lock-based deployment installation from dependency synchronization and dependency resolution
+    - [x] does not require implicit dependency resolution during ordinary deployment
+    - [x] documents custom local hostname configuration such as `my-site.loc`
+    - [x] documents front-controller request forwarding
+    - [x] documents required `enable_post_data_reading=0` SAPI configuration
+    - [x] explains complete unread request-body preservation
+    - [x] documents the absence of automatic multipart parsing in the classic SAPI transport baseline
+    - [x] preserves trusted-proxy and HTTP transport ownership boundaries
+    - [x] does not present the PHP built-in server as a production deployment solution
+  - [x] Troubleshooting:
+    - [x] documents missing selected PSR-7/17 implementation failures
+    - [x] documents external factory binding failures
+    - [x] documents mismatched effective factory selections
+    - [x] documents missing or invalid artifact generations
+    - [x] documents classified Bootstrap Phase A startup resolution failures independently of artifact-generation failures
+    - [x] explains correction of the effective configuration before explicit preparation
+    - [x] documents safe infrastructure failure behavior for unavailable package seed configuration
+    - [x] does not present editing hardcoded artifact roots or falling back to previous cache locations as a supported recovery operation
+    - [x] documents existing module dependency exclusion failures independently of application provider registration
+    - [x] documents missing actual application service dependencies through canonical graph completeness failures
+    - [x] documents bounded Kernel/CLI failure reasons and the actual prerequisite correction path without exposing raw diagnostics
+    - [x] distinguishes DependencySync-owned Composer metadata from the consumer-owned apps/providers.php declaration
+    - [x] documents invalid application provider declarations, unavailable selected-target providers, and duplicate provider identities
+    - [x] documents correction of missing required service bindings without introducing duplicated module declarations
+    - [x] does not recommend Composer metadata changes to resolve application provider admission failures
+    - [x] explains recovery receipts and their lifecycle without advising deletion of required recovery evidence
+    - [x] documents existing managed requirement ownership conflicts, Composer dependency conflicts, and recovery-required outcomes
+    - [x] MUST NOT recommend removal of managed state, manual ownership rewriting, or deletion of required recovery evidence as a normal dependency synchronization procedure
+    - [x] documents the existing recovery-required failure contract, retained recovery evidence, and applicable operator-owned recovery requirements
+    - [x] documents the absence of an automated DependencySync recovery command
+    - [x] does not describe an unimplemented recovery procedure or present deletion of retained evidence as successful recovery
+    - [x] references the canonical installation and artifact preparation steps instead of duplicating them
+    - [x] explains startup failure HTTP status semantics
+    - [x] distinguishes startup readiness failures from canonical application execution errors
+    - [x] documents automatic runtime error handling through selected Errors and Problem Details modules
+    - [x] explains that application errors use the existing canonical application/problem+json response contract
+    - [x] explains why emergency native SAPI failure responses remain necessary when Composer, runtime artifacts, or PSR-17 factories are unavailable
+    - [x] documents generic selected Routing readiness failure guidance independently of factory implementation installation guidance
+    - [x] no alternative application exception handling or Problem Details rendering instructions
+    - [x] explains that correctly prepared application execution returns HTTP 200
+  - [x] Extending the application:
+    - [x] demonstrates adding application-owned service definitions through the existing HomeServiceProvider
+    - [x] demonstrates grouping related declarative definition contributions in ordinary application-owned PHP classes
+    - [x] explains that adding application services, actions, repositories, middleware, or route providers does not require Composer manifest changes
+    - [x] documents independently planned application providers through the corresponding target list in apps/providers.php
+    - [x] demonstrates adding, removing, and reordering application providers without Composer manifest or configuration root changes
+    - [x] documents shared and target-local application composition without introducing automatic provider discovery
+    - [x] demonstrates explicit preparation of affected application artifacts after definition changes
+    - [x] documents route provider registration and handler configuration
+    - [x] documents replacement of the shipped home page
+    - [x] does not require creating or installing a separate application Composer package
+    - [x] demonstrates creating an invokable application action with a stable logical service identifier
+    - [x] demonstrates registering the action service through an existing application composition root
+    - [x] demonstrates explicit action admission through ReservedTags::HTTP_APP_ACTION
+    - [x] demonstrates referencing the same logical service identifier from RouteDefinition::handler()
+    - [x] explains that multiple routes may reference the same admitted action service
+    - [x] explains that no duplicate configuration-owned action mapping is required
+    - [x] preserves ordinary service construction, argument injection, and invokable action contracts
+    - [x] documents explicit preparation of affected Kernel and Routing artifacts after service or route changes
+  - [x] preserves existing environment, diagnostics, security, and version-control guidance after removing obsolete implementation descriptions
+  - [x] contains no internal epic identifiers, implementation planning references, migration instructions for unreleased behavior, or parallel obsolete startup workflows
+  - [x] documented Quick start commands are verified by installed-consumer end-to-end tests
+
+- [x] `docs/architecture/PACKAGING.md`
+  - [x] document consumer-owned executable Web and API front controllers
+  - [x] document shared non-public SAPI bootstrap ownership
+  - [x] distinguish application entrypoints from framework package defaults
+  - [x] preserves the Kernel-only Framework runtime distribution policy
+  - [x] documents the Skeleton-owned default Nyholm Composer requirement
+  - [x] distinguishes application-owned implementation dependencies from the Kernel-only Framework runtime baseline
+  - [x] preserves consumer ownership and replaceability of concrete implementation dependencies
+
+- [x] `docs/architecture/STRUCTURE.md`
+  - [x] register the actual Skeleton bootstrap, bin, and Web/API public entrypoint structure
+  - [x] distinguish consumer-owned application code from monorepo tooling
+  - [x] documents application-owned App namespace and src structure
+  - [x] documents the canonical application-owned apps/providers.php composition declaration
+  - [x] distinguishes the central application provider declaration from target-local configuration directories
+  - [x] documents application-owned provider classes under the existing App namespace
+  - [x] distinguishes application provider classes, ordinary application services, and tagged runtime extension providers
+  - [x] documents the absence of application provider inventories in Composer metadata
+  - [x] distinguishes consumer application composition from runtime package/module selection
+  - [x] preserves sections 9 and 10 as the canonical mode and runtime package catalog
+  - [x] MUST NOT introduce an application pseudo-package or app.application runtime module into the package catalog
+
+- [x] `docs/guides/commands.md`
+  - [x] register consumer-project `composer serve`
+  - [x] register consumer-project `composer smoke:http`
+  - [x] document exact options, defaults, exit status, and execution scope
+  - [x] distinguish consumer Composer scripts from repository-root Composer rails
+  - [x] document that neither command synchronizes dependencies or compiles artifacts
+  - [x] document safe actionable failure reasons and recovery-directory behavior only as implemented; preserve canonical command contracts
+  - [x] preserve the existing project-owned plan, review, and apply command contracts
+  - [x] distinguishes configuration validation, declarative graph compilation, and HTTP runtime factory readiness
+  - [x] documents existing classified container graph failure reasons exposed by Kernel operations
+  - [x] documents that cache verification recomputes expected configuration and container graph inputs without compiling or publishing a new artifact generation
+  - [x] preserves the distinction between operation failure and dirty or invalid artifact states
+  - [x] documents legitimate empty route tables independently of the shipped Skeleton home-route acceptance contract
+  - [x] extends the existing workflow:list and workflow:run documentation with the shipped consumer application preparation examples
+  - [x] documents prepare-web and prepare-api as application-owned workflow definitions supplied by the Skeleton
+  - [x] documents apps/console/config/cli.php as the shipped preparation workflow configuration source
+  - [x] distinguishes the Console command execution target from the explicitly selected Web or API operation target
+  - [x] explains that Web and API target-local workflow definitions are not discovered by the normal Console workflow catalog
+  - [x] documents the exact four-step command order and the existing target/app option distinction
+  - [x] documents the required Console command-owner availability
+  - [x] preserves existing workflow definition, command-reference validation, fail-fast, UnitOfWork, exit-code, and output contracts
+  - [x] preserves the distinction between deterministic workflow definitions and state-dependent mutating artifact preparation effects
+  - [x] does not register prepare-web or prepare-api as independent cli.command entries
+  - [x] does not replace the existing workflow command documentation with a Skeleton-specific execution mechanism
+  - [x] preserves empty packaged workflow defaults and explicit application-owned workflow configuration
+
+- [x] `docs/adr/ADR-0024-kernel-module-plan-resolution.md`
+  - [x] updates the existing Compile-time container provider plan section in place
+  - [x] documents the canonical ContainerProviderPlanResolver::resolve(ModuleResolution $resolution, string $applicationRoot) entrypoint
+  - [x] documents the mandatory authoritative application-root argument
+  - [x] preserves the existing single ModuleResolution snapshot
+  - [x] extends provider planning with the canonical application-owned apps/providers.php declaration
+  - [x] preserves existing module topological ordering and module-declared provider ordering
+  - [x] documents the terminal application-owned provider ordering group
+  - [x] documents null moduleId exclusively for application-owned provider entries
+  - [x] documents application moduleOrder equal to the complete ModulePlan topological module count
+  - [x] documents contiguous application providerOrder values
+  - [x] extends duplicate provider identity validation to the complete selected module and application provider plan
+  - [x] documents exact selected-target application provider declaration order
+  - [x] preserves module selection and dependency closure independence
+  - [x] preserves provider planner construction without operation-specific dependencies or side effects
+  - [x] preserves compile-host-only provider plan ownership
+  - [x] no synthetic module identity, independent provider registry, or runtime provider discovery
+
+- [x] `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
+  - [x] extends the canonical provider-planning decision with target-local application-owned providers
+  - [x] defines application providers as distinct from runtime modules
+  - [x] defines application-owned provider declarations through the canonical application-root apps/providers.php file
+  - [x] defines declaration admission after successful Phase B configuration validation
+  - [x] defines selected-target provider-list ownership and deterministic declaration ordering
+  - [x] distinguishes ordinary configuration, application provider composition, and runtime module selection
+  - [x] no duplicated application-specific module dependency declaration
+  - [x] preserves existing declarative service-reference and required-service graph validation
+  - [x] distinguishes Composer autoloading from application provider admission
+  - [x] preserves one canonical provider planning and definition collection mechanism
+  - [x] documents application composition roots and ordinary declarative definition contribution delegation
+  - [x] documents existing definition-only source-host adaptation
+  - [x] no Composer manifest dependency or independent application configuration loader in provider planning
+  - [x] documents application provider ordering after enabled module providers
+  - [x] preserves one provider plan, definition collection, graph merge, and completeness-validation mechanism
+  - [x] preserves source-host and artifact compilation parity
+  - [x] preserves artifact-only runtime boot without source provider execution
+  - [x] documents configured artifact runtime input resolution as a pre-runtime operation outside provider composition and compiled runtime definitions
+  - [x] preserves existing runtime seed ownership and compile-host service exclusion
+  - [x] distinguishes the existing registered compile-host service inventory from protected pre-runtime-only facade identities
+  - [x] documents that ArtifactRuntimeInputResolver is constructed explicitly outside container registration
+  - [x] documents that protection from compiled runtime definitions does not require source-host service registration
+  - [x] preserves KernelServiceProvider ownership of existing compile-host factory registration
+  - [x] updates superseded statements that imply registration of every forbidden pre-runtime identity
+  - [x] preserves source-independent artifact-only hydration without source-host factory invocation
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] updates the canonical PSR-17 factory mapping in place
+  - [x] documents response/stream and server-request/URI readiness boundaries
+  - [x] preserves explicit factory selection and external binding semantics
+  - [x] documents consumer-owned classic SAPI transport ownership
+
+- [x] `docs/ssot/modules-and-manifests.md`
+  - [x] clarifies that root application providers are not runtime modules
+  - [x] preserves canonical ModuleId grammar and runtime package layer admission
+  - [x] preserves installed package module discovery
+  - [x] preserves ModuleDescriptor, ModuleManifest, and ModulePlan shapes
+  - [x] distinguishes runtime module selection from application-owned provider composition
+  - [x] references the canonical application provider policy in `runtime-container-definitions.md`
+
+- [x] `docs/ssot/application-dependency-sync.md`
+  - [x] clarifies that the application-owned apps/providers.php declaration does not participate in runtime module installation planning
+  - [x] preserves presets, moduleOverrides, and canonical module dependency closure as the existing runtime package planning inputs
+  - [x] no application-specific required-module declaration or provider-driven installation planning
+  - [x] distinguishes configuration-driven module selection from application-owned declarative composition
+  - [x] DependencySync does not load, validate, discover, instantiate, or register application providers
+  - [x] application provider composition changes do not require managed Composer requirement mutation
+  - [x] preserves the release installation catalog as the authoritative installation planning source
+  - [x] preserves managed Coretsia requirement calculation
+  - [x] preserves application-owned Composer metadata, autoload declarations, and protected external requirements
+  - [x] preserves managedRequire, lastAppliedRequire, preservedSatisfiers, and MANAGED_STATE_CONFLICT semantics
+  - [x] preserves existing plan, review, and apply operation ownership and effects
+  - [x] preserves exact argv and supported cross-platform Composer execution
+  - [x] preserves existing Composer script/plugin and broad-update authorization policies
+  - [x] preserves existing exclusive project synchronization, locked replanning, and fresh-process verification
+  - [x] defines lazy recovery directory creation, owned receipt discard, and safe empty-parent pruning
+  - [x] preserves controlled pre-start manifest restoration and owned receipt discard when recovery evidence is no longer required
+  - [x] distinguishes successful verified Composer effects from controlled pre-start cleanup
+  - [x] documents retained recovery evidence when restoration fails or installation state remains uncertain
+  - [x] defines recovery receipt collision protection and preservation of pre-existing recovery evidence
+  - [x] defines rejection of ordinary effectful apply while required recovery evidence remains
+  - [x] distinguishes optional empty-parent pruning failure from effect failure and required recovery-material retention
+  - [x] documents actual bounded failure codes, machine-output contracts, and exit statuses
+  - [x] preserves explicit runtime artifact preparation
+  - [x] no new dependency lifecycle operation, managed identity baseline, or independent recovery mechanism
+  - [x] does not introduce application module identities or root self-requirements
+  - [x] distinguishes recovery-required outcomes of the current effectful operation from subsequent apply admission rejection caused by retained recovery evidence
+  - [x] documents admitted receipt context without requiring reconstruction of an unavailable original failure cause
+  - [x] documents inadmissible recovery storage failure without automatic recovery or deletion
+
+- [x] `docs/ssot/modes.md`
+  - [x] synchronizes documented canonical preset membership with the existing authoritative preset resource definitions
+  - [x] synchronizes documented runtime dependency closures with existing canonical module metadata
+  - [x] removes obsolete pre-HTTP Micro preset membership and dependency closure descriptions
+  - [x] distinguishes the Kernel-only Framework metapackage from the initial Skeleton-owned Nyholm dependency
+  - [x] documents the shipped Web, API, and Console target selection without changing canonical preset resources
+  - [x] documents the shipped Console target-local module exclusions independently from the canonical Micro preset
+  - [x] preserves explicit target-local module selection and required dependency closure validation
+  - [x] no changes to canonical preset definitions or runtime module selection policy solely to accommodate Skeleton preparation
+
+- [x] `docs/ssot/runtime-container-definitions.md`
+  - [x] defines the exact canonical application-root apps/providers.php declaration contract
+  - [x] defines canonical AppTarget keys, ordered provider lists, omitted target semantics, and absent declaration behavior
+  - [x] defines authoritative application-root declaration provenance and fail-closed path admission
+  - [x] defines complete declaration shape validation independently of selected-target provider class admission
+  - [x] defines provider class-name, interface, instantiability, and identity admission
+  - [x] defines exact application provider ordering after all enabled module providers
+  - [x] preserves canonical module provider ordering and complete selected provider identity uniqueness
+  - [x] permits sharing a provider class between independent target declarations
+  - [x] distinguishes independently planned providers from ordinary application-owned declarative definition contributions
+  - [x] documents application composition roots without introducing nested provider registration or execution
+  - [x] documents definition-only provider compatibility through the existing KernelOpsSourceDefinitionProviderAdapter
+  - [x] defines one canonical provider planning entrypoint and one canonical runtime graph compilation entrypoint
+  - [x] defines the mandatory authoritative application-root argument for both entrypoints
+  - [x] applications without application provider declarations use the same planning and compilation contracts
+  - [x] no compatibility entrypoints or default application-root arguments
+  - [x] preserves one provider planner, provider-plan representation, and RuntimeContainerGraphCompiler
+  - [x] documents existing canonical later-binding-wins and tag deduplication policies
+  - [x] documents the distinction between module-owned and application-owned provider-plan entries
+  - [x] preserves existing runtime module selection and dependency closure policies
+  - [x] no application-specific required-module declaration or validator
+  - [x] preserves existing service-reference and required-service graph completeness policies
+  - [x] documents source-host, artifact compilation, configuration hashing, and cache verification parity
+  - [x] preserves runtime seed, compile-host, and source-host-owned service protection
+  - [x] documents canonical application definition contribution admission before definition merging or source definition application
+  - [x] documents shared ownership admission through the existing ContainerGraphCompletenessValidator
+  - [x] documents application ownership admission across all existing declarative service definition kinds
+  - [x] distinguishes exact service identity comparison from case-insensitive PHP class identity comparison
+  - [x] documents forbidden compile-host and source-operations-host implementation and class-method factory identities
+  - [x] documents admission of each contributed operation before binding collision semantics are applied
+  - [x] preserves admitted descriptor values without canonicalization or rewriting
+  - [x] distinguishes application contribution ownership validation from final compiled graph completeness validation
+  - [x] documents that later-binding-wins applies exclusively to admitted binding contributions
+  - [x] preserves legitimate application references to canonical runtime seed services
+  - [x] preserves existing module-owned compile-host service registration
+  - [x] no additional protected-service registry or independent graph compilation
+  - [x] defines resulting canonical graph fingerprint semantics without independent provider declaration metadata hashing
+  - [x] preserves artifact-only boot without application declaration loading or source provider execution
+  - [x] no Composer application provider metadata, application provider configuration root, secondary registry, or registration DSL
+  - [x] replaces obsolete module-provider-only descriptions in place
+  - [x] includes ArtifactRuntimeInputResolver in the existing canonical forbidden runtime definition policy as a protected pre-runtime-only facade
+  - [x] distinguishes registered Kernel compile-host services from protected non-registered pre-runtime facade identities
+  - [x] updates the existing rule requiring compile-host service registration so that it applies only to actual registered source-host services
+  - [x] removes any statement requiring every forbidden runtime identity to be registered by KernelServiceProvider::register()
+  - [x] updates the existing compile-host service-id classification description to account for the protected ArtifactRuntimeInputResolver identity
+  - [x] explicitly documents that ArtifactRuntimeInputResolver is not registered through KernelServiceProvider::register() or define()
+  - [x] documents that KernelOpsHostSeedConfigLoader is reused by source operations hosting and configured artifact runtime input resolution while remaining excluded from runtime definitions and runtime seeds
+  - [x] preserves the existing registered compile-host service inventory and source-operations-host-only service protection
+  - [x] documents that configured runtime location resolution does not introduce runtime service registration or runtime seeds
+  - [x] preserves existing protected binding and forbidden implementation identity admission
+  - [x] no additional compiled graph ownership or runtime hydration mechanism
+
+- [x] `docs/ssot/runtime-drivers.md`
+  - [x] documents classic SAPI transport ownership
+  - [x] documents request-construction factory readiness where required
+  - [x] documents the typed HttpFactoryReadinessException and HttpRuntimeReadinessException boundaries
+  - [x] documents selected Routing readiness admission without exposing internal Routing or container failure diagnostics
+  - [x] distinguishes inability to establish selected Routing readiness from a diagnosed specific artifact failure
+  - [x] preserves the existing Kernel driver exception contracts
+  - [x] preserves readiness validation before executable HTTP runtime construction
+  - [x] no Throwable normalization or transport response rendering in runtime-driver or readiness validation
+  - [x] preserves the Kernel runtime-driver matrix
+  - [x] document classic SAPI host ownership of transport-specific readiness
+  - [x] preserve the existing Kernel driver matrix
+  - [x] distinguish standalone classic SAPI execution from alternative HTTP adapters
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] documents canonical request-construction and response-emission integration
+  - [x] preserves complete unread request-body admission
+  - [x] preserves canonical middleware execution and response finalization
+  - [x] distinguishes emergency pre-runtime SAPI failure presentation from canonical runtime application error handling
+  - [x] preserves platform/errors as the sole canonical Throwable normalization and reporting owner
+  - [x] preserves platform/problem-details as the sole canonical HTTP Problem Details adaptation and rendering owner
+  - [x] documents existing HttpErrorHandlingMiddleware execution through the canonical HTTP pipeline
+  - [x] documents that readiness validation and transport request construction precede the canonical runtime error middleware boundary
+  - [x] prohibits independent ErrorHandler or Problem Details invocation by the consumer front controller
+  - [x] documents fixed emergency transport responses when canonical runtime response production is unavailable
+  - [x] preserves canonical runtime error responses without reclassification or rendering
+  - [x] references errors-boundary.md and problem-details.md without duplicating their normative contracts
+  - [x] preserves UnitOfWork and reset ownership
+  - [x] document the implemented Skeleton transport integration
+  - [x] preserve readiness-before-runtime-construction ordering
+  - [x] preserve complete unread request-body admission
+  - [x] preserve canonical HTTP execution, response finalization, UnitOfWork, and reset ownership
+
+- [x] `docs/guides/routing.md`
+  - [x] documents application-owned RouteProviderInterface registration through canonical application providers
+  - [x] documents selected-target application provider declarations through apps/providers.php
+  - [x] distinguishes route provider identities from runtime ModuleId values
+  - [x] replaces obsolete http_app.handlers mapping examples
+  - [x] demonstrates route handlers using explicitly admitted logical action service identifiers
+  - [x] documents action admission through ReservedTags::HTTP_APP_ACTION without introducing a Routing dependency on HttpApp
+  - [x] explains that Class::method-shaped logical identifiers are not executable PHP callables
+  - [x] preserves Routing's format-neutral declaration and compilation ownership
+  - [x] preserves canonical Routing artifact ownership
+  - [x] preserves explicit route validation and compilation
+
+- [x] `docs/guides/http-app.md`
+  - [x] documents canonical application-owned provider registration without application module identities
+  - [x] documents explicit target provider registration through apps/providers.php
+  - [x] distinguishes application provider registration from runtime module dependency closure
+  - [x] documents actual declarative application service dependencies through existing container definition contracts
+  - [x] documents application-owned action service registration through existing declarative container definitions
+  - [x] documents explicit action admission through ReservedTags::HTTP_APP_ACTION
+  - [x] demonstrates using one stable logical action identifier in RouteDefinition::handler() and the corresponding action service definition
+  - [x] documents action identity constants as an optional application-owned convention
+  - [x] removes obsolete http_app.handlers mapping instructions
+  - [x] updates the complete Catalog application example so RouteDefinition handler values equal explicitly registered logical action service ids
+  - [x] adds canonical HTTP_APP_ACTION tags to the corresponding declarative action service definitions
+  - [x] removes obsolete action_id/service_id registration records from configuration examples
+  - [x] removes obsolete cross-references between route declarations and configuration-owned handler registrations
+  - [x] updates graph completeness descriptions to distinguish action tag targets from explicitly required argument and route middleware services
+  - [x] preserves all unrelated route middleware, argument resolution, invocation, and response mapping examples
+  - [x] preserves the existing invokable-action and argument resolution contracts
+  - [x] uses the shipped HomeAction and HomeRouteProvider as canonical consumer examples where applicable
+  - [x] references the complete Skeleton startup workflow rather than duplicating it
+  - [x] preserves canonical Routing, middleware, action dispatch, response mapping, and authorization boundaries
+
+- [x] `packages/core/kernel/README.md`
+  - [x] documents canonical target-local application provider composition
+  - [x] distinguishes application provider registration from runtime module discovery and installation planning
+  - [x] preserves canonical Kernel ownership and module resolution boundaries
+  - [x] documents the public configured artifact runtime input resolution facade
+  - [x] provides the canonical standalone resolver usage with BootstrapInput and explicit AppTarget
+  - [x] explains that the facade reuses existing Bootstrap Phase A resolution and ArtifactPathResolver
+  - [x] documents that preparation and configured startup consume the same effective artifactsCacheDir policy
+  - [x] distinguishes source-aware location resolution from source-independent artifact-only hydration
+  - [x] preserves the explicit ArtifactRuntimeInput contract for already-resolved runtime locations
+  - [x] documents the absence of alternative artifact root discovery or fallback
+  - [x] documents that configured input resolution neither validates generations nor performs artifact preparation
+  - [x] documents configured pre-runtime resolver exclusion from compiled runtime definitions and runtime seeds
+  - [x] distinguishes registered compile-host services from the explicitly constructed ArtifactRuntimeInputResolver facade
+  - [x] documents that the configured resolver is not a source-host service, compiled runtime definition, required runtime service, or runtime seed
+  - [x] documents reuse of the existing package seed configuration loading boundary without exposing its internal construction details to consumers
+  - [x] updates existing public API descriptions without exposing internal implementation services
+
+- [x] `packages/platform/http/README.md`
+  - [x] documents the complete canonical PSR-17 factory mapping
+  - [x] preserves consumer-owned concrete implementation selection
+  - [x] documents additional request-construction readiness
+  - [x] preserves ordinary external HTTP entrypoint compatibility
+  - [x] document the supported external entrypoint readiness API
+  - [x] documents typed factory and non-factory HTTP runtime readiness failures
+  - [x] replaces obsolete direct Routing readiness exception propagation descriptions
+  - [x] documents generic selected Routing readiness failure classification independently of internal owner-artifact failure causes
+  - [x] distinguishes HTTP readiness validation from runtime Errors and Problem Details execution
+  - [x] references the canonical Errors and Problem Details ownership contracts
+  - [x] no transport-specific error renderer in platform/http
+  - [x] clarify that Skeleton owns classic SAPI request construction and response emission
+  - [x] preserve the HTTP package transport-independent ownership boundary
+  - [x] distinguishes the unchanged package default `http.factory = external` from the Skeleton-owned Nyholm override
+  - [x] documents that concrete implementation installation and replacement remain consumer-owned
+
+- [x] `packages/platform/routing/README.md`
+  - [x] documents route-provider registration through both enabled runtime module providers and canonical target-local application providers
+  - [x] distinguishes Console command ownership from selected Web/API route-provider discovery
+  - [x] preserves the canonical routing.route_provider tag and empty metadata contract
+  - [x] preserves existing route artifact publication and runtime readiness requirements
+  - [x] distinguishes internal Routing artifact failure reasons from the public HTTP entrypoint readiness classification
+  - [x] preserves exact owner-artifact diagnostics within existing Routing-owned boundaries
+  - [x] documents that selected Routing readiness failures prevent HTTP runtime construction
+  - [x] no direct consumer dependency on internal Routing exception classes
+  - [x] references canonical application provider composition without duplicating its metadata contract
+
+- [x] `packages/core/kernel/PUBLIC_API.md`
+  - [x] documents the actual admitted KernelOpsFailedException host-boot reason set
+  - [x] distinguishes classified Kernel operation results from source-host bootstrap failures
+  - [x] preserves the existing KernelOpsInterface and source-host integration boundaries
+  - [x] does not promote internal container compiler or provider-plan classes into public integration APIs
+  - [x] adds Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver to the intentional public symbol inventory
+  - [x] documents standalone resolver construction and the exact resolve(BootstrapInput): ArtifactRuntimeInput entrypoint
+  - [x] documents configured runtime input resolution as a source-aware pre-runtime operation
+  - [x] documents existing BootstrapException propagation and unchanged package configuration loading failures
+  - [x] distinguishes configured input resolution from source operations hosting and artifact-only runtime hydration
+  - [x] preserves explicit ArtifactRuntimeInput construction for hosts that already own resolved runtime locations
+  - [x] preserves the existing ArtifactRuntimeBooter::boot() contract
+  - [x] does not promote Bootstrap Phase A implementation helpers, ArtifactPathResolver, KernelServiceFactory, or seed configuration loaders into public API
+
+- [x] `docs/ssot/config-roots.md`
+  - [x] distinguishes ordinary application configuration roots from the canonical apps/providers.php provider composition declaration
+  - [x] preserves all existing Kernel configuration root and ruleset contracts
+  - [x] clarifies that application provider registration does not introduce a configuration root or Kernel configuration namespace
+  - [x] distinguishes Bootstrap Phase A module selection from application provider composition
+  - [x] references the canonical provider declaration admission policy in runtime-container-definitions.md
+  - [x] no additional configuration loader, schema, merge policy, or discovery mechanism
+  - [x] removes obsolete http_app.handlers configuration documentation where present
+  - [x] distinguishes HttpApp runtime configuration from explicit tagged action service admission
+  - [x] preserves the existing http_app configuration root and unrelated configuration contracts
+
+- [x] `docs/ssot/http-app-dispatch.md`
+  - [x] replaces the obsolete configuration-owned handler registration policy with explicit tagged action service admission
+  - [x] defines RouteMatch::handler() as the exact logical service identifier of an admitted action
+  - [x] defines canonical http_app.action tag ownership and admission
+  - [x] documents HandlerResolver's explicit Container and TagRegistry dependencies
+  - [x] removes obsolete validateRegistrations() and action_id/service_id mapping descriptions
+  - [x] removes the handlers subtree from canonical configuration examples
+  - [x] removes every obsolete normative reference to immutable action-id-to-service-id registration lookups
+  - [x] replaces the obsolete Handler registration configuration section with canonical tagged action admission semantics
+  - [x] removes obsolete configuration provenance requirements for handler registration records
+  - [x] replaces configured handler required-service declarations with existing canonical tag target graph completeness validation
+  - [x] distinguishes action tag admission from configuration-owned argument and route middleware allowlists
+  - [x] documents that an exact logical handler service identity is executable only after explicit action tag and service admission
+  - [x] preserves rejection of implicit class-name lookup, untagged service execution, and arbitrary callable interpretation
+  - [x] documents explicit service registration and rejection of untagged or merely autowire-resolvable actions
+  - [x] documents existing graph validation of action tag targets
+  - [x] distinguishes valid Routing declarations from successful HttpApp action admission
+  - [x] preserves invokable-object, argument resolution, same-instance invocation, middleware, response mapping, error, and observability contracts
+  - [x] no arbitrary Class::method execution or implicit FQCN resolution
+  - [x] no secondary action registry or compatibility configuration mapping
+
+- [x] `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`
+  - [x] replaces the configuration-owned handler mapping decision with canonical tagged action service admission
+  - [x] replaces the obsolete rejected alternative concerning logical action ids as container service ids
+  - [x] rejects implicit class-name resolution and untagged container service execution rather than explicitly admitted logical service identities
+  - [x] removes obsolete rejected-alternative reasoning that depends on closed handler registration records
+  - [x] replaces obsolete configured-handler required-service descriptions with canonical action tag target graph completeness validation
+  - [x] preserves rejection of implicit autowiring, arbitrary method invocation, eager action construction, and independent HttpApp graph validation
+  - [x] updates all affected decision, consequence, trade-off, invariant, and rejected-alternative sections in place
+  - [x] preserves Routing and HttpApp ownership boundaries
+  - [x] preserves explicit action admission and container-owned action lifecycle
+  - [x] no second dispatch or action registry mechanism
+
+- [x] `docs/ssot/routing-and-http-app-contracts.md`
+  - [x] replaces the obsolete concrete HttpApp action_id registration description
+  - [x] documents direct logical handler-to-admitted-service identity
+  - [x] preserves format-neutral RouteDefinition, RouteMatch, ActionInvokerInterface, and ArgumentResolverInterface contracts
+  - [x] no new handler field, route schema, or executable callable representation
+
+- [x] `packages/platform/http-app/README.md`
+  - [x] documents explicit declarative action service registration and HTTP_APP_ACTION tagging
+  - [x] documents direct logical route handler identity
+  - [x] removes obsolete http_app.handlers configuration examples and requirements
+  - [x] replaces the obsolete Handler registration and deferred service completeness section
+  - [x] removes obsolete immutable action-id-to-service-id lookup-map descriptions
+  - [x] removes obsolete logical action identifier configuration-value ownership descriptions
+  - [x] documents explicit logical service identities and existing Foundation aliases where applicable
+  - [x] documents existing action tag target completeness validation independently of configured required-service declarations
+  - [x] preserves all unrelated HttpApp runtime configuration and dispatch contracts
+  - [x] preserves all unrelated HttpApp configuration and runtime dispatch documentation
+
+- [x] `docs/adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md`
+  - [x] updates the canonical container graph compilation input diagram to include the authoritative application root
+  - [x] documents application provider composition through the existing RuntimeContainerGraphCompiler and ContainerProviderPlanResolver
+  - [x] preserves one ModuleResolution and one ConfigKernel compilation per operation
+  - [x] preserves canonical graph identity and fingerprint bucket ownership
+  - [x] no independent provider declaration fingerprint or additional artifact
+
+- [x] `docs/adr/ADR-0029-kernel-container-compile-artifact.md`
+  - [x] updates the production graph compilation decision and input diagram in place
+  - [x] replaces obsolete module-provider-only production graph input descriptions
+  - [x] documents ordered module and application provider definition contributions
+  - [x] documents the mandatory authoritative application-root argument
+  - [x] preserves existing definition collection, graph completeness validation, and graph reuse contracts
+  - [x] preserves artifact-only runtime boot without application declaration loading or provider execution
+  - [x] updates affected consequences and verification requirements
+  - [x] no independent graph compilation or provider registration mechanism
+  - [x] updates the runtime input ownership decision to admit canonical configured resolution before artifact-only boot
+  - [x] distinguishes public configured ArtifactRuntimeInput resolution from explicit caller-owned artifact location inputs
+  - [x] preserves ArtifactRuntimeBooter as the exclusive immutable generation selection and runtime hydration owner
+  - [x] preserves all existing artifact-only boot prohibitions
+  - [x] no provider-based runtime fallback or additional compiled-container input contract
+
+- [x] `docs/ssot/compiled-container.md`
+  - [x] updates the canonical production container compilation pipeline with the authoritative application root
+  - [x] documents selected application provider admission through ContainerProviderPlanResolver
+  - [x] documents application provider execution after enabled runtime module providers
+  - [x] preserves exact provider-plan and definition-set ordering
+  - [x] preserves existing ContainerCompiler and ContainerGraphCompletenessValidator ownership
+  - [x] preserves existing compiled container payload schemaVersion=1
+  - [x] preserves graph fingerprint exclusion of provider-plan metadata and application declaration paths
+  - [x] preserves artifact-only runtime boot without evaluating apps/providers.php
+  - [x] documents configured ArtifactRuntimeInput resolution as a separate operation preceding artifact-only runtime boot
+  - [x] references the canonical artifact location resolution policy rather than duplicating it
+  - [x] preserves the exact explicit ArtifactRuntimeInput applicationRoot and artifactRoot input shape
+  - [x] preserves the existing ArtifactRuntimeBooter generation selection and hydration contract
+  - [x] preserves the prohibition on source configuration reads, Bootstrap Phase A resolution, and Composer metadata reads inside ArtifactRuntimeBooter
+  - [x] documents that configured startup does not introduce provider-based runtime fallback
+  - [x] preserves source-independent explicit artifact-only boot for callers that already own resolved artifact roots
+  - [x] preserves the exact four runtime seed identities
+  - [x] no additional runtime seed, compiled payload field, or schema change
+
+- [x] `docs/ssot/artifact-generations.md`
+  - [x] documents that configured startup obtains the final artifact root through the existing canonical Phase A and ArtifactPathResolver policy
+  - [x] references ArtifactRuntimeInputResolver as the public configured location-resolution boundary
+  - [x] preserves explicit artifact root consumption by ArtifactRuntimeBooter
+  - [x] preserves ArtifactGenerationLocator and ArtifactGenerationPathResolver ownership
+  - [x] preserves existing Worker child artifact-root handoff
+  - [x] no alternative generation search, location fallback, new generation pointer, or publication policy
+
+- [x] `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`
+  - [x] documents the public configured artifact runtime input resolution facade separately from internal Phase A implementation services
+  - [x] documents the exact BootstrapInput to ArtifactRuntimeInput resolution contract
+  - [x] documents reuse of canonical package seed configuration loading
+  - [x] documents shared container-based and standalone Phase A service construction through KernelServiceFactory
+  - [x] preserves existing source precedence, source snapshot, explicit target, and cache directory validation contracts
+  - [x] preserves BootstrapConfigResolver and ArtifactPathResolver ownership
+  - [x] distinguishes configured input resolution from source operations hosting and artifact-only runtime hydration
+  - [x] documents exclusion of the configured resolver from compiled runtime definitions
+  - [x] updates affected public API, integration flow, and verification requirements
+  - [x] no additional Phase A source resolver, configuration root, validation policy, or runtime seed
+
+- [x] `docs/adr/ADR-0031-atomic-artifact-generations.md`
+  - [x] clarifies that configured runtime hosts may obtain ArtifactRuntimeInput through the canonical public resolver before artifact-only boot
+  - [x] preserves the existing already-resolved artifact root input boundary
+  - [x] preserves immutable generation selection through current
+  - [x] preserves existing generation locking, publication, validation, and Worker child handoff contracts
+  - [x] references the canonical Bootstrap Phase A and artifact location policies without duplicating them
+  - [x] no generated artifact location registry, additional pointer, or fallback generation discovery
 
 ### Cross-cutting (only if applicable; otherwise `N/A`)
 
-- [ ] Security:
-  - [ ] MUST NOT reflect request headers/cookies/body in demo output
-  - [ ] MUST NOT leak env/config dumps in errors
+- [x] Context:
+  - [x] no new context keys
+  - [x] no direct ContextStore reads or writes
+  - [x] canonical HTTP and Kernel context ownership remains unchanged
+- [x] Observability:
+  - [x] no new spans
+  - [x] no new metrics
+  - [x] no new log event schemas
+  - [x] existing HTTP, Routing, HttpApp, Errors, and Kernel observations remain authoritative
+  - [x] repairs propagation of existing bounded owner failure reasons through the canonical CLI error boundary without new observability schemas or unredacted diagnostics
+- [x] Errors:
+  - [x] platform/errors remains the sole canonical runtime Throwable normalization and reporting owner
+  - [x] platform/problem-details remains the sole canonical HTTP Problem Details adaptation and rendering owner
+  - [x] canonical application failures execute through the existing HttpErrorHandlingMiddleware
+  - [x] runtime error mapping, redaction, reporting, and rendering contracts remain unchanged
+  - [x] pre-runtime readiness and transport failures remain owned by their existing bootstrap and transport boundaries
+  - [x] emergency failure responses use fixed safe transport-owned presentation only when the canonical runtime cannot return a usable response
+  - [x] typed factory and non-factory HTTP readiness failures remain distinguishable
+  - [x] selected Routing readiness failures do not expose or infer unavailable internal failure details
+  - [x] Web emergency failures produce fixed safe HTML guidance
+  - [x] API emergency failures produce deterministic fixed JSON responses
+  - [x] emergency responses are not a second Problem Details representation
+  - [x] no independent ErrorHandler, ExceptionMapperRegistry, error reporter, or Problem Details renderer
+  - [x] no direct invocation of canonical error middleware outside the existing HTTP pipeline
+  - [x] no duplicate Throwable normalization, reporting, UnitOfWork, reset, or response finalization
+  - [x] committed responses are never replaced by a second fallback response
+  - [x] missing or invalid artifact generations do not produce unsupported factory diagnoses
+  - [x] canonical runtime application error responses are preserved without reprocessing or replacement
+- [x] Security / Redaction:
+  - [x] no raw request, environment, configuration, process, or Throwable diagnostics
+  - [x] no transport-owned implicit trusted-proxy behavior
+  - [x] no public bootstrap files beyond canonical front controllers
+  - [x] no arbitrary executable, router, docroot, or external host selection
+  - [x] the public home page exposes only bounded application capability information
+  - [x] no public package inventory, environment, configuration, filesystem, or diagnostic dumps
+  - [x] factory installation instructions use only fixed allowlisted Composer package names
+  - [x] application provider metadata is never exported to public HTTP output
+- [x] UnitOfWork / Reset:
+  - [x] no new UnitOfWork implementation
+  - [x] no direct hook invocation
+  - [x] no reset contributions
+  - [x] no retained request-local transport state
+  - [x] preparation workflow execution reuses the existing WorkflowRunner and CommandRunner lifecycle
+  - [x] exactly one independent Kernel CLI UnitOfWork per executed preparation step
+  - [x] no enclosing composite preparation UnitOfWork
+  - [x] no direct command service execution or manual Kernel lifecycle orchestration
+- [x] Determinism:
+  - [x] no new artifact schemas
+  - [x] fixed smoke assertions exclude dynamic correlation ids, timestamps, and transport-generated headers
+  - [x] existing Kernel and Routing artifact ownership remains unchanged
+  - [x] preparation workflow definitions contain only deterministic literal configuration
+  - [x] preparation workflow effects retain the existing state-dependent semantics of their underlying commands
+  - [x] no transactional guarantee across workflow steps
+  - [x] no workflow-owned persistence, replay artifact, output transcript, or secondary artifact generation mechanism
+  - [x] application provider ordering derives exclusively from the selected target's admitted declaration list
+  - [x] application composition-root declaration order and delegated definition contribution order remain deterministic
+  - [x] resulting application-owned declarative definitions participate in the existing canonical container graph fingerprint
+  - [x] changes to application provider membership or ordering affect generation identity when they change the resulting canonical graph
+  - [x] semantically equivalent resulting container graphs preserve equivalent graph fingerprint identity
+  - [x] changes limited to unselected target provider declarations MUST NOT affect the selected target's canonical graph fingerprint
+  - [x] no independent fingerprint of application provider class lists, declaration file bytes, declaration paths, or provider-plan metadata
+  - [x] no new fingerprint bucket, configuration source category, application composition artifact, or artifact schema
+- [x] Application composition:
+  - [x] application provider declarations are consumed exclusively from the canonical application-root apps/providers.php file
+  - [x] the existing ContainerProviderPlanResolver remains the sole provider planner
+  - [x] application provider admission occurs after successful Phase B configuration validation
+  - [x] Composer autoloading and application provider admission remain independent responsibilities
+  - [x] application provider order follows exact selected-target declaration order
+  - [x] application composition roots may contribute multiple application-owned service definitions
+  - [x] ordinary application services and tagged runtime extension providers do not require individual container provider-plan entries
+  - [x] application-owned providers reuse the existing source-host definition-provider adapter
+  - [x] no Composer manifest admission, configuration root extension, mutable registration object, or independent application configuration loader
+  - [x] no automatic application provider scanning or nested provider execution lifecycle
+  - [x] application providers are not runtime modules
+  - [x] no application identities in ModuleManifest, ModulePlan, presets, moduleOverrides, or release installation catalogs
+  - [x] no duplicated application-specific required-module declaration
+  - [x] existing module graph dependency closure remains authoritative
+  - [x] existing service-reference and required-service graph completeness validation remains authoritative
+  - [x] no implicit runtime module installation or activation
+  - [x] no secondary provider registry
+  - [x] no root self-requirements
+  - [x] protected application-owned Composer dependencies remain outside Coretsia-managed requirements
+- [x] Application action composition:
+  - [x] one logical identity connects a route handler and its explicitly admitted action service
+  - [x] action admission remains explicit through the existing Foundation TagRegistry
+  - [x] no configuration-owned action-id-to-service-id mapping
+  - [x] no arbitrary container service execution or implicit action autowiring
+  - [x] no additional action discovery, action registry, or method dispatch mechanism
+  - [x] existing graph completeness validation remains authoritative for tagged action service targets
+  - [x] Routing remains independent of HttpApp action resolution
+  - [x] existing RouteDefinition, RouteMatch, and HttpApp invocation contracts remain authoritative
+  - [x] existing Kernel and Routing artifact ownership and fingerprint semantics remain unchanged
+  - [x] existing middleware, UnitOfWork, reset, observability, error, and response mapping contracts remain unchanged
+- [x] Dependency synchronization:
+  - [x] Composer remains the exclusive dependency resolver and installation engine
+  - [x] DependencySync remains the canonical managed ownership and reconciliation authority
+  - [x] preserves existing plan, review, and apply contracts
+  - [x] preserves existing managed state and protected third-party dependency ownership
+  - [x] preserves one authoritative project synchronization lock
+  - [x] preserves one canonical recovery lifecycle
+  - [x] no new dependency lifecycle operation or ownership state
+  - [x] no independent dependency lock file, installation catalog, or dependency resolver
+  - [x] no implicit runtime artifact compilation or publication
+  - [x] no normal CLI UnitOfWork for project-owned DependencySync operations
+- [x] Factory ownership:
+  - [x] one explicit `http.factory` selector
+  - [x] Nyholm is the shipped replaceable application-owned implementation
+  - [x] no mandatory concrete implementation dependency in Framework or runtime packages
+  - [x] HTTP package default remains external
+  - [x] no vendor-specific Skeleton transport branch
+  - [x] no automatic factory discovery or fallback
+- [x] Application lifecycle:
+  - [x] the shipped home action executes through canonical HttpApp
+  - [x] existing action-level observability remains authoritative
+  - [x] no additional action span, metric, or completion event
+  - [x] no application-owned reset contributions
 
-### Tests (MUST)
+### Verification (TEST EVIDENCE) (MUST)
 
-- [ ] `tools/tests/Integration/WebEntryPointHelloEndToEndTest.php`
-- [ ] `tools/tests/Integration/WebEntryPointMissingArtifactsReturns503Test.php`
+- [x] create an isolated consumer project using the actual Skeleton distribution
+- [x] installs and selects required runtime modules through the existing plan/review/apply workflow
+- [x] verifies the shipped Nyholm implementation is installed through the original Skeleton Composer requirements
+- [x] verifies the shipped Web and API factory configuration without manual overrides
+- [x] verifies alternative implementation replacement through ordinary Composer require/remove operations
+- [x] verifies subsequent DependencySync does not restore a removed implementation dependency
+- [x] prepare Kernel generations for both targets
+- [x] validate and compile Routing artifacts when required
+- [x] verify Kernel caches independently of Routing artifacts
+- [x] verify Web development serving through the shipped `bin/serve.php` entrypoint
+- [x] `composer smoke:http -- --target=web`
+- [x] `composer serve -- --target=api`
+- [x] `composer smoke:http -- --target=api`
+- [x] verify exact `ALIVE` response through real runtime execution
+- [x] verify canonical HTTP 404 for an undeclared application route
+- [x] verify missing and invalid runtime readiness failures
+- [x] verify raw unread request-body preservation
+- [x] verify cross-target isolation
+- [x] verify bounded owned-process cleanup
+- [x] all applicable Composer verification rails pass
+- [x] verify initial and repeated DependencySync remain independent of the shipped application-owned apps/providers.php declaration.
+- [x] verify apps/providers.php remains byte-identical across dependency synchronization.
+- [x] verify application provider declaration changes do not alter managed Composer requirement calculation.
+- [x] verify DependencySync does not load, evaluate, validate, or instantiate providers declared in apps/providers.php.
+- [x] verify application provider registration without an application module identity
+- [x] verify moduleOverrides use only canonical runtime module identifiers
+- [x] verify source-host and compiled application provider parity
+- [x] verify Web and API application provider declarations through the actual shipped apps/providers.php file.
+- [x] verify omitted Console and Worker declarations contribute no application providers.
+- [x] verify declaration files containing any supported subset of canonical application targets.
+- [x] verify sharing provider classes between independently declared target lists.
+- [x] verify exact provider ordering and existing binding collision semantics.
+- [x] verify application provider admission requires no Composer metadata or configuration root changes.
+- [x] verify one application composition root contributes multiple ordinary application-owned services.
+- [x] verify application route provider services do not require independent container provider-plan registration.
+- [x] verify definition-only providers participate in source-host composition through the existing adapter.
+- [x] verify independently planned application provider identities retain canonical duplicate detection and ordering.
+- [x] verify no independent configuration loading, Composer manifest reading, provider scanning, or second provider registry.
+- [x] verify existing dependency-free ContainerProviderPlanResolver construction remains supported.
+- [x] verify applications with and without application provider declarations use the same canonical RuntimeContainerGraphCompiler::compile() entrypoint.
+- [x] verify all production and test graph compilation callers explicitly supply an authoritative application root.
+- [x] verify all provider planning callers use the single canonical ContainerProviderPlanResolver::resolve() entrypoint.
+- [x] verify no compatibility entrypoints, nullable parameters, default values, or fallback root discovery are introduced.
+- [x] verify existing module-only provider planning and all affected Kernel, Worker, Metrics, Tracing, and Problem Details regression tests.
+- [x] verify Web/API/Console application provider isolation
+- [x] verify existing required runtime module dependency closure and exclusion failures remain authoritative.
+- [x] verify excluding platform.routing while platform.http-app remains selected fails through the existing ModuleGraphResolver dependency-excluded contract.
+- [x] verify required-module exclusion failures occur independently of application provider declarations.
+- [x] verify mandatory core.foundation and core.kernel selection remains governed by existing preset requirements.
+- [x] verify application provider declarations never introduce additional runtime module selection roots.
+- [x] verify actual unresolved application service dependencies fail through existing container graph reference and required-service validation.
+- [x] verify no duplicated application-specific runtime module prerequisite declaration or validator.
+- [x] verify application definition changes participate in canonical artifact fingerprint and cache verification
+- [x] verify the shipped Web home-page greeting and successful HTTP 200 response
+- [x] verify unavailable factory implementation installation guidance for all four supported selections
+- [x] verify external and mismatched factory binding failure guidance
+- [x] verify Web and API startup failure status and representation semantics
+- [x] verify existing Errors and Problem Details runtime modules remain authoritative for canonical application error handling.
+- [x] verify existing HttpErrorHandlingMiddleware, ErrorHandlerInterface, adapter, and renderer integration through the canonical HTTP pipeline.
+- [x] verify no application-owned ErrorHandler, exception mapper registry, reporter, or Problem Details rendering implementation is introduced.
+- [x] verify emergency failure presentation remains available without Composer, a hydrated container, or PSR-17 factories.
+- [x] verify canonical application/problem+json responses are emitted unchanged by the Skeleton transport.
+- [x] verify typed non-factory HTTP runtime readiness failures.
+- [x] verify explicit HTTP module participation is checked before resolving HTTP-owned runtime services.
+- [x] verify installed but unselected HTTP modules do not activate HTTP runtime services through implicit autowiring.
+- [x] verify missing HTTP module participation produces a safe emergency HTTP 503 response independently of HTTP package class availability.
+- [x] verify selected Routing readiness failures produce HTTP 503 without inspecting discarded internal exception identities.
+- [x] verify unexpected factory construction failures remain outside Routing readiness classification.
+- [x] verify unexpected infrastructure failures outside classified readiness boundaries produce HTTP 500 before response commitment.
+- [x] verify no duplicate normalization, reporting, UnitOfWork, reset, or response finalization after escaped runtime failures.
+- [x] verify existing Errors, Problem Details, HTTP, and Routing regression suites.
+- [x] verify all four built-in factory selections independently
+- [x] verify external factory binding
+- [x] verify deterministic Web `GET /` Hello Coretsia HTML document
+- [x] verify exact API `GET /` Hello Coretsia JSON response
+- [x] verify actual application action execution rather than fallback response generation
+- [x] verify pre-existing recovery receipts survive duplicate receipt identity attempts byte-for-byte.
+- [x] verify retained recovery-required receipts block subsequent ordinary effectful apply operations.
+- [x] verify application provider target ownership derives from the same authoritative BootstrapConfig, ModuleResolution, and effective Phase B configuration pipeline.
+- [x] verify provider planning does not independently infer, resolve, or select an application target.
+- [x] verify exactly one terminal application provider ordering group.
+- [x] verify equivalent application contribution ownership admission across source-host and compiled graph execution.
+- [x] verify application-owned definitions cannot replace protected runtime seed, compile-host, or source-host-owned bindings.
+- [x] verify protected binding and tag target failures preserve existing definition-invalid and reference-invalid reasons.
+- [x] verify application contribution admission precedes definition merge or source definition application.
+- [x] verify forbidden contributions cannot be concealed by later binding operations.
+- [x] verify case-variant PHP class identities cannot bypass application contribution ownership admission.
+- [x] verify protected binding admission covers all existing service definition kinds.
+- [x] verify forbidden implementation and class-method factory identities reuse the existing compile-host and source-operations-host inventories.
+- [x] verify ownership admission preserves exact service-id semantics and unchanged admitted descriptors.
+- [x] verify module-owned compile-host registration remains unchanged.
+- [x] verify each provider executes define() exactly once per composition.
+- [x] verify no independent protected-service registry or additional graph compilation is introduced.
+- [x] verify inactive target providers are not autoloaded.
+- [x] verify canonical provider and required-service failure reasons are not collapsed into generic operation-failed.
+- [x] verify exact response emission semantics across all admitted classic SAPI response cases.
+- [x] verify ArtifactCompiler and CacheVerifier consume the complete application-aware graph through the canonical compile() entrypoint with the explicitly supplied authoritative application root.
+- [x] verify their existing public operation contracts remain unchanged.
+- [x] verify compilation and cache verification each reuse exactly one authoritative ConfigKernel compilation.
+- [x] verify resulting application-owned definitions participate in the existing canonical container graph fingerprint.
+- [x] verify selected-target declaration changes that alter the canonical graph are detected by existing configuration hash and cache verification operations.
+- [x] verify equivalent canonical graphs preserve equivalent graph identity independently of semantically irrelevant provider declaration changes.
+- [x] verify changes limited to another target's provider list do not invalidate the selected target's graph identity.
+- [x] verify no independent provider declaration file or provider metadata fingerprint is introduced.
+- [x] verify graph-compilation failure does not publish an incomplete generation or modify the previous current-generation reference.
+- [x] verify cache verification remains read-only and distinguishes graph-compilation failure from dirty or invalid artifact states.
+- [x] verify existing Kernel configuration defaults and schemaVersion=1 rules remain unchanged by application provider registration.
+- [x] verify no kernel.application, application.providers, application.requires, or equivalent application provider configuration namespace is introduced.
+- [x] verify existing exact Kernel configuration subtree and ruleset contract tests remain unchanged and pass.
+- [x] verify canonical http_app.action reserved tag identity and documentation consistency.
+- [x] verify direct logical route handler-to-action service identity.
+- [x] verify successful action service admission through the existing canonical TagRegistry.
+- [x] verify the shipped HomeAction service and corresponding route use the same stable logical identifier.
+- [x] verify complete repository-wide removal of the obsolete HttpApp handler registration configuration contract.
+- [x] verify canonical HttpApp defaults and rules contain no handlers key.
+- [x] verify explicitly supplied handlers values, including an empty list and null, fail existing strict configuration validation with unknown-key.
+- [x] verify no production code reads http_app.handlers.
+- [x] verify no production code parses obsolete action_id/service_id handler registration records.
+- [x] verify HandlerResolver::validateRegistrations(), its obsolete registrations property, and http-app-handlers-invalid registration validation message are removed.
+- [x] verify every HandlerResolver construction site and declarative constructor descriptor supplies the canonical Container and TagRegistry dependencies.
+- [x] verify positive test fixtures, effective configuration, configuration provenance, and generated configuration artifacts contain no obsolete handler registration subtree.
+- [x] verify remaining references to the removed configuration key belong only to intentional rejection scenarios or assertions verifying complete removal of the obsolete configuration contract.
+- [x] verify current-state README, guides, ADR, and SSoT documentation describe only canonical tagged action service admission.
+- [x] verify unrelated handler terminology, Routing handler identifiers, HTTP handlers, argument allowlists, and route middleware admission remain unchanged.
+- [x] verify no compatibility configuration mapping, additional action registry, or second handler admission mechanism exists.
+- [x] verify no additional action registry, action mapping artifact, or route schema is introduced.
+- [x] verify explicitly tagged invokable action services execute through the existing HandlerResolver and ActionInvoker.
+- [x] verify registered but untagged invokable services are rejected.
+- [x] verify unregistered autowire-resolvable classes are rejected.
+- [x] verify missing action tag targets fail existing graph completeness validation with reference-invalid.
+- [x] verify missing configured argument and route middleware services preserve required-service-invalid.
+- [x] verify obsolete handler configuration failure reasons are not preserved through redundant service declarations.
+- [x] verify unknown logical route handler identities fail through the existing HttpApp dispatch boundary.
+- [x] verify tagged but unavailable services preserve handler-unavailable behavior.
+- [x] verify inadmissible resolved action objects preserve handler-invalid behavior.
+- [x] verify logical identifiers such as Catalog::index are not interpreted as PHP method callables.
+- [x] verify selected action resolution occurs once for argument resolution and invocation.
+- [x] verify non-selected tagged action services are not resolved by the dispatch path.
+- [x] verify source and compiled action service/tag definition parity.
+- [x] verify action tag changes participate in the existing canonical container graph fingerprint.
+- [x] verify route handler changes participate in the existing canonical Routing artifact fingerprint.
+- [x] verify no additional route provider execution during Kernel graph compilation.
+- [x] verify existing Routing declaration validation and publication contracts remain unchanged.
+- [x] verify route middleware and argument allowlist admission remain unchanged.
+- [x] verify actual installed-consumer Web and API home responses execute without configuration-owned handler mappings.
+- [x] verify affected HttpApp/Routing regression tests.
+
+#### Installed-consumer startup verification (MUST)
+
+- [x] Verifies the documented consumer startup sequence using an isolated installation of the actual shipped Skeleton, release-consistent dependencies, the initial Nyholm requirement, unchanged shipped target configuration, explicit DependencySync operations, canonical preparation workflows, and actual Web/API HTTP requests.
+- [x] Verifies existing project-owned DependencySync operations:
+  - [x] `php coretsia plan`
+  - [x] `php coretsia review`
+  - [x] `php coretsia apply`
+  - [x] repeated apply is a deterministic no-op.
+- [x] Verifies normal installed CLI discovery:
+  - [x] `php coretsia doctor`
+  - [x] `php coretsia help`
+  - [x] `php coretsia list`
+- [x] Verifies shipped application-owned preparation workflow discovery:
+  - [x] `php coretsia workflow:list`
+  - [x] prepare-api and prepare-web originate from the shipped apps/console/config/cli.php
+  - [x] both definitions are admitted through the existing Console target-local configuration loader
+  - [x] the shipped workflow definitions are absent from the effective Web and API configurations
+  - [x] both definitions pass existing WorkflowSchema and WorkflowCatalog admission
+  - [x] no additional workflow registration or package-default modification is required.
+- [x] Verifies the canonical shipped Web preparation workflow:
+  - [x] `php coretsia workflow:run prepare-web`
+  - [x] executes config:compile, routes:validate, routes:compile, and cache:verify in exact declared order.
+  - [x] all four steps complete successfully for the explicit Web target.
+  - [x] both Routing steps report exactly one shipped home route.
+  - [x] the final cache verification state is clean.
+- [x] Verifies the canonical shipped API preparation workflow:
+  - [x] `php coretsia workflow:run prepare-api`
+  - [x] executes the same four existing commands with explicit API target selection.
+  - [x] all four steps complete successfully.
+  - [x] both Routing steps report exactly one shipped home route.
+  - [x] the final cache verification state is clean.
+- [x] Verifies preparation workflow execution semantics:
+  - [x] exact declared step order and target isolation.
+  - [x] one independent Kernel CLI UnitOfWork per executed step.
+  - [x] one completed workflow result through the existing CLI output pipeline.
+  - [x] first non-zero step stops subsequent execution.
+  - [x] propagated execution failures retain the canonical CLI failure boundary.
+  - [x] no rollback of previously completed command effects.
+  - [x] repeated successful preparation preserves canonical equivalent artifacts.
+  - [x] no implicit Composer synchronization, dependency installation, runtime boot, or development server execution.
+  - [x] no additional workflow engine, command dispatcher, configuration schema, or generated workflow artifact.
+- [x] Independently verifies existing Kernel operations for prepared Web and API targets without treating the individual commands as additional Quick start prerequisites:
+  - [x] `debug:modules --target=<target>`
+  - [x] `config:validate --target=<target>`
+  - [x] `config:debug --target=<target>`
+  - [x] `config:hash --target=<target>`
+  - [x] `config:compile --target=<target>`
+  - [x] `cache:verify --target=<target>`
+- [x] Independently verifies Routing validation and publication without requiring duplicate manual execution during the documented Quick start:
+  - [x] `routes:validate --app=<target>`
+  - [x] `routes:compile --app=<target>`
+  - [x] both commands report exactly one shipped home route.
+- [x] Verifies clean Kernel generations after independent Routing publication.
+- [x] Verifies actual Web and API HTTP 200 home responses.
+- [x] Verifies configured artifact location consistency:
+  - [x] changes only the application-owned artifactsCacheDir configuration.
+  - [x] prepares Web and API through the existing preparation workflows.
+  - [x] verifies the new target-specific Kernel generations and Routing artifacts are published under the configured location.
+  - [x] verifies cache:verify reports clean for both targets.
+  - [x] verifies both actual HTTP home responses succeed without HTTP entrypoint source changes.
+  - [x] verifies valid previous default-root generations do not become runtime fallbacks.
+  - [x] verifies an unprepared configured location fails closed before the affected target is prepared.
+  - [x] verifies equivalent effective Bootstrap Phase A inputs produce consistent preparation and configured startup locations.
+  - [x] verifies explicit artifact-only runtime boot remains independent of source configuration.
+  - [x] no new preparation command, configuration root, generated locator, or alternative runtime boot mechanism.
+- [x] Verifies replacement factory implementations and subsequent artifact preparation.
+- [x] Preserves existing CLI, optional command-owner, workflow, Worker, Maintenance, and Kernel regression suites without introducing a duplicate command conformance matrix.
+- [x] Verifies corrected recovery snapshot ownership, retained receipt admission, discard, and safe empty-parent pruning through the existing recovery regression suites.
+- [x] No successful execution relies on substitute routes, factory stubs, hidden configuration, or validation bypasses.
 
 ### DoD (MUST)
 
-- [ ] `composer serve` (або еквівалент) запускає сервер
-- [ ] Після compile chain: GET `/` у браузері повертає 200 + deterministic body
-- [ ] Без artifacts: deterministic 503 з payload з `_boot_not_ready_payload.php`
-- [ ] Реєстрація сервісів продемонстрована через skeleton AppModule/AppServiceProvider
-- [ ] Module selection remains compliant with kernel-owned policy:
-  - [ ] this epic does NOT introduce `packages/applications/skeleton/apps/web/config/modules.php`
-  - [ ] demo web module is surfaced through the existing kernel-owned module selection flow
-    (preset/mode selection + composer metadata), not via a parallel skeleton modules list
-- [ ] Multi-app skeleton compatibility is preserved:
-  - [ ] this epic materializes only the `web` app target
-  - [ ] it does not forbid later `api|console|worker` app targets
-  - [ ] app-local configuration stays selected-app scoped and MUST NOT become a parallel mode/module registry
-- [ ] Skeleton runtime wiring uses the owner public constant for `routing.route_provider` (no local mirror/string fallback here because `platform/routing` is an allowed dependency)
-- [ ] Scope clarification (MUST):
-  - [ ] this epic materializes the `web` app target only
-  - [ ] it MUST remain compatible with the canonical skeleton multi-app layout:
-    - [ ] `packages/applications/skeleton/apps/web/`
-    - [ ] `packages/applications/skeleton/apps/api/`
-    - [ ] `packages/applications/skeleton/apps/console/`
-    - [ ] `packages/applications/skeleton/apps/worker/`
-  - [ ] it MUST NOT redefine module-selection policy or imply that `web` is the only valid app target in the skeleton
+- [x] Web and API execute through one shared real classic SAPI bootstrap.
+- [x] Consumer-owned transport reuses canonical Kernel artifact boot and HTTP execution.
+- [x] Configured artifact runtime input resolution reuses the existing canonical Bootstrap Phase A and ArtifactPathResolver mechanisms.
+- [x] Web and API front controllers do not duplicate artifact cache location configuration.
+- [x] Preparation and configured HTTP startup consume one effective artifact location policy.
+- [x] Configured startup never falls back to another artifact root.
+- [x] The configured resolver returns ArtifactRuntimeInput or propagates an existing failure without initiating runtime execution.
+- [x] Existing Phase A service construction is reused without introducing a temporary container or parallel configuration loader.
+- [x] ArtifactRuntimeInputResolver remains excluded from compiled runtime definitions and runtime seeds.
+- [x] Existing explicit artifact-only boot and Worker child artifact-root handoff remain source-independent.
+- [x] ArtifactRuntimeBooter does not execute configured input resolution or read source configuration.
+- [x] HTTP target identity is validated against the hydrated ModulePlan.
+- [x] No source-host fallback, parallel container, module registry, or runtime execution mechanism exists.
+- [x] HTTP readiness completes before HttpKernel resolution.
+- [x] Classic SAPI transport rejects incompatible driver and transport configuration.
+- [x] Complete unread request-body preservation is verified through actual SAPI execution.
+- [x] Canonical HTTP errors and response finalization remain authoritative.
+- [x] Development serving and smoke verification operate in installed consumer projects.
+- [x] No implicit dependency synchronization or artifact compilation occurs.
+- [x] No temporary boot stub, application bootstrap helper inside a public HTTP document root, or nested smoke IPC protocol exists.
+- [x] The Skeleton root HTTP-default gate remains unchanged and passes.
+- [x] No new configuration roots, artifact schemas, context keys, spans, metrics, or reset contributions are introduced; the only introduced reserved tag is http_app.action.
+- [x] Documentation describes the actual canonical implementation.
+- [x] All contract and integration tests pass.
+- [x] The shipped Skeleton is a working application, not an HTTP bootstrap demonstration.
+- [x] Application-owned providers participate in canonical selected-target provider planning through the application-owned apps/providers.php declaration.
+- [x] The shipped Web and API application composition roots are declared through one central application provider declaration file.
+- [x] Application provider registration requires no Composer metadata or configuration root extension.
+- [x] Any canonical application target declaration may be omitted without disabling the target.
+- [x] Application provider execution follows exact selected-target declaration order after all enabled module providers.
+- [x] The shipped composer.json contains no application provider inventory or application composition declaration.
+- [x] Application providers remain independent of runtime module installation and selection.
+- [x] No application module identifier is introduced into Contracts, ModuleManifest, ModulePlan, presets, moduleOverrides, or release installation catalogs.
+- [x] DependencySync preserves application-owned configuration files and root autoload configuration without participating in application provider planning.
+- [x] Canonical source hosts, artifact compilation, configuration hashing, and cache verification consume the same application provider policy.
+- [x] No separate demo package, local module repository, or root self-requirement exists.
+- [x] The shipped Skeleton includes Nyholm and matching Web/API factory configuration.
+- [x] The concrete PSR-7/17 implementation remains replaceable through ordinary consumer Composer operations.
+- [x] Framework and HTTP runtime packages introduce no mandatory concrete implementation dependencies.
+- [x] No additional vendor-specific transport libraries or Coretsia-owned PSR-7 implementation are introduced.
+- [x] Every supported built-in factory selection executes the shipped application through real SAPI integration.
+- [x] Web GET / displays a complete deterministic Hello Coretsia HTML home page with bounded technical information and HTTP 200 through canonical HttpApp execution.
+- [x] API GET / returns the exact application-owned Hello Coretsia JSON response.
+- [x] Normal successful execution never uses a bootstrap stub or framework-owned welcome response.
+- [x] The complete initial consumer installation and subsequent plan, review, and apply operations are verified through actual installed-consumer execution.
+- [x] Missing selected PSR-7/17 implementations produce actionable safe startup failure guidance.
+- [x] All four built-in factory selections preserve explicit consumer ownership.
+- [x] External factory configuration failures remain distinguishable from unavailable built-in implementations.
+- [x] Existing platform/errors and platform/problem-details implementations remain authoritative for canonical runtime application error handling.
+- [x] No duplicate ErrorHandler, exception mapper registry, error reporter, or Problem Details renderer is introduced.
+- [x] StartupFailureResponder provides fixed emergency transport responses only when the canonical HTTP runtime cannot return a usable response.
+- [x] Emergency failure presentation remains available without Composer, a hydrated container, or PSR-17 factories.
+- [x] Canonical runtime application error responses pass through the Skeleton transport without reprocessing or replacement.
+- [x] Factory and non-factory HTTP readiness failures expose distinct typed contracts.
+- [x] Selected Routing readiness failures produce safe HTTP 503 responses without exposing or reconstructing discarded internal diagnostics.
+- [x] Existing Kernel driver and artifact-runtime boot exception contracts remain authoritative.
+- [x] Unexpected infrastructure failures outside classified readiness boundaries produce at most one fixed emergency response before commitment.
+- [x] No duplicate normalization, reporting, UnitOfWork execution, reset, or response finalization is introduced.
+- [x] The Skeleton README contains one complete ordered startup workflow without duplicated installation sequences.
+- [x] Installed-consumer end-to-end tests verify the documented dependency synchronization, explicit runtime preparation, and actual Web/API application execution using the shipped Skeleton without undocumented runtime prerequisites or substitute application code.
+- [x] The shipped factory dependency and configuration allow prepared Web/API targets to publish valid Kernel generations and verify clean without manual factory installation or configuration.
+- [x] Shipped Web/API route validation and compilation each report exactly one home route, and actual HTTP dispatch executes it; valid empty user applications remain supported.
+- [x] Existing CLI commands required by the documented consumer startup workflow pass installed-consumer verification.
+- [x] Existing unrelated CLI and command-owner regression suites remain green.
+- [x] Known classified command failures remain actionable through the existing safe CLI error boundary; no suppression of failure or validation weakening.
+- [x] Successful apply leaves no empty owned recovery directory when no receipt or unrelated content must be retained; required recovery snapshots, receipt ownership, and persistent project lock semantics remain intact.
+- [x] Recovery receipt identity collisions do not modify or delete previously retained recovery snapshots.
+- [x] Retained recovery-required receipts block subsequent ordinary effectful apply.
+- [x] Optional empty-parent pruning failures do not invalidate verified successful Composer effects.
+- [x] The existing DependencySync ownership, reconciliation, Composer execution, synchronization, recovery, and fresh-process verification contracts remain authoritative.
+- [x] The shipped Skeleton retains its existing Framework bootstrap dependency and includes a working replaceable Nyholm implementation.
+- [x] The unchanged shipped Skeleton starts successfully after documented dependency synchronization and explicit runtime artifact preparation.
+- [x] No additional factory installation, application provider registration, or configuration file creation is required by the default Quick start.
+- [x] The shipped Skeleton provides application-owned prepare-web and prepare-api workflows through apps/console/config/cli.php.
+- [x] Both preparation workflows belong exclusively to the Console target configuration and operate on explicitly declared Web or API targets.
+- [x] No cross-target workflow discovery or duplicate workflow configuration mechanism is introduced.
+- [x] Both preparation workflows use the existing cli.workflows.definitions configuration contract.
+- [x] Both preparation workflows are discoverable through the existing workflow:list command after documented dependency synchronization.
+- [x] Web preparation completes through one explicit `php coretsia workflow:run prepare-web` invocation.
+- [x] API preparation completes through one explicit `php coretsia workflow:run prepare-api` invocation.
+- [x] Each preparation workflow executes exactly four existing commands in the canonical declared order.
+- [x] Each preparation step preserves its explicitly declared target or app option.
+- [x] Existing WorkflowSchema, WorkflowCatalog, WorkflowRunner, CommandCatalog, CommandInputValidator, and CommandRunner remain authoritative.
+- [x] Each executed preparation step retains exactly one independent Kernel CLI UnitOfWork.
+- [x] Preparation workflows preserve canonical fail-fast, exit-code, output aggregation, and redaction semantics.
+- [x] Preparation workflows do not claim transactionality or rollback of previously completed command effects.
+- [x] Underlying Kernel and Routing commands remain independently executable and verified.
+- [x] No additional preparation command, Composer preparation script, workflow engine, execution layer, configuration root, or artifact schema is introduced.
+- [x] Platform CLI package workflow defaults remain unchanged.
+- [x] Project-owned DependencySync operations remain independent of normal CLI workflow execution.
+- [x] The documented Quick start uses the shipped preparation workflows without duplicate manual preparation commands or hidden setup operations.
+- [x] Installed-consumer tests verify successful preparation workflow execution, target isolation, fail-fast behavior, and actual resulting Kernel and Routing artifacts.
+- [x] Application providers can contribute multiple ordinary application-owned service definitions without individual provider-plan registration.
+- [x] Application composition roots support ordinary declarative definition contribution delegation through existing Foundation definition APIs.
+- [x] Independently planned application providers remain explicitly admitted through the corresponding target list in apps/providers.php.
+- [x] Definition-only application providers reuse the existing KernelOpsSourceDefinitionProviderAdapter.
+- [x] Existing ConfigKernel, ApplicationConfigLoader, ConfigMerger, ConfigValidator, ContainerProviderPlanResolver, and ContainerProviderPlan remain authoritative.
+- [x] No application provider metadata contract is introduced into Composer manifests.
+- [x] No ComposerManifestStore dependency is introduced into container provider planning.
+- [x] Existing KernelServiceFactory provider planner construction remains unchanged.
+- [x] RuntimeContainerGraphCompiler exposes one canonical compile() entrypoint with a mandatory authoritative application-root argument.
+- [x] ContainerProviderPlanResolver exposes one canonical resolve() entrypoint with a mandatory authoritative application-root argument.
+- [x] Applications with and without application providers use the same canonical planning and compilation implementations.
+- [x] All affected production and test callers explicitly supply the authoritative application root.
+- [x] No compatibility entrypoints, nullable application-root parameters, default values, or fallback root discovery are introduced.
+- [x] No second graph compiler, configuration pipeline, or provider planning pipeline is introduced.
+- [x] Existing module-only provider planning remains supported without application configuration dependencies.
+- [x] Resulting application-owned definitions participate in existing canonical graph fingerprint calculation.
+- [x] No independent application provider declaration or provider-plan metadata fingerprint is introduced.
+- [x] Adding or changing application-owned service definitions does not require Composer manifest mutation.
+- [x] No automatic application class scanning, additional provider registry, nested container, or secondary provider execution mechanism is introduced.
+- [x] No new configuration root, Bootstrap Phase A key, or artifact schema is introduced.
+- [x] The canonical apps/providers.php file is the only application-owned container provider declaration source.
+- [x] No kernel.application, application.providers, application.requires, or equivalent provider configuration namespace is introduced.
+- [x] No duplicated application-specific runtime module prerequisite declaration is introduced.
+- [x] Existing presets, moduleOverrides, and canonical module metadata remain authoritative for runtime module selection and dependency closure.
+- [x] Existing ModuleGraphResolver exclusion and dependency validation remain unchanged.
+- [x] Existing ContainerDefinitionBuilder required-service declarations and ContainerGraphCompletenessValidator remain authoritative for application service dependencies.
+- [x] Application provider registration never implicitly selects, installs, enables, disables, or excludes runtime modules.
+- [x] Missing declaration files and omitted target declarations preserve supported module-only composition.
+- [x] Existing malformed or unsafe declaration sources fail closed.
+- [x] Provider classes belonging exclusively to unselected targets are not autoloaded or instantiated.
+- [x] Exact selected-target provider order and canonical binding collision semantics are verified.
+- [x] Existing Kernel configuration defaults and rules remain unchanged.
+- [x] DependencySync does not read or evaluate application provider declarations.
+- [x] Artifact-only runtime boot does not read application provider declarations or execute source providers.
+- [x] No additional application provider registrar, registration DSL, discovery engine, configuration loader, or provider registry is introduced.
+- [x] The canonical application provider declaration uses existing AppTarget enum values and preserves explicit declaration order.
+- [x] No additional application provider registrar, registration object, or registration SPI is introduced.
+- [x] Canonical provider planning and runtime graph compilation each expose one mandatory application-root-aware entrypoint.
+- [x] All existing affected module-only and application-aware tests explicitly supply their authoritative fixture application roots.
+- [x] No compileForApplication(), resolveForApplication(), compatibility wrappers, or default application-root arguments remain.
+- [x] The canonical http_app.action reserved tag explicitly admits application action services.
+- [x] Route handlers directly reference admitted logical action service identifiers.
+- [x] The obsolete http_app.handlers configuration subtree is completely removed from canonical defaults, rules, production consumers, positive test fixtures, effective configuration, configuration artifacts, and current-state documentation.
+- [x] Explicitly supplied http_app.handlers values fail existing strict unknown-key configuration validation.
+- [x] The obsolete action-id-to-service-id registration record contract, lookup map, and validation implementation are completely removed.
+- [x] Existing HandlerResolver construction and declarative DI definitions consume only the canonical Container and TagRegistry dependencies.
+- [x] Explicit action service registration and ReservedTags::HTTP_APP_ACTION are the sole authoritative action admission mechanism.
+- [x] No ignored, deprecated, optional, or compatibility handler configuration key remains.
+- [x] Repository-wide verification confirms no obsolete positive handler registration fixtures or production configuration consumers remain.
+- [x] The shipped Skeleton does not require target-local HttpApp handler configuration files.
+- [x] HandlerResolver reuses the canonical Foundation container and TagRegistry.
+- [x] Untagged services and merely autowire-resolvable classes cannot be dispatched as application actions.
+- [x] Existing invokable-action, argument resolution, response mapping, middleware, error, observability, and UnitOfWork contracts remain authoritative.
+- [x] Existing ContainerGraphCompletenessValidator validates action service and tag target completeness without an additional validator.
+- [x] Routing remains independent of HttpApp action service resolution.
+- [x] Existing RouteDefinition, RouteMatch, Routing handler identifier grammar, and artifact schemas remain unchanged.
+- [x] No arbitrary PHP method invocation, action discovery engine, additional ActionRegistry, or compatibility handler mapping is introduced.
+- [x] Actual installed-consumer Web and API requests successfully dispatch their explicitly tagged application-owned home action.
+- [x] Existing HttpApp configuration, provider parity, handler resolution, invocation, middleware, isolation, and canonical error-flow regression tests are updated and pass.
+- [x] Missing action tag targets preserve the existing reference-invalid graph validation contract.
+- [x] Missing configured argument and route middleware services preserve the existing required-service-invalid contract.
+- [x] No redundant action required-service declarations are introduced to preserve obsolete handler-mapping diagnostics.
+- [x] HttpApp action tag semantic admission remains exclusively owned by HandlerResolver.
+- [x] Application provider construction and definition failures preserve equivalent safe source-host and compiled graph classification.
+- [x] Existing baseline provider composition remains independent of final application provider admission.
+- [x] Application declaration evaluation preserves canonical CLI output and safe failure diagnostics.
+- [x] ComposerSyncCoordinator remains the exclusive owner of successful recovery receipt discard orchestration.
+- [x] Fresh-process dependency verification does not mutate recovery storage.
+- [x] Reserved tag ownership, registry membership, and canonical tag constants remain consistent.
+- [x] The Skeleton HTTP entrypoint rejects missing HTTP module participation before resolving HTTP-owned services.
+- [x] Missing HTTP module participation remains safely reportable without platform/http class availability.
+- [x] No implicit autowiring or construction of services belonging to an unselected HTTP runtime module is introduced.
+- [x] Application-owned definition contributions preserve canonical runtime seed, compile-host, and source-host-owned service protection in both execution paths.
+- [x] Application contribution ownership admission reuses existing ContainerGraphCompletenessValidator policy and service identity inventories.
+- [x] Later-binding-wins applies exclusively to admitted definition contributions.
+- [x] Existing module-owned provider registration and final graph completeness validation remain authoritative.
+- [x] No additional protected-service registry, provider execution lifecycle, or graph compilation is introduced.
+- [x] Spec locked.
 
 ---
 
-### 3.140.0 CORS middleware (inside platform/http) (MUST) [IMPL]
+### 3.150.0 CORS middleware (inside platform/http) (MUST) [IMPL]
 
 ---
 type: package
 phase: 3
-epic_id: "3.140.0"
+epic_id: "3.150.0"
 owner_path: "packages/platform/http/"
 
 package_id: "platform/http"
@@ -21605,7 +24703,7 @@ ssot_refs:
 - "docs/ssot/http-middleware-catalog.md"
 ---
 
-- [ ] update `3.140.0 CORS middleware` to register `CorsExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata so blocked-origin failures use canonical normalization instead of ad-hoc HTTP responses or a local mirror of the Foundation tag constant.
+- [ ] update `3.150.0 CORS middleware` to register `CorsExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata so blocked-origin failures use canonical normalization instead of ad-hoc HTTP responses or a local mirror of the Foundation tag constant.
 
 ### Dependencies (MUST)
 
@@ -21833,12 +24931,12 @@ N/A
 
 ---
 
-### 3.150.0 Method override middleware (inside platform/http) (SHOULD) [IMPL]
+### 3.160.0 Method override middleware (inside platform/http) (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 3
-epic_id: "3.150.0"
+epic_id: "3.160.0"
 owner_path: "packages/platform/http/"
 
 package_id: "platform/http"
@@ -21864,7 +24962,7 @@ ssot_refs:
 - "docs/ssot/http-method-override.md"
 ---
 
-- [ ] update `3.150.0 Method override middleware` to register `MethodOverrideExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata and let `platform/problem-details` render the normalized failure without a local mirror of the Foundation tag constant.
+- [ ] update `3.160.0 Method override middleware` to register `MethodOverrideExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata and let `platform/problem-details` render the normalized failure without a local mirror of the Foundation tag constant.
 
 ### Dependencies (MUST)
 
@@ -22106,7 +25204,7 @@ N/A
 - [ ] Catalog priorities match runtime wiring (820 then 810)
 - [ ] Override/disable recipe documented (manual mode)
 - [ ] Canonical middleware placement and priorities are fully specified in `docs/ssot/http-middleware-catalog.md`
-- [ ] Implementation epics `3.150.0` and `3.160.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
+- [ ] Implementation epics `3.160.0` and `3.170.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
 - [ ] Taxonomy + ordering lock (MUST)
   - [ ] Middleware catalog rows MUST use only allowed slots
     - [ ] Add/confirm rows in `docs/ssot/http-middleware-catalog.md`:
@@ -22118,19 +25216,19 @@ N/A
       - [ ] `840 (CORS) → 820 (MethodOverride)`.
 - [ ] What problem this epic solves:
   - [ ] Фіксує placement + priorities для MethodOverride (820) і ContentNegotiation (810) у `http.middleware.system_pre`.
-  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.150.0 і 3.160.0.
+  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.160.0 і 3.170.0.
 - [ ] Non-goals / out of scope:
-  - [ ] Не містить коду (код у 3.150.0 і 3.160.0).
+  - [ ] Не містить коду (код у 3.160.0 і 3.170.0).
 - [ ] Cutline impact: none
 
 ---
 
-### 3.160.0 Content negotiation middleware (inside platform/http) (SHOULD) [IMPL]
+### 3.170.0 Content negotiation middleware (inside platform/http) (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 3
-epic_id: "3.160.0"
+epic_id: "3.170.0"
 owner_path: "packages/platform/http/"
 
 package_id: "platform/http"
@@ -22156,7 +25254,7 @@ ssot_refs:
 - "docs/ssot/http-negotiation.md"
 ---
 
-- [ ] update `3.160.0 Content negotiation middleware` to register `NegotiationExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata for deterministic 406 descriptors, without local HTTP error rendering or a local mirror of the Foundation tag constant.
+- [ ] update `3.170.0 Content negotiation middleware` to register `NegotiationExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata for deterministic 406 descriptors, without local HTTP error rendering or a local mirror of the Foundation tag constant.
 
 ### Dependencies (MUST)
 
@@ -22411,7 +25509,7 @@ N/A
 - [ ] Catalog priorities match runtime wiring (820 then 810)
 - [ ] Override/disable recipe documented (manual mode)
 - [ ] Canonical middleware placement and priorities are fully specified in `docs/ssot/http-middleware-catalog.md`
-- [ ] Implementation epics `3.150.0` and `3.160.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
+- [ ] Implementation epics `3.160.0` and `3.170.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
 - [ ] Taxonomy + ordering lock (MUST)
   - [ ] Middleware catalog rows MUST use only allowed slots
     - [ ] Add/confirm rows in `docs/ssot/http-middleware-catalog.md`:
@@ -22423,19 +25521,19 @@ N/A
       - [ ] `840 (CORS) → 820 (MethodOverride) → 810 (Negotiation)`.
 - [ ] What problem this epic solves:
   - [ ] Фіксує placement + priorities для MethodOverride (820) і ContentNegotiation (810) у `http.middleware.system_pre`.
-  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.150.0 і 3.160.0.
+  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.160.0 і 3.170.0.
 - [ ] Non-goals / out of scope:
-  - [ ] Не містить коду (код у 3.150.0 і 3.160.0).
+  - [ ] Не містить коду (код у 3.160.0 і 3.170.0).
 - [ ] Cutline impact: none
 
 ---
 
-### 3.170.0 ProblemDetails HTML renderer + error pages (SHOULD) [IMPL]
+### 3.180.0 ProblemDetails HTML renderer + error pages (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 3
-epic_id: "3.170.0"
+epic_id: "3.180.0"
 owner_path: "packages/platform/problem-details/"
 
 package_id: "platform/problem-details"
@@ -22457,8 +25555,8 @@ adr: "docs/adr/ADR-XXXX-problem-details-html-renderer-error-pages.md"
 ssot_refs: []
 ---
 
-- [ ] update `3.170.0 ProblemDetails HTML renderer + error pages` to consume `SensitiveDataRedactorInterface` for rendered diagnostics and local debug pages.
-- [ ] update `3.170.0 ProblemDetails HTML renderer + error pages` to reuse the `ErrorDescriptor` already returned by the canonical `ErrorHandlerInterface` in the existing HTTP error middleware, without another mapping pass when selecting HTML.
+- [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to consume `SensitiveDataRedactorInterface` for rendered diagnostics and local debug pages.
+- [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to reuse the `ErrorDescriptor` already returned by the canonical `ErrorHandlerInterface` in the existing HTTP error middleware, without another mapping pass when selecting HTML.
 
 ### Dependencies (MUST)
 

@@ -194,6 +194,8 @@ This package provides the Kernel baseline runtime layer:
   - `Coretsia\Kernel\Boot\ArtifactRuntimeInput`
   - `Coretsia\Kernel\Boot\ArtifactRuntimeBooter`
   - `Coretsia\Kernel\Boot\Exception\ArtifactRuntimeBootException`
+- Public configured artifact runtime input resolution boundary:
+  - `Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver`
 - Kernel-owned deterministic ModulePlan resolution:
   - `Coretsia\Kernel\Module\ComposerInstalledMetadataProvider`
   - `Coretsia\Kernel\Module\ComposerManifestReader`
@@ -951,6 +953,21 @@ ConfigSourceLocationBuilder
 KernelArtifactOperation
 ```
 
+`ArtifactRuntimeInputResolver` is not part of this registered compile-host service set.
+
+It is explicitly constructed by configured consumer startup before artifact-only runtime boot.
+
+It is not:
+
+- a registered Kernel source-host service;
+- a compiled runtime definition;
+- a required runtime service;
+- a canonical runtime seed.
+
+The resolver reuses the existing package seed configuration loading boundary without exposing its internal construction details to consumer code.
+
+Its exclusion from application-owned compiled runtime definitions is enforced by the existing `ContainerGraphCompletenessValidator`. Protection does not require registering the resolver as a source-host service.
+
 `ConfigSourceSet` is not registered as a service. It is created per compile/verify operation and passed through the canonical source-set boundary.
 
 Artifact/fingerprint/container-compile/cache registration happens after ConfigKernel Phase B service registrations and before Kernel runtime service registrations.
@@ -1072,6 +1089,56 @@ artifact-runtime-boot-runtime-container-invalid
 `artifact-runtime-boot-runtime-container-invalid` covers unexpected failure while creating the exact runtime seed set.
 
 `ArtifactRuntimeBooter` MUST NOT expose artifact paths, absolute paths, raw config values, raw artifact payloads, env values, secrets, tokens, headers, command lines, PHP warning text, filesystem details, previous throwable messages, or stack traces.
+
+### Configured artifact runtime input resolution
+
+A configured consumer that does not already own the resolved artifact root MUST use the public `ArtifactRuntimeInputResolver` facade.
+
+The canonical standalone usage is:
+
+```php
+use Coretsia\Kernel\Boot\AppTarget;
+use Coretsia\Kernel\Boot\ArtifactRuntimeBooter;
+use Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver;
+use Coretsia\Kernel\Boot\BootstrapInput;
+
+$runtimeInput = new ArtifactRuntimeInputResolver()->resolve(
+    new BootstrapInput(
+        applicationRoot: $applicationRoot,
+        appTarget: AppTarget::Web,
+    ),
+);
+
+$container = new ArtifactRuntimeBooter()->boot($runtimeInput);
+```
+
+The resolver:
+
+- accepts the explicit application root and `AppTarget`;
+- reuses the existing canonical Bootstrap Phase A source and configuration resolution;
+- consumes the effective `BootstrapConfig::artifactsCacheDir()`;
+- delegates target-specific artifact root construction to the existing `ArtifactPathResolver`;
+- returns the existing immutable `ArtifactRuntimeInput`.
+
+Preparation, cache verification, and configured startup MUST use the same effective artifact cache directory policy.
+
+`ArtifactCompiler` and `CacheVerifier` already consume their authoritative resolved `BootstrapConfig` through `KernelArtifactOperation`. They MUST reuse that resolved value and MUST NOT repeat Bootstrap Phase A solely to derive the artifact root.
+
+The configured resolver is a source-aware pre-runtime operation. It MUST NOT:
+
+- execute ConfigKernel Phase B;
+- perform module discovery or provider composition;
+- compile a container graph;
+- validate or select an artifact generation;
+- prepare, compile, publish, verify, repair, or clean artifacts;
+- search for an alternative artifact root;
+- fall back to a hardcoded or previously resolved artifact location.
+
+A missing or invalid configured artifact location MUST NOT trigger alternative root discovery.
+
+Existing `BootstrapException` and package configuration loading failures propagate through their existing failure boundaries.
+
+Hosts that already own resolved runtime locations MAY continue supplying `ArtifactRuntimeInput` directly without using the configured resolver.
 
 ### Preset and artifact payload contracts
 
@@ -1283,6 +1350,56 @@ topologicalOrder
 ```
 
 `enabled` and `excluded` are disjoint unique sorted module-id lists; `topologicalOrder` preserves dependency-first order, not alphabetical order. `modules` contains exactly enabled module entries. `ModulePlanArtifactHydrator` validates and restores this payload as the immutable runtime `ModulePlan`; the contracts `ModuleManifest` remains a distinct compile-host installed-discovery snapshot. No compile-host selection or namespace-source object enters the payload or runtime seeds. `config@1`, `container@1`, and `artifact-generation@1` retain their identities and schema versions.
+
+## Target-local application provider composition
+
+Kernel runtime module selection and application-owned container composition are separate responsibilities.
+
+The canonical application-owned provider declaration is:
+
+```text
+<applicationRoot>/apps/providers.php
+```
+
+It declares ordered application provider class lists for canonical application targets.
+
+The authoritative application root is supplied explicitly to the existing Kernel provider planning and graph compilation path. The selected application target is obtained from the same resolved `ModuleResolution` and its `ModulePlan::app()` value.
+
+The canonical provider plan combines:
+
+```text
+enabled runtime module providers
+selected-target application providers
+```
+
+Application-owned providers execute after all enabled module providers in their exact declared order.
+
+Application provider definitions participate in the existing canonical container graph. They use the existing declarative definition contracts and do not introduce another provider registry, container, or execution lifecycle.
+
+The same target-local application provider composition policy is used by Kernel source operations hosting and production graph compilation for artifact preparation, configuration hashing, and cache verification.
+
+Application-owned providers are not runtime modules. They MUST NOT participate in:
+
+- `ModuleManifest`;
+- `ModulePlan`;
+- preset roots;
+- `moduleOverrides`;
+- runtime module dependency closure;
+- release installation catalogs;
+- managed Composer requirement calculation.
+
+Composer autoloading makes application provider classes available, but does not independently discover, admit, or register them.
+
+DependencySync remains independent of application provider composition. It uses configuration-driven active-target membership, target-local presets and module overrides, canonical module dependency closure, and the release installation catalog. It MUST NOT load or instantiate `apps/providers.php` providers.
+
+Changing application provider composition does not independently require managed Coretsia Composer requirement mutation.
+
+The canonical declaration shape, class admission, provider ordering, and application contribution policies are owned by:
+
+- [Canonical Runtime Container Definitions SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/runtime-container-definitions.md)
+- [ADR-0030: Canonical Runtime Container Definitions](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0030-canonical-runtime-container-definitions.md)
+
+Artifact-only runtime boot consumes the already compiled container graph. It MUST NOT read `apps/providers.php`, rediscover providers, or execute source providers as a runtime fallback.
 
 ## ModulePlan diagnostics
 
@@ -2689,6 +2806,20 @@ Coretsia\Kernel\Boot\Exception\ArtifactRuntimeBootException
 `ArtifactRuntimeBooter` is not a Bootstrap Phase A resolver and does not own bootstrap input resolution. It is a production runtime artifact boot facade for already generated Kernel-owned artifacts.
 
 `ArtifactRuntimeBooter` accepts one artifact root, selects `current`, validates one complete immutable generation, hydrates the exact runtime seeds, and builds the runtime container from the already-read `container@1` envelope.
+
+Configured artifact runtime input resolution public API symbol:
+
+```text
+Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver
+```
+
+`ArtifactRuntimeInputResolver` is a standalone public facade for configured artifact location resolution.
+
+Consumers construct it directly and call `resolve(BootstrapInput $input): ArtifactRuntimeInput`.
+
+The facade reuses the existing Bootstrap Phase A and artifact location policies. It does not expose or require construction of internal Bootstrap Phase A helpers, package seed configuration loaders, Kernel service factories, or artifact path implementation services.
+
+It does not replace `ArtifactRuntimeInput` or `ArtifactRuntimeBooter`.
 
 Runtime-driver public API symbols are:
 

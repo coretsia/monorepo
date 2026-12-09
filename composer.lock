@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3fe88995ab6545bde8e9eb6a2d14b60f",
+    "content-hash": "27653710d579b2958cd2b787758f66be",
     "packages": [],
     "packages-dev": [
         {
@@ -147,11 +147,11 @@
         },
         {
             "name": "coretsia/core-contracts",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/core/contracts",
-                "reference": "f3542db1acb3a62c5d50242cb3a83a56362e2f80"
+                "reference": "35db40dfeea3584dfb6ec68d568371207b5e352d"
             },
             "require": {
                 "php": "^8.4"
@@ -208,11 +208,11 @@
         },
         {
             "name": "coretsia/core-dto-attribute",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/core/dto-attribute",
-                "reference": "9ea30f4fa3cb242643fadd9deef333623eb6988f"
+                "reference": "6eb55c310120abc932be751429c177bc9fa60d9e"
             },
             "require": {
                 "php": "^8.4"
@@ -269,14 +269,14 @@
         },
         {
             "name": "coretsia/core-foundation",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/core/foundation",
-                "reference": "f8d4b3bacbb64da913a551c086e6b8eaef99e4eb"
+                "reference": "52f3ffb1531789a8a13c575a49f62bf3c8ae177e"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
                 "php": "^8.4",
                 "psr/clock": "^1.0",
                 "psr/container": "^2.0",
@@ -344,16 +344,16 @@
         },
         {
             "name": "coretsia/core-kernel",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/core/kernel",
-                "reference": "ad8887133520b7a097a463db8f981b4cf25c6e79"
+                "reference": "554bb17f523195da718edc926661927738518583"
             },
             "require": {
                 "composer-runtime-api": "^2.2",
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
                 "ext-ctype": "*",
                 "php": "^8.4",
                 "psr/container": "^2.0",
@@ -423,11 +423,11 @@
         },
         {
             "name": "coretsia/devtools-internal-toolkit",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/devtools/internal-toolkit",
-                "reference": "1bb028462f2f85300c2edd81a6bbb460119262f9"
+                "reference": "8cdc85e36a2d40c4d41611bd600664c946561564"
             },
             "require": {
                 "ext-json": "*",
@@ -484,14 +484,14 @@
         },
         {
             "name": "coretsia/framework",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/framework",
-                "reference": "1c0c1809852c8b7a1122de9bd99a8db6e1acc3ef"
+                "reference": "a5e2b34dcc0eacdcb810136d42915444a39a77ca"
             },
             "require": {
-                "coretsia/core-kernel": "^0.15.0",
+                "coretsia/core-kernel": "^0.16.0",
                 "php": "^8.4"
             },
             "type": "metapackage",
@@ -529,18 +529,18 @@
         },
         {
             "name": "coretsia/platform-cli",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/cli",
-                "reference": "4bfbddbb69a6eab5f66fd4ec7b4dd89aa0feec00"
+                "reference": "3c367246c1d0b7e15fe0cfba025f08f5813918df"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/core-kernel": "^0.15.0",
-                "coretsia/platform-errors": "^0.15.0",
-                "coretsia/platform-redaction": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/core-kernel": "^0.16.0",
+                "coretsia/platform-errors": "^0.16.0",
+                "coretsia/platform-redaction": "^0.16.0",
                 "php": "^8.4",
                 "psr/container": "^2.0",
                 "psr/log": "^3.0"
@@ -611,16 +611,16 @@
         },
         {
             "name": "coretsia/platform-errors",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/errors",
-                "reference": "46aaca9478371e1e24f2c45bdf67ee6d30adb91c"
+                "reference": "e5417b66ad2103268a47994ba856bd2eb833472b"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/platform-redaction": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/platform-redaction": "^0.16.0",
                 "php": "^8.4",
                 "psr/container": "^2.0",
                 "psr/log": "^3.0"
@@ -688,17 +688,17 @@
         },
         {
             "name": "coretsia/platform-http",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/http",
-                "reference": "1b40976f45030ca810e40c8cf6da8302bdc26679"
+                "reference": "169cdae062499c2abadc0c4e0a66b39a0041d420"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/core-kernel": "^0.15.0",
-                "coretsia/platform-redaction": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/core-kernel": "^0.16.0",
+                "coretsia/platform-redaction": "^0.16.0",
                 "php": "^8.4",
                 "psr/clock": "^1.0",
                 "psr/container": "^2.0",
@@ -775,19 +775,19 @@
         },
         {
             "name": "coretsia/platform-http-app",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/http-app",
-                "reference": "e8dfc45c64b29ffd12272c589d30a8b1b901d404"
+                "reference": "0cb23e8ea3db8be49ab44409c0d7bb3bb5dc46c7"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/platform-errors": "^0.15.0",
-                "coretsia/platform-http": "^0.15.0",
-                "coretsia/platform-problem-details": "^0.15.0",
-                "coretsia/platform-routing": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/platform-errors": "^0.16.0",
+                "coretsia/platform-http": "^0.16.0",
+                "coretsia/platform-problem-details": "^0.16.0",
+                "coretsia/platform-routing": "^0.16.0",
                 "php": "^8.4",
                 "psr/container": "^2.0",
                 "psr/http-factory": "^1.0",
@@ -867,17 +867,17 @@
         },
         {
             "name": "coretsia/platform-logging",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/logging",
-                "reference": "875bc9b4b26b093c621e2bcd696110b9de10c5e4"
+                "reference": "386383c21d2b89d8a8c7dd8b5cc5d736ce52ac20"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/core-kernel": "^0.15.0",
-                "coretsia/platform-redaction": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/core-kernel": "^0.16.0",
+                "coretsia/platform-redaction": "^0.16.0",
                 "php": "^8.4",
                 "psr/clock": "^1.0",
                 "psr/log": "^3.0"
@@ -948,15 +948,15 @@
         },
         {
             "name": "coretsia/platform-metrics",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/metrics",
-                "reference": "de2994685b3068dccefa2ce6ef98bb9da5108af0"
+                "reference": "387df4966c6b925795bccbf6105b6539c9d5b21e"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
                 "php": "^8.4"
             },
             "type": "library",
@@ -1020,16 +1020,16 @@
         },
         {
             "name": "coretsia/platform-problem-details",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/problem-details",
-                "reference": "1c6f8bc9a0920d14c115d679d521b42d78e8e2b1"
+                "reference": "2ed3bb47b9ce53206b17453b41cb6e9408b1559b"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/platform-errors": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/platform-errors": "^0.16.0",
                 "php": "^8.4",
                 "psr/http-factory": "^1.0",
                 "psr/http-message": "^2.0",
@@ -1100,15 +1100,15 @@
         },
         {
             "name": "coretsia/platform-redaction",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/redaction",
-                "reference": "210ee6ba34acf33162ba4dec1433ac1013c549e1"
+                "reference": "3156efe1347e59bda480760137bd407db015b59e"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
                 "php": "^8.4"
             },
             "type": "library",
@@ -1171,17 +1171,17 @@
         },
         {
             "name": "coretsia/platform-routing",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/routing",
-                "reference": "7c057c8728a8fa028deb96e5867faed646c41eef"
+                "reference": "3d8c115614f90a4aac9c571993f509169238c9c4"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/core-kernel": "^0.15.0",
-                "coretsia/platform-redaction": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/core-kernel": "^0.16.0",
+                "coretsia/platform-redaction": "^0.16.0",
                 "php": "^8.4",
                 "psr/container": "^2.0",
                 "psr/log": "^3.0"
@@ -1253,15 +1253,15 @@
         },
         {
             "name": "coretsia/platform-tracing",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/tracing",
-                "reference": "ec4d3491c05a58df4a7da88c8f83a26f6787b0a8"
+                "reference": "e1a572ec355ca80b7bbb2d721d025443dbd543e4"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
                 "php": "^8.4"
             },
             "type": "library",
@@ -1327,16 +1327,16 @@
         },
         {
             "name": "coretsia/platform-worker",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/platform/worker",
-                "reference": "78229e2629feb35d125ef338c03068e6ab93d699"
+                "reference": "85425c07321e7c6f4fa5fdc92a9c8748f8d5c907"
             },
             "require": {
-                "coretsia/core-contracts": "^0.15.0",
-                "coretsia/core-foundation": "^0.15.0",
-                "coretsia/core-kernel": "^0.15.0",
+                "coretsia/core-contracts": "^0.16.0",
+                "coretsia/core-foundation": "^0.16.0",
+                "coretsia/core-kernel": "^0.16.0",
                 "ext-ctype": "*",
                 "php": "^8.4",
                 "psr/container": "^2.0",
@@ -1409,17 +1409,35 @@
         },
         {
             "name": "coretsia/skeleton",
-            "version": "0.15.x-dev",
+            "version": "0.16.x-dev",
             "dist": {
                 "type": "path",
                 "url": "packages/applications/skeleton",
-                "reference": "e1b001d86a19399b32efb03a980435e8f6d76f52"
+                "reference": "ce3426720b31ae7dd129aa40efcf68c5cade0220"
             },
             "require": {
-                "coretsia/framework": "^0.15.0",
+                "coretsia/framework": "^0.16.0",
+                "nyholm/psr7": "^1.8",
                 "php": "^8.4"
             },
+            "suggest": {
+                "ext-pcntl": "Enables graceful SIGINT/SIGTERM handling and bounded cleanup of the owned PHP development server process on Unix-like platforms."
+            },
             "type": "project",
+            "autoload": {
+                "psr-4": {
+                    "App\\": "src/"
+                }
+            },
+            "scripts": {
+                "serve": [
+                    "Composer\\Config::disableProcessTimeout",
+                    "@php bin/serve.php"
+                ],
+                "smoke:http": [
+                    "@php bin/smoke-http.php"
+                ]
+            },
             "license": [
                 "Apache-2.0"
             ],
@@ -1453,21 +1471,21 @@
         },
         {
             "name": "deptrac/deptrac",
-            "version": "4.7.2",
+            "version": "4.7.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/deptrac/deptrac.git",
-                "reference": "060c7edca50331129c866e6c5d5687edfea03c5f"
+                "reference": "a3aa98dedc6c6d1cda7cdd067032be0b3e7ad777"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/deptrac/deptrac/zipball/060c7edca50331129c866e6c5d5687edfea03c5f",
-                "reference": "060c7edca50331129c866e6c5d5687edfea03c5f",
+                "url": "https://api.github.com/repos/deptrac/deptrac/zipball/a3aa98dedc6c6d1cda7cdd067032be0b3e7ad777",
+                "reference": "a3aa98dedc6c6d1cda7cdd067032be0b3e7ad777",
                 "shasum": ""
             },
             "require": {
                 "composer/xdebug-handler": "^3.0",
-                "jetbrains/phpstorm-stubs": "2024.3 || 2025.3 || 2026.1 || v2026.2",
+                "jetbrains/phpstorm-stubs": "2024.3 || 2025.3 || 2026.1 || 2026.2 || 2026.3",
                 "nikic/php-parser": "^5",
                 "php": "^8.2",
                 "phpdocumentor/graphviz": "^2.1",
@@ -1532,9 +1550,9 @@
             ],
             "support": {
                 "issues": "https://github.com/deptrac/deptrac/issues",
-                "source": "https://github.com/deptrac/deptrac/tree/4.7.2"
+                "source": "https://github.com/deptrac/deptrac/tree/4.7.3"
             },
-            "time": "2026-09-15T09:46:07+00:00"
+            "time": "2026-12-02T09:32:07+00:00"
         },
         {
             "name": "doctrine/deprecations",
@@ -1586,23 +1604,23 @@
         },
         {
             "name": "jetbrains/phpstorm-stubs",
-            "version": "v2026.2",
+            "version": "v2026.3",
             "source": {
                 "type": "git",
-                "url": "https://github.com/JetBrains/phpstorm-stubs",
-                "reference": "709e512210784a7c0a677b3a89d35def844a59b9"
+                "url": "https://github.com/JetBrains/phpstorm-stubs.git",
+                "reference": "912ae721089fc48534d3a5795997ee8a2802b8cd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/JetBrains/phpstorm-stubs/zipball/709e512210784a7c0a677b3a89d35def844a59b9",
-                "reference": "709e512210784a7c0a677b3a89d35def844a59b9",
+                "url": "https://api.github.com/repos/JetBrains/phpstorm-stubs/zipball/912ae721089fc48534d3a5795997ee8a2802b8cd",
+                "reference": "912ae721089fc48534d3a5795997ee8a2802b8cd",
                 "shasum": ""
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^v3.86",
                 "nikic/php-parser": "^v5.6",
-                "phpdocumentor/reflection-docblock": "^5.6",
-                "phpunit/phpunit": "^12.3"
+                "phpdocumentor/reflection-docblock": "^6.0",
+                "phpunit/phpunit": "^13.2"
             },
             "type": "library",
             "autoload": {
@@ -1626,7 +1644,10 @@
                 "stubs",
                 "type"
             ],
-            "time": "2026-06-12T13:19:10+00:00"
+            "support": {
+                "source": "https://github.com/JetBrains/phpstorm-stubs/tree/v2026.3"
+            },
+            "time": "2026-10-19T10:54:17+00:00"
         },
         {
             "name": "myclabs/deep-copy",
@@ -1690,16 +1711,16 @@
         },
         {
             "name": "nikic/php-parser",
-            "version": "v5.9.0",
+            "version": "v5.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def"
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/9e33da9553fe7786f0962b35f4e4ecf01be89def",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/95d3450d7b8421795182fb4e310aa3c949423fa7",
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7",
                 "shasum": ""
             },
             "require": {
@@ -1741,9 +1762,87 @@
             ],
             "support": {
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
-                "source": "https://github.com/nikic/PHP-Parser/tree/v5.9.0"
+                "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-09-13T18:51:52+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
+        },
+        {
+            "name": "nyholm/psr7",
+            "version": "1.8.3",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/Nyholm/psr7.git",
+                "reference": "26c1581611614447a5ff753a450390a23f3e323e"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Nyholm/psr7/zipball/26c1581611614447a5ff753a450390a23f3e323e",
+                "reference": "26c1581611614447a5ff753a450390a23f3e323e",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.2",
+                "psr/http-factory": "^1.0",
+                "psr/http-message": "^1.1 || ^2.0"
+            },
+            "provide": {
+                "php-http/message-factory-implementation": "1.0",
+                "psr/http-factory-implementation": "1.0",
+                "psr/http-message-implementation": "1.0"
+            },
+            "require-dev": {
+                "http-interop/http-factory-tests": "^0.9",
+                "php-http/message-factory": "^1.0",
+                "php-http/psr7-integration-tests": "^1.0",
+                "phpunit/phpunit": "^7.5 || ^8.5 || ^9.4",
+                "symfony/error-handler": "^4.4"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "1.8-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Nyholm\\Psr7\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Tobias Nyholm",
+                    "email": "tobias.nyholm@gmail.com"
+                },
+                {
+                    "name": "Martijn van der Ven",
+                    "email": "martijn@vanderven.se"
+                }
+            ],
+            "description": "A fast PHP7 implementation of PSR-7",
+            "homepage": "https://tnyholm.se",
+            "keywords": [
+                "psr-17",
+                "psr-7"
+            ],
+            "support": {
+                "issues": "https://github.com/Nyholm/psr7/issues",
+                "source": "https://github.com/Nyholm/psr7/tree/1.8.3"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/Zegnat",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nyholm",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-11-26T08:19:16+00:00"
         },
         {
             "name": "phar-io/manifest",
@@ -2034,16 +2133,16 @@
         },
         {
             "name": "phpstan/phpdoc-parser",
-            "version": "2.4.2",
+            "version": "2.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpstan/phpdoc-parser.git",
-                "reference": "f80e753caa465ab4f93cb265ae32e2e8cb02c3f3"
+                "reference": "1bc0488cf416c438c4b2194bebf57840f16c1eb6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/f80e753caa465ab4f93cb265ae32e2e8cb02c3f3",
-                "reference": "f80e753caa465ab4f93cb265ae32e2e8cb02c3f3",
+                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/1bc0488cf416c438c4b2194bebf57840f16c1eb6",
+                "reference": "1bc0488cf416c438c4b2194bebf57840f16c1eb6",
                 "shasum": ""
             },
             "require": {
@@ -2075,17 +2174,17 @@
             "description": "PHPDoc parser with support for nullable, intersection and generic types",
             "support": {
                 "issues": "https://github.com/phpstan/phpdoc-parser/issues",
-                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.4.2"
+                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.6.1"
             },
-            "time": "2026-11-25T13:45:51+00:00"
+            "time": "2026-12-03T16:54:54+00:00"
         },
         {
             "name": "phpstan/phpstan",
-            "version": "2.3.7",
+            "version": "2.4.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
-                "reference": "90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
+                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/ea68c21b4f16a6969196a8c663dcf58e7bae5504",
+                "reference": "ea68c21b4f16a6969196a8c663dcf58e7bae5504",
                 "shasum": ""
             },
             "require": {
@@ -2141,7 +2240,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-12-04T09:27:29+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
@@ -2502,16 +2601,16 @@
         },
         {
             "name": "phpunit/phpunit",
-            "version": "12.5.45",
+            "version": "12.5.48",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "ca97be2931de6a0adf824da12889cbf935a016e9"
+                "reference": "6f479ab46541b693771345c3ffeebf9292dae37a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/ca97be2931de6a0adf824da12889cbf935a016e9",
-                "reference": "ca97be2931de6a0adf824da12889cbf935a016e9",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/6f479ab46541b693771345c3ffeebf9292dae37a",
+                "reference": "6f479ab46541b693771345c3ffeebf9292dae37a",
                 "shasum": ""
             },
             "require": {
@@ -2580,7 +2679,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/phpunit/issues",
                 "security": "https://github.com/sebastianbergmann/phpunit/security/policy",
-                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.45"
+                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.48"
             },
             "funding": [
                 {
@@ -2588,7 +2687,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-11-19T12:16:09+00:00"
+            "time": "2026-12-08T13:04:50+00:00"
         },
         {
             "name": "psr/clock",
@@ -4706,16 +4805,16 @@
         },
         {
             "name": "symfony/polyfill-intl-grapheme",
-            "version": "v1.43.3",
+            "version": "v1.44.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/polyfill-intl-grapheme.git",
-                "reference": "5a8f33c87aeecffce24e721b5064fab05f4becf8"
+                "reference": "68f4e4ee12c3f5195dc32ba01e9a2fb56c998ea9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/polyfill-intl-grapheme/zipball/5a8f33c87aeecffce24e721b5064fab05f4becf8",
-                "reference": "5a8f33c87aeecffce24e721b5064fab05f4becf8",
+                "url": "https://api.github.com/repos/symfony/polyfill-intl-grapheme/zipball/68f4e4ee12c3f5195dc32ba01e9a2fb56c998ea9",
+                "reference": "68f4e4ee12c3f5195dc32ba01e9a2fb56c998ea9",
                 "shasum": ""
             },
             "require": {
@@ -4764,7 +4863,7 @@
                 "shim"
             ],
             "support": {
-                "source": "https://github.com/symfony/polyfill-intl-grapheme/tree/v1.43.3"
+                "source": "https://github.com/symfony/polyfill-intl-grapheme/tree/v1.44.1"
             },
             "funding": [
                 {
@@ -4784,7 +4883,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-15T09:18:53+00:00"
+            "time": "2026-12-05T12:29:26+00:00"
         },
         {
             "name": "symfony/polyfill-intl-normalizer",
@@ -4873,16 +4972,16 @@
         },
         {
             "name": "symfony/polyfill-mbstring",
-            "version": "v1.43.3",
+            "version": "v1.44.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/polyfill-mbstring.git",
-                "reference": "122889ed24dc000165bcbfd77ec412f15cbdfc6a"
+                "reference": "405fab322b57b5de45db8af1b1ef00d2190c8637"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/122889ed24dc000165bcbfd77ec412f15cbdfc6a",
-                "reference": "122889ed24dc000165bcbfd77ec412f15cbdfc6a",
+                "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/405fab322b57b5de45db8af1b1ef00d2190c8637",
+                "reference": "405fab322b57b5de45db8af1b1ef00d2190c8637",
                 "shasum": ""
             },
             "require": {
@@ -4934,7 +5033,7 @@
                 "shim"
             ],
             "support": {
-                "source": "https://github.com/symfony/polyfill-mbstring/tree/v1.43.3"
+                "source": "https://github.com/symfony/polyfill-mbstring/tree/v1.44.1"
             },
             "funding": [
                 {
@@ -4954,7 +5053,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-28T09:35:49+00:00"
+            "time": "2026-12-05T12:29:41+00:00"
         },
         {
             "name": "symfony/service-contracts",

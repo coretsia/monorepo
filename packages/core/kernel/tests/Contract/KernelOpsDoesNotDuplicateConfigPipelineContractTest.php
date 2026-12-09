@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Contract;
 
+use Coretsia\Kernel\Provider\KernelServiceFactory;
 use PHPUnit\Framework\TestCase;
 
 final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
@@ -145,13 +146,15 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
         self::assertStringContainsString('KernelModule::CONFIG_ROOT', $code);
 
         self::assertMatchesRegularExpression(
-            '/\$foundationRoot\s*=\s*\$this->installPathResolver->resolve\(\s*' .
-            'FoundationModule::COMPOSER_PACKAGE\s*\)\s*;/s',
+            '/\$foundationRoot\s*=\s*self::evaluateSilently\(\s*' .
+            'fn\s*\(\s*\)\s*:\s*string\s*=>\s*\$this->installPathResolver->resolve\(\s*' .
+            'FoundationModule::COMPOSER_PACKAGE\s*,?\s*\)\s*,?\s*\)\s*;/s',
             $code,
         );
         self::assertMatchesRegularExpression(
-            '/\$kernelRoot\s*=\s*\$this->installPathResolver->resolve\(\s*' .
-            'KernelModule::COMPOSER_PACKAGE\s*\)\s*;/s',
+            '/\$kernelRoot\s*=\s*self::evaluateSilently\(\s*' .
+            'fn\s*\(\s*\)\s*:\s*string\s*=>\s*\$this->installPathResolver->resolve\(\s*' .
+            'KernelModule::COMPOSER_PACKAGE\s*,?\s*\)\s*,?\s*\)\s*;/s',
             $code,
         );
         self::assertMatchesRegularExpression(
@@ -170,6 +173,17 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
         self::assertSame(1, self::includeTokenCount($source));
 
         self::assertMatchesRegularExpression('/\brequire\s+\$configPath\s*;/', $code);
+        self::assertMatchesRegularExpression(
+            '/\$config\s*=\s*self::evaluateSilently\(\s*static\s+function\s*\(\s*\)\s*' .
+            'use\s*\(\s*\$configPath\s*\)\s*:\s*mixed\s*\{.*?\breturn\s+require\s+\$configPath\s*;\s*}\s*\)\s*;/s',
+            $code,
+        );
+        self::assertSame(3, \preg_match_all('/\bself::evaluateSilently\s*\(/', $code));
+        self::assertMatchesRegularExpression('/\bprivate\s+static\s+function\s+evaluateSilently\s*\(/', $code);
+        self::assertMatchesRegularExpression(
+            '/\bfor\s*\(\s*\$attempt\s*=\s*0\s*;\s*\$attempt\s*<\s*self::MAX_ERROR_HANDLER_UNWIND\s*;\s*\+\+\$attempt\s*\)/',
+            $code,
+        );
 
         \preg_match_all(
             '/[\"\']([^\"\']+\.php)[\"\']/',
@@ -331,6 +345,7 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
                 'KernelModule',
                 'ContainerProviderPlan',
                 'ContainerProviderPlanResolver',
+                'ContainerGraphCompletenessValidator',
                 'KernelOpsHostSeedConfigLoader',
                 'KernelOpsSourceDefinitionProviderAdapter',
             ] as $allowedCompositionDependency
@@ -338,12 +353,20 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
             self::assertStringContainsString($allowedCompositionDependency, $source);
         }
 
+        self::assertMatchesRegularExpression(
+            '/\$seedConfigLoader\s*=\s*new\s+KernelOpsHostSeedConfigLoader\s*\(\s*' .
+            'KernelServiceFactory::composerPackageInstallPathResolver\(\)\s*,?\s*\)\s*;/s',
+            $source,
+        );
+        self::assertMatchesRegularExpression('/\$seedConfig\s*=\s*\$seedConfigLoader->load\(\)\s*;/', $source);
+
         self::assertSame(
             [
                 'BootstrapConfigResolver',
                 'BootstrapSourceResolver',
                 'ConfigKernel',
                 'ConfigSourceLocationBuilder',
+                'ContainerGraphCompletenessValidator',
                 'ContainerProviderPlanResolver',
                 'ModuleResolutionOrchestrator',
             ],
@@ -399,6 +422,158 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
                 $source,
             );
         }
+    }
+
+    public function testApplicationContributionAdmissionDoesNotCompileAnotherSourceGraph(): void
+    {
+        $host = self::phpCodeWithoutCommentsAndStrings(self::opsSource('KernelOpsHostBooter.php'));
+        $adapter = self::phpCodeWithoutCommentsAndStrings(
+            self::opsSource('KernelOpsSourceDefinitionProviderAdapter.php'),
+        );
+
+        self::assertMatchesRegularExpression(
+            '/completenessValidator:\s*\$completenessValidator\b/',
+            $host,
+        );
+        self::assertMatchesRegularExpression(
+            '/\$this->completenessValidator->validateApplicationContribution\s*\(\s*' .
+            'definitions:\s*\$definitions->build\(\)\s*,\s*operationOffset:\s*\$operationCount\s*,?\s*\)/s',
+            $adapter,
+        );
+
+        foreach ([$host, $adapter] as $code) {
+            foreach (
+                [
+                    'DefinitionGraph',
+                    'ContainerCompiler',
+                    'RuntimeContainerGraphCompiler',
+                    'ArtifactCompiler',
+                ] as $forbidden
+            ) {
+                self::assertStringNotContainsString($forbidden, $code);
+            }
+        }
+    }
+
+    public function testConfiguredRuntimeInputResolutionReusesCanonicalConfigPipeline(): void
+    {
+        $source = \file_get_contents(self::kernelRoot() . '/src/Boot/ArtifactRuntimeInputResolver.php');
+        self::assertIsString($source);
+        $code = self::phpCodeWithoutCommentsAndStrings($source);
+
+        self::assertSame(0, self::includeTokenCount($source));
+        self::assertSame(
+            ['ArtifactRuntimeInput', 'KernelOpsHostSeedConfigLoader'],
+            self::directCompositionClasses($code),
+        );
+        self::assertSame(
+            1,
+            \preg_match_all('/\bnew\s+KernelOpsHostSeedConfigLoader\b/', $code),
+        );
+        self::assertSame(
+            1,
+            \preg_match_all('/\bKernelServiceFactory::standaloneBootstrapConfigResolver\s*\(/', $code),
+        );
+        self::assertMatchesRegularExpression(
+            '/\bnew\s+KernelOpsHostSeedConfigLoader\s*\(\s*installPathResolver:\s*' .
+            'KernelServiceFactory::composerPackageInstallPathResolver\(\)\s*,?\s*\)->load\(\)/s',
+            $code,
+        );
+        self::assertMatchesRegularExpression(
+            '/KernelServiceFactory::standaloneBootstrapConfigResolver\(\)->resolve\s*\(/',
+            $code,
+        );
+        self::assertMatchesRegularExpression(
+            '/kernelConfig:\s*\$seedConfig\[KernelModule::CONFIG_ROOT]/',
+            $code,
+        );
+        self::assertStringContainsString('KernelServiceFactory::artifactPathResolver()->artifactRoot(', $code);
+
+        foreach (
+            [
+                'InstalledVersions',
+                'ComposerPackageInstallPathResolver',
+                'PackageDefaultsConfigLoader',
+                'KernelOpsHostBooter',
+                'ConfigKernel',
+                'file_get_contents',
+                'getenv',
+            ] as $forbidden
+        ) {
+            self::assertStringNotContainsString($forbidden, $code);
+        }
+    }
+
+    public function testStandaloneAndContainerBasedPhaseAConstructionShareTypedFactories(): void
+    {
+        $factory = KernelServiceFactory::class;
+        $standalone = self::methodCode($factory, 'standaloneBootstrapConfigResolver');
+
+        foreach (
+            [
+                'bootstrapConfigResolver' => [
+                    'createBootstrapConfigResolver',
+                    'BootstrapConfigResolver',
+                    ['BootstrapSourceResolver'],
+                ],
+                'bootstrapSourceResolver' => [
+                    'createBootstrapSourceResolver',
+                    'BootstrapSourceResolver',
+                    ['BootstrapOverridesLoader', 'DotenvLoader', 'EnvRepositoryBuilder'],
+                ],
+                'envRepositoryBuilder' => ['createEnvRepositoryBuilder', 'EnvRepositoryBuilder', ['DotenvLoader']],
+            ] as $entrypoint => [$helper, $resultType, $parameterTypes]
+        ) {
+            $containerBased = self::methodCode($factory, $entrypoint);
+            $helperCode = self::methodCode($factory, $helper);
+            $callPattern = '/\bself::' . $helper . '\s*\(/';
+
+            self::assertSame(1, \preg_match_all($callPattern, $standalone));
+            self::assertSame(1, \preg_match_all($callPattern, $containerBased));
+            self::assertSame([], self::directCompositionClasses($containerBased));
+            self::assertSame([$resultType], self::directCompositionClasses($helperCode));
+
+            $method = new \ReflectionMethod($factory, $helper);
+            self::assertTrue($method->isPrivate());
+            self::assertTrue($method->isStatic());
+            self::assertSame('Coretsia\\Kernel\\Boot\\' . $resultType, (string) $method->getReturnType());
+            self::assertSame(
+                \array_map(static fn (string $type): string => 'Coretsia\\Kernel\\Boot\\' . $type, $parameterTypes),
+                \array_map(
+                    static fn (\ReflectionParameter $parameter): string => (string) $parameter->getType(),
+                    $method->getParameters(),
+                ),
+            );
+        }
+
+        self::assertSame([], self::directCompositionClasses($standalone));
+        self::assertSame(1, \preg_match_all('/\bself::dotenvLoader\s*\(/', $standalone));
+        self::assertMatchesRegularExpression('/\$dotenvLoader\s*=\s*self::dotenvLoader\(\)/', $standalone);
+        self::assertMatchesRegularExpression('/dotenvLoader:\s*\$dotenvLoader\b/', $standalone);
+        self::assertMatchesRegularExpression('/self::createEnvRepositoryBuilder\(\s*\$dotenvLoader\s*\)/', $standalone);
+        self::assertStringContainsString('self::bootstrapOverridesLoader()', $standalone);
+        self::assertStringContainsString(
+            'self::moduleIdSetNormalizer()',
+            self::methodCode($factory, 'createBootstrapConfigResolver'),
+        );
+    }
+
+    /** @param class-string $class */
+    private static function methodCode(string $class, string $method): string
+    {
+        $reflection = new \ReflectionMethod($class, $method);
+        $path = $reflection->getFileName();
+        $start = $reflection->getStartLine();
+        $end = $reflection->getEndLine();
+        self::assertIsString($path);
+        self::assertIsInt($start);
+        self::assertIsInt($end);
+        $lines = \file($path);
+        self::assertIsArray($lines);
+
+        return self::phpCodeWithoutCommentsAndStrings(
+            '<?php ' . \implode('', \array_slice($lines, $start - 1, $end - $start + 1)),
+        );
     }
 
     /**

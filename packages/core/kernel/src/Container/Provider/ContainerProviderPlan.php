@@ -23,9 +23,12 @@ use Coretsia\Contracts\Module\ModuleId;
 /**
  * Immutable ordered compile-time container provider plan.
  *
- * Entries remain in ModulePlan topological module order and in each module's
- * declared provider order. The plan stores provider class names only and never
- * provider instances.
+ * Module-owned entries remain in ModulePlan topological module order and in
+ * each module's declared provider order. Application-owned entries form one
+ * terminal ordering group with a null moduleId and retain their declared
+ * provider order.
+ *
+ * The plan stores provider class names only and never provider instances.
  *
  * @internal Kernel compile-time provider planning value.
  */
@@ -35,7 +38,7 @@ final readonly class ContainerProviderPlan
 
     /**
      * @var list<array{
-     *     moduleId: non-empty-string,
+     *     moduleId: non-empty-string|null,
      *     providerClass: non-empty-string,
      *     moduleOrder: int<0, max>,
      *     providerOrder: int<0, max>
@@ -45,7 +48,7 @@ final readonly class ContainerProviderPlan
 
     /**
      * @param list<array{
-     *     moduleId: string,
+     *     moduleId: string|null,
      *     providerClass: string,
      *     moduleOrder: int,
      *     providerOrder: int
@@ -78,14 +81,16 @@ final readonly class ContainerProviderPlan
             $moduleOrder = $entry['moduleOrder'];
             $providerOrder = $entry['providerOrder'];
 
-            if (!\is_string($moduleId)) {
-                throw new \InvalidArgumentException('container-provider-plan-module-id-invalid');
-            }
+            if ($moduleId !== null) {
+                if (!\is_string($moduleId)) {
+                    throw new \InvalidArgumentException('container-provider-plan-module-id-invalid');
+                }
 
-            try {
-                $moduleId = ModuleId::fromString($moduleId)->value();
-            } catch (\InvalidArgumentException $exception) {
-                throw new \InvalidArgumentException('container-provider-plan-module-id-invalid', 0, $exception);
+                try {
+                    $moduleId = ModuleId::fromString($moduleId)->value();
+                } catch (\InvalidArgumentException $exception) {
+                    throw new \InvalidArgumentException('container-provider-plan-module-id-invalid', 0, $exception);
+                }
             }
 
             if (
@@ -104,6 +109,17 @@ final readonly class ContainerProviderPlan
             }
 
             if ($moduleOrder < $previousModuleOrder) {
+                throw new \InvalidArgumentException('container-provider-plan-order-invalid');
+            }
+
+            if (
+                $previousModuleOrder >= 0
+                && $previousModuleId === null
+                && (
+                    $moduleId !== null
+                    || $moduleOrder !== $previousModuleOrder
+                )
+            ) {
                 throw new \InvalidArgumentException('container-provider-plan-order-invalid');
             }
 
@@ -142,7 +158,7 @@ final readonly class ContainerProviderPlan
 
     /**
      * @return list<array{
-     *     moduleId: non-empty-string,
+     *     moduleId: non-empty-string|null,
      *     providerClass: non-empty-string,
      *     moduleOrder: int<0, max>,
      *     providerOrder: int<0, max>
@@ -175,8 +191,7 @@ final readonly class ContainerProviderPlan
         }
 
         return \preg_match(
-            '/\A(?:[A-Za-z_][A-Za-z0-9_]*\\\\)+'
-                . '[A-Za-z_][A-Za-z0-9_]*\z/D',
+            '/\A(?:[A-Za-z_][A-Za-z0-9_]*\\\\)+' . '[A-Za-z_][A-Za-z0-9_]*\z/D',
             $providerClass,
         ) === 1;
     }

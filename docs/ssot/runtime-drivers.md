@@ -363,8 +363,11 @@ any compatible background contribution
 
 Notes:
 
-- `http.classic` is the safe Kernel-owned default.
-- `http.classic` MUST NOT require long-running runtime adapter boot.
+- `http.classic` is the safe Kernel-owned default and MUST NOT require long-running runtime adapter boot.
+- `http.classic` identifies the Kernel request/response driver; it does not assign SAPI globals or native response emission to Kernel or `platform/http`.
+- A standalone classic SAPI host is consumer-owned and supplies its own request construction, response emission, and transport-specific readiness.
+- A host dedicated to classic SAPI execution MUST require the effective `kernel.runtime.http_driver` to be `http.classic`; this host restriction does not extend or duplicate the Kernel driver matrix.
+- Alternative HTTP adapters own their transport and readiness and MUST NOT inherit classic SAPI assumptions.
 - replacement is driven by explicit HTTP contributions, not by Kernel reading owner config.
 
 ### `http.frankenphp`
@@ -1058,7 +1061,21 @@ coretsia worker:start
 
 HTTP adapter owners MUST treat the matrix rules in this document as normative while owning their own package/module/readiness prerequisites.
 
-The HTTP-owned `HttpRuntimeEntrypointGuard` validates effective HTTP module participation, delegates the matrix to `RuntimeDriverResolver`, and validates the selected `http.factory` and effective PSR-17 response and stream factory bindings before checking selected Routing artifact readiness. It MUST complete these checks before HTTP runtime construction, without starting a UnitOfWork or constructing a fallback factory. The owner-artifact readiness check applies wherever this guard is used, independently of the selected HTTP driver; it is not a Kernel matrix rule.
+### HTTP entrypoint readiness
+
+The HTTP-owned `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()` validates effective `platform.http` participation, delegates the matrix to `RuntimeDriverResolver`, validates the effective PSR-17 `ResponseFactoryInterface` and `StreamFactoryInterface` bindings, and then establishes selected Routing readiness. These response/stream factories are required by the canonical HTTP runtime for response construction. The guard MUST complete these checks before resolving `HttpKernelInterface` or constructing the executable middleware pipeline, without starting a UnitOfWork or constructing a fallback factory.
+
+An HTTP host that constructs a PSR-7 server request MUST additionally call `HttpRuntimeEntrypointGuard::assertServerRequestFactoriesAllowed()` before request construction. This separate readiness operation validates the effective `ServerRequestFactoryInterface` and `UriFactoryInterface` bindings under the same explicit `http.factory` selection. A host that already receives a `ServerRequestInterface` does not require request-construction factory readiness. This separation preserves ordinary HTTP entrypoints that do not construct requests from SAPI input.
+
+For built-in selections, each readiness operation verifies that the classes required by its factory roles are Composer-autoloadable, that final effective services implement the corresponding PSR-17 interfaces, and that their concrete classes match the selected mapping. `external` requires explicit compatible effective application-owned bindings and imposes no built-in concrete-class identity. Missing or incompatible bindings fail closed; installed but unselected implementations never provide fallback. `HttpFactoryReadinessException` is the typed boundary for `http-factory-implementation-unavailable`, `http-factory-contract-invalid`, and `http-factory-selection-mismatch`; it exposes only the bounded `reason()` and selected factory `selection()` values. A Throwable raised while resolving an existing factory binding remains a canonical container-resolution failure and is not rewritten as one of these typed reasons.
+
+`HttpRuntimeReadinessException` is the typed boundary for `http-runtime-module-not-enabled`, `http-routing-artifact-readiness-invalid`, and `http-routing-artifact-readiness-unavailable`. The invalid reason identifies an incompatible readiness-port binding. The unavailable reason means selected Routing readiness could not be established, including a failure while resolving the port or invoking `assertReady()`. It does not diagnose a particular missing or invalid Routing artifact and MUST NOT expose internal Routing or container failure diagnostics.
+
+The Routing readiness check applies wherever `HttpRuntimeEntrypointGuard` is used, independently of the selected HTTP driver, but only when the effective target `ModulePlan` enables `platform.routing`. It MUST complete before executable HTTP runtime construction. If Routing is not selected, the guard MUST NOT resolve the readiness port or require `routes.php`.
+
+`RuntimeDriverConflictException` and `RuntimeDriverInvalidConfigException` remain Kernel-owned matrix outcomes and retain their existing contracts. The HTTP readiness boundary MUST NOT replace them with a new Kernel taxonomy. Readiness validation performs no general Throwable normalization, error reporting, or transport response rendering; an owning entrypoint decides how a bounded readiness failure is presented outside the canonical runtime pipeline.
+
+A standalone classic SAPI host owns its transport-specific readiness in addition to the HTTP-owned readiness operations. It MUST validate its classic-driver restriction and request-construction factories before constructing the request or resolving `HttpKernelInterface`. Alternative HTTP adapters MUST validate only the transport capabilities they actually own and require; they MUST NOT invoke the classic SAPI request-construction boundary unless they construct requests through that transport.
 
 No runtime entrypoint may add local Kernel matrix rules that conflict with this SSoT.
 
@@ -1133,7 +1150,7 @@ It MUST NOT be produced, path-resolved, schema-validated, or cache-verified by `
 
 Production, path policy, schema validation, and verification of `routes.php` belong to `platform/routing` under `docs/ssot/routing-artifact.md`. The file resides directly under `RuntimePathContext::artifactRoot()`, outside the selected Kernel immutable generation.
 
-After HTTP module, driver, and effective PSR-17 factory validation, `HttpRuntimeEntrypointGuard` MUST resolve `Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface` and invoke `assertReady()` only if the effective target `ModulePlan` enables `platform.routing`. Installation alone is insufficient. The binding MUST implement the port; an invalid binding fails with `http-routing-artifact-readiness-invalid`. Missing bindings or owner-artifact validation failures MUST prevent startup.
+After HTTP module, Kernel driver-matrix, and response/stream factory validation, `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()` MUST resolve `Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface` and invoke `assertReady()` only if the effective target `ModulePlan` enables `platform.routing`. Installation alone is insufficient. An incompatible readiness-port binding fails with `http-routing-artifact-readiness-invalid`; inability to resolve the port or establish readiness fails with the generic `http-routing-artifact-readiness-unavailable` reason. The unavailable reason does not identify a specific Routing artifact failure. The separate server-request/URI factory check is owned by a request-constructing host and does not change this Routing readiness boundary.
 
 The Routing implementation establishes readiness by hydrating the same shared immutable validated `CompiledRouteTable` consumed by its router. Validation covers canonical bytes, exact envelope and schema, authoritative target and environment fingerprint, payload safety, resource limits, route semantics, and reserved domains. `assertReady()` MUST NOT perform another artifact read or parse. HTTP MUST NOT construct another route table or implement Routing validation. Missing or invalid artifacts MUST NOT trigger source compilation, regeneration, or repair.
 
@@ -1201,10 +1218,16 @@ packages/core/kernel/tests/Unit/RuntimeDriverResolverResolvesRoadrunnerFromKerne
 packages/core/kernel/tests/Unit/RuntimeDriverResolverRejectsInvalidRuntimeDriverConfigTest.php
 packages/core/kernel/tests/Unit/RuntimeDriverResolverRejectsWorkerHttpWithAnyConfiguredHttpDriverTest.php
 packages/core/kernel/tests/Unit/RuntimeDriverResolverResolvesRuntimeDriverContributionsTest.php
+packages/platform/http/tests/Unit/HttpRuntimeEntrypointGuardTest.php
+packages/platform/http/tests/Unit/HttpFactoryReadinessExceptionTest.php
+packages/platform/http/tests/Unit/HttpPsrFactorySelectionTest.php
+packages/platform/http/tests/Integration/HttpPsrFactoryBootstrapReadinessTest.php
 packages/platform/worker/tests/Unit/WorkerRuntimeEntrypointGuardTest.php
 packages/platform/worker/tests/Unit/WorkerRuntimeDriverContributionsTest.php
 packages/platform/worker/tests/Contract/WorkerStartCommandContractTest.php
 packages/platform/worker/tests/Contract/CoretsiaWorkerChildLauncherContractTest.php
+tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php
+tools/tests/Integration/SkeletonHttpEntrypointReadinessTest.php
 ```
 
 ## Verification contract
@@ -1226,6 +1249,21 @@ Kernel resolver tests MUST prove at minimum:
 - resolver source does not probe packages, modules, service containers, or filesystem adapter availability;
 - active/conflicting driver ids are sorted by byte-order `strcmp`;
 - diagnostics do not expose secrets, raw config, environment values, paths, or adapter internals.
+
+HTTP owner-boundary tests MUST prove at minimum:
+
+- response/stream readiness is required before executable HTTP runtime construction;
+- server-request/URI readiness is required only when the entrypoint constructs a PSR-7 request;
+- built-in selections validate required class autoloadability and exact effective factory identities;
+- `external` preserves explicit application-owned bindings without built-in identity checks;
+- factory readiness failures expose only their bounded typed reason and selection;
+- Kernel driver exceptions retain their existing taxonomy;
+- selected Routing readiness is checked only when `platform.routing` participates;
+- invalid readiness bindings and unavailable readiness remain distinct typed outcomes;
+- Routing readiness failures do not expose internal artifact or container diagnostics;
+- readiness checks finish before `HttpKernelInterface` resolution and pipeline construction;
+- the classic SAPI host owns its exact `http.classic` restriction and request-construction readiness;
+- alternative adapters do not inherit classic SAPI request-construction requirements.
 
 Worker package tests MUST prove at minimum:
 
@@ -1442,6 +1480,9 @@ This SSoT does not define:
 - [Config Roots Registry](./config-roots.md)
 - [ContextStore lifecycle SSoT](./context-lifecycle.md)
 - [Routing Artifact SSoT](./routing-artifact.md)
+- [HTTP Middleware Wiring SSoT](./http-middleware-wiring.md)
+- [Errors Boundary SSoT](./errors-boundary.md)
+- [Problem Details SSoT](./problem-details.md)
 - [Modules and manifests SSoT](./modules-and-manifests.md)
 - [Reset Tags SSoT](./reset-tags.md)
 - [Stateful Services SSoT](./stateful-services.md)

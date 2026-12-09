@@ -23,6 +23,8 @@ use Coretsia\Kernel\DependencySync\Composer\InstalledProjectVerifier;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncErrorCodes;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncException;
 use Coretsia\Kernel\DependencySync\ProjectDependencySync;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 final class InstalledProjectVerifierTest extends TestCase
@@ -78,10 +80,11 @@ final class InstalledProjectVerifierTest extends TestCase
         );
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testInstalledReferenceComparisonIsSymmetric(): void
     {
         $verifier = self::verifier();
-        $original = InstalledVersions::getRawData();
         $installRoot = self::installRoot();
 
         try {
@@ -130,15 +133,15 @@ final class InstalledProjectVerifierTest extends TestCase
                 }
             }
         } finally {
-            InstalledVersions::reload($original);
             self::remove($installRoot);
         }
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testProtectedRootMutationIsRejectedAcrossLockInstalledAndPhysicalIdentity(): void
     {
         $verifier = self::verifier();
-        $original = InstalledVersions::getRawData();
         $installRoot = self::installRoot();
         $frozen = [
             'vendor/protected' => [
@@ -265,7 +268,6 @@ final class InstalledProjectVerifierTest extends TestCase
                 }
             }
         } finally {
-            InstalledVersions::reload($original);
             self::remove($installRoot);
         }
     }
@@ -387,6 +389,22 @@ final class InstalledProjectVerifierTest extends TestCase
             ],
             'versions' => $versions,
         ]);
+
+        self::assertSame(
+            $installed,
+            InstalledVersions::isInstalled('vendor/protected'),
+        );
+
+        if ($installed) {
+            self::assertSame(
+                $installRoot,
+                InstalledVersions::getInstallPath('vendor/protected'),
+            );
+            self::assertSame(
+                $reference,
+                InstalledVersions::getReference('vendor/protected'),
+            );
+        }
     }
 
     private static function lockDocument(

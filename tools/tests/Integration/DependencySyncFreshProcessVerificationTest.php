@@ -19,10 +19,12 @@ declare(strict_types=1);
 namespace Coretsia\Tools\Tests\Integration;
 
 use Composer\InstalledVersions;
+use Coretsia\Kernel\DependencySync\Composer\ComposerManifestStore;
 use Coretsia\Kernel\DependencySync\Composer\ComposerSyncCoordinator;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncErrorCodes;
 use Coretsia\Kernel\DependencySync\Process\DependencySyncProcessRunner;
 use Coretsia\Kernel\DependencySync\ProjectDependencySync;
+use Coretsia\Kernel\DependencySync\Verification\DependencySyncVerificationCodec;
 use Coretsia\Tools\Support\ReleaseLine;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -526,6 +528,381 @@ PHP,
         }
     }
 
+    public function testFreshVerificationIgnoresApplicationProvidersAndPreservesRuntimeModuleIdentity(): void
+    {
+        $root = self::consumer();
+
+        try {
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = (string) \file_get_contents($root . '/composer.lock');
+            $installedPath = $root . '/vendor/composer/installed.json';
+            $installedBytes = (string) \file_get_contents($installedPath);
+
+            $input = self::verificationInput($root);
+            $decoded = DependencySyncVerificationCodec::decodeEnvelope($input);
+            $plan = $decoded['plan'];
+
+            $expectedModules = [
+                'core.foundation',
+                'core.kernel',
+                'platform.cli',
+                'platform.errors',
+                'platform.http',
+                'platform.http-app',
+                'platform.logging',
+                'platform.problem-details',
+                'platform.redaction',
+                'platform.routing',
+            ];
+
+            self::assertSame(['web'], $plan->applications());
+            self::assertSame(
+                ['web' => $expectedModules],
+                $plan->enabledModuleIdsByTarget(),
+            );
+            self::assertSame($expectedModules, $plan->unionModuleIds());
+            self::assertSame(
+                $expectedModules,
+                \array_keys($plan->expectedModuleMetadataById()),
+            );
+            self::assertArrayNotHasKey(
+                'nyholm/psr7',
+                $plan->desiredRootRequirements(),
+            );
+            self::assertSame(
+                ['nyholm/psr7'],
+                \array_keys($decoded['protectedThirdPartyRootState']),
+            );
+            self::assertTrue(
+                $decoded['protectedThirdPartyRootState']['nyholm/psr7']['installed'],
+            );
+
+            $installed = \json_decode(
+                $installedBytes,
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+            $metadata = [];
+
+            foreach ($installed['packages'] as $package) {
+                $module = $package['extra']['coretsia'] ?? [];
+
+                if (($module['kind'] ?? null) !== 'runtime') {
+                    continue;
+                }
+
+                $requires = $module['requires'];
+                $conflicts = $module['conflicts'];
+
+                \sort($requires, \SORT_STRING);
+                \sort($conflicts, \SORT_STRING);
+
+                $metadata[$module['moduleId']] = [
+                    'composerName' => $package['name'],
+                    'requires' => $requires,
+                    'conflicts' => $conflicts,
+                ];
+            }
+
+            \ksort($metadata, \SORT_STRING);
+
+            self::assertSame($plan->expectedModuleMetadataById(), $metadata);
+
+            $modulePlans = self::verificationInput($root, true);
+            $actualPlans = \json_decode(
+                $modulePlans,
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertSame(['web'], \array_keys($actualPlans));
+            self::assertSame('web', $actualPlans['web']['app']);
+            self::assertSame($expectedModules, $actualPlans['web']['enabled']);
+            self::assertSame(
+                $expectedModules,
+                \array_keys($actualPlans['web']['modules']),
+            );
+
+            self::assertTrue(\mkdir($root . '/apps/web/config', 0777, true));
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/src/VerificationProvider.php',
+                    <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+
+\file_put_contents(\dirname(__DIR__) . '/provider-autoloaded', 'loaded');
+
+final class VerificationProvider implements ContainerDefinitionProviderInterface
+{
+    public function __construct()
+    {
+        \file_put_contents(\dirname(__DIR__) . '/provider-constructed', 'constructed');
+    }
+
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        \file_put_contents(\dirname(__DIR__) . '/provider-executed', 'executed');
+    }
+}
+PHP,
+                ),
+            );
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/apps/web/config/http.php',
+                    <<<'PHP'
+<?php
+
+file_put_contents(dirname(__DIR__, 3) . '/phase-b-read', 'read');
+
+throw new RuntimeException('Dependency verification must not load Phase B.');
+PHP,
+                ),
+            );
+
+            $declarations = [
+                "<?php\n"
+                . "file_put_contents(dirname(__DIR__) . '/provider-declaration-read', 'read');\n"
+                . "return ['web' => [\\App\\VerificationProvider::class]];\n",
+
+                "<?php\n"
+                . "file_put_contents(dirname(__DIR__) . '/provider-declaration-read', 'read');\n"
+                . "return ['web' => ['requiredModules' => ['platform.worker']]];\n",
+
+                "<?php\n"
+                . "file_put_contents(dirname(__DIR__) . '/provider-declaration-read', 'read');\n"
+                . "throw new RuntimeException('Application providers must not be evaluated.');\n",
+            ];
+
+            $providerPath = $root . '/apps/providers.php';
+
+            foreach ($declarations as $declaration) {
+                self::assertIsInt(\file_put_contents($providerPath, $declaration));
+
+                self::assertSame($input, self::verificationInput($root));
+                self::assertSame($modulePlans, self::verificationInput($root, true));
+
+                $result = self::runInstalledVerifier($root, $input);
+
+                self::assertSame(0, $result['exitCode'], $result['stderr']);
+                self::assertFalse($result['timedOut']);
+                self::assertSame(
+                    '{"schemaVersion":1,"status":"ok"}',
+                    $result['stdout'],
+                );
+
+                self::assertSame($declaration, \file_get_contents($providerPath));
+                self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+                self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+                self::assertSame($installedBytes, \file_get_contents($installedPath));
+
+                foreach (
+                    [
+                        'provider-declaration-read',
+                        'provider-autoloaded',
+                        'provider-constructed',
+                        'provider-executed',
+                        'phase-b-read',
+                    ] as $marker
+                ) {
+                    self::assertFileDoesNotExist($root . '/' . $marker);
+                }
+
+                self::assertNoRecoveryReceipts($root);
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testReadOnlyAndNoOpApplyDoNotAllocateRecoveryMaterial(): void
+    {
+        $root = self::consumer();
+
+        try {
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = (string) \file_get_contents($root . '/composer.lock');
+
+            self::assertNoRecoveryReceipts($root);
+            self::observeVerifierRecoveryStorage($root);
+
+            $planned = self::runAdapter($root, ['plan'], 0);
+            self::assertNoRecoveryReceipts($root);
+
+            $reviewed = self::runAdapter($root, ['review'], 0);
+            self::assertNoRecoveryReceipts($root);
+
+            self::assertSame($planned['result'], $reviewed['result']['plan']);
+            self::assertFalse($reviewed['result']['changed']);
+            self::assertSame([], $reviewed['result']['managedRequireWrites']);
+            self::assertSame([], $reviewed['result']['managedRequireRemovals']);
+            self::assertFileDoesNotExist($root . '/verification-recovery-observations');
+
+            $result = self::runAdapter($root, ['apply'], 0);
+
+            self::assertFalse($result['result']['changed']);
+            self::assertSame($planned['result'], $result['result']['plan']);
+            self::assertSame(
+                "absent\n",
+                \file_get_contents($root . '/verification-recovery-observations'),
+            );
+            self::assertNoRecoveryReceipts($root);
+
+            $recovery = $root . '/var/dependency-sync/recovery';
+
+            self::assertTrue(\mkdir($recovery, 0777, true));
+
+            self::runAdapter($root, ['plan'], 0);
+            self::runAdapter($root, ['review'], 0);
+
+            self::assertDirectoryExists($recovery);
+            self::assertSame(
+                [],
+                new ComposerManifestStore()->inspectRecoveryStorage($root),
+            );
+            self::assertSame(
+                "absent\n",
+                \file_get_contents($root . '/verification-recovery-observations'),
+            );
+
+            $result = self::runAdapter($root, ['apply'], 0);
+
+            self::assertFalse($result['result']['changed']);
+            self::assertSame($planned['result'], $result['result']['plan']);
+            self::assertSame(
+                "absent\npresent\n",
+                \file_get_contents($root . '/verification-recovery-observations'),
+            );
+            self::assertNoRecoveryReceipts($root);
+
+            self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+            self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testRealComposerRepairDiscardsRecoveryOnlyAfterSuccessfulVerification(): void
+    {
+        foreach ([false, true] as $failEffect) {
+            $root = self::consumer();
+
+            try {
+                $manifest = (string) \file_get_contents($root . '/composer.json');
+                $lock = (string) \file_get_contents($root . '/composer.lock');
+                $input = self::verificationInput($root);
+                $modulePlans = self::verificationInput($root, true);
+
+                self::assertNoRecoveryReceipts($root);
+                self::removeRoutingInstallation($root);
+
+                self::assertSame(
+                    DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE,
+                    self::directVerifierErrorCode($root, $input),
+                );
+
+                if ($failEffect) {
+                    // The locked path package can no longer be installed.
+                    self::remove($root . '/repository/coretsia-platform-routing');
+                    self::assertDirectoryDoesNotExist(
+                        $root . '/repository/coretsia-platform-routing',
+                    );
+                }
+
+                self::observeVerifierRecoveryStorage($root);
+
+                $result = self::runAdapter(
+                    $root,
+                    ['apply', '--allow-repair'],
+                    $failEffect ? 1 : 0,
+                );
+
+                self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+                self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+                self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+
+                if ($failEffect) {
+                    self::assertSame(
+                        DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                        $result['code'],
+                    );
+                    self::assertSame(
+                        DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+                        $result['context']['causeCode'] ?? null,
+                    );
+
+                    $receiptId = $result['context']['recoveryReceiptId'] ?? null;
+
+                    self::assertIsString($receiptId);
+                    self::assertNotSame('', $receiptId);
+                    self::assertSame(
+                        [$receiptId],
+                        new ComposerManifestStore()->inspectRecoveryStorage($root),
+                    );
+
+                    $receipt = $root . '/var/dependency-sync/recovery/' . $receiptId;
+
+                    self::assertSame(
+                        $manifest,
+                        \file_get_contents($receipt . '/composer.json.original'),
+                    );
+                    self::assertSame(
+                        $lock,
+                        \file_get_contents($receipt . '/composer.lock.original'),
+                    );
+                    self::assertSame(
+                        "absent\n",
+                        \file_get_contents($root . '/verification-recovery-observations'),
+                    );
+
+                    continue;
+                }
+
+                self::assertTrue($result['result']['changed']);
+                self::assertSame([], $result['result']['managedRequireWrites']);
+                self::assertSame([], $result['result']['managedRequireRemovals']);
+
+                self::assertSame(
+                    "absent\npresent\n",
+                    \file_get_contents($root . '/verification-recovery-observations'),
+                );
+                self::assertNoRecoveryReceipts($root);
+
+                self::assertFileExists(
+                    $root . '/vendor/coretsia/platform-routing/composer.json',
+                );
+                self::assertSame($input, self::verificationInput($root));
+                self::assertSame($modulePlans, self::verificationInput($root, true));
+
+                $verified = self::runInstalledVerifier($root, $input);
+
+                self::assertSame(0, $verified['exitCode'], $verified['stderr']);
+                self::assertSame(
+                    '{"schemaVersion":1,"status":"ok"}',
+                    $verified['stdout'],
+                );
+                self::assertNoRecoveryReceipts($root);
+            } finally {
+                self::remove($root);
+            }
+        }
+    }
+
     public function testConfigurationMembershipDriftUnderProjectLockStopsBeforeComposerEffects(): void
     {
         $root = self::consumer();
@@ -583,29 +960,62 @@ PHP,
         }
     }
 
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array<string, mixed>
+     */
+    private static function runAdapter(
+        string $root,
+        array $arguments,
+        int $expectedExitCode,
+    ): array {
+        $process = new DependencySyncProcessRunner()->runPhpScript(
+            $root,
+            $root . '/bin/dependency-sync.php',
+            $arguments,
+            300,
+        );
+
+        self::assertFalse($process['timedOut']);
+        self::assertSame(
+            $expectedExitCode,
+            $process['exitCode'],
+            $process['stdout'] . $process['stderr'],
+        );
+
+        $payload = \json_decode(
+            $process['stdout'],
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+
+        self::assertIsArray($payload);
+        self::assertSame(
+            $expectedExitCode === 0 ? 'ok' : 'error',
+            $payload['status'] ?? null,
+        );
+
+        return $payload;
+    }
+
     private static function assertNoRecoveryReceipts(string $root): void
     {
-        $recovery = $root . '/var/dependency-sync/recovery';
+        self::assertFileDoesNotExist($root . '/var/dependency-sync/recovery');
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync/recovery');
+        self::assertFalse(\is_link($root . '/var/dependency-sync/recovery'));
 
-        self::assertFalse(\is_link($recovery));
+        self::assertFileDoesNotExist($root . '/var/dependency-sync');
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+        self::assertFalse(\is_link($root . '/var/dependency-sync'));
 
-        if (!\is_dir($recovery)) {
-            self::assertFileDoesNotExist($recovery);
-
-            return;
-        }
-
-        $entries = \scandir($recovery);
-
-        self::assertIsArray($entries);
-        self::assertSame(
-            [],
-            \array_values(\array_diff($entries, ['.', '..'])),
-        );
+        self::assertNull(new ComposerManifestStore()->inspectRecoveryStorage($root));
     }
 
     private static function verificationInput(
         string $root,
+        bool $modulePlans = false,
     ): string {
         $script = $root . '/bin/build-verification-input.php';
 
@@ -619,29 +1029,89 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Coretsia\Kernel\Boot\AppTarget;
-use Coretsia\Kernel\DependencySync\ProjectApplicationSet;
+use Coretsia\Kernel\Boot\BootstrapInput;
+use Coretsia\Kernel\DependencySync\Composer\ComposerManifestStore;
+use Coretsia\Kernel\DependencySync\Composer\ComposerRootReconciler;
 use Coretsia\Kernel\DependencySync\ProjectDependencySync;
-use Coretsia\Kernel\DependencySync\ProjectInstallationIntent;
 use Coretsia\Kernel\DependencySync\Verification\DependencySyncVerificationCodec;
 
 $root = dirname(__DIR__);
 
-$plan = ProjectDependencySync::create()->planConfigured($root);
+$sync = ProjectDependencySync::create();
+$plan = $sync->planConfigured($root);
 
-$manifest = (string) file_get_contents($root . '/composer.json');
-$lock = (string) file_get_contents($root . '/composer.lock');
+$verifier = new ReflectionProperty(
+    $sync,
+    'installedProjectVerifier',
+)->getValue($sync);
 
-$planning = DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
-            $plan,
-            'sha256:'
-            . hash('sha256', $manifest),
+if (($argv[1] ?? '') === 'module-plans') {
+    $bootstrapResolver = new ReflectionProperty(
+        $verifier,
+        'bootstrapConfigResolver',
+    )->getValue($verifier);
+
+    $moduleResolver = new ReflectionProperty(
+        $verifier,
+        'moduleResolutionOrchestrator',
+    )->getValue($verifier);
+
+    $kernelConfig = new ReflectionProperty(
+        $verifier,
+        'kernelConfig',
+    )->getValue($verifier);
+
+    $plans = [];
+
+    foreach ($plan->applications() as $target) {
+        $bootstrap = $bootstrapResolver->resolve(
+            new BootstrapInput(
+                applicationRoot: $root,
+                appTarget: AppTarget::fromString($target),
+            ),
+            $kernelConfig,
         );
 
-echo DependencySyncVerificationCodec::encodeEnvelope(
-        $planning,
-        [],
-        'sha256:' . hash('sha256', $lock),
+        $plans[$target] = $moduleResolver->resolve($bootstrap)->plan()->toArray();
+    }
+
+    echo json_encode(
+        $plans,
+        JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
     );
+
+    exit(0);
+}
+
+$store = new ComposerManifestStore();
+$manifest = $store->readManifest($root);
+$lock = $store->readLockState($root);
+
+if ($lock === null) {
+    exit(1);
+}
+
+$reconciliation = new ComposerRootReconciler()->reconcile(
+    $manifest['document'],
+    $store->copyManifestDocument($manifest['document']),
+    $plan,
+);
+
+$protectedState = $verifier->captureProtectedThirdPartyRootState(
+    $lock['document'],
+    $reconciliation['protectedThirdPartyRoots'],
+);
+
+$planning = DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
+    $plan,
+    $manifest['identity'],
+);
+
+echo DependencySyncVerificationCodec::encodeEnvelope(
+    $planning,
+    $protectedState,
+    $lock['identity'],
+);
 PHP,
         );
 
@@ -649,7 +1119,7 @@ PHP,
             ->runPhpScript(
                 $root,
                 $script,
-                [],
+                $modulePlans ? ['module-plans'] : [],
                 60,
             );
 
@@ -789,6 +1259,94 @@ PHP,
         );
     }
 
+    private static function removeRoutingInstallation(string $root): void
+    {
+        $packageName = 'coretsia/platform-routing';
+        $installedJsonPath = $root . '/vendor/composer/installed.json';
+        $installedPhpPath = $root . '/vendor/composer/installed.php';
+
+        $metadata = \json_decode(
+            (string) \file_get_contents($installedJsonPath),
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+        $installed = require $installedPhpPath;
+
+        self::assertArrayHasKey($packageName, $installed['versions']);
+
+        $count = \count($metadata['packages']);
+
+        $metadata['packages'] = \array_values(
+            \array_filter(
+                $metadata['packages'],
+                static fn (array $package): bool => $package['name'] !== $packageName,
+            ),
+        );
+
+        self::assertCount($count - 1, $metadata['packages']);
+
+        unset($installed['versions'][$packageName]);
+
+        self::assertIsInt(
+            \file_put_contents(
+                $installedJsonPath,
+                \json_encode(
+                    $metadata,
+                    \JSON_THROW_ON_ERROR
+                    | \JSON_PRETTY_PRINT
+                    | \JSON_UNESCAPED_SLASHES,
+                ) . "\n",
+            ),
+        );
+        self::assertIsInt(
+            \file_put_contents(
+                $installedPhpPath,
+                "<?php\n\nreturn " . \var_export($installed, true) . ";\n",
+            ),
+        );
+
+        $packageRoot = $root . '/vendor/' . $packageName;
+
+        self::assertDirectoryExists($packageRoot);
+        self::remove($packageRoot);
+        self::assertDirectoryDoesNotExist($packageRoot);
+    }
+
+    private static function observeVerifierRecoveryStorage(string $root): void
+    {
+        $path = self::installedVerifierPath($root);
+        $source = \file_get_contents($path);
+
+        self::assertIsString($source);
+
+        $anchor = <<<'PHP'
+$autoload = \dirname(__DIR__, 3) . '/autoload.php';
+PHP;
+
+        $replacement = <<<'PHP'
+\file_put_contents(
+    \getcwd() . '/verification-recovery-observations',
+    \is_dir(\getcwd() . '/var/dependency-sync/recovery')
+        ? "present\n"
+        : "absent\n",
+    \FILE_APPEND,
+);
+
+$autoload = \dirname(__DIR__, 3) . '/autoload.php';
+PHP;
+
+        $instrumented = \str_replace(
+            $anchor,
+            $replacement,
+            $source,
+            $count,
+        );
+
+        self::assertSame(1, $count);
+        self::assertIsInt(\file_put_contents($path, $instrumented));
+    }
+
     private static function installedVerifierPath(
         string $root,
     ): string {
@@ -826,6 +1384,7 @@ PHP,
         \mkdir($repositoryRoot, 0777, true);
         \mkdir($root . '/bin', 0777, true);
         \mkdir($root . '/config', 0777, true);
+        \mkdir($root . '/src', 0777, true);
 
         \file_put_contents(
             $root . '/config/app.php',
@@ -950,6 +1509,12 @@ PHP,
                         'coretsia/framework' => $publicConstraint,
                         'coretsia/core-foundation' => $publicConstraint,
                         'coretsia/core-kernel' => $publicConstraint,
+                        'nyholm/psr7' => '^1.8',
+                    ],
+                    'autoload' => [
+                        'psr-4' => [
+                            'App\\' => 'src/',
+                        ],
                     ],
                     'config' => [
                         'sort-packages' => true,
@@ -991,6 +1556,23 @@ PHP,
             \file_put_contents($root . '/bin/dependency-sync.php', $adapter),
         );
 
+        $beforeManifest = (string) \file_get_contents($root . '/composer.json');
+        $beforeLock = (string) \file_get_contents($root . '/composer.lock');
+
+        $planned = self::runAdapter($root, ['plan'], 0);
+
+        self::assertSame(['web'], $planned['result']['applications']);
+        self::assertNoRecoveryReceipts($root);
+
+        $reviewed = self::runAdapter($root, ['review'], 0);
+
+        self::assertFalse($reviewed['result']['changed']);
+        self::assertSame($planned['result'], $reviewed['result']['plan']);
+        self::assertNotSame([], $reviewed['result']['managedRequireWrites']);
+        self::assertSame($beforeManifest, \file_get_contents($root . '/composer.json'));
+        self::assertSame($beforeLock, \file_get_contents($root . '/composer.lock'));
+        self::assertNoRecoveryReceipts($root);
+
         $apply = new DependencySyncProcessRunner()->runPhpScript(
             $root,
             $root . '/bin/dependency-sync.php',
@@ -1014,6 +1596,10 @@ PHP,
 
         self::assertSame('ok', $payload['status'] ?? null);
         self::assertSame(['web'], $payload['result']['plan']['applications'] ?? null);
+        self::assertTrue($payload['result']['changed']);
+        self::assertSame($planned['result'], $payload['result']['plan']);
+        self::assertNoRecoveryReceipts($root);
+        self::assertFileExists($root . '/var/locks/dependency-sync.lock');
 
         return $root;
     }

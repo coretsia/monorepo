@@ -22,7 +22,7 @@ owner: platform/http-app
 
 ## Scope
 
-This document is the Single Source of Truth for the `platform/http-app` application dispatch boundary: explicit handler registration, request-local routing handoff, ordered route-specific middleware admission and execution, guarded continuation policy, action argument resolution and invocation, response mapping, canonical application routing failures, and action observation ownership.
+This document is the Single Source of Truth for the `platform/http-app` application dispatch boundary: explicit tagged action-service admission, request-local routing handoff, ordered route-specific middleware admission and execution, guarded continuation policy, action argument resolution and invocation, response mapping, canonical application routing failures, and action observation ownership.
 
 The implementation boundary is:
 
@@ -62,7 +62,7 @@ The format-neutral contract boundary remains governed by [Routing and HttpApp Co
 ## Core invariants (MUST)
 
 - A successful match is a non-terminal routing decision, not action execution.
-- `RouteMatch::handler()` is a logical action identifier resolved exclusively through an explicit registration.
+- `RouteMatch::handler()` is the exact logical service identifier of an action admitted through the canonical `http_app.action` tag.
 - Route-specific middleware admission MUST succeed before the action terminal can execute.
 - A matched application invocation admits at most one action terminal entry through the canonical guarded Pipeline.
 - The original routing handoff and routing inputs MUST remain unchanged through all subsequent delegating middleware boundaries.
@@ -91,13 +91,17 @@ Each direct runtime module requirement has a corresponding direct production Com
 The provider MUST:
 
 - read the effective target-local subtree through `ContainerDefinitionContext::configRoot('http_app')`;
-- reuse `HandlerResolver::validateRegistrations()`, `ArgumentResolver::validateContainerTypes()`, and `RouteMiddlewareSelector::validateServiceIds()` for semantic validation;
+- reuse `ArgumentResolver::validateContainerTypes()` and `RouteMiddlewareSelector::validateServiceIds()` for semantic validation;
 - validate all configuration and boolean values before contributing dependent definitions;
-- declare every configured handler service id, allowlisted concrete argument type, and admitted route middleware service id through `ContainerDefinitionBuilder::requireService()`;
+- declare every configured concrete argument type and admitted route middleware service id through `ContainerDefinitionBuilder::requireService()`;
 - use canonical `ContainerValueReference::service()` references for service dependencies and pass validated boolean values directly as constructor arguments;
-- require the effective `ConfigRepositoryInterface`, Foundation `Container`, `RouterInterface`, `ResponseFactoryInterface`, `StreamFactoryInterface`, `TracerPortInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and `Stopwatch` services.
+- require the effective `ConfigRepositoryInterface`, Foundation `Container`, Foundation `TagRegistry`, `RouterInterface`, `ResponseFactoryInterface`, `StreamFactoryInterface`, `TracerPortInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and `Stopwatch` services.
 
-Application-owned actions, concrete argument services, and route-specific middleware MUST be explicitly registered through the existing Foundation declarative definition APIs, including `ContainerDefinitionBuilder::classService()`, `classMethodFactory()`, `serviceMethodFactory()`, and `alias()` where applicable. Their declared sharing policy remains authoritative.
+`HandlerResolver` receives the Foundation `Container` and `TagRegistry` as explicit constructor dependencies. It does not consume the effective configuration repository.
+
+Application-owned action services MUST be explicitly registered through the existing Foundation declarative definition APIs and admitted through `ReservedTags::HTTP_APP_ACTION`.
+
+The action tag's service id is the exact logical handler identity consumed by `RouteDefinition::handler()` and `RouteMatch::handler()`. Action service admission is independent of the `http_app` runtime configuration.
 
 The provider contributes shared definitions for `HandlerResolver`, `ArgumentResolver`, `ActionInvoker`, `ActionResponseMapper`, `RouterMiddleware`, `RouteMiddlewareSelector`, `ActionDispatchMiddleware`, and `HttpAppProblemMapper`.
 
@@ -105,17 +109,27 @@ The existing `ArgumentResolverInterface` and `ActionInvokerInterface` bindings a
 
 ### Effective configuration consumption
 
-`HandlerResolver`, `ArgumentResolver`, and `RouteMiddlewareSelector` MUST receive the effective read-only `ConfigRepositoryInterface` through canonical service references. Each reads its own required list exactly once at construction, without a fallback default, reuses the provider-time validator, and retains the validated immutable lookup or allowlist rather than a mutable configuration registry.
+`ArgumentResolver` and `RouteMiddlewareSelector` MUST receive the effective read-only `ConfigRepositoryInterface` through canonical service references.
 
-The effective configuration and its source metadata retain their canonical Kernel artifact semantics. Source and compiled runtime definitions MUST consume equivalent registrations, allowlists, and flags. Dynamic handler maps and allowlists MUST NOT be copied into declarative constructor argument maps, container parameters, or escaped structural keys. Logical identifiers remain values in the effective configuration.
+Each reads its own configuration-owned admission list exactly once at construction, without a fallback default, and retains the validated immutable allowlist rather than a mutable configuration registry.
 
-### Deferred service completeness
+`HandlerResolver` consumes the canonical Foundation `Container` and `TagRegistry` directly. Action admission MUST NOT be derived from configuration values, configuration provenance, or an action-id-to-service-id lookup.
 
-Structural ruleset validation and provider-owned semantic validation do not resolve services. A required-service declaration records a production graph dependency, not an instruction to instantiate the service at definition time.
+Source and compiled runtime definitions MUST consume equivalent runtime configuration, action tag contributions, and service definitions.
 
-Configured but missing handler, argument, or route middleware bindings MUST fail the canonical production graph completeness validation. The Kernel graph validator owns final completeness; the source `ContainerDefinitionApplier` is not a substitute for it.
+### Canonical graph completeness
 
-A logical handler absent from the registration list is a dispatch-time failure. A registered service whose construction or resolved-instance admission fails is also a dispatch-time failure. Runtime admission independently checks explicit service registration; a graph-valid definition does not guarantee successful construction or an admissible instance.
+Action tag targets participate in the existing canonical container graph.
+
+`ContainerGraphCompletenessValidator` remains authoritative for validating the service or alias binding referenced by every effective tag contribution. Missing action tag targets MUST fail through the existing `ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID` contract.
+
+Action services MUST NOT receive redundant `requireService()` declarations solely because they carry `ReservedTags::HTTP_APP_ACTION`.
+
+The existing configuration-owned argument and route middleware allowlists retain their independent `requireService()` declarations and required-service validation contract.
+
+Graph completeness validation establishes that tagged service targets are resolvable in the compiled graph. It MUST NOT instantiate action services or replace runtime action admission.
+
+A graph-valid action service may still fail at dispatch because its construction or resolved instance does not satisfy the HttpApp invocation contract.
 
 HttpApp MUST NOT introduce an eager source-container completeness check, independent graph validator, executable definitions, runtime objects in artifacts, or a second service registry.
 
@@ -125,7 +139,6 @@ The owning package defines the complete `http_app` subtree. `config/http_app.php
 
 ```php
 return [
-    'handlers' => [],
     'route_middleware' => [],
     'arguments' => [
         'allow_request' => true,
@@ -152,48 +165,27 @@ return [
 ];
 ```
 
-The declarative ruleset uses `schemaVersion = 1`, `configRoot = http_app`, required canonical keys, and `additionalKeys = false` for every closed map. The three admission collections MUST be lists. Each handler item is a closed map of two required strings; route middleware items use the canonical `non-empty-string-no-ws` structural rule; container-type items are strings. All feature flags MUST be exact booleans.
+The declarative ruleset uses `schemaVersion = 1`, `configRoot = http_app`, required canonical keys, and `additionalKeys = false` for every closed map.
+
+The two configuration-owned admission collections MUST be lists. Route middleware items use the canonical `non-empty-string-no-ws` structural rule; container-type items are strings. All feature flags MUST be exact booleans.
+
+Action service registration and admission are not configuration values and MUST NOT be represented through this subtree.
 
 Ruleset files perform structural validation only. Semantic admission remains provider-owned and MUST NOT be implemented through executable ruleset validators or callbacks.
 
-### Handler registration list
-
-`http_app.handlers` is a list of closed records. Each record contains exactly `action_id` and `service_id`, both non-empty strings. Empty lists are valid. Record key order is not semantic.
-
-For example:
-
-```php
-'handlers' => [
-    [
-        'action_id' => 'hello.show:detail',
-        'service_id' => 'hello.action',
-    ],
-],
-```
-
-The `action_id` MUST match the existing Routing logical identifier grammar:
-
-```text
-\A[A-Za-z_][A-Za-z0-9_.:-]*\z
-```
-
-Its maximum length is 256 bytes. Comparison is exact and case-sensitive, without trimming, normalization, or case folding. Duplicate action ids MUST be rejected even when their service ids agree. Different action ids MAY reference the same service id.
-
-Each `service_id` MUST satisfy the canonical Foundation declarative service-id policy through `ContainerValueReference::service()` and MUST NOT contain ASCII control bytes (`0x00..0x1F`, `0x7F`). The exact admitted identifier is retained without transformation.
-
-`HandlerResolver::validateRegistrations(mixed $registrations): array` builds the internal action-id-to-service-id lookup. Invalid input throws `InvalidArgumentException('http-app-handlers-invalid')` without rejected identifiers or previous validation exceptions in custom state.
-
-The lookup is immutable, private to the resolver, and contains identifiers only. It is neither a service registry nor a callable or resolved-action cache. The registration-list representation MUST NOT widen canonical configuration source-path or container map-key grammar.
-
 ### Concrete argument allowlist
 
-`http_app.arguments.allow_container_types` is an exact list of unique canonical class-name strings. `ArgumentResolver::validateContainerTypes(mixed $types): array` uses `ContainerValueReference::class()` for declarative admission without loading or constructing the configured classes.
+`http_app.arguments.allow_container_types` is an exact list of unique canonical class-name strings.
+
+`ArgumentResolver::validateContainerTypes(mixed $types): array` uses `ContainerValueReference::class()` for declarative admission without loading or constructing the configured classes.
 
 Invalid input throws `InvalidArgumentException('http-app-container-types-invalid')` without rejected values or previous validation exceptions. Concrete-type eligibility is checked at runtime before service resolution.
 
 ### Route middleware admission list
 
-`http_app.route_middleware` is an actual PHP list of unique non-empty service-id strings, including the valid empty list. Each entry MUST satisfy the same canonical Foundation service-id admission and ASCII control-byte exclusion as handler service ids. Identifiers MUST be compared byte-for-byte without trimming, normalization, or case folding.
+`http_app.route_middleware` is an actual PHP list of unique non-empty service-id strings, including the valid empty list.
+
+Each entry MUST satisfy the same canonical Foundation service-id admission and ASCII control-byte exclusion as other HttpApp service identifiers. Identifiers MUST be compared byte-for-byte without trimming, normalization, or case folding.
 
 `RouteMiddlewareSelector::validateServiceIds(mixed $value): array` rejects invalid input with `InvalidArgumentException('http-app-route-middleware-invalid')` and does not retain rejected values or previous exceptions.
 
@@ -206,6 +198,105 @@ Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware
 ```
 
 `RouteMiddlewareSelector::FORBIDDEN_ROLE_IDS` owns these package-internal admission identities. The Problem Details identity is a string, not a direct dependency on the concrete implementation. Runtime resolved-instance admission MUST enforce these identities independently of the configured id.
+
+## Canonical tagged action service admission (MUST)
+
+`RouteDefinition::handler()` and `RouteMatch::handler()` remain opaque logical identifier strings.
+
+For HttpApp, the logical handler identifier is the exact service id of the application action service.
+
+The route declaration and admitted action service MUST use one byte-for-byte identifier:
+
+```text
+RouteDefinition::handler()
+    === RouteMatch::handler()
+    === explicitly tagged action service id
+```
+
+The canonical action admission tag is `ReservedTags::HTTP_APP_ACTION`, whose identifier is `http_app.action`.
+
+Semantic ownership belongs exclusively to `platform/http-app`. Foundation supplies the reserved identifier and canonical `TagRegistry` implementation.
+
+Application-owned definition providers register action services through the existing declarative Foundation APIs.
+
+For example:
+
+```php
+use Coretsia\Foundation\Tag\ReservedTags;
+
+$definitions
+    ->classService('hello.show:detail', HelloAction::class)
+    ->tag(
+        ReservedTags::HTTP_APP_ACTION,
+        'hello.show:detail',
+        priority: 0,
+        meta: [],
+    );
+```
+
+The route MUST declare the same logical handler identifier.
+
+The effective action tag contributions MUST satisfy all of the following:
+
+- service id length MUST NOT exceed 256 bytes;
+- service id MUST match `\A[A-Za-z_][A-Za-z0-9_.:-]*\z`;
+- service id MUST pass canonical Foundation admission through `ContainerValueReference::service()`;
+- actual tag priority MUST equal `0`;
+- actual tag metadata MUST equal `[]`.
+
+`HandlerResolver` MUST inspect every effective contribution returned by `TagRegistry::all(ReservedTags::HTTP_APP_ACTION)` before resolving the requested action.
+
+Any malformed effective contribution MUST fail with `HttpAppDispatchException::REASON_HANDLER_INVALID`, even when another contribution matches the requested action.
+
+Action admission is exact byte-for-byte service-id membership. It MUST NOT depend on tag priority or discovery position.
+
+Foundation `TagRegistry` remains the sole owner of deterministic enumeration and duplicate registration behavior. The HttpApp consumer MUST preserve the effective entries without re-sorting, re-deduplicating, or reconstructing discarded registrations.
+
+An explicitly declared Foundation alias MAY be used as the logical action service identity. When an alias is used, its own service id MUST be tagged. Tagging only the alias target does not admit the alias id or infer an identity mapping.
+
+### Explicit service resolution
+
+`HandlerResolver` MUST receive the canonical Foundation `Container` and `TagRegistry` explicitly.
+
+After exact tag membership admission, it MUST verify explicit service registration through `Container::serviceIds()` before calling `Container::get()`.
+
+`Container::has()` alone MUST NOT establish action admission because the existing Foundation Container supports concrete-class autowire fallback.
+
+An action service MUST be explicitly registered through canonical declarative service definitions or an explicitly declared Foundation alias.
+
+An untagged service MUST NOT be admitted, even when explicitly registered and invokable.
+
+An autowire-resolvable concrete class MUST NOT be admitted solely because the Container can construct it.
+
+Only the selected action service is resolved. Other tagged actions MUST NOT be instantiated eagerly.
+
+### Action tag graph completeness
+
+Action tag targets participate in the existing canonical `ContainerGraphCompletenessValidator` tag-target validation.
+
+A missing action tag target MUST fail through the canonical reference-invalid graph validation contract.
+
+This generic tag-target validation MUST NOT introduce HttpApp-specific behavior into Foundation or Kernel graph validation.
+
+Action tag contributions MUST NOT be duplicated as configured required-service declarations.
+
+The `http_app.arguments.allow_container_types` and `http_app.route_middleware` allowlists retain their independent configuration-owned required-service validation. Action tag admission is a separate mechanism.
+
+### Routing declaration boundary
+
+Routing remains format-neutral and MUST NOT resolve action services, inspect HttpApp tags, or acquire a dependency on `platform/http-app`.
+
+`routes:validate` and `routes:compile` validate and publish valid Routing declarations. They MUST NOT claim that a logical handler has been admitted as an executable HttpApp action.
+
+A successfully compiled route artifact does not establish action tag membership, successful action construction, or successful invocation.
+
+A valid route whose logical handler has no corresponding admitted action MUST fail at HttpApp dispatch with `REASON_HANDLER_UNMAPPED`.
+
+A route handler identifier is never a PHP callable, class reference, filesystem path, or executable method reference.
+
+Colon and double-colon sequences remain opaque identifier data. No arbitrary `Class::method` execution, implicit FQCN resolution, class-name conversion, function lookup, or callable-string interpretation is permitted.
+
+No secondary action registry, configuration-based mapping, compatibility fallback, or independent discovery mechanism is introduced.
 
 ## Canonical HTTP middleware participation (MUST)
 
@@ -435,15 +526,21 @@ Canonical reset discovery MUST NOT be filtered by matched route or executed midd
 
 ### Invokable service admission
 
-`HandlerResolver::resolve(string $actionId): object` resolves the exact action id exclusively through its immutable registration lookup. An unmapped id MUST NOT be interpreted as a class-string, function, arbitrary method, or container service id.
+`HandlerResolver::resolve(string $actionId): object` treats `$actionId` as the exact opaque logical service identifier supplied by `RouteMatch::handler()`.
 
-The resolver MUST verify exact explicit registration through `Container::serviceIds()` before calling `Container::get()`. Container construction, factories, aliases, sharing, and lifecycle remain Foundation-owned. No direct action construction, recursive autowiring, callable cache, or additional service locator is permitted.
+The resolver admits the requested identifier exclusively through exact membership in the effective canonical `http_app.action` tag contributions.
 
-The resolved value MUST be an application-owned invokable object with an actual public non-static `__invoke()` method. Inherited public non-static invocation methods are valid. Closures, magic `__call()` substitutes, non-object results, by-reference parameters, variadic parameters, union types, and intersection types are rejected. Untyped and named-type parameters are admitted at the signature boundary; argument-source compatibility is checked separately.
+It MUST validate every effective action tag contribution before resolving the requested service. An unmatched identifier MUST NOT be interpreted as a class-string, function, arbitrary method, or untagged container service id.
+
+After successful tag admission, the resolver MUST verify explicit service registration through `Container::serviceIds()` before calling `Container::get()`.
+
+Container construction, factories, aliases, sharing, and lifecycle remain Foundation-owned. No direct action construction, recursive autowiring, callable cache, or additional service locator is permitted.
+
+The resolved value MUST be an application-owned invokable object with an actual public non-static `__invoke()` method. Inherited public non-static invocation methods are valid. Closures, magic `__call()` substitutes, non-object results, by-reference parameters, variadic parameters, union types, and intersection types are rejected.
 
 Signature validation reflects the actual invocation method without calling it. Reflection state is invocation-local and MUST NOT be cached.
 
-An absent registration fails with `REASON_HANDLER_UNMAPPED`; missing explicit service registration or container lookup failure uses `REASON_HANDLER_UNAVAILABLE`; unsupported service or invocation shape uses `REASON_HANDLER_INVALID`.
+An action identifier without an effective matching tag contribution fails with `REASON_HANDLER_UNMAPPED`. A matching tag whose service is not explicitly registered or cannot be resolved fails with `REASON_HANDLER_UNAVAILABLE`. Malformed tag contributions or unsupported resolved service and invocation shapes fail with `REASON_HANDLER_INVALID`.
 
 ### Format-neutral ports and HTTP adaptation
 
@@ -462,7 +559,7 @@ public function invoke(
 ): mixed;
 ```
 
-`ArgumentResolverInterface::resolve()` requires `$actionId === $match->handler()`, resolves its own explicitly registered action, and delegates to the shared argument resolution implementation without a request. The optional safe context map is ignored for baseline source selection and MUST NOT carry PSR-7 objects or override handler registration, request-injection policy, route parameters, or service admission.
+`ArgumentResolverInterface::resolve()` requires `$actionId === $match->handler()`, uses that exact logical service identity for canonical tagged action admission, and delegates to the shared argument resolution implementation without a request. The optional safe context map is ignored for baseline source selection and MUST NOT carry PSR-7 objects or override action tag admission, request-injection policy, route parameters, or service admission.
 
 `ActionInvokerInterface::invoke()` resolves the action through `HandlerResolver`, validates the supplied named arguments, and invokes it without automatically resolving or injecting additional values.
 

@@ -19,7 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Contracts\Kernel\Ops\Exception;
 
 /**
- * Deterministic public failure boundary for unexpected Kernel Ops failures.
+ * Deterministic public failure boundary for Kernel Ops failures.
  *
  * The public message contains only the stable contracts error code and one
  * allowlisted safe reason token. The exception intentionally never retains a
@@ -33,13 +33,21 @@ final class KernelOpsFailedException extends \RuntimeException
 
     public const string REASON_OPERATION_FAILED = 'operation-failed';
     public const string REASON_HOST_BOOT_FAILED = 'host-boot-failed';
+    public const string REASON_PROVIDER_INVALID = 'provider-invalid';
+    public const string REASON_DEFINITION_INVALID = 'definition-invalid';
+    public const string REASON_REFERENCE_INVALID = 'reference-invalid';
+    public const string REASON_REQUIRED_SERVICE_INVALID = 'required-service-invalid';
 
     /**
      * @var array<string, true>
      */
     private const array REASONS = [
+        self::REASON_DEFINITION_INVALID => true,
         self::REASON_HOST_BOOT_FAILED => true,
         self::REASON_OPERATION_FAILED => true,
+        self::REASON_PROVIDER_INVALID => true,
+        self::REASON_REFERENCE_INVALID => true,
+        self::REASON_REQUIRED_SERVICE_INVALID => true,
     ];
 
     private readonly string $reason;
@@ -64,7 +72,7 @@ final class KernelOpsFailedException extends \RuntimeException
     }
 
     /**
-     * @return 'operation-failed'|'host-boot-failed'
+     * @return 'operation-failed'|'host-boot-failed'|'provider-invalid'|'definition-invalid'|'reference-invalid'|'required-service-invalid'
      */
     public function reason(): string
     {

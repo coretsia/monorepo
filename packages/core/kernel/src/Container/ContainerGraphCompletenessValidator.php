@@ -18,8 +18,10 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Container;
 
+use Coretsia\Contracts\Env\EnvRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Module\ManifestReaderInterface;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionKind;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionSet;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
@@ -48,6 +50,8 @@ use Coretsia\Kernel\Artifacts\Php\PhpArtifactReader;
 use Coretsia\Kernel\Artifacts\Php\StablePhpArrayDumper;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Artifacts\Verifier\CacheVerifier;
+use Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver;
+use Coretsia\Kernel\Boot\BootstrapConfig;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\BootstrapOverridesLoader;
 use Coretsia\Kernel\Boot\BootstrapSourceResolver;
@@ -91,6 +95,11 @@ use Coretsia\Kernel\Ops\KernelOpsSourceDefinitionProviderAdapter;
  * canonical runtime seed allowlist. Runtime seed ids and compile-host services
  * must never be defined by the compiled runtime graph.
  *
+ * Application-owned definition contributions are admitted before merging.
+ * They must not replace protected runtime seed or host-owned bindings,
+ * contribute forbidden host implementation classes, or tag protected
+ * service identities.
+ *
  * @internal Kernel compiled-container completeness policy.
  */
 final class ContainerGraphCompletenessValidator
@@ -98,9 +107,13 @@ final class ContainerGraphCompletenessValidator
     private const string FACTORY_SERVICE_METHOD = 'service-method';
 
     /**
+     * Includes protected pre-runtime-only identities that are not registered
+     * source-host services.
+     *
      * @var list<class-string>
      */
     private const array COMPILE_HOST_SERVICE_IDS = [
+        ArtifactRuntimeInputResolver::class,
         BootstrapOverridesLoader::class,
         BootstrapConfigResolver::class,
         BootstrapSourceResolver::class,
@@ -173,6 +186,102 @@ final class ContainerGraphCompletenessValidator
         KernelOpsFacade::class,
         KernelOpsInterface::class,
     ];
+
+    /**
+     * Admits one application-owned definition contribution before merging.
+     *
+     * Only operations from the supplied offset belong to the current provider.
+     * Protected service references and required-service identities are rejected
+     * here so source-host application contributions cannot consume host state.
+     * Final graph binding existence, alias-chain resolution, and complete
+     * required-service validation remain in validate().
+     */
+    public function validateApplicationContribution(
+        ContainerDefinitionSet $definitions,
+        int $operationOffset,
+    ): void {
+        $operations = $definitions->toDescriptorStream();
+
+        if ($operationOffset < 0 || $operationOffset > \count($operations)) {
+            throw self::invalidDefinition();
+        }
+
+        $forbiddenRuntimeServiceIds = self::forbiddenRuntimeServiceIdSet();
+        $protectedServiceIds = $forbiddenRuntimeServiceIds + self::serviceIdSet([
+                ...RuntimeContainerSeedIds::all(),
+                BootstrapConfig::class,
+                EnvRepositoryInterface::class,
+            ]);
+        $forbiddenReferenceServiceIds = $forbiddenRuntimeServiceIds + self::serviceIdSet([
+                BootstrapConfig::class,
+                EnvRepositoryInterface::class,
+            ]);
+        $forbiddenClassIds = \array_change_key_case(
+            $forbiddenRuntimeServiceIds,
+            \CASE_LOWER,
+        );
+
+        foreach (\array_slice($operations, $operationOffset) as $operation) {
+            switch ($operation['kind']) {
+                case ContainerDefinitionKind::SERVICE_CLASS->value:
+                case ContainerDefinitionKind::SERVICE_FACTORY_CLASS_METHOD->value:
+                case ContainerDefinitionKind::SERVICE_FACTORY_SERVICE_METHOD->value:
+                    if (isset($protectedServiceIds[$operation['id']])) {
+                        throw self::invalidDefinition();
+                    }
+
+                    $class = match ($operation['kind']) {
+                        ContainerDefinitionKind::SERVICE_CLASS->value => $operation['class'],
+                        ContainerDefinitionKind::SERVICE_FACTORY_CLASS_METHOD->value => $operation['factoryClass'],
+                        default => null,
+                    };
+
+                    if (
+                        $class !== null
+                        && isset($forbiddenClassIds[\strtolower($class)])
+                    ) {
+                        throw self::invalidDefinition();
+                    }
+
+                    self::assertApplicationServiceReferencesAllowed(
+                        value: $operation['arguments'],
+                        forbiddenServiceIds: $forbiddenReferenceServiceIds,
+                    );
+
+                    if (
+                        $operation['kind'] === ContainerDefinitionKind::SERVICE_FACTORY_SERVICE_METHOD->value
+                        && isset($protectedServiceIds[$operation['factoryServiceId']])
+                    ) {
+                        throw self::invalidReference();
+                    }
+                    break;
+
+                case ContainerDefinitionKind::ALIAS->value:
+                    if (isset($protectedServiceIds[$operation['alias']])) {
+                        throw self::invalidDefinition();
+                    }
+
+                    if (isset($protectedServiceIds[$operation['serviceId']])) {
+                        throw self::invalidReference();
+                    }
+                    break;
+
+                case ContainerDefinitionKind::TAG->value:
+                    if (isset($protectedServiceIds[$operation['serviceId']])) {
+                        throw self::invalidReference();
+                    }
+                    break;
+            }
+        }
+
+        foreach ($definitions->requiredServiceIds() as $serviceId) {
+            if (isset($forbiddenReferenceServiceIds[$serviceId])) {
+                throw ContainerDefinitionInvalidException::withReason(
+                    ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+                );
+            }
+        }
+    }
 
     public function validate(
         DefinitionGraph $graph,
@@ -480,6 +589,33 @@ final class ContainerGraphCompletenessValidator
         throw ContainerDefinitionInvalidException::withReason(
             reason: $reason,
         );
+    }
+
+    /**
+     * @param array<string, true> $forbiddenServiceIds
+     */
+    private static function assertApplicationServiceReferencesAllowed(
+        mixed $value,
+        array $forbiddenServiceIds,
+    ): void {
+        if (!\is_array($value)) {
+            return;
+        }
+
+        if (self::isServiceReference($value)) {
+            if (isset($forbiddenServiceIds[$value['id']])) {
+                throw self::invalidReference();
+            }
+
+            return;
+        }
+
+        foreach ($value as $item) {
+            self::assertApplicationServiceReferencesAllowed(
+                value: $item,
+                forbiddenServiceIds: $forbiddenServiceIds,
+            );
+        }
     }
 
     /**

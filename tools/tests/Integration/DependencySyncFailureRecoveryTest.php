@@ -181,6 +181,10 @@ final class DependencySyncFailureRecoveryTest extends TestCase
             $store->discardRecoverySnapshot($root, 'receipt_1');
 
             self::assertDirectoryDoesNotExist($receipt);
+            self::assertDirectoryDoesNotExist($root . '/var/dependency-sync/recovery');
+            self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+            self::assertDirectoryExists($root . '/var');
+            self::assertNull($store->inspectRecoveryStorage($root));
         } finally {
             self::remove($root);
         }
@@ -352,9 +356,8 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                     'install',
                 ),
             );
-            self::assertDirectoryDoesNotExist(
-                self::receiptPath($root),
-            );
+            self::assertRecoveryDiscarded($root);
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
         } finally {
             self::remove($root);
         }
@@ -614,6 +617,23 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                 true,
             );
 
+            $retained = $root . '/var/dependency-sync/recovery/a-retained';
+            $store = new ComposerManifestStore();
+
+            $store->writeRecoverySnapshot(
+                $root,
+                'a-retained',
+                $beforeManifest,
+                $beforeLock,
+            );
+
+            self::assertIsInt(
+                \file_put_contents(
+                    self::receiptPath($root) . '/unexpected',
+                    'preserve inadmissible recovery entry',
+                ),
+            );
+
             try {
                 self::synchronizeWithApprovedReplan(
                     $coordinator,
@@ -639,6 +659,25 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                 \file_get_contents($root . '/composer.lock'),
             );
             self::assertSame(
+                $beforeManifest,
+                \file_get_contents($retained . '/composer.json.original'),
+            );
+            self::assertSame(
+                $beforeLock,
+                \file_get_contents($retained . '/composer.lock.original'),
+            );
+            self::assertSame(
+                'preserve inadmissible recovery entry',
+                \file_get_contents(self::receiptPath($root) . '/unexpected'),
+            );
+            self::assertFileDoesNotExist(
+                self::receiptPath($root) . '/composer.json.original',
+            );
+            self::assertFileDoesNotExist(
+                self::receiptPath($root) . '/composer.lock.original',
+            );
+            self::assertSame([], self::composerCalls($root));
+            self::assertSame(
                 0,
                 self::commandCount(
                     self::composerCalls($root),
@@ -655,6 +694,181 @@ final class DependencySyncFailureRecoveryTest extends TestCase
         } finally {
             self::remove($root);
         }
+    }
+
+    public function testIncompleteCurrentRecoveryReceiptIsRemovedBeforeComposerEffects(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $autoload = \dirname(__DIR__, 3) . '/vendor/autoload.php';
+            $script = $root . '/recovery-write-failure.php';
+
+            self::assertFileExists($autoload);
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $script,
+                    <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Coretsia\Tools\Tests\Integration\DependencySyncFailureRecoveryTest;
+
+if (\function_exists('fsync')) {
+    exit(91);
+}
+
+if (!\function_exists('fsync')) {
+    function fsync($stream): bool
+    {
+        $metadata = \stream_get_meta_data($stream);
+        $path = \str_replace('\\', '/', $metadata['uri']);
+
+        if (\str_ends_with($path, '/receipt_1/composer.lock.original')) {
+            $GLOBALS['coretsiaFailedRecoveryWrite'] = [
+                'manifest' => \file_get_contents(
+                    \dirname($path) . '/composer.json.original',
+                ),
+                'lock' => \file_get_contents($path),
+            ];
+
+            return false;
+        }
+
+        return \fflush($stream);
+    }
+}
+
+require $argv[1];
+require_once $argv[2];
+
+DependencySyncFailureRecoveryTest::exerciseIncompleteRecoveryReceipt($argv[3]);
+
+\fwrite(STDOUT, "recovery-write-failure-ok\n");
+PHP,
+                ),
+            );
+
+            $runner = new \ReflectionMethod(
+                DependencySyncProcessRunner::class,
+                'runExact',
+            );
+
+            $result = $runner->invoke(
+                null,
+                $root,
+                [
+                    \PHP_BINARY,
+                    '-d',
+                    'disable_functions=fsync',
+                    $script,
+                    $autoload,
+                    __FILE__,
+                    $root,
+                ],
+                60,
+                '',
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            );
+
+            self::assertFalse($result['timedOut']);
+            self::assertSame(0, $result['exitCode'], $result['stderr']);
+            self::assertSame("recovery-write-failure-ok\n", $result['stdout']);
+            self::assertSame('', $result['stderr']);
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public static function exerciseIncompleteRecoveryReceipt(string $root): void
+    {
+        $manifest = (string) \file_get_contents($root . '/composer.json');
+        $lock = self::writeLock($root);
+        $retainedManifest = "{\"require\":{}}\n";
+        $retainedLock = "{\"packages\":[]}\n";
+
+        $generator = new class($root, $retainedManifest, $retainedLock) implements IdGeneratorInterface {
+            public function __construct(
+                private readonly string $root,
+                private readonly string $manifest,
+                private readonly string $lock,
+            ) {
+            }
+
+            public function generate(): string
+            {
+                new ComposerManifestStore()->writeRecoverySnapshot(
+                    $this->root,
+                    'a-retained',
+                    $this->manifest,
+                    $this->lock,
+                );
+
+                return 'receipt_1';
+            }
+        };
+
+        $coordinator = self::coordinator($root, $generator);
+        $intent = self::intent();
+        $plan = self::plan($coordinator, $root, $intent);
+
+        self::writeControl(
+            $root,
+            ['lockCurrent' => [true]],
+        );
+
+        try {
+            self::synchronizeWithApprovedReplan(
+                $coordinator,
+                $root,
+                $intent,
+                $plan,
+                new DependencySyncExecutionPolicy(apply: true),
+            );
+            self::fail('Expected recovery snapshot write failure.');
+        } catch (DependencySyncException $exception) {
+            self::assertSame(
+                DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED,
+                $exception->errorCode(),
+            );
+        }
+
+        self::assertSame(
+            [
+                'manifest' => $manifest,
+                'lock' => $lock,
+            ],
+            $GLOBALS['coretsiaFailedRecoveryWrite'] ?? null,
+        );
+
+        self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+        self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+
+        self::assertDirectoryDoesNotExist(self::receiptPath($root));
+
+        $store = new ComposerManifestStore();
+        $retained = $root . '/var/dependency-sync/recovery/a-retained';
+
+        self::assertSame(['a-retained'], $store->inspectRecoveryStorage($root));
+        self::assertSame(
+            $retainedManifest,
+            \file_get_contents($retained . '/composer.json.original'),
+        );
+        self::assertSame(
+            $retainedLock,
+            \file_get_contents($retained . '/composer.lock.original'),
+        );
+
+        self::assertSame(
+            ['validate'],
+            \array_column(self::composerCalls($root), 0),
+        );
+
+        self::assertFileDoesNotExist($root . '/.dependency-sync-test-verifier-count');
+        self::assertDirectoryExists($root . '/var');
+        self::assertFileExists($root . '/var/locks/dependency-sync.lock');
     }
 
     public function testEffectfulMissingVerifierRetainsRecoveryReceipt(): void
@@ -777,9 +991,8 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                 $lock,
                 \file_get_contents($root . '/composer.lock'),
             );
-            self::assertDirectoryDoesNotExist(
-                self::receiptPath($root),
-            );
+            self::assertRecoveryDiscarded($root);
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
 
             $calls = self::composerCalls($root);
 
@@ -925,9 +1138,8 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                     $lock,
                     \file_get_contents($root . '/composer.lock'),
                 );
-                self::assertDirectoryDoesNotExist(
-                    self::receiptPath($root),
-                );
+                self::assertRecoveryDiscarded($root);
+                self::assertFileExists($root . '/var/locks/dependency-sync.lock');
                 self::assertSame(
                     0,
                     self::commandCount(
@@ -959,9 +1171,8 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                 $manifest,
                 \file_get_contents($root . '/composer.json'),
             );
-            self::assertDirectoryDoesNotExist(
-                self::receiptPath($root),
-            );
+            self::assertRecoveryDiscarded($root);
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
             self::assertSame(
                 1,
                 self::commandCount(
@@ -1042,6 +1253,22 @@ final class DependencySyncFailureRecoveryTest extends TestCase
 
             self::assertDirectoryExists(
                 self::receiptPath($root),
+            );
+            self::assertSame(
+                $originalManifest,
+                \file_get_contents(self::receiptPath($root) . '/composer.json.original'),
+            );
+            self::assertSame(
+                $lock,
+                \file_get_contents(self::receiptPath($root) . '/composer.lock.original'),
+            );
+            self::assertSame(
+                $candidate . " \n",
+                \file_get_contents($root . '/composer.json'),
+            );
+            self::assertSame(
+                $lock,
+                \file_get_contents($root . '/composer.lock'),
             );
         } finally {
             self::remove($root);
@@ -1132,6 +1359,23 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                     self::receiptPath($root),
                 );
 
+                self::assertSame(
+                    $originalManifest,
+                    \file_get_contents(self::receiptPath($root) . '/composer.json.original'),
+                );
+                self::assertSame(
+                    $lock,
+                    \file_get_contents(self::receiptPath($root) . '/composer.lock.original'),
+                );
+                self::assertSame(
+                    $candidate,
+                    \file_get_contents($root . '/composer.json'),
+                );
+                self::assertSame(
+                    $lock,
+                    \file_get_contents($root . '/composer.lock'),
+                );
+
                 return;
             }
 
@@ -1139,11 +1383,395 @@ final class DependencySyncFailureRecoveryTest extends TestCase
                 $originalManifest,
                 \file_get_contents($root . '/composer.json'),
             );
-            self::assertDirectoryDoesNotExist(
-                self::receiptPath($root),
-            );
+            self::assertRecoveryDiscarded($root);
         } finally {
             @\chmod($root, $originalMode);
+            self::remove($root);
+        }
+    }
+
+    public function testOptionalParentPruningPreservesVerifiedEffectsAndUnrelatedFiles(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $coordinator = self::coordinator(
+                $root,
+                self::fixedIdGenerator('receipt_1'),
+            );
+            $intent = self::intent();
+            $plan = self::plan($coordinator, $root, $intent);
+
+            $originalLock = self::writeLock($root);
+            $store = new ComposerManifestStore();
+            $original = $store->readManifest($root);
+
+            $reconciliation = new ComposerRootReconciler()->reconcile(
+                $original['document'],
+                $store->copyManifestDocument($original['document']),
+                $plan,
+            );
+
+            self::assertTrue($reconciliation['manifestChanged']);
+
+            $candidate = $store->encodeManifest($reconciliation['candidateDocument']);
+            $nextLock = "{\"packages\":[],\"packages-dev\":[]}\n";
+
+            self::assertNotSame($originalLock, $nextLock);
+
+            $parent = $root . '/var/dependency-sync';
+            $lockPath = $root . '/var/locks/dependency-sync.lock';
+
+            self::assertTrue(\mkdir($parent, 0777, true));
+            self::assertTrue(\mkdir(\dirname($lockPath), 0777, true));
+
+            self::assertIsInt(\file_put_contents($lockPath, 'persistent-lock'));
+            self::assertIsInt(\file_put_contents($parent . '/unrelated', 'preserve-parent'));
+            self::assertIsInt(\file_put_contents($root . '/var/unrelated', 'preserve-var'));
+
+            self::writeControl(
+                $root,
+                [
+                    'lockCurrent' => [true, true],
+                    'verification' => ['ok'],
+                    'effectExitCode' => 0,
+                    'effectLockBytes' => $nextLock,
+                    'requireSnapshot' => true,
+                ],
+            );
+
+            $result = self::synchronizeWithApprovedReplan(
+                $coordinator,
+                $root,
+                $intent,
+                $plan,
+                new DependencySyncExecutionPolicy(apply: true),
+            );
+
+            self::assertTrue($result->changed());
+            self::assertSame(
+                ['validate', 'update', 'validate'],
+                \array_column(self::composerCalls($root), 0),
+            );
+            self::assertSame(
+                '1',
+                \file_get_contents($root . '/.dependency-sync-test-verifier-count'),
+            );
+
+            self::assertSame($candidate, \file_get_contents($root . '/composer.json'));
+            self::assertSame($nextLock, \file_get_contents($root . '/composer.lock'));
+
+            self::assertDirectoryDoesNotExist($parent . '/recovery');
+            self::assertDirectoryExists($parent);
+            self::assertNull($store->inspectRecoveryStorage($root));
+
+            self::assertSame('preserve-parent', \file_get_contents($parent . '/unrelated'));
+            self::assertSame('preserve-var', \file_get_contents($root . '/var/unrelated'));
+            self::assertSame('persistent-lock', \file_get_contents($lockPath));
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testRetainedRecoveryBlocksChangedManifestBroadUpdateAndVendorRepair(): void
+    {
+        foreach (['changed', 'broad', 'repair'] as $case) {
+            $root = self::projectRoot();
+
+            try {
+                $coordinator = self::coordinator(
+                    $root,
+                    self::fixedIdGenerator('receipt_1'),
+                );
+                $intent = self::intent();
+                $plan = self::plan($coordinator, $root, $intent);
+
+                if ($case !== 'changed') {
+                    self::writeManagedManifest($root, $plan);
+                }
+
+                $manifest = (string) \file_get_contents($root . '/composer.json');
+                $lock = self::writeLock($root);
+
+                $control = [
+                    'lockCurrent' => [$case !== 'broad'],
+                    'verification' => [
+                        $case === 'repair'
+                            ? DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE
+                            : 'ok',
+                    ],
+                    'effectExitCode' => 1,
+                    'requireSnapshot' => true,
+                ];
+
+                self::writeControl($root, $control);
+
+                $policy = new DependencySyncExecutionPolicy(
+                    apply: true,
+                    allowBroadUpdate: true,
+                    allowRepair: true,
+                );
+
+                try {
+                    self::synchronizeWithApprovedReplan(
+                        $coordinator,
+                        $root,
+                        $intent,
+                        $plan,
+                        $policy,
+                    );
+                    self::fail('Expected effectful Composer failure: ' . $case);
+                } catch (DependencySyncException $exception) {
+                    self::assertSame(
+                        DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                        $exception->errorCode(),
+                    );
+                    self::assertSame(
+                        DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+                        $exception->context()['causeCode'] ?? null,
+                    );
+                    self::assertSame(
+                        'receipt_1',
+                        $exception->context()['recoveryReceiptId'] ?? null,
+                    );
+                }
+
+                $receipt = self::receiptPath($root);
+                $store = new ComposerManifestStore();
+
+                self::assertSame(
+                    ['receipt_1'],
+                    $store->inspectRecoveryStorage($root),
+                );
+                self::assertSame(
+                    $manifest,
+                    \file_get_contents($receipt . '/composer.json.original'),
+                );
+                self::assertSame(
+                    $lock,
+                    \file_get_contents($receipt . '/composer.lock.original'),
+                );
+                self::assertSame(
+                    ['validate', $case === 'repair' ? 'install' : 'update'],
+                    \array_column(self::composerCalls($root), 0),
+                    $case,
+                );
+
+                if ($case === 'changed') {
+                    self::assertNotSame(
+                        $manifest,
+                        \file_get_contents($root . '/composer.json'),
+                    );
+
+                    // Arrange another changed-manifest apply without resolving
+                    // or discarding the retained recovery evidence.
+                    self::assertIsInt(
+                        \file_put_contents($root . '/composer.json', $manifest),
+                    );
+                }
+
+                $control['effectExitCode'] = 0;
+                self::writeControl($root, $control);
+
+                $beforeCalls = self::composerCalls($root);
+                $verifierCounter = $root . '/.dependency-sync-test-verifier-count';
+                $beforeVerification = \is_file($verifierCounter)
+                    ? \file_get_contents($verifierCounter)
+                    : null;
+
+                self::assertTrue(
+                    $plan->equals(self::plan($coordinator, $root, $intent)),
+                );
+
+                $review = self::synchronizeWithApprovedReplan(
+                    $coordinator,
+                    $root,
+                    $intent,
+                    $plan,
+                    new DependencySyncExecutionPolicy(apply: false),
+                );
+
+                self::assertFalse($review->changed());
+                self::assertTrue($plan->equals($review->plan()));
+
+                if ($case === 'changed') {
+                    self::assertNotSame([], $review->managedRequireWrites());
+                } else {
+                    self::assertSame([], $review->managedRequireWrites());
+                    self::assertSame([], $review->managedRequireRemovals());
+                }
+
+                foreach (
+                    [
+                        new DependencySyncExecutionPolicy(apply: true),
+                        $policy,
+                    ] as $retryPolicy
+                ) {
+                    try {
+                        self::synchronizeWithApprovedReplan(
+                            $coordinator,
+                            $root,
+                            $intent,
+                            $plan,
+                            $retryPolicy,
+                        );
+                        self::fail('Expected retained recovery rejection: ' . $case);
+                    } catch (DependencySyncException $exception) {
+                        self::assertSame(
+                            DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                            $exception->errorCode(),
+                        );
+                        self::assertSame(
+                            ['recoveryReceiptId' => 'receipt_1'],
+                            $exception->context(),
+                        );
+                    }
+
+                    self::assertSame(
+                        $manifest,
+                        \file_get_contents($root . '/composer.json'),
+                    );
+                    self::assertSame(
+                        $lock,
+                        \file_get_contents($root . '/composer.lock'),
+                    );
+                    self::assertSame($beforeCalls, self::composerCalls($root));
+                    self::assertSame(
+                        $beforeVerification,
+                        \is_file($verifierCounter)
+                            ? \file_get_contents($verifierCounter)
+                            : null,
+                    );
+                    self::assertSame(
+                        ['receipt_1'],
+                        $store->inspectRecoveryStorage($root),
+                    );
+                    self::assertSame(
+                        $manifest,
+                        \file_get_contents($receipt . '/composer.json.original'),
+                    );
+                    self::assertSame(
+                        $lock,
+                        \file_get_contents($receipt . '/composer.lock.original'),
+                    );
+                    self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+                }
+            } finally {
+                self::remove($root);
+            }
+        }
+    }
+
+    public function testMultipleRetainedReceiptsAreAdmittedDeterministically(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $coordinator = self::coordinator(
+                $root,
+                self::fixedIdGenerator('new-receipt'),
+            );
+            $intent = self::intent();
+            $plan = self::plan($coordinator, $root, $intent);
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = self::writeLock($root);
+            $store = new ComposerManifestStore();
+
+            self::assertTrue(\mkdir($root . '/var'));
+
+            $snapshots = [
+                'z-retained' => [$manifest . " \n", $lock],
+                'a-retained' => [$manifest, $lock . " \n"],
+            ];
+
+            foreach ($snapshots as $id => [$manifestBytes, $lockBytes]) {
+                $store->writeRecoverySnapshot(
+                    $root,
+                    $id,
+                    $manifestBytes,
+                    $lockBytes,
+                );
+            }
+
+            self::writeControl(
+                $root,
+                ['lockCurrent' => [true]],
+            );
+
+            $recovery = $root . '/var/dependency-sync/recovery';
+
+            self::assertSame(
+                ['a-retained', 'z-retained'],
+                $store->inspectRecoveryStorage($root),
+            );
+
+            foreach ([false, true] as $malformed) {
+                if ($malformed) {
+                    self::assertTrue(\mkdir($recovery . '/zz-malformed'));
+                    self::assertIsInt(
+                        \file_put_contents(
+                            $recovery . '/zz-malformed/composer.lock.original',
+                            'incomplete retained evidence',
+                        ),
+                    );
+                }
+
+                try {
+                    self::synchronizeWithApprovedReplan(
+                        $coordinator,
+                        $root,
+                        $intent,
+                        $plan,
+                        new DependencySyncExecutionPolicy(
+                            apply: true,
+                            allowBroadUpdate: true,
+                            allowRepair: true,
+                        ),
+                    );
+                    self::fail('Expected retained recovery storage rejection.');
+                } catch (DependencySyncException $exception) {
+                    self::assertSame(
+                        $malformed
+                            ? DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED
+                            : DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                        $exception->errorCode(),
+                    );
+                    self::assertSame(
+                        $malformed ? [] : ['recoveryReceiptId' => 'a-retained'],
+                        $exception->context(),
+                    );
+                }
+
+                self::assertSame([], self::composerCalls($root));
+                self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+                self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+
+                foreach ($snapshots as $id => [$manifestBytes, $lockBytes]) {
+                    self::assertSame(
+                        $manifestBytes,
+                        \file_get_contents($recovery . '/' . $id . '/composer.json.original'),
+                    );
+                    self::assertSame(
+                        $lockBytes,
+                        \file_get_contents($recovery . '/' . $id . '/composer.lock.original'),
+                    );
+                }
+
+                self::assertDirectoryDoesNotExist($recovery . '/new-receipt');
+
+                if ($malformed) {
+                    self::assertSame(
+                        'incomplete retained evidence',
+                        \file_get_contents($recovery . '/zz-malformed/composer.lock.original'),
+                    );
+                    self::assertFileDoesNotExist(
+                        $recovery . '/zz-malformed/composer.json.original',
+                    );
+                }
+
+                self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+            }
+        } finally {
             self::remove($root);
         }
     }
@@ -1412,6 +2040,13 @@ if (
         file_put_contents($root . '/composer.json', " \n", FILE_APPEND);
     }
 
+    if (is_string($control['effectLockBytes'] ?? null)) {
+        file_put_contents(
+            $root . '/composer.lock',
+            $control['effectLockBytes'],
+        );
+    }
+
     $exitCode = $control['effectExitCode'] ?? 0;
 
     exit(is_int($exitCode) ? $exitCode : 1);
@@ -1626,6 +2261,15 @@ PHP,
         }
 
         return $count;
+    }
+
+    private static function assertRecoveryDiscarded(string $root): void
+    {
+        self::assertDirectoryDoesNotExist(self::receiptPath($root));
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync/recovery');
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+        self::assertDirectoryExists($root . '/var');
+        self::assertNull(new ComposerManifestStore()->inspectRecoveryStorage($root));
     }
 
     private static function receiptPath(

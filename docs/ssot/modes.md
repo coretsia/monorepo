@@ -97,10 +97,6 @@ It emphasizes:
 
 The Coretsia-owned `express` preset is the conventional HTTP/web application mode.
 
-The canonical PHP resources declare only the currently implemented runtime-module subset of the intended mode policy in `docs/architecture/STRUCTURE.md`.
-
-`platform.http` joins every applicable resource when its runtime descriptor is implemented; an unimplemented future module is not a selected root.
-
 ### `hybrid`
 
 `hybrid` is the mode for mixed synchronous and asynchronous systems.
@@ -170,45 +166,83 @@ Source payloads may not contain secrets, absolute paths, closures, resources, or
 
 The Kernel-owned canonical preset resources under `packages/core/kernel/resources/modes/` define these runtime selection roots:
 
-| Preset       | `required` (non-excludable)      | `modules` (selectable)                                |
-|--------------|----------------------------------|-------------------------------------------------------|
-| `micro`      | `core.foundation`, `core.kernel` | `platform.cli`, `platform.logging`                    |
-| `express`    | `core.foundation`, `core.kernel` | `platform.cli`, `platform.logging`                    |
-| `hybrid`     | `core.foundation`, `core.kernel` | `platform.cli`, `platform.logging`, `platform.worker` |
-| `enterprise` | `core.foundation`, `core.kernel` | `platform.cli`, `platform.logging`, `platform.worker` |
+| Preset       | `required` (non-excludable)      | `modules` (selectable) |
+|--------------|----------------------------------|-----------------------|
+| `micro`      | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing` |
+| `express`    | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing` |
+| `hybrid`     | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing`, `platform.worker` |
+| `enterprise` | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.routing`, `platform.tracing`, `platform.worker` |
 
-All four canonical presets select `platform.cli` and `platform.logging` by default through `modules`, not `required`.
+All four canonical presets select the implemented CLI, HTTP runtime, application dispatch, logging, Problem Details, and Routing modules through `modules`, not `required`.
 
-An explicit per-target exclusion MAY remove either selectable root from that target's effective selection without changing the non-excludable `required` roots. Physical Composer requirements are reconciled only by a subsequent explicitly authorized DependencySync apply.
+`platform.worker` is selectable by default only for `hybrid` and `enterprise`.
 
-`platform.worker` is selectable by default only for `hybrid` and `enterprise`; these selectable modules do not become non-excludable merely because a preset selects them.
+`platform.metrics` and `platform.tracing` are selectable by default only for `enterprise`.
+
+These selectable modules do not become non-excludable merely because a preset selects them.
 
 The product-level `Required` capability classification is distinct from `ModePreset.required`, which contains only non-excludable runtime module roots.
 
-`platform.cli` declares runtime module dependencies on `core.kernel`, `platform.errors`, and `platform.redaction`. `platform.logging` requires `core.foundation`, `core.kernel`, and `platform.redaction`. `platform.errors` requires `core.foundation` and `platform.redaction`; `platform.redaction` requires `core.foundation`.
+The current runtime module dependency metadata declares:
 
-The Kernel resolves this transitive dependency closure from module metadata. `platform.errors` and `platform.redaction` are not direct `required` or `modules` entries of any canonical preset. `platform.errors` is enabled transitively through `platform.cli`; `platform.redaction` is required by both `platform.cli` and `platform.logging` when selected. No additional preset root is introduced beyond `platform.logging`.
+- `core.kernel` requires `core.foundation`;
+- `platform.cli` requires `core.kernel`, `platform.errors`, and `platform.redaction`;
+- `platform.http` requires `core.foundation`, `core.kernel`, and `platform.redaction`;
+- `platform.http-app` requires `core.foundation`, `platform.errors`, `platform.http`, `platform.problem-details`, and `platform.routing`;
+- `platform.logging` requires `core.foundation`, `core.kernel`, and `platform.redaction`;
+- `platform.metrics` requires `core.foundation`;
+- `platform.problem-details` requires `core.foundation` and `platform.errors`;
+- `platform.redaction` requires `core.foundation`;
+- `platform.routing` requires `core.foundation`, `core.kernel`, and `platform.redaction`;
+- `platform.tracing` requires `core.foundation`;
+- `platform.worker` requires `core.kernel`;
+- `platform.errors` requires `core.foundation` and `platform.redaction`.
+
+The Kernel resolves this transitive dependency closure exclusively from validated runtime module metadata.
+
+`platform.errors` and `platform.redaction` are transitive dependencies rather than direct roots of any canonical preset.
 
 Provided the corresponding modules are physically installed and no per-target overrides apply, the effective enabled `ModulePlan` sets are:
 
-| Preset       | Effective enabled modules                                                                                                        |
-|--------------|----------------------------------------------------------------------------------------------------------------------------------|
-| `micro`      | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                    |
-| `express`    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                    |
-| `hybrid`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`, `platform.worker` |
-| `enterprise` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`, `platform.worker` |
+| Preset       | Effective enabled modules |
+|--------------|---------------------------|
+| `micro`      | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `express`    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `hybrid`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.worker` |
+| `enterprise` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.tracing`, `platform.worker` |
 
 These are byte-order-sorted enabled sets, not a replacement for the Kernel-owned deterministic dependency traversal or topological order.
 
-Module availability and exclusions are validated per selected application target; physically installed packages never enable their modules by themselves.
+Module availability and exclusions are validated per selected application target. Physically installed packages never enable their modules by themselves.
 
 Canonical presets are runtime selection policies, not Composer package distributions, independently versioned preset packages, or implicit installation instructions.
 
-`coretsia/framework` is the Kernel-only Composer bootstrap metapackage. Its direct requirements are limited to `php` and `coretsia/core-kernel`. The initial consumer installation provides the Kernel/Foundation baseline without requiring `coretsia/platform-cli`, `coretsia/platform-logging`, or an already installed Micro runtime.
+`coretsia/framework` is the Kernel-only Composer bootstrap metapackage.
 
-The canonical `micro` preset still selects `platform.cli` and `platform.logging` as excludable runtime module roots. DependencySync resolves their required physical Composer packages through the Kernel-owned release installation catalog and the selected targets' dependency closures.
+Its direct requirements are:
 
-The initial Kernel-only Composer baseline and the installed Micro runtime are distinct states. The former makes the project-owned Skeleton `plan`, `review`, and `apply` operations available; the latter becomes available only after the required packages have been installed and successfully verified.
+- `php: ^8.4`;
+- `coretsia/core-kernel` at the current release-line `publicConstraint` governed by the canonical packaging policy in `docs/architecture/PACKAGING.md` §11.
+
+The Framework metapackage does not require the optional runtime modules selected by canonical presets.
+
+The Skeleton is a separate Composer project distribution. Its root Composer manifest requires:
+
+- `php: ^8.4`;
+- `coretsia/framework` at the same current release-line `publicConstraint`;
+- `nyholm/psr7: ^1.8`.
+
+`nyholm/psr7` is an application-owned concrete PSR-7/17 implementation dependency. It is not part of the Framework metapackage, Kernel-only runtime baseline, or runtime module selection policy.
+
+The shipped Skeleton Web and API target-local HTTP configuration explicitly selects `http.factory = nyholm`.
+
+The HTTP package default remains `http.factory = external`. The Skeleton selection is an application override and does not change canonical HTTP package defaults or preset membership.
+
+Consumers MAY replace the shipped Nyholm implementation through ordinary Composer operations and corresponding target-local factory configuration.
+
+The initial Framework/Kernel Composer baseline and the installed runtime modules selected by a canonical preset are distinct states.
+
+The initial Skeleton installation additionally installs its explicitly declared Nyholm implementation dependency. Runtime module installation remains governed by explicit DependencySync operations.
 
 Physical package installation alone does not select a runtime module. Every target's runtime module graph remains governed by its effective `ModulePlan`.
 
@@ -321,6 +355,49 @@ Composer resolves one project `composer.lock` / `vendor` graph only after explic
 
 After Composer, each selected target is independently verified against the installed `ModuleManifest`; a package installed because another target needs it does not become enabled automatically in this target's `ModulePlan`.
 
+## Shipped Skeleton target selection
+
+The shipped Skeleton declares its project-wide application targets and default runtime preset through `config/app.php`:
+
+```php
+'activeTargets' => [
+    'api',
+    'console',
+    'web',
+],
+'preset' => 'micro',
+```
+
+`activeTargets` defines the project-wide DependencySync installation target set. It MUST NOT be interpreted as runtime multi-target activation.
+
+Each runtime operation resolves one explicitly selected `AppTarget` and produces its own target-local `ModulePlan`.
+
+The shipped target selection is:
+
+| Target    | Preset  | Target-local exclusions                                          |
+| --------- | ------- | ---------------------------------------------------------------- |
+| `web`     | `micro` | none                                                             |
+| `api`     | `micro` | none                                                             |
+| `console` | `micro` | `platform.http`, `platform.http-app`, `platform.problem-details` |
+
+Web and API use the canonical `micro` preset without additional runtime module exclusions.
+
+Console uses the same canonical `micro` preset with explicit target-local exclusions declared under `moduleOverrides.console.exclude`.
+
+These exclusions remove the HTTP runtime, HttpApp dispatch, and Problem Details modules from the Console target while preserving the selected CLI and Routing capabilities.
+
+Provided the corresponding modules are physically installed and no additional consumer overrides apply, the effective enabled `ModulePlan` sets are:
+
+| Target    | Effective enabled modules                                                                                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `api`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `console` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`, `platform.routing`                                                                   |
+
+The Console exclusions are application-owned target-local configuration. They do not modify the canonical `micro` preset resource or introduce another preset.
+
+The Console target remains independent of the Web and API HTTP runtime selection.
+
 ## Multi-target example
 
 Given:
@@ -344,11 +421,11 @@ return [
 With configuration-owned `activeTargets` selecting `web` and `worker`, and the required module graph physically installed:
 
 ```text
-web    -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
-worker -> enterprise -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
+web    -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.problem-details, platform.redaction, platform.routing
+worker -> enterprise -> core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.metrics, platform.problem-details, platform.redaction, platform.routing, platform.tracing, platform.worker
 
 project-wide physical module union:
-core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
+core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.metrics, platform.problem-details, platform.redaction, platform.routing, platform.tracing, platform.worker
 ```
 
 The global `micro` preset is the fallback for `web`; the explicit per-target `enterprise` preset applies to `worker`.

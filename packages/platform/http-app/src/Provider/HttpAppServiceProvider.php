@@ -32,6 +32,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterfac
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Platform\HttpApp\Action\ActionInvoker;
 use Coretsia\Platform\HttpApp\Action\ArgumentResolver;
@@ -48,8 +49,9 @@ use Psr\Log\LoggerInterface;
 /**
  * Canonical declarative source and compiled HttpApp service definitions.
  *
- * Semantic admission uses the effective config snapshot. Configured services
- * are required declaratively and resolved only at their runtime boundaries.
+ * Argument and route middleware allowlist admission uses the effective config
+ * snapshot. Configured services are required declaratively. Action admission
+ * and resolution use the canonical TagRegistry at the runtime boundary.
  * HTTP composition, graph completeness, and error handling remain owned by
  * the existing framework boundaries.
  *
@@ -73,7 +75,6 @@ final class HttpAppServiceProvider implements
         $arguments = self::section($httpApp, 'arguments');
         $response = self::section($httpApp, 'response');
 
-        $handlers = HandlerResolver::validateRegistrations($httpApp['handlers'] ?? null);
         $containerTypes = ArgumentResolver::validateContainerTypes($arguments['allow_container_types'] ?? null);
         $routeMiddleware = RouteMiddlewareSelector::validateServiceIds($httpApp['route_middleware'] ?? null);
 
@@ -84,10 +85,6 @@ final class HttpAppServiceProvider implements
         $tracingEnabled = self::boolean(self::section($httpApp, 'tracing'), 'enabled');
         $metricsEnabled = self::boolean(self::section($httpApp, 'metrics'), 'enabled');
         $loggingEnabled = self::boolean(self::section($httpApp, 'logging'), 'enabled');
-
-        foreach ($handlers as $serviceId) {
-            $definitions->requireService($serviceId);
-        }
 
         foreach ($containerTypes as $type) {
             $definitions->requireService($type);
@@ -100,6 +97,7 @@ final class HttpAppServiceProvider implements
         $definitions
             ->requireService(ConfigRepositoryInterface::class)
             ->requireService(Container::class)
+            ->requireService(TagRegistry::class)
             ->requireService(RouterInterface::class)
             ->requireService(ResponseFactoryInterface::class)
             ->requireService(StreamFactoryInterface::class)
@@ -110,7 +108,7 @@ final class HttpAppServiceProvider implements
             ->classService(
                 HandlerResolver::class,
                 HandlerResolver::class,
-                [self::ref(Container::class), self::ref(ConfigRepositoryInterface::class)],
+                [self::ref(Container::class), self::ref(TagRegistry::class)],
             )
             ->classService(
                 ArgumentResolver::class,

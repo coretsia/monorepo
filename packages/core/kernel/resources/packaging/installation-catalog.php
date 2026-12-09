@@ -181,7 +181,7 @@ return array(
       ),
     ),
   ),
-  'publicConstraint' => '^0.15.0',
-  'releaseLine' => '0.15',
+  'publicConstraint' => '^0.16.0',
+  'releaseLine' => '0.16',
   'schemaVersion' => 1,
 );

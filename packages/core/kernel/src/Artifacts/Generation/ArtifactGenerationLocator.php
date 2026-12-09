@@ -44,6 +44,18 @@ final readonly class ArtifactGenerationLocator
      */
     public function locate(string $artifactRoot): ?ArtifactGeneration
     {
+        if (@\is_link($artifactRoot)) {
+            throw self::invalid();
+        }
+
+        if (!@\is_dir($artifactRoot)) {
+            if (@\file_exists($artifactRoot)) {
+                throw self::invalid();
+            }
+
+            return null;
+        }
+
         return $this->lock->shared(
             $artifactRoot,
             function () use ($artifactRoot): ?ArtifactGeneration {
@@ -76,7 +88,7 @@ final readonly class ArtifactGenerationLocator
                     \preg_match(
                         self::POINTER_PATTERN,
                         $pointer,
-                        $matches
+                        $matches,
                     ) !== 1
                 ) {
                     throw self::invalid();

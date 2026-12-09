@@ -23,8 +23,9 @@ use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
 use Coretsia\Contracts\Routing\RouterInterface;
 use Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface;
-use Coretsia\Foundation\Container\Exception\ContainerException;
 use Coretsia\Foundation\Serialization\StablePhpArrayParser;
+use Coretsia\Kernel\Artifacts\Generation\ArtifactGenerationId;
+use Coretsia\Kernel\Artifacts\Generation\ArtifactGenerationPathResolver;
 use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\ArtifactRuntimeBooter;
 use Coretsia\Kernel\Boot\ArtifactRuntimeInput;
@@ -32,6 +33,7 @@ use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverContributions;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
+use Coretsia\Platform\Http\Exception\HttpRuntimeReadinessException;
 use Coretsia\Platform\Http\Runtime\HttpRuntimeEntrypointGuard;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactReader;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactWriter;
@@ -97,10 +99,12 @@ final class ArtifactOnlyRoutingBootTest extends TestCase
         self::assertTrue($missing->has('fixture.web.high'));
         self::assertReadinessRejected($missing, RoutesArtifactInvalidException::REASON_MISSING);
         self::assertFileDoesNotExist($artifact);
+        self::assertGenerationUnchanged($artifactRoot, $generation);
         RoutingIntegrationFixture::write($artifact, '<?php return [];');
         $invalid = new ArtifactRuntimeBooter()->boot($input);
         self::assertReadinessRejected($invalid, RoutesArtifactInvalidException::REASON_MALFORMED);
         self::assertSame('<?php return [];', \file_get_contents($artifact));
+        self::assertGenerationUnchanged($artifactRoot, $generation);
         RoutingIntegrationFixture::write($artifact, $original);
         $runtime = new ArtifactRuntimeBooter()->boot($input);
         self::assertTrue($runtime->get(RuntimeDiagnosticsInput::class)->artifactGenerationLoaded());
@@ -124,6 +128,7 @@ final class ArtifactOnlyRoutingBootTest extends TestCase
         self::assertNotSame($original, $replacedBytes);
         self::assertSame($table, $runtime->get(CompiledRouteTable::class));
         $readiness->assertReady();
+        self::assertGenerationUnchanged($artifactRoot, $generation);
         self::assertSame('z.web', $router->match('GET', '/items/42')?->name());
         $next = new ArtifactRuntimeBooter()->boot($input);
         self::assertAllowed($next);
@@ -138,7 +143,30 @@ final class ArtifactOnlyRoutingBootTest extends TestCase
             'invalid runtime discovery metadata',
             \file_get_contents($root . '/vendor/composer/installed.json'),
         );
-        self::assertSame($generation, RoutingIntegrationFixture::generationBytes($artifactRoot));
+        self::assertGenerationUnchanged($artifactRoot, $generation);
+    }
+
+    /** @param array<string, string> $expected */
+    private static function assertGenerationUnchanged(string $artifactRoot, array $expected): void
+    {
+        self::assertSame($expected, RoutingIntegrationFixture::generationBytes($artifactRoot));
+
+        $paths = new ArtifactGenerationPathResolver();
+        $directory = $paths->generationDirectory(
+            $artifactRoot,
+            ArtifactGenerationId::fromString(\rtrim($expected['current'], "\n")),
+        );
+        $entries = \scandir($directory);
+
+        self::assertIsArray($entries);
+
+        $actualMembers = \array_values(\array_diff($entries, ['.', '..']));
+        $expectedMembers = \array_values(\array_diff(\array_keys($expected), ['current']));
+
+        \sort($actualMembers, \SORT_STRING);
+        \sort($expectedMembers, \SORT_STRING);
+
+        self::assertSame($expectedMembers, $actualMembers);
     }
 
     private static function assertAllowed(ContainerInterface $container): void
@@ -156,9 +184,13 @@ final class ArtifactOnlyRoutingBootTest extends TestCase
         try {
             self::assertAllowed($container);
             self::fail('Expected HTTP entrypoint to reject an unavailable Routing artifact.');
-        } catch (ContainerException $exception) {
-            // Compiled service references deliberately translate the underlying failure.
-            self::assertSame('container-compiled-service-reference-failed', $exception->getMessage());
+        } catch (HttpRuntimeReadinessException $exception) {
+            // Compiled container failure translation must preserve canonical HTTP readiness classification.
+            self::assertSame(
+                HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE,
+                $exception->reason(),
+            );
+            self::assertNull($exception->getPrevious());
         }
         try {
             $container->get(RoutesArtifactReader::class)->read();

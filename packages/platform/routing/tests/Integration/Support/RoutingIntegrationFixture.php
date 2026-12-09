@@ -882,6 +882,30 @@ final class RoutingFilesystemProbe
         }
     }
 
+    public function dir_opendir(string $path, int $options): bool
+    {
+        $this->handle = self::native(static fn () => @\opendir($path));
+        return \is_resource($this->handle);
+    }
+
+    public function dir_readdir(): string|false
+    {
+        return \readdir($this->handle);
+    }
+
+    public function dir_rewinddir(): bool
+    {
+        \rewinddir($this->handle);
+        return true;
+    }
+
+    public function dir_closedir(): bool
+    {
+        \closedir($this->handle);
+        $this->handle = null;
+        return true;
+    }
+
     public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
     {
         $path = \str_replace('\\', '/', $path);
@@ -1049,7 +1073,19 @@ final class RoutingFilesystemProbe
     /** @return array<mixed>|false */
     public function url_stat(string $path, int $flags): array|false
     {
-        return self::native(static fn () => ($flags & \STREAM_URL_STAT_LINK) !== 0 ? @\lstat($path) : @\stat($path));
+        return self::native(static function () use ($path, $flags): array|false {
+            $link = ($flags & \STREAM_URL_STAT_LINK) !== 0;
+
+            if (
+                ($flags & \STREAM_URL_STAT_QUIET) !== 0
+                && !\file_exists($path)
+                && (!$link || !\is_link($path))
+            ) {
+                return false;
+            }
+
+            return $link ? @\lstat($path) : @\stat($path);
+        });
     }
 
     public function stream_metadata(string $path, int $option, mixed $value): bool

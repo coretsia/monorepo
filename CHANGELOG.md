@@ -47,6 +47,41 @@ The format is based on Keep a Changelog, with a single-choice heading rule: rele
 
 - _TBD_
 
+## v0.16.0
+
+### Added
+
+- Added canonical target-local application provider composition through `apps/providers.php`, supporting application-owned declarative service definitions independently of runtime module selection and Composer dependency synchronization.
+- Added a working Web/API Skeleton with application-owned routes and actions, deterministic Hello Coretsia responses, and shared classic PHP SAPI bootstrap.
+- Added the public Kernel `ArtifactRuntimeInputResolver` for configured artifact location resolution before artifact-only runtime boot.
+- Added vendor-independent PSR-7/17 request construction and response emission, with Nyholm as the replaceable Skeleton-owned default implementation.
+- Added application-owned `prepare-web` and `prepare-api` workflows, development serving, and HTTP smoke verification.
+- Added installed-consumer end-to-end coverage for application composition, runtime preparation, factory implementations, HTTP transport, and canonical error handling.
+
+### Changed
+
+- Established explicit action service admission through the reserved `http_app.action` tag, using exact logical route handler and container service identity.
+- Integrated application-owned provider contributions into canonical source-host composition, compiled container graphs, artifact fingerprints, and cache verification.
+- Extended HTTP entrypoint readiness validation with classified factory and non-factory failures and explicit server-request factory admission.
+- Unified configured HTTP startup and artifact preparation under the existing Bootstrap Phase A artifact location policy.
+- Updated canonical architecture, SSoT, ADR, configuration, and consumer application documentation.
+
+### Removed
+
+- Removed the `http_app.handlers` configuration contract and its separate action-to-service registration mapping.
+
+### Fixed
+
+- Corrected DependencySync recovery snapshot ownership, retention, discard, and bounded empty-directory cleanup.
+- Preserved classified Kernel operation failure reasons through canonical CLI diagnostics.
+- Fixed request-body stream handling to reject failed or zero-progress reads without losing accepted request bytes.
+
+### Security
+
+- Enforced application provider declaration validation and protected container contribution ownership.
+- Enforced strict SAPI request and response admission, including ambiguous header rejection, unread request-body preservation, and prevention of duplicate response emission.
+- Added bounded startup failure handling with safe Web and API responses without exposing internal configuration, filesystem, or Throwable diagnostics.
+
 ## v0.15.0
 
 ### Added

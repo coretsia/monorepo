@@ -60,6 +60,33 @@ use PHPUnit\Framework\TestCase;
 
 final class MetricsSelectedModuleBindingParityTest extends TestCase
 {
+    private string $applicationRoot = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $root = \sys_get_temp_dir()
+            . '/coretsia-selected-module-fixture-'
+            . \bin2hex(\random_bytes(8));
+
+        self::assertTrue(\mkdir($root, 0700));
+        $resolved = \realpath($root);
+        self::assertIsString($resolved);
+
+        $this->applicationRoot = \str_replace('\\', '/', $resolved);
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if (\is_dir($this->applicationRoot)) {
+            self::assertTrue(\rmdir($this->applicationRoot));
+        }
+
+        parent::tearDown();
+    }
+
     public function testInstalledButUnselectedMetricsRetainsFoundationOnlyProviderPlan(): void
     {
         $resolution = self::resolution(false);
@@ -74,14 +101,20 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
         );
         self::assertSame(
             [FoundationServiceProvider::class],
-            new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses(),
+            new ContainerProviderPlanResolver()->resolve(
+                $resolution,
+                $this->applicationRoot,
+            )->providerClasses(),
         );
     }
 
     public function testExplicitSelectionEnablesMetricsAfterRequiredFoundation(): void
     {
         $resolution = self::resolution(true);
-        $plan = new ContainerProviderPlanResolver()->resolve($resolution);
+        $plan = new ContainerProviderPlanResolver()->resolve(
+            $resolution,
+            $this->applicationRoot,
+        );
 
         self::assertTrue($resolution->plan()->hasEnabledModule('platform.metrics'));
         self::assertSame(
@@ -143,8 +176,17 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
         $config = self::config();
         $foundation = self::resolution(false);
         $metrics = self::resolution(true);
-        $baseline = $compiler->compile($foundation, $config)->toArray();
-        $selected = $compiler->compile($metrics, $config)->toArray();
+        $baseline = $compiler->compile(
+            $foundation,
+            $config,
+            $this->applicationRoot,
+        )->toArray();
+
+        $selected = $compiler->compile(
+            $metrics,
+            $config,
+            $this->applicationRoot,
+        )->toArray();
 
         self::assertSame($baseline['aliases'], $selected['aliases']);
         self::assertSame($baseline['parameters'], $selected['parameters']);
@@ -176,14 +218,17 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
             self::assertTrue($selected['services'][$serviceId]['shared']);
         }
 
-        self::assertSame($selected, $compiler->compile($metrics, $config)->toArray());
+        self::assertSame(
+            $selected,
+            $compiler->compile($metrics, $config, $this->applicationRoot)->toArray(),
+        );
     }
 
     public function testSourceAndCompiledContainersPreserveSelectedAndFallbackBindings(): void
     {
         foreach ([false, true] as $selected) {
             $resolution = self::resolution($selected);
-            [$source, $compiled] = self::containers($resolution);
+            [$source, $compiled] = self::containers($resolution, $this->applicationRoot);
             $expectedMeter = $selected ? DefaultMeter::class : NoopMeter::class;
 
             foreach ([$source, $compiled] as $container) {
@@ -210,7 +255,7 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
 
     public function testSelectedMetersDiscardAdmittedAndRejectedSamplesWithoutSideEffects(): void
     {
-        [$source, $compiled] = self::containers(self::resolution(true));
+        [$source, $compiled] = self::containers(self::resolution(true), $this->applicationRoot);
 
         self::assertTrue(AllowedLabelSet::accepts(['outcome' => 'ok']));
         self::assertFalse(AllowedLabelSet::accepts(['token' => 'forbidden']));
@@ -313,12 +358,18 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
     /**
      * @return array{0: Container, 1: Container}
      */
-    private static function containers(ModuleResolution $resolution): array
-    {
+    private static function containers(
+        ModuleResolution $resolution,
+        string $applicationRoot,
+    ): array {
         $config = self::config();
         $providers = [];
 
-        foreach (new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses() as $providerClass) {
+        $providerClasses = new ContainerProviderPlanResolver()
+            ->resolve($resolution, $applicationRoot)
+            ->providerClasses();
+
+        foreach ($providerClasses as $providerClass) {
             /** @var class-string<ServiceProviderInterface> $providerClass */
             $providers[] = new $providerClass();
         }
@@ -326,7 +377,7 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
         $builder = new ContainerBuilder($config);
         $builder->registerProviders($providers);
         $source = $builder->build();
-        $graph = self::compiler()->compile($resolution, $config);
+        $graph = self::compiler()->compile($resolution, $config, $applicationRoot);
         $seeds = new RuntimeContainerSeedSet([
             ConfigRepositoryInterface::class => new ArrayConfigRepository($config, []),
             ModulePlan::class => $resolution->plan(),

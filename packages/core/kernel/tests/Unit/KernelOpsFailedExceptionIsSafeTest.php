@@ -34,6 +34,10 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
             [
                 KernelOpsFailedException::REASON_OPERATION_FAILED,
                 KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
+                KernelOpsFailedException::REASON_PROVIDER_INVALID,
+                KernelOpsFailedException::REASON_DEFINITION_INVALID,
+                KernelOpsFailedException::REASON_REFERENCE_INVALID,
+                KernelOpsFailedException::REASON_REQUIRED_SERVICE_INVALID,
             ] as $reason
         ) {
             $exception = new KernelOpsFailedException($reason);
@@ -62,15 +66,19 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
         }
     }
 
-    public function testReasonsAreExactlyOperationFailedAndHostBootFailed(): void
+    public function testReasonsAreExactlyTheReviewedFailureReasons(): void
     {
         $reflection = new ReflectionClass(KernelOpsFailedException::class);
         $reasons = $reflection->getConstant('REASONS');
 
         self::assertSame(
             [
-                KernelOpsFailedException::REASON_HOST_BOOT_FAILED => true,
-                KernelOpsFailedException::REASON_OPERATION_FAILED => true,
+                'definition-invalid' => true,
+                'host-boot-failed' => true,
+                'operation-failed' => true,
+                'provider-invalid' => true,
+                'reference-invalid' => true,
+                'required-service-invalid' => true,
             ],
             $reasons,
         );
@@ -84,15 +92,29 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
             KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
         );
 
-        try {
-            new KernelOpsFailedException('raw-unapproved-reason');
+        self::assertSame('provider-invalid', KernelOpsFailedException::REASON_PROVIDER_INVALID);
+        self::assertSame('definition-invalid', KernelOpsFailedException::REASON_DEFINITION_INVALID);
+        self::assertSame('reference-invalid', KernelOpsFailedException::REASON_REFERENCE_INVALID);
+        self::assertSame('required-service-invalid', KernelOpsFailedException::REASON_REQUIRED_SERVICE_INVALID);
 
-            self::fail('Expected an unapproved Kernel Ops failure reason to be rejected.');
-        } catch (\InvalidArgumentException $exception) {
-            self::assertSame(
-                'kernel-ops-failed-reason-invalid',
-                $exception->getMessage(),
-            );
+        foreach (
+            [
+                '',
+                'raw-unapproved-reason',
+                'operation-failed ',
+                'OPERATION-FAILED',
+                'CORETSIA_KERNEL_OPS_FAILED: operation-failed',
+                'raw-secret-value at ' . self::absolutePathFixture(),
+            ] as $reason
+        ) {
+            try {
+                new KernelOpsFailedException($reason);
+
+                self::fail('Expected an unapproved Kernel Ops failure reason to be rejected.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('kernel-ops-failed-reason-invalid', $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
         }
     }
 

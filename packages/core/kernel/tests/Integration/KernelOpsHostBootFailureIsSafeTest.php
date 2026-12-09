@@ -67,7 +67,15 @@ final class KernelOpsHostBootFailureIsSafeTest extends TestCase
             $source,
         );
         self::assertMatchesRegularExpression(
-            '/\$sourceProviders\s*=\s*self::sourceProviders\(\$providerPlan\).*?\$finalBuilder\s*=\s*new ContainerBuilder/s',
+            '/\$completenessValidator\s*=\s*self::service\(\s*\$seedContainer,\s*' .
+            'ContainerGraphCompletenessValidator::class,\s*\);.*?' .
+            '\$sourceProviders\s*=\s*self::sourceProviders\(/s',
+            $source,
+        );
+        self::assertMatchesRegularExpression(
+            '/\$sourceProviders\s*=\s*self::sourceProviders\(\s*' .
+            '\$providerPlan,\s*\$completenessValidator,\s*\).*?' .
+            '\$finalBuilder\s*=\s*new ContainerBuilder/s',
             $source,
         );
         self::assertMatchesRegularExpression(
@@ -75,7 +83,9 @@ final class KernelOpsHostBootFailureIsSafeTest extends TestCase
             $source,
         );
         self::assertMatchesRegularExpression(
-            '/catch\s*\(\\\\Throwable\)\s*\{\s*throw new KernelOpsFailedException\(\s*KernelOpsFailedException::REASON_HOST_BOOT_FAILED\s*\)/s',
+            '/catch\s*\(\\\\Throwable\)\s*\{\s*' .
+            'throw new KernelOpsFailedException\(\s*' .
+            'KernelOpsFailedException::REASON_HOST_BOOT_FAILED\s*,\s*\)/s',
             $source,
         );
         foreach (['STDOUT', 'STDERR', 'fwrite(', 'var_dump(', 'print_r('] as $diagnosticWrite) {
@@ -124,6 +134,7 @@ try {
 } catch (KernelOpsFailedException $exception) {
     exit(
         $exception->reason() === KernelOpsFailedException::REASON_HOST_BOOT_FAILED
+        && $exception->getMessage() === 'CORETSIA_KERNEL_OPS_FAILED: host-boot-failed'
         && $exception->getPrevious() === null
             ? 0
             : 92,

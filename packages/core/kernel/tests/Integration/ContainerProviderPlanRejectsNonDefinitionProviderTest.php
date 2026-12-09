@@ -68,8 +68,14 @@ final class ContainerProviderPlanRejectsNonDefinitionProviderTest extends TestCa
             ),
         );
 
+        $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('provider-plan-non-definition-provider');
+
         try {
-            new ContainerProviderPlanResolver()->resolve($resolution);
+            self::assertFileDoesNotExist($applicationRoot . '/apps/providers.php');
+            new ContainerProviderPlanResolver()->resolve(
+                resolution: $resolution,
+                applicationRoot: $applicationRoot,
+            );
 
             self::fail('Expected non-definition provider class to be rejected.');
         } catch (ContainerDefinitionInvalidException $exception) {
@@ -81,6 +87,8 @@ final class ContainerProviderPlanRejectsNonDefinitionProviderTest extends TestCa
                 'CORETSIA_CONTAINER_DEFINITION_INVALID: container-definition-invalid',
                 $exception->getMessage(),
             );
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($applicationRoot);
         }
     }
 }

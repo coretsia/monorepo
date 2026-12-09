@@ -443,6 +443,7 @@ final class ArtifactPipelineTestSupport
         $containerGraph = self::runtimeContainerGraphCompiler($testCase)->compile(
             moduleResolution: $moduleResolution,
             compiledConfig: $compiled['config'],
+            applicationRoot: $bootstrapConfig->applicationRoot(),
         );
 
         $input = self::fingerprintInputBuilder()->build(

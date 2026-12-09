@@ -24,7 +24,7 @@ owner: platform/http-app
 
 Coretsia needs one explicit application dispatch boundary inside the canonical HTTP runtime. A successful route match identifies an application action but does not authorize immediate execution: the remaining global middleware and the route-specific middleware selected by the matched route must retain their respective admission and execution responsibilities.
 
-Routing owns the compiled route table and format-neutral matching. Foundation owns declarative container definitions, tagged-service registration and resolution. HTTP owns PSR-15 composition, the effective PSR-17 factories, system endpoint fallback, and the request lifecycle. Errors and Problem Details own normalization and public HTTP error presentation.
+Routing owns the compiled route table and format-neutral matching. Foundation owns declarative container definitions, tagged-service registration and resolution. `platform/http-app` owns semantic admission of application action services through the canonical http_app.action tag. HTTP owns PSR-15 composition, the effective PSR-17 factories, system endpoint fallback, and the request lifecycle. Errors and Problem Details own normalization and public HTTP error presentation.
 
 Application dispatch must reuse these boundaries while admitting only explicitly registered actions and argument sources. It must preserve the selected route and the routing inputs across subsequent middleware delegations, prevent repeated action terminal entry, and keep request-local state out of reusable services.
 
@@ -32,7 +32,7 @@ Application dispatch must reuse these boundaries while admitting only explicitly
 
 ### Decision 1: Give application dispatch one runtime owner and preserve format-neutral contracts
 
-`platform/http-app` owns application matching integration, request-local routing handoff, route-specific middleware selection, action resolution, argument resolution, invocation, action response mapping, application routing exception classification, and action observations.
+`platform/http-app` owns application matching integration, request-local routing handoff, route-specific middleware selection, explicit action-service admission and resolution, argument resolution, invocation, action response mapping, application routing exception classification, and action observations. It admits action services through the canonical `ReservedTags::HTTP_APP_ACTION` tag while Foundation retains tag registration, enumeration, and container lifecycle ownership.
 
 The existing `RouterInterface`, `RouteDefinition`, `RouteMatch`, `ArgumentResolverInterface`, and `ActionInvokerInterface` remain the format-neutral contracts. HttpApp implements the existing action and argument ports without adding PSR-7 requests, PSR-7 responses, PSR-15 middleware, or HTTP runtime classes to their signatures. HTTP-specific request injection and response adaptation belong to HttpApp, not `core/contracts` or `core/foundation`.
 
@@ -50,36 +50,46 @@ Each module requirement has a matching direct production Composer requirement. D
 
 Routing, Errors, and Problem Details are required runtime-only Composer and module dependencies. These edges provide the effective router and artifact readiness, canonical error handling, and outer HTTP error boundary without allowing direct PHP source dependencies on their implementations. HttpApp does not depend directly on Kernel. HTTP, Routing, Errors, and Problem Details do not acquire reverse dependencies on HttpApp; HTTP and Routing remain independent of each other.
 
-### Decision 2: Use closed configuration records and the effective configuration snapshot
+### Decision 2: Admit application actions through canonical tagged service identities
 
-The package-owned `http_app` root admits handlers through `http_app.handlers`, a list of closed records with exactly two required non-empty strings:
+Application-owned declarative container providers register each action as an ordinary service and explicitly admit that same service id through `ReservedTags::HTTP_APP_ACTION`:
 
 ```php
-'handlers' => [
-    [
-        'action_id' => 'hello.show:detail',
-        'service_id' => 'hello.action',
-    ],
-],
+$definitions
+    ->classService(
+        id: 'hello.action',
+        class: HelloAction::class,
+        shared: true,
+    )
+    ->tag(
+        tag: ReservedTags::HTTP_APP_ACTION,
+        serviceId: 'hello.action',
+        priority: 0,
+        meta: [],
+    );
 ```
 
-The logical action id follows the Routing identifier grammar `\A[A-Za-z_][A-Za-z0-9_.:-]*\z` and the 256-byte limit. Comparisons are exact; duplicate action ids are rejected, even when their service ids agree. Different action ids may explicitly refer to the same service id. The service id follows Foundation's canonical declarative service-id admission through `ContainerValueReference::service()` with additional rejection of ASCII control bytes.
+The logical handler identifier carried by `RouteDefinition::handler()` and `RouteMatch::handler()` is the exact service id of the admitted action. The identifier MUST match the HttpApp action identifier grammar `\A[A-Za-z_][A-Za-z0-9_.:-]*\z`, remain within 256 bytes, and pass Foundation's canonical service-id admission through `ContainerValueReference::service()`. Matching is byte-for-byte and case-sensitive. No class-name conversion, namespace inference, alias inference, or separate action-to-service mapping is performed. An alias is admitted only when its own service id is tagged; tagging its target does not infer the alias identity.
 
-Logical identifiers are configuration values, not dynamic structural map keys. `HandlerResolver` retains an immutable internal action-id-to-service-id lookup, not a registry of services or callables. Core configuration source-path, declarative map-key, and typed-reference grammars remain authoritative. Escaping or encoding identifiers into structural keys, or widening these grammars solely for application dispatch, is not permitted.
+Every effective entry returned by `TagRegistry::all(ReservedTags::HTTP_APP_ACTION)` MUST use the actual tag contribution values `priority = 0` and `meta = []`. `HandlerResolver` owns semantic validation of every effective entry before resolving the requested action. It consumes the canonical TagRegistry order unchanged and MUST NOT re-sort, re-deduplicate, or reconstruct discarded contributions. Tag priority and discovery position do not select an action; admission is exact service-id membership.
 
-`http_app.arguments.allow_container_types` admits an explicit list of unique canonical class-name strings. `http_app.route_middleware` admits an explicit list of unique canonical middleware service ids. The three lists default to `[]`. The remaining keys and exact defaults are owned by `docs/ssot/http-app-dispatch.md`; feature flags are exact booleans.
+`HandlerResolver` receives the canonical Foundation `Container` and `TagRegistry` explicitly. It checks that the requested identifier is an effective `http_app.action` tag target and that the exact id is explicitly registered through `Container::serviceIds()` before calling `Container::get()`. `Container::has()` is insufficient because it may report a concrete class as resolvable through autowiring. A registered but untagged service and an unregistered autowire-resolvable class are not admitted. Only the selected action service is resolved; validation of tag descriptors MUST NOT instantiate tagged actions.
 
-`HttpAppServiceProvider::define()` is the single declarative wiring source. It reads the effective `http_app` subtree through `ContainerDefinitionContext::configRoot()` and performs semantic validation through the same validators used by `HandlerResolver`, `ArgumentResolver`, and `RouteMiddlewareSelector`. Structural validation remains the responsibility of the canonical declarative ruleset. Configured values are not resolved as services at definition time.
+`http_app.arguments.allow_container_types` continues to admit an explicit list of unique canonical class-name strings. `http_app.route_middleware` continues to admit an explicit list of unique canonical middleware service ids. These configuration-owned admission lists and feature flags remain governed by `docs/ssot/http-app-dispatch.md`; they do not define action identity. The existing `ArgumentResolverInterface::resolve()` and `ActionInvokerInterface::invoke()` signatures remain unchanged, and their HttpApp `$actionId` argument carries the same logical identifier supplied by the matched route.
 
-The provider supplies the existing effective read-only `ConfigRepositoryInterface` by canonical service reference to the three resolvers. Each consumes its required list once during construction and retains the validated immutable lookup or allowlist. The lists and dynamic lookup maps are not copied into declarative constructor argument maps or container parameters. Validated flags are passed explicitly as constructor values. Source and compiled definitions therefore consume the same authoritative target-local configuration semantics without a second configuration loader or mutable registry.
+`HttpAppServiceProvider::define()` remains the declarative wiring source for HttpApp runtime services and configuration-owned argument and route-middleware policies. It supplies `HandlerResolver` with the canonical Container and TagRegistry dependencies. Application-owned providers, not `HttpAppServiceProvider`, define and tag application action services. Source and compiled definitions preserve the same action service and tag contributions without a second configuration loader, action registry, or mutable mapping.
 
-### Decision 3: Declare deferred service dependencies and reuse Foundation Container
+Detailed middleware, argument-resolution, invocation, and response-mapping policy remains governed by `docs/ssot/http-app-dispatch.md`; the reserved action tag contract is governed by `docs/ssot/tags.md`.
 
-Every configured handler service id, allowlisted container argument type, and admitted route middleware service id is declared through `ContainerDefinitionBuilder::requireService()`. Kernel owns final production graph completeness validation for these dependencies. The source `ContainerDefinitionApplier` does not replace that validation, and HttpApp does not add eager container lookup or an independent graph validator.
+### Decision 3: Validate action tag targets through canonical graph completeness
 
-A missing configured binding fails canonical graph completeness even when its service is not selected by the current route. An unmapped logical action id, a registered service whose construction fails, or an incompatible resolved instance fails at dispatch time. Deferred resolution is not an exemption from graph completeness.
+Every effective tag target in the canonical container graph is already validated as a service reference by Kernel's existing `ContainerGraphCompletenessValidator`. A missing `http_app.action` target therefore fails graph completeness through the existing `reference-invalid` contract. Action tag targets do not require duplicate `ContainerDefinitionBuilder::requireService()` declarations, and HttpApp does not add an action-specific graph validator or special-case tag validation to Kernel.
 
-Foundation Container remains the sole owner of explicit registration, factory invocation, aliases, shared/non-shared service lifecycle, and resolution. HttpApp checks exact membership in `Container::serviceIds()` before resolving explicitly admitted application services. `Container::has()` alone is insufficient because it can admit concrete-class autowiring. HttpApp neither constructs controllers directly nor implements an additional autowire mechanism, service locator, or resolved-instance cache.
+`HttpAppServiceProvider::define()` continues to declare configured argument-container types and route-middleware service ids through `ContainerDefinitionBuilder::requireService()`. Missing bindings for those explicit configuration-owned dependencies retain the existing `required-service-invalid` contract. Action tag target completeness and configured required-service completeness remain distinct uses of the same canonical graph validator.
+
+An unmatched logical handler identifier fails through the existing `REASON_HANDLER_UNMAPPED` dispatch boundary. A tagged action target missing from the compiled graph is rejected before runtime by canonical graph completeness. `HandlerResolver` still verifies explicit service registration before resolution so a runtime container cannot admit a class solely through concrete-class autowiring.
+
+Foundation Container remains the sole owner of explicit registration, factory invocation, aliases, shared/non-shared service lifecycle, and resolution. HttpApp resolves only the selected admitted action through that container. It neither constructs controllers directly nor implements an additional autowire mechanism, service locator, resolved-instance cache, or independent graph validator.
 
 ### Decision 4: Separate application matching from final action dispatch
 
@@ -203,7 +213,7 @@ The existing HTTP UnitOfWork, response finalization, and Kernel/Foundation reset
 ### Positive consequences
 
 - One explicit, deterministic application dispatch boundary preserves the ownership of Routing, HTTP, Foundation, Errors, and Problem Details.
-- Closed registration records and canonical graph completeness make configured service dependencies verifiable without eager construction.
+- Canonical tagged action-service identity and generic tag-target graph completeness make action admission explicit without eager construction or a parallel mapping registry.
 - Existing route metadata and the public HTTP Pipeline allow ordered application middleware without competing registries or execution mechanisms.
 - Original routing identity and single-entry continuation enforcement prevent repeated action terminal entry and cross-middleware routing-input drift within the canonical invocation.
 - Bounded action observations distinguish admitted action execution from routing decisions and finalized request outcomes.
@@ -211,7 +221,7 @@ The existing HTTP UnitOfWork, response finalization, and Kernel/Foundation reset
 
 ### Trade-offs
 
-- Applications must explicitly register actions, eligible argument services, and route middleware; implicit controller discovery and arbitrary argument injection are not supported.
+- Applications must explicitly register and tag action services, eligible argument services, and route middleware; implicit controller discovery, untagged service execution, and arbitrary argument injection are not supported.
 - Selected middleware chains must be fully admitted before execution. A missing or incompatible required service fails closed even when a preceding selected middleware could have short-circuited.
 - Middleware participating in guarded dispatch cannot delegate repeatedly or retain a usable continuation beyond its invocation.
 - Application routing inputs cannot be rewritten after matching; protected cache and authorization ordering remain application responsibilities.
@@ -219,17 +229,13 @@ The existing HTTP UnitOfWork, response finalization, and Kernel/Foundation reset
 
 ## Rejected alternatives
 
-### Treat logical action ids as class names or container service ids
+### Resolve actions through implicit class-name lookup or untagged container services
 
-Implicit fallback would bypass explicit registration and expose Container autowire behavior as an application dispatch policy. The logical identifier lookup and service resolution have different owners and must remain separate.
+Class-name conversion, namespace inference, `Container::has()` autowiring, or execution of an untagged service would bypass explicit `http_app.action` admission. A route handler directly identifies the logical service id, but that identity is executable only when the exact id is tagged and explicitly registered. The selected service remains resolved and managed by the canonical Foundation container.
 
-### Use dynamic handler-map keys or widen Core configuration grammars
+### Add an independent action registry or action-specific graph validator
 
-The closed registration list expresses logical identifiers as data while preserving canonical config-path, declarative map-key, and typed-reference admission. A second configuration representation or copied dynamic map would weaken source/compiled consistency.
-
-### Resolve configured services eagerly or add an HttpApp graph validator
-
-Service dependency completeness and successful runtime instance admission are different guarantees. The canonical required-service declarations provide graph validation without transferring service construction or lifecycle ownership to HttpApp.
+Foundation `TagRegistry` already owns effective tag enumeration, and Kernel's canonical `ContainerGraphCompletenessValidator` already validates every tag target as a service reference. A second registry or validator would duplicate admission or graph completeness. Redundant `requireService()` declarations for action tag targets would also erase the existing distinction between `reference-invalid` tag-target failures and `required-service-invalid` configured dependencies. Explicit argument-container and route-middleware requirements continue to use the canonical required-service contract.
 
 ### Invoke actions directly from matching middleware
 
@@ -268,7 +274,7 @@ Dispatcher-owned lazy selection does not change independent canonical service re
 
 The decision is enforced through the dispatch, routing, HTTP composition, error adaptation, and lifecycle tests. Verification must cover:
 
-- explicit handler registration, argument-source admission, strict named invocation, deterministic response mapping, and source/compiled declarative graph completeness;
+- exact tagged action-service admission, rejection of untagged and autowire-only services, validation of every effective action tag contribution, argument-source admission, strict named invocation, deterministic response mapping, source/compiled definition parity, and canonical merged-graph tag-target completeness;
 - exact effective middleware roles, final route contribution placement, mandatory outermost Problem Details participation, and preserved ordinary middleware order;
 - ordered artifact-backed route middleware selection, resolved-instance admission, denial and Throwable propagation, and same-instance action dispatch;
 - original handoff identity, routing-input preservation at every guarded delegation, single-entry and expired continuation failures, and release of captured invocation-local values;
@@ -279,7 +285,8 @@ End-to-end verification must exercise the actual artifact-backed router, effecti
 
 ## Related SSoT
 
-- `docs/ssot/http-app-dispatch.md` — exact application dispatch, configuration, handoff, middleware, invocation, and lifecycle policy.
+- `docs/ssot/http-app-dispatch.md` — route handoff, route middleware, argument resolution, invocation, response mapping, and lifecycle policy.
+- `docs/ssot/tags.md` — canonical action tag admission and effective tag semantics.
 - `docs/ssot/routing-and-http-app-contracts.md` and `docs/ssot/routing-artifact.md` — format-neutral ports and compiled route semantics.
 - `docs/ssot/reserved-path-matching.md` and `docs/ssot/http-system-endpoints.md` — reserved ownership and system endpoint delegation.
 - `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md` — canonical HTTP composition and ordering.

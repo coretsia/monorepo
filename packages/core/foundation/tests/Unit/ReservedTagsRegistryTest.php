@@ -41,6 +41,7 @@ final class ReservedTagsRegistryTest extends TestCase
             'http.middleware.system',
             'http.middleware.system_post',
             'http.middleware.system_pre',
+            'http_app.action',
             'kernel.hook.after_uow',
             'kernel.hook.before_uow',
             'kernel.reset',
@@ -73,6 +74,8 @@ final class ReservedTagsRegistryTest extends TestCase
         self::assertSame('http.middleware.system_post', ReservedTags::HTTP_MIDDLEWARE_SYSTEM_POST);
         self::assertSame('http.middleware.system_pre', ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE);
 
+        self::assertSame('http_app.action', ReservedTags::HTTP_APP_ACTION);
+
         self::assertSame('kernel.hook.after_uow', ReservedTags::KERNEL_HOOK_AFTER_UOW);
         self::assertSame('kernel.hook.before_uow', ReservedTags::KERNEL_HOOK_BEFORE_UOW);
         self::assertSame('kernel.reset', ReservedTags::KERNEL_RESET);
@@ -101,6 +104,8 @@ final class ReservedTagsRegistryTest extends TestCase
                 \sprintf('Expected reserved tag "%s" to be known.', $tag),
             );
         }
+
+        self::assertTrue(ReservedTags::isKnown('http_app.action'));
     }
 
     public function testUnknownTagsAreNotKnown(): void
@@ -109,6 +114,7 @@ final class ReservedTagsRegistryTest extends TestCase
         self::assertFalse(ReservedTags::isKnown('unknown.tag'));
         self::assertFalse(ReservedTags::isKnown('cli.unknown'));
         self::assertFalse(ReservedTags::isKnown('@cli.command'));
+        self::assertFalse(ReservedTags::isKnown('http_app.action.extra'));
     }
 
     public function testCanonicalReservedTagsUseStableLowercaseDotSeparatedAsciiShape(): void

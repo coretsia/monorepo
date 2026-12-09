@@ -135,10 +135,10 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
                 'example.test',
             )->willReturnCallback($real->allowedMethods(...));
             $config = self::config();
-            $config['http_app']['handlers'] = [['action_id' => 'private.action', 'service_id' => 'private.service']];
             $builder = $this->builder($config, $router);
             $resolutions = new \ArrayObject();
-            $builder->factory('private.service', static function () use ($resolutions): never {
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, 'private.action');
+            $builder->factory('private.action', static function () use ($resolutions): never {
                 $resolutions->append('unexpected-action-resolution');
                 throw new \LogicException('unexpected-action-resolution');
             });
@@ -196,13 +196,10 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
     public function testMatchedDispatchFailuresAreInternalErrorsNotRoutingMisses(string $mode, string $reason): void
     {
         $config = self::config();
-        $handlerId = $mode === 'missing-handler-class' ? ErrorFlowArgumentAction::class : 'private.service';
-        $config['http_app']['handlers'] = $mode === 'unmapped' ? [] : [
-            [
-                'action_id' => 'private.action',
-                'service_id' => $handlerId,
-            ],
-        ];
+        $handlerId = $mode === 'missing-handler-class' ? 'ErrorFlowAutowireAction' : 'private.action';
+        if ($mode === 'missing-handler-class' && !\class_exists($handlerId, false)) {
+            self::assertTrue(\class_alias(ErrorFlowArgumentAction::class, $handlerId));
+        }
         if ($mode === 'missing-argument') {
             $config['http_app']['arguments']['allow_container_types'] = [ErrorFlowArgument::class];
         }
@@ -218,7 +215,7 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         $match = new RouteMatch(
             'route',
             '/items/{id}',
-            'private.action',
+            $handlerId,
             ['id' => 'private-parameter'],
             $mode === 'missing-middleware' ? ['http_app_middleware' => ['private.middleware']] : [],
         );
@@ -232,8 +229,25 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         $builder = $this->builder($config, $router);
         $events = new \ArrayObject();
         $unrelated = new \RuntimeException('private-construction-or-action-details');
+
+        if ($mode !== 'unmapped') {
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, $handlerId);
+        }
+        if ($mode === 'invalid-fqcn-tag') {
+            $builder->factory(
+                ErrorFlowArgumentAction::class,
+                static function () use ($events): ErrorFlowArgumentAction {
+                    $events->append('resolve-fqcn');
+
+                    return new ErrorFlowArgumentAction();
+                },
+            );
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, ErrorFlowArgumentAction::class);
+            self::assertContains(ErrorFlowArgumentAction::class, $builder->serviceIds());
+        }
+
         if (!\in_array($mode, ['missing-handler', 'missing-handler-class'], true)) {
-            $builder->factory('private.service', static function () use ($mode, $events, $unrelated): object {
+            $builder->factory($handlerId, static function () use ($mode, $events, $unrelated): object {
                 $events->append('resolve');
 
                 return match ($mode) {
@@ -257,8 +271,11 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
             }, false);
         }
         if ($mode === 'missing-handler-class') {
-            self::assertTrue($builder->build()->has($handlerId));
-            self::assertFalse(\in_array($handlerId, $builder->serviceIds(), true));
+            $container = $builder->build();
+            self::assertTrue($container->has($handlerId));
+            self::assertNotContains($handlerId, $container->serviceIds());
+            self::assertInstanceOf(ErrorFlowArgumentAction::class, $container->get($handlerId));
+            self::assertNotContains($handlerId, $container->serviceIds());
         }
         if ($mode === 'missing-argument') {
             self::assertTrue($builder->build()->has(ErrorFlowArgument::class));
@@ -282,7 +299,7 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         self::assertNull($descriptors[0]->httpStatus());
         self::assertSame([], $descriptors[0]->extensions());
         $expected = match ($mode) {
-            'unmapped', 'missing-handler', 'missing-handler-class', 'missing-middleware' => [],
+            'unmapped', 'missing-handler', 'missing-handler-class', 'invalid-fqcn-tag', 'missing-middleware' => [],
             'unsupported', 'disabled-json', 'disabled-html', 'unrelated' => ['resolve', 'action'],
             default => ['resolve'],
         };
@@ -295,6 +312,7 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         yield 'unmapped' => ['unmapped', 'http-app-handler-unmapped'];
         yield 'missing-handler' => ['missing-handler', 'http-app-handler-unavailable'];
         yield 'missing-handler-autowire' => ['missing-handler-class', 'http-app-handler-unavailable'];
+        yield 'invalid-fqcn-tag' => ['invalid-fqcn-tag', 'http-app-handler-invalid'];
         yield 'construction' => ['construction', 'http-app-handler-unavailable'];
         yield 'handler-shape' => ['handler-shape', 'http-app-handler-invalid'];
         yield 'signature' => ['signature', 'http-app-handler-invalid'];
@@ -353,7 +371,6 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         string $missing,
     ): void {
         $config = self::config();
-        $config['http_app']['handlers'] = [['action_id' => 'private.action', 'service_id' => 'private.service']];
         $config['http_app']['arguments']['allow_container_types'] = [ErrorFlowArgument::class];
         $config['http_app']['route_middleware'] = ['private.middleware'];
         $context = new ContainerDefinitionContext($config);
@@ -375,11 +392,12 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
         foreach ([$fixtures, $completeFixtures] as $bindings) {
             $bindings->classService(RouterInterface::class, ErrorFlowGraphRouter::class)
                 ->classService(ResponseFactoryInterface::class, ErrorFlowGraphTransport::class)
-                ->classService(StreamFactoryInterface::class, ErrorFlowGraphTransport::class);
+                ->classService(StreamFactoryInterface::class, ErrorFlowGraphTransport::class)
+                ->tag(ReservedTags::HTTP_APP_ACTION, 'private.action');
         }
         foreach (
             [
-                'private.service' => ErrorFlowArgumentAction::class,
+                'private.action' => ErrorFlowArgumentAction::class,
                 ErrorFlowArgument::class => ErrorFlowArgument::class,
                 'private.middleware' => ErrorFlowGraphMiddleware::class,
             ] as $id => $class
@@ -390,24 +408,37 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
             }
         }
         $appSet = $app->build();
-        self::assertContains($missing, $appSet->requiredServiceIds());
+        self::assertNotContains('private.action', $appSet->requiredServiceIds());
+        if ($missing !== 'private.action') {
+            self::assertContains($missing, $appSet->requiredServiceIds());
+        }
         $baseSet = $base->build();
         $compiler = new ContainerCompiler(new NoopTracer(), new NoopMeter(), new NoopLogger(), new Stopwatch());
         $validator = new ContainerGraphCompletenessValidator();
         $complete = ContainerDefinitionSet::merge($baseSet, $appSet, $completeFixtures->build());
         $validator->validate($compiler->compile($complete), $complete);
         $set = ContainerDefinitionSet::merge($baseSet, $appSet, $fixtures->build());
-        $source = new ContainerBuilder($config)->instance(
+        self::assertNotContains('private.action', $set->requiredServiceIds());
+        $sourceBuilder = new ContainerBuilder($config);
+        $source = $sourceBuilder->instance(
             ConfigRepositoryInterface::class,
             new ArrayConfigRepository($config, []),
         )->applyDefinitions($set)->build();
         self::assertFalse(\in_array($missing, $source->serviceIds(), true));
         self::assertContains(ActionDispatchMiddleware::class, $source->serviceIds());
+        $entries = $sourceBuilder->tagRegistry()->all(ReservedTags::HTTP_APP_ACTION);
+        self::assertCount(1, $entries);
+        self::assertSame('private.action', $entries[0]->id());
+        self::assertSame(0, $entries[0]->priority());
+        self::assertSame([], $entries[0]->meta());
         $graph = $compiler->compile($set);
         try {
             $validator->validate($graph, $set);
         } catch (ContainerDefinitionInvalidException $exception) {
-            self::assertSame('required-service-invalid', $exception->reason());
+            self::assertSame(
+                $missing === 'private.action' ? 'reference-invalid' : 'required-service-invalid',
+                $exception->reason(),
+            );
             self::assertSame(
                 'CORETSIA_CONTAINER_DEFINITION_INVALID: container-definition-invalid',
                 $exception->getMessage(),
@@ -422,7 +453,7 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function missingGraphBindings(): iterable
     {
-        yield 'handler' => ['private.service'];
+        yield 'handler' => ['private.action'];
         yield 'argument' => [ErrorFlowArgument::class];
         yield 'middleware' => ['private.middleware'];
     }

@@ -120,7 +120,6 @@ final class ReservedEndpointsRemainOwnedByHttpTest extends TestCase
             );
             $router->expects(self::never())->method('allowedMethods');
             $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-            $app['handlers'] = [['action_id' => 'app.action', 'service_id' => 'app.service']];
             $app['route_middleware'] = ['app.middleware'];
             $config = $fixture->container->get(ConfigRepositoryInterface::class)->all();
             $config['http_app'] = $app;
@@ -146,7 +145,8 @@ final class ReservedEndpointsRemainOwnedByHttpTest extends TestCase
             $builder->instance(LoggerInterface::class, $logger);
             $builder->instance(Stopwatch::class, new Stopwatch());
             $events = new \ArrayObject();
-            $builder->factory('app.service', static function () use ($events): object {
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, 'app.action');
+            $builder->factory('app.action', static function () use ($events): object {
                 $events->append('resolve-action');
 
                 return new class($events) {
@@ -221,7 +221,7 @@ final class ReservedEndpointsRemainOwnedByHttpTest extends TestCase
                         'platform.problem-details',
                         'platform.routing',
                     ])),
-                ]
+                ],
             );
             $pipeline = HttpServiceFactory::pipeline(
                 $container,

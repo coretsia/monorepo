@@ -127,10 +127,11 @@ ContainerDefinitionProviderInterface
 The active production artifact-compilation flow is:
 
 ```text
-ModuleResolution + compiled Phase-B config
+ModuleResolution + compiled Phase-B config + authoritative application root
   -> RuntimeContainerGraphCompiler
       -> ContainerProviderPlanResolver
-      -> provider define() contributions in plan order
+      -> enabled module provider define() contributions
+      -> selected-target application provider define() contributions
       -> ordered ContainerDefinitionSet values
       -> ContainerDefinitionSet::merge(...)
       -> ContainerCompiler
@@ -145,7 +146,7 @@ Production artifact compilation and cache verification consume provider-produced
 
 Artifact-only runtime boot consumes the compiled artifact.
 
-Artifact-only runtime boot does not execute definition providers or consume the source model as a production fallback.
+Artifact-only runtime boot does not read application provider declarations or execute definition providers as a production fallback.
 
 ### Decision 3: Use a closure-free definition-provider SPI
 
@@ -435,36 +436,42 @@ Runtime source-adapter failures use safe `ContainerException` reason tokens and 
 
 The canonical definition model and source adapter remain active for source-runtime wiring.
 
-Foundation, Kernel, and Worker source-runtime wiring uses provider-owned canonical definitions.
+Foundation, Kernel, Routing, Worker, and target-local application composition use provider-owned canonical definitions.
 
-Production artifact compilation now consumes the same provider-owned canonical definitions through:
+Production artifact compilation and cache verification consume the same provider-produced canonical definitions through:
 
 ```text
 RuntimeContainerGraphCompiler
 ```
 
-`ArtifactCompiler` and `CacheVerifier` accept one `ModuleResolution` snapshot and do not accept a raw descriptor iterable.
+`ArtifactCompiler` and `CacheVerifier` accept one `ModuleResolution` snapshot and propagate the authoritative `BootstrapConfig::applicationRoot()` to `RuntimeContainerGraphCompiler`. They MUST NOT accept a raw descriptor iterable.
 
 For each production compilation or verification operation, `RuntimeContainerGraphCompiler`:
 
-1. receives the already-compiled Phase-B config snapshot;
-2. resolves one ordered `ContainerProviderPlan` from the supplied `ModuleResolution`;
-3. instantiates each planned provider only at its ordered collection step;
-4. invokes the same provider `define()` implementation used by source mode;
-5. builds one immutable definition set per provider;
-6. merges those sets in exact plan order;
-7. delegates low-level deterministic normalization to `ContainerCompiler`;
-8. validates final graph completeness.
+1. receives the already-compiled Phase-B configuration snapshot;
+2. receives the authoritative application root;
+3. resolves one ordered `ContainerProviderPlan` from the supplied `ModuleResolution` and application root;
+4. instantiates each planned provider only at its ordered collection step;
+5. invokes the same provider `define()` implementation used by source mode;
+6. builds one immutable definition set per provider;
+7. validates each application-owned definition contribution through the existing `ContainerGraphCompletenessValidator` before merging;
+8. merges all provider definition sets in exact plan order;
+9. delegates low-level deterministic normalization to `ContainerCompiler`;
+10. validates final graph completeness.
 
-Providers that do not implement `ContainerDefinitionProviderInterface` may remain imperative for non-production paths, but they cannot enter a production provider plan.
+Enabled module providers retain their canonical module ordering. Selected-target application providers form the terminal provider group and retain their exact application declaration order.
+
+`ContainerProviderPlan` remains the only provider-plan representation. Application provider entries do not introduce module identities or alter `ModulePlan`.
+
+Source-host composition and artifact compilation consume the same selected-target provider plan and the same canonical provider `define()` contributions. Definition-only source-host providers use the existing Kernel source-definition adapter.
+
+`ArtifactCompiler`, `CacheVerifier`, and configuration hashing use the same canonical graph-production path.
 
 Production artifact generation and artifact-only runtime boot remain governed by the compiled-container contracts.
 
-The canonical model is not a second production runtime boot path.
+Artifact-only runtime boot MUST NOT read `apps/providers.php`, instantiate application providers, or execute declarative providers as a fallback when the compiled container artifact is missing or invalid.
 
-Artifact-only runtime boot must not execute declarative providers as a fallback when the compiled container artifact is missing or invalid.
-
-No new Composer dependency is required.
+No new Composer dependency, application provider registry, or graph compilation mechanism is required.
 
 ### Decision 12: Foundation, Kernel, and Worker providers own their runtime definitions
 
@@ -542,7 +549,7 @@ Kernel service-provider wiring is divided into two categories.
 
 `KernelServiceProvider::register()` may register source-host services needed to perform bootstrap, configuration compilation, module planning, artifact compilation, fingerprinting, cache verification, artifact IO, and container compilation.
 
-Those services include:
+The compile-host execution path uses the following registered services and associated compile-time components or per-operation values:
 
 ```text
 Bootstrap Phase A services
@@ -566,6 +573,25 @@ CacheVerifier
 artifact readers and writers
 ContainerCompiler
 ```
+
+The existing registered Kernel compile-host service inventory remains owned by `KernelServiceProvider::register()`. This registration requirement applies to actual source-host services registered by Kernel; it does not require every identity protected by the compiled-runtime definition policy to be registered as a source-host service.
+
+`ArtifactRuntimeInputResolver` is a protected pre-runtime-only facade identity included in the canonical forbidden compile-host runtime-definition policy.
+
+The resolver:
+
+- is a public stateless Kernel facade;
+- is constructed explicitly outside container registration;
+- is not registered through `KernelServiceProvider::register()` or contributed through `KernelServiceProvider::define()`;
+- is protected from application-owned compiled runtime definitions independently of source-host service registration;
+- exposes `resolve(BootstrapInput $input): ArtifactRuntimeInput`;
+- reuses the existing Bootstrap Phase A resolution and canonical `ArtifactPathResolver`;
+- does not participate in runtime provider planning, definition collection, compiled runtime definitions, or runtime seeds;
+- does not inspect artifacts, select generations, or hydrate a runtime container.
+
+The exact configured artifact-location resolution policy remains owned by `docs/ssot/artifacts-and-fingerprint.md` and `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`.
+
+`KernelOpsHostSeedConfigLoader` is constructed locally by `KernelOpsHostBooter` and reused locally by `ArtifactRuntimeInputResolver` for configured pre-runtime input resolution. It remains excluded from runtime definitions and runtime seeds. This reuse does not introduce a DI registration or additional runtime service.
 
 `KernelServiceProvider::register()` and Kernel source-host orchestration may also register source-host factories for:
 
@@ -637,7 +663,7 @@ Compile-host services may produce or validate runtime artifacts, but they are no
 
 `ModuleResolutionOrchestrator` owns the compile-host selection/discovery operation; `ModulePlanResolver` is a pure Phase B coordinator requiring an already built `ModuleSelection` and `ModuleManifest`. All preset sources, namespace resolution, module-override state, selection factory, graph resolver, and orchestrator are excluded from runtime definitions. The validated artifact hydrates only `ModulePlan` as the immutable module-graph runtime seed.
 
-### Decision 14: Compile-time provider planning consumes one ModuleResolution
+### Decision 14: Compile-time provider planning consumes one ModuleResolution and authoritative application root
 
 Kernel compile-time provider planning uses:
 
@@ -649,13 +675,123 @@ Coretsia\Kernel\Container\Provider\ContainerProviderPlan
 
 `ModuleResolution` contains the installed `ModuleManifest` and resolved `ModulePlan` produced by one module-resolution run.
 
-`ContainerProviderPlanResolver` MUST consume that value directly.
+The canonical provider-planning entrypoint is:
 
-`ContainerProviderPlanResolver` is implemented and registered as a Kernel compile-host service.
+```php
+public function resolve(
+    ModuleResolution $resolution,
+    string $applicationRoot,
+): ContainerProviderPlan
+```
 
-`RuntimeContainerGraphCompiler` invokes it for every production artifact compilation and cache verification operation.
+The application-root argument is mandatory and MUST be supplied explicitly by the owning compile-time operation. It MUST NOT have a compatibility default or be inferred through an independent root-discovery mechanism.
 
-It MUST NOT:
+`ContainerProviderPlanResolver` MUST consume the supplied `ModuleResolution` directly.
+
+The selected application target is obtained exclusively from the `ModulePlan` belonging to that resolution.
+
+Application-owned provider declarations are read exclusively from:
+
+```text
+<applicationRoot>/apps/providers.php
+```
+
+The declaration is a plain associative PHP array keyed by canonical `AppTarget` values. Every declared target contains an ordered list of application-owned `ContainerDefinitionProviderInterface` class names.
+
+The declaration is independent of Composer provider metadata, Bootstrap Phase A configuration roots, and Phase-B configuration roots.
+
+The declaration file and its `apps/` directory MAY be absent. An omitted target or an empty provider list contributes no application providers and MUST NOT disable the target. An existing invalid, unreadable, or inadmissible declaration path MUST fail closed.
+
+The complete declaration shape is validated before selected-target provider class admission. Every target key and provider-list shape MUST be valid. Provider class names belonging exclusively to unselected targets MUST NOT be autoloaded or semantically admitted.
+
+Selected application provider classes MUST satisfy the canonical provider admission requirements:
+
+- safe fully qualified class-name shape and length;
+- class existence;
+- exact reflected class identity;
+- class instantiability;
+- no required constructor arguments;
+- implementation of `ContainerDefinitionProviderInterface`.
+
+Composer autoloading provides class loading for explicitly declared selected providers. It does not establish provider admission or provider discovery.
+
+The provider plan order is:
+
+```text
+ModulePlan::topologicalOrder()
+    -> ModuleDescriptor::metadata()['providers'] declaration order
+    -> selected-target apps/providers.php declaration order
+```
+
+Application-owned providers form one terminal ordering group after all enabled module providers.
+
+Application-owned plan entries use:
+
+```text
+moduleId = null
+moduleOrder = count(ModulePlan::topologicalOrder())
+providerOrder = zero-based index in the selected target declaration
+```
+
+Application `providerOrder` values MUST be contiguous and MUST preserve the exact declared order.
+
+`moduleId = null` is reserved exclusively for application-owned provider entries. Module-owned entries retain their existing module identity and ordering.
+
+Provider identity uniqueness is validated case-insensitively across the complete selected module and application provider plan. The same provider class MAY be declared independently for different application targets because each plan admits only its selected target's provider list.
+
+The provider plan stores class names and ordering metadata only. It never stores provider instances or definition operations.
+
+Application providers are distinct from runtime modules. They MUST NOT introduce:
+
+- synthetic module identities;
+- `ModuleManifest` or `ModulePlan` provider metadata;
+- module prerequisites or dependency edges;
+- application-specific required-module declarations;
+- installation requirements or Composer root requirements;
+- secondary provider registries or runtime provider discovery.
+
+Application-owned providers MAY act as application composition roots. A composition root may contribute multiple services, aliases, parameters, tags, and required-service references.
+
+Related declarative definition contributions MAY be delegated to ordinary application-owned PHP classes through the existing `ContainerDefinitionBuilder` and `ContainerDefinitionContext`.
+
+Delegated contribution classes do not require independent provider-plan registration unless they are independently declared as providers. Nested provider registration and nested provider execution are forbidden.
+
+The canonical runtime graph compilation entrypoint is:
+
+```php
+public function compile(
+    ModuleResolution $moduleResolution,
+    array $compiledConfig,
+    string $applicationRoot,
+): DefinitionGraph
+```
+
+The application-root argument is mandatory. Applications without an application provider declaration use the same planning and compilation entrypoints, producing the existing module-only provider plan.
+
+For one production graph compilation, `RuntimeContainerGraphCompiler` MUST:
+
+1. consume the caller-supplied `ModuleResolution`;
+2. consume the already-validated compiled Phase-B configuration;
+3. resolve one `ContainerProviderPlan` using the authoritative application root;
+4. create one `ContainerDefinitionContext`;
+5. process provider classes in exact plan order;
+6. instantiate no provider before its ordered collection step;
+7. invoke the same `define()` implementations used by source mode;
+8. create one `ContainerDefinitionBuilder` and one immutable `ContainerDefinitionSet` per provider;
+9. validate application-owned contributions before adding their sets to the ordered merge;
+10. merge all provider sets in exact plan order through `ContainerDefinitionSet::merge(...)`;
+11. delegate the merged set to `ContainerCompiler`;
+12. validate the resulting graph through `ContainerGraphCompletenessValidator`.
+
+The per-provider sets are an orchestration detail. They MUST NOT be applied independently or reordered before merge.
+
+Kernel source-host composition uses the same target-local provider plan. Definition-only providers are adapted through the existing `KernelOpsSourceDefinitionProviderAdapter`; no independent source-host provider discovery or registration mechanism is introduced.
+
+`ModuleResolution` and `ContainerProviderPlan` remain Kernel compile-time values. They are not canonical definition operations, runtime services, runtime seeds, generated artifact payloads, or fingerprint inputs.
+
+Provider planning and provider definition collection remain separate stages. Production artifact compilation connects them through the existing `RuntimeContainerGraphCompiler`.
+
+The resolver MUST NOT:
 
 - read Composer installed metadata independently;
 - invoke `ManifestReaderInterface::read()`;
@@ -663,67 +799,10 @@ It MUST NOT:
 - add provider class lists to `ModulePlan`;
 - infer provider order from FQCN sorting;
 - create provider instances;
-- invoke provider `define()` methods.
-
-The provider plan order is:
-
-```text
-ModulePlan::topologicalOrder()
-    -> ModuleDescriptor::metadata()['providers'] declaration order
-```
-
-Each immutable plan entry contains:
-
-```text
-moduleId
-providerClass
-moduleOrder
-providerOrder
-```
-
-The plan stores class names only.
-
-It never stores provider instances.
-
-The resolver validates:
-
-- provider FQCN shape;
-- provider FQCN length of at most 512 bytes;
-- class existence;
-- exact reflected class identity;
-- class instantiability;
-- `ContainerDefinitionProviderInterface` implementation;
-- case-insensitive global provider-class uniqueness across enabled modules.
-
-`ModuleResolution` and `ContainerProviderPlan` are Kernel compile-time values.
-
-They are not:
-
-- canonical definition operations;
-- runtime services;
-- runtime seed values;
-- generated artifact payloads;
-- fingerprint inputs.
-
-Provider planning and provider definition collection remain separate stages.
-
-Production artifact compilation connects those stages through `RuntimeContainerGraphCompiler`.
-
-For one production graph compilation, `RuntimeContainerGraphCompiler` MUST:
-
-1. consume the caller-supplied `ModuleResolution`;
-2. create one `ContainerDefinitionContext` from the compiled Phase-B config;
-3. resolve one `ContainerProviderPlan`;
-4. process provider classes in exact plan order;
-5. instantiate no provider before its ordered collection step;
-6. invoke the same `define()` implementations used by source mode;
-7. create one `ContainerDefinitionBuilder` and one immutable `ContainerDefinitionSet` per provider;
-8. merge all provider sets in exact plan order through `ContainerDefinitionSet::merge(...)`;
-9. delegate the merged set to `ContainerCompiler`;
-10. validate the resulting graph through `ContainerGraphCompletenessValidator`;
-11. avoid any second Composer manifest read.
-
-The per-provider sets are an orchestration detail. They MUST NOT be applied independently or reordered before merge.
+- invoke provider `define()` methods;
+- introduce a separate application provider registry;
+- introduce an independent application configuration loader;
+- introduce another graph compilation mechanism.
 
 ## Consequences
 
@@ -742,6 +821,10 @@ The per-provider sets are an orchestration detail. They MUST NOT be applied inde
 - Exact typed references replace ambiguous strings or runtime object references.
 - Deterministic limits make hostile or accidental oversized definition state fail closed.
 - Kernel production compilation consumes Foundation-owned canonical definition sets without Foundation depending on Kernel.
+- Target-local application composition extends the canonical provider plan without becoming runtime module selection or installation planning.
+- Application composition roots can delegate declarative definition contributions to ordinary application-owned classes without introducing nested provider execution.
+- Source-host composition and production artifact compilation consume the same target-local provider plan and provider definition contributions.
+- Configured artifact runtime input resolution remains a separate pre-runtime operation outside provider composition and compiled runtime definitions.
 
 ### Trade-offs
 
@@ -752,7 +835,7 @@ The per-provider sets are an orchestration detail. They MUST NOT be applied inde
 - All provider contributions must be collected before one source application.
 - The source adapter does not validate final required-service completeness; production graph compilation performs that validation after all provider sets are merged.
 - Factories that resolve services through `ContainerInterface` must keep matching `requireService()` declarations synchronized with their lookup behavior.
-- `KernelServiceProvider::register()` owns both compile-host registration and delegation of the Kernel runtime contribution, so that boundary must remain explicit in code and tests.
+- `KernelServiceProvider::register()` owns registration of the existing source-host compile-host service inventory and delegates the Kernel runtime contribution; protected pre-runtime facade identities do not imply additional source-host service registration.
 - Declarative and imperative-only providers cannot be mixed in one registration batch.
 - Every provider selected by production module composition must satisfy the declarative provider SPI and final graph-completeness contract.
 
@@ -772,7 +855,7 @@ $builder->register(
 
 In source registration, provider order remains caller-supplied and significant.
 
-When module-aware compile-time composition explicitly invokes provider planning, provider order is supplied by `ContainerProviderPlan` and is significant.
+When target-aware compile-time composition invokes provider planning, provider order is supplied by `ContainerProviderPlan` and is significant: enabled module providers retain their canonical ordering, followed by selected-target application providers in their exact declaration order.
 
 Foundation, Kernel, and Worker contributions are built into one complete definition set and applied once.
 
@@ -893,7 +976,23 @@ This decision should be locked by tests covering:
 - incomplete graphs fail before artifact write or expected-artifact comparison;
 - runtime-seed overrides and compile-host leakage fail deterministically;
 - Worker definitions do not depend on `BootstrapConfig`;
-- definition-validation diagnostics do not leak raw definition data.
+- definition-validation diagnostics do not leak raw definition data;
+- application provider declarations are loaded exclusively from the authoritative application root;
+- an absent declaration and an omitted target preserve module-only composition;
+- invalid declaration paths fail closed;
+- complete declaration shape validation precedes selected-target provider class admission;
+- unselected provider classes are not autoloaded;
+- selected provider classes satisfy exact reflection, instantiability, constructor, and SPI requirements;
+- application provider declaration order is preserved after all enabled module providers;
+- provider identities are unique across the complete selected module and application provider plan;
+- one provider class may be shared between independent target declarations;
+- application provider planning creates no provider instances;
+- source-host and compiled application provider contributions produce equivalent canonical graph semantics;
+- application contribution ownership validation precedes definition-set merging and source definition application;
+- application contribution admission rejects protected alias targets, service-method factory service identities, nested service argument references, and protected required-service declarations before source definition application while preserving canonical runtime-seed references;
+- protected pre-runtime facade identities remain excluded from application-owned runtime definitions without requiring source-host registration;
+- configured artifact runtime input resolution does not create runtime definitions or runtime seeds;
+- artifact-only runtime boot does not evaluate apps/providers.php or execute source providers.
 
 The required canonical-model test files are:
 
@@ -910,6 +1009,7 @@ The required provider-integration test files are:
 ```text
 packages/core/foundation/tests/Integration/FoundationProviderSourceDefinitionsParityTest.php
 packages/core/kernel/tests/Integration/KernelProviderSourceDefinitionsParityTest.php
+packages/core/kernel/tests/Integration/ApplicationProviderSourceCompiledParityTest.php
 packages/platform/worker/tests/Contract/WorkerProviderDefinitionsContainNoClosuresContractTest.php
 packages/platform/worker/tests/Integration/WorkerProviderSourceDefinitionsParityTest.php
 packages/core/kernel/tests/Contract/KernelCompileHostServicesAreNotRuntimeDefinitionsContractTest.php
@@ -924,6 +1024,8 @@ packages/core/kernel/tests/Integration/ContainerProviderPlanUsesTopologicalModul
 packages/core/kernel/tests/Integration/ContainerProviderPlanPreservesDeclaredProviderOrderTest.php
 packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsDuplicateProviderTest.php
 packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsNonDefinitionProviderTest.php
+packages/core/kernel/tests/Integration/ApplicationProviderDeclarationAdmissionTest.php
+packages/core/kernel/tests/Integration/ContainerProviderPlanIncludesApplicationProvidersTest.php
 ```
 
 The required production runtime-graph compilation test files are:
@@ -935,6 +1037,12 @@ packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerAcceptsRunti
 packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerRejectsRuntimeSeedOverrideTest.php
 packages/core/kernel/tests/Integration/ArtifactCompilerUsesProductionContainerGraphTest.php
 packages/core/kernel/tests/Integration/CacheVerifierUsesSameContainerGraphAsCompilerTest.php
+```
+
+The required configured artifact runtime-input test files are:
+
+```text
+packages/core/kernel/tests/Integration/ArtifactRuntimeInputResolverTest.php
 ```
 
 The required Worker lazy-resolution and runtime-seed test files are:

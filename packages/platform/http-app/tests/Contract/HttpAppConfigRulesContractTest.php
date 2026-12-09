@@ -26,6 +26,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
+use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Artifacts\ArtifactEnvelopeFactory;
 use Coretsia\Kernel\Artifacts\Builders\CompiledConfigBuilder;
@@ -61,7 +62,6 @@ final class HttpAppConfigRulesContractTest extends TestCase
     public function testDefaultsAndRulesAreExactDeclarativeSubtrees(): void
     {
         self::assertSame([
-            'handlers' => [],
             'route_middleware' => [],
             'arguments' => [
                 'allow_request' => true,
@@ -80,22 +80,12 @@ final class HttpAppConfigRulesContractTest extends TestCase
             'additionalKeys' => false,
             'keys' => $keys,
         ];
-        $string = ['required' => true, 'type' => 'string'];
         $rules = require \dirname(__DIR__, 2) . '/config/rules.php';
         self::assertSame([
             'schemaVersion' => 1,
             'configRoot' => 'http_app',
             'additionalKeys' => false,
             'keys' => [
-                'handlers' => [
-                    'required' => true,
-                    'type' => 'list',
-                    'items' => [
-                        'type' => 'map',
-                        'additionalKeys' => false,
-                        'keys' => ['action_id' => $string, 'service_id' => $string],
-                    ],
-                ],
                 'route_middleware' => [
                     'required' => true,
                     'type' => 'list',
@@ -176,7 +166,6 @@ final class HttpAppConfigRulesContractTest extends TestCase
     public static function invalidStructures(): iterable
     {
         $required = [
-            'handlers',
             'route_middleware',
             'arguments',
             'arguments.allow_request',
@@ -232,37 +221,7 @@ final class HttpAppConfigRulesContractTest extends TestCase
             self::change($config, $path, 'SYNTHETIC_PRIVATE', false);
             yield 'unknown-' . $path => [$config, $path, 'unknown-key'];
         }
-        foreach (
-            [
-                'missing-action' => [['service_id' => 'action.service'], 'handlers[0].action_id', 'required'],
-                'missing-service' => [['action_id' => 'action.show'], 'handlers[0].service_id', 'required'],
-                'extra-field' => [
-                    [
-                        'action_id' => 'action.show',
-                        'service_id' => 'action.service',
-                        'extra' => 'SYNTHETIC_PRIVATE',
-                    ],
-                    'handlers[0].extra',
-                    'unknown-key',
-                ],
-                'wrong-action-type' => [
-                    ['action_id' => 42, 'service_id' => 'action.service'],
-                    'handlers[0].action_id',
-                    'type',
-                ],
-                'wrong-service-type' => [
-                    ['action_id' => 'action.show', 'service_id' => false],
-                    'handlers[0].service_id',
-                    'type',
-                ],
-                'scalar-record' => ['SYNTHETIC_PRIVATE', 'handlers[0]', 'type'],
-            ] as $name => [$record, $path, $reason]
-        ) {
-            $config = self::defaults();
-            $config['handlers'] = [$record];
-            yield $name => [$config, $path, $reason];
-        }
-        foreach (['handlers', 'route_middleware', 'arguments.allow_container_types'] as $path) {
+        foreach (['route_middleware', 'arguments.allow_container_types'] as $path) {
             foreach (
                 [
                     null,
@@ -308,7 +267,6 @@ final class HttpAppConfigRulesContractTest extends TestCase
     public static function invalidProviderInputs(): iterable
     {
         $lists = [
-            'handlers' => 'http-app-handlers-invalid',
             'arguments.allow_container_types' => 'http-app-container-types-invalid',
             'route_middleware' => 'http-app-route-middleware-invalid',
         ];
@@ -371,153 +329,143 @@ final class HttpAppConfigRulesContractTest extends TestCase
     /** @return iterable<string, array{string, array, string}> */
     public static function semanticFailures(): iterable
     {
-        $record = ['action_id' => '_show.item-edit:detail', 'service_id' => 'action.service'];
-        yield 'duplicate-action' => ['handlers', [$record, $record], 'http-app-handlers-invalid'];
-        foreach (['', '1action', 'a b', 'A\\B', \str_repeat('a', 257)] as $i => $id) {
-            yield 'action-' . $i => [
-                'handlers',
-                [['action_id' => $id, 'service_id' => 'action.service']],
-                'http-app-handlers-invalid',
-            ];
-        }
-        foreach (['', 'SYNTHETIC_PRIVATE value', '0', \str_repeat('s', 257), "SYNTHETIC_PRIVATE\x7f"] as $i => $id) {
-            yield 'service-' . $i => [
-                'handlers',
-                [['action_id' => 'action.show', 'service_id' => $id]],
-                'http-app-handlers-invalid',
-            ];
-        }
         yield 'duplicate-type' => [
             'arguments.allow_container_types',
             ['App\\Service', 'App\\Service'],
             'http-app-container-types-invalid',
         ];
-        foreach (['', 'App\\Bad-Type', 'App\\Service::factory', 'SYNTHETIC_PRIVATE value'] as $i => $id) {
-            yield 'type-' . $i => ['arguments.allow_container_types', [$id], 'http-app-container-types-invalid'];
+
+        foreach (
+            ['', 'App\\Bad-Type', 'App\\Service::factory', 'SYNTHETIC_PRIVATE value'] as $i => $id
+        ) {
+            yield 'type-' . $i => [
+                'arguments.allow_container_types',
+                [$id],
+                'http-app-container-types-invalid',
+            ];
         }
+
         yield 'duplicate-route-service' => [
             'route_middleware',
             ['route.one', 'route.one'],
             'http-app-route-middleware-invalid',
         ];
-        foreach (['0', \str_repeat('s', 257), "SYNTHETIC_PRIVATE\x7f", RouterMiddleware::class] as $i => $id) {
-            yield 'route-service-' . $i => ['route_middleware', [$id], 'http-app-route-middleware-invalid'];
+
+        foreach (
+            ['0', \str_repeat('s', 257), "SYNTHETIC_PRIVATE\x7f", RouterMiddleware::class] as $i => $id
+        ) {
+            yield 'route-service-' . $i => [
+                'route_middleware',
+                [$id],
+                'http-app-route-middleware-invalid',
+            ];
         }
     }
 
-    public function testCanonicalConfigCompilationAndArtifactHydrationPreserveRegistrationValuesAndSourcePaths(): void
+    public function testCanonicalConfigCompilationAndArtifactHydrationPreserveAllowlistValuesAndSourcePaths(): void
     {
         $root = \sys_get_temp_dir() . '/coretsia-http-app-config-' . \bin2hex(\random_bytes(8));
         self::assertTrue(\mkdir($root . '/config', 0700, true));
         $file = $root . '/config/http_app.php';
-        $handlers = [
-            ['action_id' => '_Show.item-edit:detail', 'service_id' => 'action:show'],
-            ['action_id' => \str_repeat('a', 256), 'service_id' => 'App\\Action'],
-        ];
         $middleware = ['z.middleware', 'App\\RouteMiddleware', 'route:custom'];
+        $containerTypes = ['App\\ValueObject', 'App\\Dependency'];
+
         try {
             self::assertNotSame(
                 false,
                 \file_put_contents(
                     $file,
                     '<?php return ' . \var_export([
-                        'handlers' => $handlers,
                         'route_middleware' => $middleware,
+                        'arguments' => [
+                            'allow_container_types' => $containerTypes,
+                        ],
                     ], true) . ';',
                 ),
             );
-            $processor = new DirectiveProcessor(new ConfigNamespaceGuard(['coretsia', '_internal']));
-            $kernel = new ConfigKernel(
-                new ConfigMerger($processor),
-                new ConfigRulesLoader(),
-                new ConfigValidator(),
-                new ConfigExplainer(),
-                new PackageDefaultsConfigLoader($processor),
-                new ApplicationConfigLoader($processor),
-                new EnvironmentOverlayLoader(),
-                new NoopMeter(),
-                new NoopTracer(),
-                new Stopwatch(),
-                new NoopLogger(),
-            );
-            // Only the HttpApp-owned config sources participate in this isolated config contract.
-            $id = ModuleId::fromString('platform.http-app');
-            $plan = new ModulePlan(
-                'web',
-                [$id],
-                [],
-                [$id],
-                [new ModulePlanEntry($id, 'coretsia/platform-http-app', [], [])],
-            );
-            $source = ['root' => 'http_app', 'packageId' => 'platform/http-app', 'moduleId' => 'platform.http-app'];
-            $package = \dirname(__DIR__, 2);
-            $sources = new ConfigSourceSet(
-                [[...$source, 'path' => 'config/http_app.php', 'filesystemPath' => $package . '/config/http_app.php']],
-                [[...$source, 'path' => 'config/rules.php', 'filesystemPath' => $package . '/config/rules.php']],
-                ['http_app'],
-                [],
-                [],
-                [],
-            );
-            $compiled = $kernel->compile(
-                new BootstrapConfig(
-                    'test',
-                    'default',
-                    false,
-                    'var/cache',
-                    BootstrapEnvSourcePolicy::StrictDotenv,
-                    AppTarget::Web,
-                    $root,
-                    new ResolvedModuleOverrides([], []),
-                ),
-                $plan,
-                new ArrayEnvRepository([], []),
-                $sources,
-            );
+
+            $compiled = self::compileConfig($root);
+
             self::assertTrue($compiled['validation']->isSuccess());
-            self::assertSame($handlers, $compiled['config']['http_app']['handlers']);
+            self::assertArrayNotHasKey('handlers', $compiled['config']['http_app']);
             self::assertSame($middleware, $compiled['config']['http_app']['route_middleware']);
+            self::assertSame(
+                $containerTypes,
+                $compiled['config']['http_app']['arguments']['allow_container_types'],
+            );
+
             $envelope = new CompiledConfigBuilder(new ArtifactEnvelopeFactory())->build(
                 $compiled,
                 \str_repeat('a', 64),
                 'test',
             );
             new ArtifactSchemaValidator()->validateExpected($envelope, 'config', 1);
+
             $hydrated = ConfigValueSourceArtifactHydrator::hydrate($envelope['payload']['sources']);
             $repository = new ArrayConfigRepository($envelope['payload']['config'], $hydrated);
+
             self::assertSame($compiled['config'], $repository->all());
+            self::assertArrayNotHasKey('handlers', $repository->all()['http_app']);
+
             $sourceRepository = new ArrayConfigRepository($compiled['config'], $compiled['sources']);
             self::assertSame(
                 \array_map(static fn ($source): array => $source->toArray(), $sourceRepository->explain()),
                 \array_map(static fn ($source): array => $source->toArray(), $repository->explain()),
             );
-            self::assertSame($handlers, $repository->get('http_app.handlers'));
+
             self::assertSame($middleware, $repository->get('http_app.route_middleware'));
+            self::assertSame(
+                $containerTypes,
+                $repository->get('http_app.arguments.allow_container_types'),
+            );
+
             $paths = \array_map(static fn ($source): ?string => $source->keyPath(), $hydrated);
+
             foreach (
                 [
-                    'http_app.handlers[0].action_id',
-                    'http_app.handlers[0].service_id',
-                    'http_app.handlers[1].action_id',
                     'http_app.route_middleware[0]',
                     'http_app.route_middleware[1]',
                     'http_app.route_middleware[2]',
+                    'http_app.arguments.allow_container_types[0]',
+                    'http_app.arguments.allow_container_types[1]',
                 ] as $path
             ) {
                 self::assertContains($path, $paths);
             }
+
+            self::assertSame(
+                [],
+                \array_values(
+                    \array_filter(
+                        $paths,
+                        static fn (?string $path): bool => \is_string($path)
+                            && \str_starts_with($path, 'http_app.handlers'),
+                    ),
+                ),
+            );
+
             $json = \json_encode($envelope['payload']['sources'], \JSON_THROW_ON_ERROR);
-            foreach (['_Show.item-edit:detail', 'action:show', 'route:custom', \str_repeat('a', 256)] as $value) {
-                self::assertStringNotContainsString($value, $json);
-            }
+
             foreach (
                 [
-                    'http_app.handlers._Show.item-edit:detail',
+                    'route:custom',
+                    'App\\RouteMiddleware',
+                    'App\\ValueObject',
+                    'App\\Dependency',
+                ] as $value
+            ) {
+                self::assertStringNotContainsString($value, $json);
+            }
+
+            foreach (
+                [
+                    'http_app.arguments.allow_container_types.App\\ValueObject',
                     'http_app.route_middleware.App\\RouteMiddleware',
                 ] as $path
             ) {
                 $invalid = $envelope['payload']['sources'];
                 $invalid[0]['keyPath'] = $path;
+
                 try {
                     ConfigValueSourceArtifactHydrator::hydrate($invalid);
                 } catch (ArtifactInvalidException $exception) {
@@ -529,11 +477,22 @@ final class HttpAppConfigRulesContractTest extends TestCase
 
                 self::fail('noncanonical-http-app-source-path-accepted');
             }
+
             $definitions = new ContainerDefinitionBuilder();
-            new HttpAppServiceProvider()->define($definitions, new ContainerDefinitionContext($repository->all()));
-            foreach (['action:show', 'App\\Action', ...$middleware] as $id) {
-                self::assertContains($id, $definitions->build()->requiredServiceIds());
+            new HttpAppServiceProvider()->define(
+                $definitions,
+                new ContainerDefinitionContext($repository->all()),
+            );
+            $requiredServiceIds = $definitions->build()->requiredServiceIds();
+
+            foreach ([...$containerTypes, ...$middleware] as $id) {
+                self::assertContains($id, $requiredServiceIds);
             }
+
+            self::assertContains(
+                TagRegistry::class,
+                $requiredServiceIds,
+            );
         } finally {
             if (\is_file($file)) {
                 \unlink($file);
@@ -541,6 +500,134 @@ final class HttpAppConfigRulesContractTest extends TestCase
             \rmdir($root . '/config');
             \rmdir($root);
         }
+    }
+
+    #[DataProvider('removedHandlersValues')]
+    public function testRemovedHandlersValuesAreRejectedAsUnknownConfigurationKeys(
+        mixed $handlers,
+    ): void {
+        $config = self::defaults();
+        $config['handlers'] = $handlers;
+
+        $result = new ConfigValidator()->validate(
+            ['http_app' => $config],
+            [self::ruleset()],
+        );
+
+        self::assertTrue($result->isFailure());
+        self::assertCount(1, $result->violations());
+        self::assertSame('http_app', $result->violations()[0]->root());
+        self::assertSame('handlers', $result->violations()[0]->path());
+        self::assertSame('unknown-key', $result->violations()[0]->reason());
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function removedHandlersValues(): iterable
+    {
+        yield 'empty-list' => [[]];
+
+        yield 'previously-valid-registration-list' => [
+            [
+                ['action_id' => 'action.show', 'service_id' => 'action.service'],
+            ],
+        ];
+
+        yield 'null' => [null];
+    }
+
+    public function testApplicationConfigOverrideCannotReintroduceRemovedHandlers(): void
+    {
+        $root = \sys_get_temp_dir() . '/coretsia-http-app-config-override-' . \bin2hex(\random_bytes(8));
+        self::assertTrue(\mkdir($root . '/config', 0700, true));
+        $file = $root . '/config/http_app.php';
+
+        try {
+            self::assertNotSame(
+                false,
+                \file_put_contents(
+                    $file,
+                    '<?php return ' . \var_export([
+                        'handlers' => [
+                            ['action_id' => 'action.show', 'service_id' => 'action.service'],
+                        ],
+                    ], true) . ';',
+                ),
+            );
+
+            $compiled = self::compileConfig($root);
+
+            self::assertTrue($compiled['validation']->isFailure());
+            self::assertCount(1, $compiled['validation']->violations());
+            self::assertSame('http_app', $compiled['validation']->violations()[0]->root());
+            self::assertSame('handlers', $compiled['validation']->violations()[0]->path());
+            self::assertSame('unknown-key', $compiled['validation']->violations()[0]->reason());
+        } finally {
+            if (\is_file($file)) {
+                \unlink($file);
+            }
+            \rmdir($root . '/config');
+            \rmdir($root);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function compileConfig(string $root): array
+    {
+        $processor = new DirectiveProcessor(new ConfigNamespaceGuard(['coretsia', '_internal']));
+        $kernel = new ConfigKernel(
+            new ConfigMerger($processor),
+            new ConfigRulesLoader(),
+            new ConfigValidator(),
+            new ConfigExplainer(),
+            new PackageDefaultsConfigLoader($processor),
+            new ApplicationConfigLoader($processor),
+            new EnvironmentOverlayLoader(),
+            new NoopMeter(),
+            new NoopTracer(),
+            new Stopwatch(),
+            new NoopLogger(),
+        );
+
+        $id = ModuleId::fromString('platform.http-app');
+        $plan = new ModulePlan(
+            'web',
+            [$id],
+            [],
+            [$id],
+            [new ModulePlanEntry($id, 'coretsia/platform-http-app', [], [])],
+        );
+        $source = [
+            'root' => 'http_app',
+            'packageId' => 'platform/http-app',
+            'moduleId' => 'platform.http-app',
+        ];
+        $package = \dirname(__DIR__, 2);
+        $sources = new ConfigSourceSet(
+            [[...$source, 'path' => 'config/http_app.php', 'filesystemPath' => $package . '/config/http_app.php']],
+            [[...$source, 'path' => 'config/rules.php', 'filesystemPath' => $package . '/config/rules.php']],
+            ['http_app'],
+            [],
+            [],
+            [],
+        );
+
+        return $kernel->compile(
+            new BootstrapConfig(
+                'test',
+                'default',
+                false,
+                'var/cache',
+                BootstrapEnvSourcePolicy::StrictDotenv,
+                AppTarget::Web,
+                $root,
+                new ResolvedModuleOverrides([], []),
+            ),
+            $plan,
+            new ArrayEnvRepository([], []),
+            $sources,
+        );
     }
 
     /** @return array<string, mixed> */

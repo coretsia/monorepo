@@ -106,5 +106,6 @@ final class ModuleIdFormatTest extends TestCase
         yield 'slug-trailing-hyphen' => ['core.kernel-'];
         yield 'slug-double-hyphen' => ['core.kernel--api'];
         yield 'non-ascii-slug' => ['core.kérnel'];
+        yield 'trailing-line-feed' => ["core.kernel\n"];
     }
 }

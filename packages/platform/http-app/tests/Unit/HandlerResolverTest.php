@@ -18,10 +18,11 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\HttpApp\Tests\Unit;
 
-use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
+use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Platform\HttpApp\Action\HandlerResolver;
 use Coretsia\Platform\HttpApp\Exception\HttpAppDispatchException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -31,141 +32,360 @@ final class HandlerResolverTest extends TestCase
 {
     public function testExplicitLogicalIdentifiersAndCanonicalAliases(): void
     {
-        $action = new HandlerResolverInheritedAction();
-        $builder = new ContainerBuilder(self::autowireConfig());
-        $builder->instance(HandlerResolverInheritedAction::class, $action);
-        $container = $builder->applyDefinitions(
-            new ContainerDefinitionBuilder()->alias('action.alias', HandlerResolverInheritedAction::class)->build(),
-        )->build();
-        $ids = ['_', '_show', 'Show.item-edit:detail', 'show.item-edit:detail', \str_repeat('a', 256)];
-        $registrations = [];
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions->classService('action.shared', HandlerResolverInheritedAction::class);
+
+        $ids = [
+            '_',
+            '_show',
+            'Show.item-edit:detail',
+            'show.item-edit:detail',
+            'Catalog::index',
+            \str_repeat('a', 256),
+        ];
+
         foreach ($ids as $id) {
-            $registrations[] = ['service_id' => 'action.alias', 'action_id' => $id];
+            $definitions
+                ->alias($id, 'action.shared')
+                ->tag(ReservedTags::HTTP_APP_ACTION, $id);
         }
-        $registrations[] = ['action_id' => 'direct', 'service_id' => HandlerResolverInheritedAction::class];
-        $resolver = $this->resolver($container, $registrations);
-        self::assertSame($action, $container->get('action.alias'));
-        foreach ([...$ids, 'direct'] as $id) {
-            self::assertSame($action, $resolver->resolve($id));
+
+        $definitions
+            ->classService('direct', HandlerResolverInheritedAction::class)
+            ->tag(ReservedTags::HTTP_APP_ACTION, 'direct');
+
+        [$container, $tags] = self::runtime($definitions);
+        $resolver = self::resolver($container, $tags);
+        $shared = $container->get('action.shared');
+        $direct = $container->get('direct');
+
+        self::assertInstanceOf(HandlerResolverInheritedAction::class, $shared);
+        self::assertInstanceOf(HandlerResolverInheritedAction::class, $direct);
+
+        foreach ($ids as $id) {
+            self::assertSame($shared, $resolver->resolve($id));
         }
-        self::assertSame(0, $action->calls);
+
+        self::assertSame($direct, $resolver->resolve('direct'));
+        self::assertNotSame($shared, $direct);
+        self::assertSame(0, $shared->calls);
+        self::assertSame(0, $direct->calls);
+
+        $reflection = HandlerResolver::reflectAction($shared);
+        self::assertSame(
+            HandlerResolverParentAction::class,
+            $reflection->getDeclaringClass()->getName(),
+        );
 
         foreach (
             [
-                'action.alias',
+                'action.shared',
                 HandlerResolverInheritedAction::class,
                 'SHOW.item-edit:detail',
                 ' _show',
                 '_show ',
             ] as $id
         ) {
-            self::assertRejected(static fn () => $resolver->resolve($id), 'http-app-handler-unmapped');
+            self::assertRejected(
+                static fn () => $resolver->resolve($id),
+                HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+            );
         }
     }
 
-    #[DataProvider('invalidRegistrations')]
-    public function testRejectsInvalidRegistrationRecords(mixed $registrations): void
+    public function testRegisteredUntaggedInvokableServiceIsNotAdmitted(): void
     {
-        $container = new Container();
-        foreach (
-            [
-                static fn () => HandlerResolver::validateRegistrations($registrations),
-                fn () => $this->resolver($container, $registrations),
-            ] as $operation
-        ) {
-            try {
-                $operation();
-            } catch (\InvalidArgumentException $exception) {
-                self::assertSame('http-app-handlers-invalid', $exception->getMessage());
-                self::assertNull($exception->getPrevious());
-                continue;
-            }
+        HandlerResolverTrackedAction::$constructed = 0;
 
-            self::fail('invalid-handler-registration-accepted');
-        }
-    }
-
-    /** @return iterable<string, array{mixed}> */
-    public static function invalidRegistrations(): iterable
-    {
-        yield 'null' => [null];
-        yield 'scalar' => ['private-registration'];
-        yield 'map' => [['action' => 'service']];
-        yield 'sparse-list' => [[1 => ['action_id' => 'action', 'service_id' => 'service']]];
-        yield 'scalar-record' => [['private-record']];
-        yield 'missing-action' => [[['service_id' => 'service']]];
-        yield 'missing-service' => [[['action_id' => 'action']]];
-        yield 'extra-key' => [[['action_id' => 'action', 'service_id' => 'service', 'extra' => true]]];
-        yield 'wrong-key' => [[['action_id' => 'action', 'service' => 'service']]];
-        yield 'positional-record' => [[['action', 'service']]];
-        foreach (
-            [
-                '',
-                '1action',
-                '.action',
-                '-action',
-                ':action',
-                'a b',
-                "a\n",
-                'é',
-                'A\\B',
-                \str_repeat('a', 257),
-                null,
-                1,
-            ] as $i => $id
-        ) {
-            yield 'action-' . $i => [[['action_id' => $id, 'service_id' => 'service']]];
-        }
-        foreach (
-            [
-                '',
-                ' service',
-                'service ',
-                '123',
-                \str_repeat('s', 257),
-                "private\nservice",
-                "private\x7f",
-                null,
-                1,
-            ] as $i => $id
-        ) {
-            yield 'service-' . $i => [[['action_id' => 'action', 'service_id' => $id]]];
-        }
-        foreach (['service', 'other'] as $id) {
-            yield 'duplicate-' . $id => [
-                [
-                    ['action_id' => 'action', 'service_id' => 'service'],
-                    ['action_id' => 'action', 'service_id' => $id],
-                ],
-            ];
-        }
-    }
-
-    public function testUnregisteredConcreteAndMissingServiceNeverUseAutowire(): void
-    {
-        $container = new Container(config: self::autowireConfig());
-        self::assertTrue($container->has(HandlerResolverInheritedAction::class));
-        self::assertSame([], $container->serviceIds());
-        $resolver = $this->resolver($container, [
-            ['action_id' => 'concrete', 'service_id' => HandlerResolverInheritedAction::class],
-            ['action_id' => 'missing', 'service_id' => 'private.missing'],
-        ]);
-        foreach (['concrete', 'missing'] as $id) {
-            self::assertRejected(static fn () => $resolver->resolve($id), 'http-app-handler-unavailable');
-        }
-        self::assertRejected(
-            static fn () => $resolver->resolve(HandlerResolverInheritedAction::class),
-            'http-app-handler-unmapped',
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions->classService(
+            'action.untagged',
+            HandlerResolverTrackedAction::class,
         );
+
+        [$container, $tags] = self::runtime($definitions);
+        self::assertContains('action.untagged', $container->serviceIds());
+
+        self::assertRejected(
+            static fn () => self::resolver($container, $tags)->resolve('action.untagged'),
+            HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+        );
+
+        self::assertSame(0, HandlerResolverTrackedAction::$constructed);
+    }
+
+    public function testUnregisteredAutowireResolvableConcreteClassIsNotAdmitted(): void
+    {
+        self::ensureNonNamespacedAutowireFixture();
+
+        HandlerResolverAutowireConcreteAction::$constructed = 0;
+
+        $container = new Container(config: self::autowireConfig());
+        self::assertTrue($container->has('HandlerResolverAutowireAction'));
         self::assertSame([], $container->serviceIds());
+
+        self::assertRejected(
+            static fn () => self::resolver($container, new TagRegistry())
+                ->resolve('HandlerResolverAutowireAction'),
+            HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+        );
+
+        self::assertSame([], $container->serviceIds());
+        self::assertSame(0, HandlerResolverAutowireConcreteAction::$constructed);
+    }
+
+    public function testFqcnActionTagIdentifierIsInvalid(): void
+    {
+        HandlerResolverTrackedAction::$constructed = 0;
+
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                HandlerResolverInheritedAction::class,
+                HandlerResolverTrackedAction::class,
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                HandlerResolverInheritedAction::class,
+            );
+
+        [$container, $tags] = self::runtime($definitions);
+
+        self::assertRejected(
+            static fn () => self::resolver($container, $tags)
+                ->resolve(HandlerResolverInheritedAction::class),
+            HttpAppDispatchException::REASON_HANDLER_INVALID,
+        );
+
+        self::assertSame(0, HandlerResolverTrackedAction::$constructed);
+    }
+
+    public function testTaggedLogicalIdentifierWithoutExplicitServiceBindingIsUnavailable(): void
+    {
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions->tag(
+            ReservedTags::HTTP_APP_ACTION,
+            'Catalog::index',
+        );
+
+        [$container, $tags] = self::runtime($definitions);
+        self::assertSame([], $container->serviceIds());
+
+        self::assertRejected(
+            static fn () => self::resolver($container, $tags)->resolve('Catalog::index'),
+            HttpAppDispatchException::REASON_HANDLER_UNAVAILABLE,
+        );
+    }
+
+    public function testTaggedAutowireResolvableConcreteClassRemainsUnavailableWithoutExplicitBinding(): void
+    {
+        self::ensureNonNamespacedAutowireFixture();
+
+        HandlerResolverAutowireConcreteAction::$constructed = 0;
+
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions->tag(
+            ReservedTags::HTTP_APP_ACTION,
+            'HandlerResolverAutowireAction',
+        );
+
+        [$container, $tags] = self::runtime(
+            $definitions,
+            self::autowireConfig(),
+        );
+
+        self::assertTrue($container->has('HandlerResolverAutowireAction'));
+        self::assertSame([], $container->serviceIds());
+
+        self::assertRejected(
+            static fn () => self::resolver($container, $tags)
+                ->resolve('HandlerResolverAutowireAction'),
+            HttpAppDispatchException::REASON_HANDLER_UNAVAILABLE,
+        );
+
+        self::assertSame([], $container->serviceIds());
+        self::assertSame(0, HandlerResolverAutowireConcreteAction::$constructed);
+    }
+
+    #[DataProvider('invalidActionTagContributions')]
+    public function testInvalidActionTagContributionsFailBeforeResolvingAnyAction(
+        string $taggedServiceId,
+        int $priority,
+        array $meta,
+    ): void {
+        HandlerResolverTrackedAction::$constructed = 0;
+
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                'action.selected',
+                HandlerResolverTrackedAction::class,
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.selected',
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                $taggedServiceId,
+                priority: $priority,
+                meta: $meta,
+            );
+
+        // Invalid contributions sort after action.selected in canonical tag order.
+        [$container, $tags] = self::runtime($definitions);
+
+        self::assertSame(
+            'action.selected',
+            $tags->all(ReservedTags::HTTP_APP_ACTION)[0]->id(),
+        );
+        self::assertRejected(
+            static fn () => self::resolver($container, $tags)
+                ->resolve('action.selected'),
+            HttpAppDispatchException::REASON_HANDLER_INVALID,
+        );
+
+        self::assertSame(0, HandlerResolverTrackedAction::$constructed);
+    }
+
+    /** @return iterable<string, array{string, int, array<string, mixed>}> */
+    public static function invalidActionTagContributions(): iterable
+    {
+        yield 'fqcn-identifier' => [
+            'z\\HandlerResolverInvalidAction',
+            0,
+            [],
+        ];
+        yield 'invalid-logical-identifier' => [
+            'z/invalid',
+            0,
+            [],
+        ];
+        yield 'non-zero-priority' => [
+            'z.invalid',
+            -10,
+            [],
+        ];
+        yield 'non-empty-metadata' => [
+            'z.metadata',
+            0,
+            ['unexpected' => true],
+        ];
+    }
+
+    public function testCanonicalTagRegistryDeduplicatesFirstContribution(): void
+    {
+        HandlerResolverTrackedAction::$constructed = 0;
+
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                'action.first',
+                HandlerResolverTrackedAction::class,
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.first',
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.first',
+                priority: 100,
+                meta: ['ignored' => true],
+            );
+
+        [$container, $tags] = self::runtime($definitions);
+        $contributions = $tags->all(ReservedTags::HTTP_APP_ACTION);
+
+        self::assertCount(1, $contributions);
+        self::assertSame('action.first', $contributions[0]->id());
+        self::assertSame(0, $contributions[0]->priority());
+        self::assertSame([], $contributions[0]->meta());
+
+        $action = self::resolver($container, $tags)->resolve('action.first');
+
+        self::assertInstanceOf(HandlerResolverTrackedAction::class, $action);
+        self::assertSame(1, HandlerResolverTrackedAction::$constructed);
+    }
+
+    public function testAliasRequiresItsOwnExplicitActionTag(): void
+    {
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                'action.target',
+                HandlerResolverInheritedAction::class,
+            )
+            ->alias('action.alias', 'action.target')
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.target',
+            );
+
+        [$container, $tags] = self::runtime($definitions);
+        $resolver = self::resolver($container, $tags);
+
+        self::assertRejected(
+            static fn () => $resolver->resolve('action.alias'),
+            HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+        );
+
+        $target = $resolver->resolve('action.target');
+
+        self::assertSame($target, $container->get('action.alias'));
+    }
+
+    public function testNonSelectedTaggedActionsAreNotResolved(): void
+    {
+        HandlerResolverSelectedAction::$constructed = 0;
+        HandlerResolverUnselectedAction::$constructed = 0;
+
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                'action.selected',
+                HandlerResolverSelectedAction::class,
+            )
+            ->classService(
+                'action.unselected',
+                HandlerResolverUnselectedAction::class,
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.selected',
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'action.unselected',
+            );
+
+        [$container, $tags] = self::runtime($definitions);
+        $action = self::resolver($container, $tags)->resolve('action.selected');
+
+        self::assertInstanceOf(HandlerResolverSelectedAction::class, $action);
+        self::assertSame(1, HandlerResolverSelectedAction::$constructed);
+        self::assertSame(0, HandlerResolverUnselectedAction::$constructed);
     }
 
     #[DataProvider('invalidActions')]
     public function testRejectsUnsupportedResolvedHandlersWithoutExecution(mixed $action): void
     {
-        $container = new Container(instances: ['private.service' => $action]);
-        $resolver = $this->resolver($container, [['action_id' => 'private.action', 'service_id' => 'private.service']]);
-        self::assertRejected(static fn () => $resolver->resolve('private.action'), 'http-app-handler-invalid');
+        $builder = new ContainerBuilder();
+        $builder->instance('private.service', $action);
+        $builder->tag(
+            ReservedTags::HTTP_APP_ACTION,
+            'private.service',
+        );
+
+        $resolver = self::resolver(
+            $builder->build(),
+            $builder->tagRegistry(),
+        );
+
+        self::assertRejected(
+            static fn () => $resolver->resolve('private.service'),
+            HttpAppDispatchException::REASON_HANDLER_INVALID,
+        );
     }
 
     /** @return iterable<string, array{mixed}> */
@@ -220,47 +440,90 @@ final class HandlerResolverTest extends TestCase
 
     public function testContainerFailureIsSanitizedAndNonSharedActionsAreNotRetained(): void
     {
-        $calls = 0;
-        $container = new Container(
-            definitions: [
-                'broken' => static fn () => throw new \RuntimeException('private-construction-details'),
-                'fresh' => static function () use (&$calls): HandlerResolverInheritedAction {
-                    ++$calls;
+        HandlerResolverFreshAction::$constructed = 0;
 
-                    return new HandlerResolverInheritedAction();
-                },
-            ],
-            definitionShared: ['fresh' => false],
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions
+            ->classService(
+                'broken',
+                HandlerResolverBrokenAction::class,
+            )
+            ->classService(
+                'fresh',
+                HandlerResolverFreshAction::class,
+                shared: false,
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'broken',
+            )
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'fresh',
+            );
+
+        [$container, $tags] = self::runtime($definitions);
+        $resolver = self::resolver($container, $tags);
+
+        self::assertSame(0, HandlerResolverFreshAction::$constructed);
+        self::assertRejected(
+            static fn () => $resolver->resolve('broken'),
+            HttpAppDispatchException::REASON_HANDLER_UNAVAILABLE,
         );
-        $resolver = $this->resolver($container, [
-            ['action_id' => 'broken', 'service_id' => 'broken'],
-            ['action_id' => 'fresh', 'service_id' => 'fresh'],
-        ]);
-        self::assertSame(0, $calls);
-        self::assertRejected(static fn () => $resolver->resolve('broken'), 'http-app-handler-unavailable');
+
         $first = $resolver->resolve('fresh');
         $second = $resolver->resolve('fresh');
+
         self::assertNotSame($first, $second);
-        self::assertSame(2, $calls);
+        self::assertSame(2, HandlerResolverFreshAction::$constructed);
+
         $reference = \WeakReference::create($first);
         unset($first);
+
         self::assertNull($reference->get());
+
         $class = new \ReflectionClass($resolver);
         self::assertTrue($class->isReadOnly());
-        $properties = \array_map(static fn (\ReflectionProperty $p): string => $p->getName(), $class->getProperties());
+
+        $properties = \array_map(
+            static fn (\ReflectionProperty $property): string => $property->getName(),
+            $class->getProperties(),
+        );
         \sort($properties);
-        self::assertSame(['container', 'registrations'], $properties);
+
+        self::assertSame(['container', 'tags'], $properties);
     }
 
-    private function resolver(Container $container, mixed $registrations): HandlerResolver
-    {
-        $config = $this->createMock(ConfigRepositoryInterface::class);
-        $config->expects(self::once())->method('get')
-            ->with('http_app.handlers', self::identicalTo(null))->willReturn($registrations);
-        $config->expects(self::never())->method('all');
-        $config->expects(self::never())->method('has');
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return array{Container, TagRegistry}
+     */
+    private static function runtime(
+        ContainerDefinitionBuilder $definitions,
+        array $config = [],
+    ): array {
+        $builder = new ContainerBuilder($config);
+        $builder->applyDefinitions($definitions->build());
 
-        return new HandlerResolver($container, $config);
+        return [$builder->build(), $builder->tagRegistry()];
+    }
+
+    private static function resolver(
+        Container $container,
+        TagRegistry $tags,
+    ): HandlerResolver {
+        return new HandlerResolver($container, $tags);
+    }
+
+    private static function ensureNonNamespacedAutowireFixture(): void
+    {
+        if (!\class_exists('HandlerResolverAutowireAction', false)) {
+            \class_alias(
+                HandlerResolverAutowireConcreteAction::class,
+                'HandlerResolverAutowireAction',
+            );
+        }
     }
 
     private static function assertRejected(\Closure $operation, string $reason): void
@@ -306,4 +569,92 @@ class HandlerResolverParentAction
 
 final class HandlerResolverInheritedAction extends HandlerResolverParentAction
 {
+}
+
+final class HandlerResolverTrackedAction
+{
+    public static int $constructed = 0;
+
+    public function __construct()
+    {
+        ++self::$constructed;
+    }
+
+    public function __invoke(): string
+    {
+        return 'tracked';
+    }
+}
+
+final class HandlerResolverAutowireConcreteAction
+{
+    public static int $constructed = 0;
+
+    public function __construct()
+    {
+        ++self::$constructed;
+    }
+
+    public function __invoke(): string
+    {
+        return 'autowired';
+    }
+}
+
+final class HandlerResolverSelectedAction
+{
+    public static int $constructed = 0;
+
+    public function __construct()
+    {
+        ++self::$constructed;
+    }
+
+    public function __invoke(): string
+    {
+        return 'selected';
+    }
+}
+
+final class HandlerResolverUnselectedAction
+{
+    public static int $constructed = 0;
+
+    public function __construct()
+    {
+        ++self::$constructed;
+    }
+
+    public function __invoke(): string
+    {
+        return 'unselected';
+    }
+}
+
+final class HandlerResolverBrokenAction
+{
+    public function __construct()
+    {
+        throw new \RuntimeException('private-construction-details');
+    }
+
+    public function __invoke(): never
+    {
+        throw new \LogicException('action-executed');
+    }
+}
+
+final class HandlerResolverFreshAction
+{
+    public static int $constructed = 0;
+
+    public function __construct()
+    {
+        ++self::$constructed;
+    }
+
+    public function __invoke(): string
+    {
+        return 'fresh';
+    }
 }

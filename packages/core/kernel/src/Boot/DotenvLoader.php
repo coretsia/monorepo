@@ -92,7 +92,12 @@ final readonly class DotenvLoader
         string $appEnv,
         array $kernelConfig,
     ): array {
-        return self::readLayers($applicationRoot, $appEnv, $kernelConfig, null);
+        return self::readLayers(
+            $applicationRoot,
+            $appEnv,
+            $kernelConfig,
+            null,
+        );
     }
 
     /**
@@ -209,11 +214,15 @@ final readonly class DotenvLoader
         ?callable $validateEntry = null,
     ): array {
         if (!self::isNonEmptySafeSingleLineString($applicationRoot)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APPLICATION_ROOT);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APPLICATION_ROOT,
+            );
         }
 
         if ($appEnv !== null && !self::isNonEmptySafeSingleLineString($appEnv)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $layers = [];
@@ -226,19 +235,11 @@ final readonly class DotenvLoader
 
             $file = self::joinPath($applicationRoot, $fileName);
 
-            if (!\file_exists($file)) {
-                if (\is_link($file)) {
-                    throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_LOAD_FAILED);
-                }
+            $values = self::parseFile($file, $validateEntry);
 
+            if ($values === null) {
                 continue;
             }
-
-            if (!\is_file($file) || !\is_readable($file)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_LOAD_FAILED);
-            }
-
-            $values = self::parseFile($file, $validateEntry);
             $sources = [];
 
             foreach ($values as $name => $value) {
@@ -268,14 +269,18 @@ final readonly class DotenvLoader
         $files = $kernelConfig[self::KEY_ENV][self::KEY_DOTENV][self::KEY_FILES] ?? null;
 
         if (!\is_array($files) || !\array_is_list($files)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $out = [];
 
         foreach ($files as $template) {
             if (!\is_string($template)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_DOTENV_FILE_INVALID,
+                );
             }
 
             self::assertSafeDotenvFileNameTemplate($template);
@@ -286,7 +291,9 @@ final readonly class DotenvLoader
             }
 
             if ($requiresEnv && $appEnv === null) {
-                throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_DOTENV_FILE_INVALID,
+                );
             }
 
             $fileName = $requiresEnv
@@ -316,9 +323,9 @@ final readonly class DotenvLoader
     /**
      * @param null|callable(non-empty-string,string):void $validateEntry
      *
-     * @return array<string,string>
+     * @return array<string,string>|null
      */
-    private static function parseFile(string $file, ?callable $validateEntry = null): array
+    private static function parseFile(string $file, ?callable $validateEntry = null): ?array
     {
         \set_error_handler(
             static function (): never {
@@ -327,15 +334,35 @@ final readonly class DotenvLoader
         );
 
         try {
+            if (!\file_exists($file)) {
+                if (\is_link($file)) {
+                    throw BootstrapException::withReason(
+                        BootstrapException::REASON_DOTENV_LOAD_FAILED,
+                    );
+                }
+
+                return null;
+            }
+
+            if (!\is_file($file) || !\is_readable($file)) {
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_DOTENV_LOAD_FAILED,
+                );
+            }
+
             $lines = \file($file, \FILE_IGNORE_NEW_LINES);
         } catch (\Throwable) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_LOAD_FAILED);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_LOAD_FAILED,
+            );
         } finally {
             \restore_error_handler();
         }
 
         if ($lines === false) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_LOAD_FAILED);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_LOAD_FAILED,
+            );
         }
 
         $out = [];
@@ -381,7 +408,9 @@ final readonly class DotenvLoader
         $equalsPosition = \strpos($trimmed, '=');
 
         if ($equalsPosition === false) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $name = \trim(\substr($trimmed, 0, $equalsPosition));
@@ -417,7 +446,9 @@ final readonly class DotenvLoader
         $length = \strlen($value);
 
         if ($length < 2) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $escaped = false;
@@ -450,7 +481,9 @@ final readonly class DotenvLoader
                 $tail = \trim(\substr($value, $index + 1));
 
                 if ($tail !== '' && !\str_starts_with($tail, '#')) {
-                    throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+                    throw BootstrapException::withReason(
+                        BootstrapException::REASON_DOTENV_FILE_INVALID,
+                    );
                 }
 
                 return $buffer;
@@ -459,7 +492,9 @@ final readonly class DotenvLoader
             $buffer .= $char;
         }
 
-        throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+        throw BootstrapException::withReason(
+            BootstrapException::REASON_DOTENV_FILE_INVALID,
+        );
     }
 
     private static function parseSingleQuotedValue(string $value): string
@@ -467,19 +502,25 @@ final readonly class DotenvLoader
         $length = \strlen($value);
 
         if ($length < 2) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $end = \strpos($value, "'", 1);
 
         if ($end === false) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         $tail = \trim(\substr($value, $end + 1));
 
         if ($tail !== '' && !\str_starts_with($tail, '#')) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         return \substr($value, 1, $end - 1);
@@ -539,7 +580,9 @@ final readonly class DotenvLoader
     private static function assertSafeDotenvFileNameTemplate(string $fileName): void
     {
         if ($fileName === '') {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\str_contains($fileName, self::ENV_TEMPLATE)) {
@@ -555,31 +598,45 @@ final readonly class DotenvLoader
     private static function assertSafeDotenvFileName(string $fileName): void
     {
         if ($fileName === '') {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\preg_match('/^\s|\s$/', $fileName) === 1) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\str_contains($fileName, "\0")) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\str_contains($fileName, '/') || \str_contains($fileName, '\\')) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\str_contains($fileName, '..')) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\preg_match('/^[A-Za-z]:/', $fileName) === 1) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\str_contains($fileName, '://') || \str_contains($fileName, ':')) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
     }
 
@@ -589,11 +646,15 @@ final readonly class DotenvLoader
     private static function assertValidEnvName(string $name): void
     {
         if ($name === '') {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
 
         if (\preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) !== 1) {
-            throw BootstrapException::withReason(BootstrapException::REASON_DOTENV_FILE_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_DOTENV_FILE_INVALID,
+            );
         }
     }
 }

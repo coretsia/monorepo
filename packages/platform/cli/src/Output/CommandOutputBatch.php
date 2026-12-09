@@ -75,7 +75,7 @@ final readonly class CommandOutputBatch
                 $normalized = JsonLikeNormalizer::normalize(
                     $record,
                     'record',
-                    new JsonLikeNormalizationLimits(32, 4096, 1048576, 1048576),
+                    new JsonLikeNormalizationLimits(32, 8192, 1048576, 1048576),
                 );
                 StableJsonEncoder::encodeStable($normalized);
             } catch (\Throwable) {

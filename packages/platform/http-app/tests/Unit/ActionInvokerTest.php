@@ -22,6 +22,8 @@ use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\HttpApp\ActionInvokerInterface;
 use Coretsia\Contracts\Routing\RouteMatch;
 use Coretsia\Foundation\Container\Container;
+use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Platform\HttpApp\Action\ActionInvoker;
 use Coretsia\Platform\HttpApp\Action\ArgumentResolver;
 use Coretsia\Platform\HttpApp\Action\HandlerResolver;
@@ -35,7 +37,7 @@ final class ActionInvokerTest extends TestCase
     public function testExactPublicPortAndNamedInvocationPreserveDefaultsAndResult(): void
     {
         $action = new ActionInvokerNamedAction();
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         self::assertInstanceOf(ActionInvokerInterface::class, $invoker);
         $method = new \ReflectionMethod($invoker, 'invoke');
         self::assertTrue($method->isPublic());
@@ -72,7 +74,7 @@ final class ActionInvokerTest extends TestCase
     public function testInvalidArgumentMapsFailBeforeActionExecution(array $arguments): void
     {
         $action = new ActionInvokerNamedAction();
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         self::assertRejected(static fn () => $invoker->invoke('action', $arguments), 'http-app-argument-invalid');
         self::assertSame(0, $action->calls);
     }
@@ -93,7 +95,7 @@ final class ActionInvokerTest extends TestCase
     #[DataProvider('unsupportedSignatures')]
     public function testDirectPortCannotBypassHandlerAdmission(object $action, array $arguments): void
     {
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         self::assertRejected(static fn () => $invoker->invoke('action', $arguments), 'http-app-handler-invalid');
     }
 
@@ -143,7 +145,7 @@ final class ActionInvokerTest extends TestCase
     public function testNativeTypeErrorsEscapeWithoutCoercionOrNormalization(mixed $limit): void
     {
         $action = new ActionInvokerNamedAction();
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         try {
             $invoker->invoke('action', ['result' => new \stdClass(), 'slug' => 'value', 'limit' => $limit]);
         } catch (\TypeError $exception) {
@@ -182,7 +184,7 @@ final class ActionInvokerTest extends TestCase
                 throw $this->failure;
             }
         };
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         $request = $this->createStub(ServerRequestInterface::class);
         $match = new RouteMatch('route', '/items', 'action');
         foreach (
@@ -215,7 +217,7 @@ final class ActionInvokerTest extends TestCase
         $reference = null;
         $container = new Container(
             definitions: [
-                'action.service' => static function () use (&$resolutions, &$reference): ActionInvokerRequestAction {
+                'action' => static function () use (&$resolutions, &$reference): ActionInvokerRequestAction {
                     ++$resolutions;
                     $action = new ActionInvokerRequestAction($resolutions);
                     $reference = \WeakReference::create($action);
@@ -223,7 +225,7 @@ final class ActionInvokerTest extends TestCase
                     return $action;
                 },
             ],
-            definitionShared: ['action.service' => false],
+            definitionShared: ['action' => false],
         );
         [$invoker] = $this->services($container);
         $match = new RouteMatch('route', '/items/{slug}', 'action', ['slug' => 'a%2Fb']);
@@ -257,14 +259,14 @@ final class ActionInvokerTest extends TestCase
         \sort($properties);
         self::assertSame(
             ['allowRequest', 'allowRouteParams', 'container', 'containerTypes', 'handlerResolver'],
-            $properties
+            $properties,
         );
     }
 
     public function testDirectInvocationDoesNotRetainArgumentsOrResult(): void
     {
         $action = new ActionInvokerNamedAction();
-        [$invoker] = $this->services(new Container(instances: ['action.service' => $action]));
+        [$invoker] = $this->services(new Container(instances: ['action' => $action]));
         $argument = new \stdClass();
         $reference = \WeakReference::create($argument);
         $result = $invoker->invoke('action', ['result' => $argument, 'slug' => 'value']);
@@ -279,11 +281,11 @@ final class ActionInvokerTest extends TestCase
         $resolutions = 0;
         $container = new Container(
             definitions: [
-                'action.service' => static function () use (&$resolutions): ActionInvokerSequenceAction {
+                'action' => static function () use (&$resolutions): ActionInvokerSequenceAction {
                     return new ActionInvokerSequenceAction(++$resolutions);
                 },
             ],
-            definitionShared: ['action.service' => false],
+            definitionShared: ['action' => false],
         );
         [$invoker, $resolver] = $this->services($container);
         $match = new RouteMatch('route', '/items/{slug}', 'action', ['slug' => '%41']);
@@ -298,17 +300,24 @@ final class ActionInvokerTest extends TestCase
     private function services(Container $container): array
     {
         $config = $this->createMock(ConfigRepositoryInterface::class);
-        $config->expects(self::exactly(2))->method('get')->willReturnCallback(
+        $config->expects(self::once())->method('get')->willReturnCallback(
             static fn (string $key): array => match ($key) {
-                'http_app.handlers' => [['action_id' => 'action', 'service_id' => 'action.service']],
                 'http_app.arguments.allow_container_types' => [],
                 default => throw new \LogicException('unexpected-config-key'),
             },
         );
-        $handlers = new HandlerResolver($container, $config);
+        $handlers = new HandlerResolver($container, self::tags());
         $arguments = new ArgumentResolver($handlers, $container, true, true, $config);
 
         return [new ActionInvoker($handlers, $arguments), $arguments];
+    }
+
+    private static function tags(): TagRegistry
+    {
+        $tags = new TagRegistry();
+        $tags->add(ReservedTags::HTTP_APP_ACTION, 'action', priority: 0, meta: []);
+
+        return $tags;
     }
 
     private static function assertRejected(\Closure $operation, string $reason): void

@@ -14,163 +14,219 @@
 
 # Coretsia Application
 
-This is a Coretsia application created from the `coretsia/skeleton` project template.
+Coretsia Skeleton is an independent Composer project distribution that provides a working consumer application with application-owned composition, configured Web and API entrypoints, and a shared classic PHP SAPI runtime.
 
-The project starts with Composer-managed runtime dependencies, application configuration, app targets, environment configuration, and mutable runtime state under `var/`.
+The application root owns its Composer dependencies, bootstrap configuration, application providers, target-local configuration, executable entrypoints, and mutable runtime state.
 
-Adapt it as the application evolves.
+## Requirements
 
-## Application root
+- PHP `^8.4`.
+- Composer.
+- `coretsia/framework` at the release-line constraint declared in the shipped `composer.json`.
+- `nyholm/psr7: ^1.8` (default PSR-7/17 implementation).
 
-The project directory is the application root.
+The classic PHP SAPI transport requires `enable_post_data_reading=0`. See [Web server and deployment](#web-server-and-deployment) for the transport requirements.
 
-Installed Coretsia packages operate within this application context.
+## Quick start
 
-## Dependencies
-
-The application baseline requires:
-
-```text
-PHP ^8.4
-coretsia/framework
-```
-
-`coretsia/framework` is the only project-owned Coretsia baseline root requirement. It is a dependency-only Kernel bootstrap metapackage with exactly `php` and `coretsia/core-kernel` as direct requirements.
-
-The initial Composer bootstrap graph is:
-
-```text
-coretsia/skeleton
-    -> coretsia/framework
-        -> coretsia/core-kernel
-            -> coretsia/core-contracts
-            -> coretsia/core-foundation
-                -> coretsia/core-contracts
-```
-
-Composer also installs the external transitive dependencies required by the Kernel/Foundation baseline.
-
-The initial installation does not require `coretsia/platform-cli`, `coretsia/platform-logging`, or an installed Micro runtime. These mode-selected packages become part of the physical installation only through the applicable dependency closure and authorized Composer synchronization, unless already present through independently owned requirements.
-
-The default Kernel preset is `micro` (`kernel.boot.default_preset`). It requires the non-excludable `core.foundation` and `core.kernel` modules and selects `platform.cli` and `platform.logging` as excludable runtime roots.
-
-This is mode-selection policy, not the initial Composer bootstrap graph. After the required packages have been installed and verified, the normal Micro runtime resolves the following transitive enabled-module closure:
-
-```text
-core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
-```
-
-Errors and Redaction are transitive module dependencies, not additional preset roots. Missing selected `platform.logging` or required `platform.errors`, or excluding required `platform.redaction`, fails closed during module composition.
-
-Composer installation establishes the physical package graph; it does not enable runtime modules. The Kernel independently resolves a target-local `ModulePlan` from the effective preset and module overrides. An explicit `moduleOverrides.exclude` for `platform.logging` disables Logging for that target only. A subsequent authorized DependencySync apply may remove its managed Composer requirement if no selected target needs the package; Redaction requirements of other selected modules remain in the project-wide union. The separate string setting `logging.driver='null'` retains the Logging module but resolves `LoggerInterface` to Foundation `NoopLogger`. The normal CLI host requires an enabled `platform.cli` in its Console plan and fails closed when it is excluded.
-
-The project `composer.json` defines the application's runtime and application-specific dependencies.
-
-Composer records the resolved dependency graph in `composer.lock` and installs dependencies under `vendor/`.
-
-## HTTP PSR-7/17 factory selection (optional)
-
-HTTP request handling requires `platform.http` to be installed and explicitly selected for the target, together with a compatible PSR-7/17 implementation. The `platform/http` package depends on PSR interfaces but does not install a concrete message/factory implementation automatically. Installing an implementation through Composer alone does not select `platform.http`, activate its middleware, or make HTTP request handling available.
-
-Install one of the supported concrete implementations from the application root:
+Create a new application and enter its root:
 
 ```bash
-composer require nyholm/psr7
-composer require guzzlehttp/psr7
-composer require laminas/laminas-diactoros
-composer require slim/psr7
+composer create-project coretsia/skeleton my-site
+cd my-site
 ```
 
-These commands are alternatives; install the implementation chosen for the target. Set the matching target-local `http.factory` value:
+The initial Composer installation provides the Framework/Kernel bootstrap. It does not install the complete runtime module closure selected by application configuration.
 
-- `nyholm` for `nyholm/psr7`;
-- `guzzlehttp` for `guzzlehttp/psr7`;
-- `laminas` for `laminas/laminas-diactoros`;
-- `slim` for `slim/psr7`.
+Install the configured runtime packages:
 
-For example, `apps/web/config/http.php` may contain the following Phase B root-specific override after the HTTP module is selected:
+```bash
+php coretsia plan
+php coretsia review
+php coretsia apply
+```
+
+These explicit DependencySync operations reconcile the configuration-owned runtime package requirements. They are separate from the initial Composer installation.
+
+### Web and API applications
+
+Prepare, start, and optionally verify the selected target:
+
+| Target | Prepare                                 | Start                            | Optional smoke check                  |
+|--------|-----------------------------------------|----------------------------------|---------------------------------------|
+| Web    | `php coretsia workflow:run prepare-web` | `composer serve -- --target=web` | `composer smoke:http -- --target=web` |
+| API    | `php coretsia workflow:run prepare-api` | `composer serve -- --target=api` | `composer smoke:http -- --target=api` |
+
+Both targets use `http://127.0.0.1:8080/`. Run one server at a time; the smoke check can be executed from another terminal while the server is running.
+
+The Web home route displays **Hello Coretsia**.
+
+The API `GET /` returns HTTP 200 with:
+
+```json
+{
+    "message": "Hello Coretsia"
+}
+```
+
+## Project structure
+
+The shipped application has the following structure:
+
+```text
+./
+├── apps/
+│   ├── api/
+│   │   ├── config/
+│   │   │   └── http.php
+│   │   └── public/
+│   │       ├── .htaccess
+│   │       └── index.php
+│   ├── console/
+│   │   └── config/
+│   │       └── cli.php
+│   ├── web/
+│   │   ├── config/
+│   │   │   └── http.php
+│   │   └── public/
+│   │       ├── .htaccess
+│   │       └── index.php
+│   └── providers.php
+├── bin/
+│   ├── dependency-sync.php
+│   ├── serve.php
+│   └── smoke-http.php
+├── bootstrap/
+│   ├── HttpFrontController.php
+│   ├── SapiTransport.php
+│   ├── SapiTransportException.php
+│   └── StartupFailureResponder.php
+├── config/
+│   └── app.php
+├── src/
+│   └── Home/
+│       ├── Http/
+│       │   └── Action/
+│       │       └── HomeAction.php
+│       ├── Provider/
+│       │   └── HomeServiceProvider.php
+│       └── Routing/
+│           └── HomeRouteProvider.php
+├── var/
+│   ├── cache/
+│   ├── cache-data/
+│   ├── etl/
+│   ├── locks/
+│   ├── logs/
+│   ├── maintenance/
+│   ├── quarantine/
+│   ├── sessions/
+│   └── tmp/
+├── .env.example
+├── composer.json
+├── composer.lock
+├── coretsia
+└── README.md
+```
+
+`src/` contains Composer-autoloaded application code; `apps/` contains target-local configuration, public entrypoints, and provider declarations; `bootstrap/` contains shared non-public HTTP startup; `bin/` contains consumer operational scripts; `var/` contains mutable runtime state.
+
+## Application composition
+
+### Application provider declarations
+
+Application-owned container definition providers are declared in:
+
+```text
+apps/providers.php
+```
+
+The file returns an associative array keyed by canonical application target values:
 
 ```php
+use App\Home\Provider\HomeServiceProvider;
+use Coretsia\Kernel\Boot\AppTarget;
+
 return [
-    'factory' => 'nyholm',
+    AppTarget::Web->value => [
+        HomeServiceProvider::class,
+    ],
+    AppTarget::Api->value => [
+        HomeServiceProvider::class,
+    ],
 ];
 ```
 
-The built-in selections contribute the matching `ResponseFactoryInterface` and `StreamFactoryInterface` bindings through canonical declarative DI. No application-owned DI provider is required for those two interfaces when a built-in selection is used. The selection is explicit and does not fall back to another installed implementation.
+The supported application target keys are:
 
-The default `http.factory=external` selects custom, application/distribution-owned factory binding. In this mode, `platform/http` does not contribute implementation services or aliases; the consuming application must provide compatible effective declarative DI bindings for both `Psr\Http\Message\ResponseFactoryInterface` and `Psr\Http\Message\StreamFactoryInterface` using its own provider configuration.
+- `web`
+- `api`
+- `console`
+- `worker`
 
-This describes factory configuration only. Complete HTTP target bootstrap, front-controller registration, SAPI request construction, response emission, and browser-serving instructions are not yet part of the Skeleton application baseline. No HTTP entrypoint, default HTTP configuration, or runtime implementation discovery is introduced by these steps.
+A target declaration is optional. An omitted target or an empty provider list contributes no application providers; it does not disable the application target.
 
-## Command-line interface
+The same provider class can be declared independently for multiple targets.
 
-The Skeleton project-root `coretsia` launcher has two distinct execution paths.
+Kernel consumes providers belonging to the selected target after enabled runtime module providers. Application providers execute in their exact declaration-list order. Existing later-binding-wins and tag deduplication behavior remains authoritative.
 
-Immediately after the initial Kernel-only Composer installation, the project-owned dependency synchronization operations are available:
+Application providers implement the existing `ContainerDefinitionProviderInterface`. They contribute definitions through the canonical `ContainerDefinitionBuilder` and `ContainerDefinitionContext`.
 
-```bash
-php coretsia plan
-php coretsia review
-php coretsia apply
+A provider may delegate related definition contributions to ordinary application-owned PHP classes using these existing APIs. Such delegation does not introduce a separate provider registry or execution lifecycle.
+
+### Application providers and runtime modules
+
+Application providers and runtime modules have different responsibilities.
+
+Application providers contribute application-owned service definitions, aliases, parameters, tags, and required service references.
+
+Runtime modules are selected through Bootstrap Phase A preset and `moduleOverrides` configuration. Their dependencies are resolved through canonical module metadata.
+
+Application provider declarations:
+
+- Do not install or enable runtime modules.
+- Do not declare module dependencies.
+- Do not participate in Composer dependency synchronization.
+- Do not belong in Composer metadata or configuration roots.
+- Are not runtime modules.
+
+Composer PSR-4 autoloading makes application classes available to PHP. It does not independently admit application providers into the Kernel container provider plan.
+
+### Shipped home composition
+
+The shipped Web and API home composition consists of:
+
+```text
+src/Home/Http/Action/HomeAction.php
+src/Home/Provider/HomeServiceProvider.php
+src/Home/Routing/HomeRouteProvider.php
 ```
 
-These operations route directly to `bin/dependency-sync.php` before normal CLI host boot. They use Kernel-owned DependencySync and do not require an installed `platform.cli` package.
+It registers:
 
-Normal CLI commands require the selected CLI runtime packages to have been installed and verified through DependencySync. After the canonical Micro installation, run from the Skeleton application root:
+- `HomeAction` under its stable logical service identifier.
+- The canonical `http_app.action` tag for explicit HttpApp admission.
+- `HomeRouteProvider` under the canonical Routing route-provider tag.
 
-```bash
-php coretsia list
-php coretsia help
-php coretsia doctor
-php coretsia debug:modules --target=web
-php coretsia config:validate --target=web
-php coretsia config:debug --target=web
-php coretsia config:compile --target=web
-php coretsia cache:verify --target=web
-```
+The application-owned route provider declares `GET /` and uses the same logical service identifier as the registered action.
 
-The project-root launcher delegates normal CLI commands to the Composer-installed `vendor/bin/coretsia` binary. Running `php vendor/bin/coretsia <command>` invokes the packaged CLI implementation directly and bypasses the Skeleton-specific DependencySync routes.
+The action is an invokable application service. Its construction and lifecycle belong to the canonical Foundation container.
 
-If the packaged CLI binary is not installed or readable, the Skeleton launcher writes exactly `CORETSIA_CLI_BOOTSTRAP_FAILED: autoload-unavailable` followed by one LF to stderr and exits `1`, without exposing paths or exception details. This does not prevent Kernel-only DependencySync operations when the baseline Composer autoloader is available.
+Modify `HomeAction` or `HomeRouteProvider` through `HomeServiceProvider` to change the home response or route. The Web action returns HTML; the API action returns structured data through the existing HttpApp response mapping.
 
-Normal commands bootstrap the Kernel-owned Console operations host using the resolved Console `ModulePlan`. Target-scoped Kernel Ops commands still require an explicit `--target=web|api|console|worker`; this operation target does not change the CLI host's Console target.
+Ordinary application services, actions, repositories, middleware, and route providers do not individually require Kernel provider-plan registration.
 
-Built-in `list`, `help`, and `doctor` commands do not require `--target`. The exact `doctor` command remains the ultra-early CLI diagnostic path and does not require Kernel host boot or generated artifacts, but its packaged CLI executable must still be installed.
+Actual service dependencies are declared through the existing declarative service-reference and required-service contracts. Kernel graph completeness validation remains authoritative for missing dependencies.
 
-## Application dependency synchronization
+## Runtime modules and dependency synchronization
 
 Dependency synchronization is a project-owned consumer operation. It is never triggered implicitly by `composer create-project`, preset selection, ordinary CLI execution, or runtime boot.
 
-The canonical initial consumer workflow is:
+All `DependencySync` operations execute from the Skeleton application root and use the installed Kernel bootstrap.
 
-```bash
-composer create-project coretsia/skeleton my-app
-cd my-app
-php coretsia plan
-php coretsia review
-php coretsia apply
-```
+`DependencySync` resolves one project-wide bootstrap snapshot, derives each active target's effective preset and module policy, and reconciles the resulting project-wide package union.
 
-The commands run from the Skeleton application root after its Kernel-only Composer baseline has been installed.
-
-The canonical dependency synchronization flow is:
-
-```text
-create-project / Kernel-only Composer installation
-    -> BootstrapSourceResolver / one project-wide source snapshot
-    -> configuration-owned activeTargets
-    -> independent target-local effective presets and module policy
-    -> plan / review
-    -> explicitly authorized apply
-    -> Composer lock/vendor validation
-    -> fresh configuration and installed ModulePlan verification
-```
-
-Project-wide application membership is defined by `activeTargets` in `config/app.php` or permitted `CORETSIA_BOOT_ACTIVE_TARGETS` environment sources.
-
-An absent `activeTargets` uses the DependencySync-owned fallback `['web']`. An explicitly empty list is invalid. Application directories, preset-map keys, and installed packages do not select additional targets.
-
-The default target-local preset is `micro` unless a higher-priority global or target-specific bootstrap value applies.
+Project-wide application membership is defined exclusively by the resolved `activeTargets` bootstrap input. DependencySync does not infer targets from application directories, preset-map keys, or installed packages.
 
 The three operations are:
 
@@ -179,14 +235,6 @@ The three operations are:
 - `apply`: reconcile the configuration-owned project-wide package union under the existing authorization, lock, verification, and recovery policies.
 
 The project-root launcher delegates these operations to the canonical `bin/dependency-sync.php` adapter before normal `platform.cli` host boot. They preserve the existing machine JSON success/error envelopes, `schemaVersion=1`, stable error codes, bounded context, and exit codes.
-
-The direct adapter equivalents are:
-
-```bash
-php bin/dependency-sync.php plan
-php bin/dependency-sync.php review
-php bin/dependency-sync.php apply
-```
 
 DependencySync does not accept a `--target` option. Targets are selected through persistent bootstrap configuration, not per-command arguments.
 
@@ -234,87 +282,52 @@ Fresh verification resolves a new source snapshot and actual `activeTargets` and
 
 A repeated apply is a stable no-op when effective configuration, managed Composer requirements, lock/vendor state, and target-local installed plans already match.
 
-For example, the following persistent `config/app.php` selects two applications:
-
-```php
-return [
-    'activeTargets' => ['web', 'worker'],
-    'preset' => 'micro',
-    'presets' => [
-        'worker' => 'enterprise',
-    ],
-];
-```
-
-The equivalent bootstrap environment selection may be represented as:
-
-```dotenv
-CORETSIA_BOOT_ACTIVE_TARGETS=["web","worker"]
-CORETSIA_BOOT_PRESET=micro
-CORETSIA_BOOT_PRESETS={"worker":"enterprise"}
-```
-
-With these sources selected under their respective source precedence rules, the resulting module closures are:
-
-```text
-web    -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
-worker -> enterprise -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
-
-project-wide physical module union:
-core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
-```
-
 Target-local exclusions do not imply project-wide package removal. Physical installation for another target does not automatically enable that module in the current target's `ModulePlan`.
 
 DependencySync is Kernel-owned and is not registered in the normal `platform.cli` command catalog or UnitOfWork lifecycle.
 
 See [Application Dependency Sync SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/application-dependency-sync.md) in the Coretsia monorepo for the normative planning, ownership, execution, verification, and recovery contract.
 
-## Project structure
+Ordinary Composer `require`, `remove`, and `update` operations remain available for third-party dependencies. Standard lock-based Composer installation remains supported for deployment.
 
-The initial project structure is:
+### Shipped runtime module selection
+
+The shipped application uses the canonical `micro` preset for its Web, API, and Console targets.
+
+The Micro preset selects these runtime module roots:
 
 ```text
-./
-├── bin/
-│   └── dependency-sync.php
-├── composer.json
-├── coretsia
-├── .env.example
-├── .gitignore
-├── README.md
-│
-├── config/
-│   └── app.php
-│
-├── apps/
-│   └── web/
-│       ├── config/
-│       └── public/
-│
-└── var/
-    ├── cache-data/
-    ├── cache/
-    ├── etl/
-    ├── locks/
-    ├── logs/
-    ├── maintenance/
-    ├── quarantine/
-    ├── sessions/
-    └── tmp/
+core.foundation
+core.kernel
+platform.cli
+platform.http
+platform.http-app
+platform.logging
+platform.problem-details
+platform.routing
 ```
 
-## App targets
+The effective runtime module plan also includes the transitive dependencies:
 
-Application targets live under `apps/<appTarget>/`. The initial `web` target provides `apps/web/config/` for target-specific configuration and `apps/web/public/` as its public directory.
+```text
+platform.errors
+platform.redaction
+```
 
-Add additional app-target directories under `apps/` as the application requires. Directory presence does not select a target for DependencySync; installation membership comes exclusively from the effective configuration-owned `activeTargets`, with `['web']` used only when that value is absent. Runtime entrypoints continue to select their AppTarget explicitly and independently.
+The shipped Console configuration excludes:
 
-## Runtime directories
+```text
+platform.http-app
+platform.problem-details
+```
 
-`var/` contains mutable application runtime state such as caches, logs, locks, sessions, temporary data, and generated runtime artifacts.
+The Console target retains `platform.http` because its provider owns the HTTP Maintenance CLI commands. These commands manage and inspect application maintenance state without requiring HTTP request handling or HTTP response factories.
 
-Mutable contents under `var/` are ignored by Git, while tracked `.gitkeep` files preserve the initial directory structure.
+The Console target also retains the CLI and Routing command owners required by the shipped application preparation workflows.
+
+The `micro` preset is a runtime selection policy, not a Composer installation list. Physical package installation and runtime module selection remain separate operations.
+
+The canonical preset definitions and their effective module dependency policies are maintained by the Kernel. See Modes SSoT for the canonical mode policy and Module and Manifest SSoT for module metadata and dependency resolution.
 
 ## Configuration
 
@@ -330,38 +343,41 @@ config/app.php
 
 This file controls early application bootstrap and accepts only `appEnv`, `activeTargets`, `preset`, `presets`, `moduleOverrides`, `debug`, and `artifactsCacheDir`.
 
-The initial file returns an empty array:
-
-```php
-return [];
-```
-
-An empty initial config uses the canonical bootstrap defaults. Applications may override these settings using the following structure:
+The initial file returns a non-empty array:
 
 ```php
 return [
-    'appEnv' => 'local', // Examples: local, staging, prod, production.
-    'activeTargets' => ['web', 'worker'], // Project-wide installation membership.
-    'preset' => 'micro', // micro|express|hybrid|enterprise.
-
-    'presets' => [
-        'api' => 'micro', // micro|express|hybrid|enterprise.
-        'console' => 'micro', // micro|express|hybrid|enterprise.
-        'web' => 'micro', // micro|express|hybrid|enterprise.
-        'worker' => 'micro', // Additional presets may require installed packages.
+    'appEnv' => 'local',
+    'activeTargets' => [
+        'api',
+        'console',
+        'web',
     ],
-
+    'preset' => 'micro',
     'moduleOverrides' => [
-        'web' => [
-            'include' => [], // Installed ModuleIds to enable explicitly.
-            'exclude' => [], // Example: ['platform.logging'].
+        'console' => [
+            'exclude' => [
+                'platform.http-app',
+                'platform.problem-details',
+            ],
         ],
     ],
-
-    'debug' => false, // true|false.
-    'artifactsCacheDir' => 'var/cache', // Safe application-relative path.
+    'debug' => false,
+    'artifactsCacheDir' => 'var/cache',
 ];
 ```
+
+An empty initial config uses the canonical bootstrap defaults.
+
+Optional target-specific preset selection can be declared through `presets`:
+
+```php
+'presets' => [
+    'worker' => 'enterprise',
+],
+```
+
+Target-local module selection is configured through `moduleOverrides`, as shown in the shipped configuration above.
 
 The `appEnv` value is a validated non-empty environment name, not a fixed enumeration. The documented presets are the four canonical built-in presets; preset overrides may select other valid, explicitly provided presets.
 
@@ -375,218 +391,80 @@ A target-specific `presets` entry takes precedence over the global `preset` fall
 
 The file MUST NOT contain package-owned configuration roots such as `foundation`, `kernel`, `cli`, `errors`, `logging`, or `worker`. Those are loaded separately during application configuration composition.
 
+### HTTP factory configuration
+
+The Skeleton ships target-local HTTP factory selections:
+
+```text
+apps/web/config/http.php
+apps/api/config/http.php
+```
+
+Both files explicitly select:
+
+```php
+return [
+    'factory' => 'nyholm',
+];
+```
+
+This is an application-owned configuration override. The HTTP package default remains `external`.
+
+Framework and HTTP runtime packages depend on PSR interfaces rather than a concrete implementation. The Skeleton selects Nyholm by default; the alternatives below are consumer-selectable.
+
+The supported built-in selections are:
+
+| Selection    | Composer package            |
+|--------------|-----------------------------|
+| `nyholm`     | `nyholm/psr7`               |
+| `guzzlehttp` | `guzzlehttp/psr7`           |
+| `laminas`    | `laminas/laminas-diactoros` |
+| `slim`       | `slim/psr7`                 |
+
+For example, to replace Nyholm with Guzzle:
+
+```bash
+composer remove nyholm/psr7
+composer require guzzlehttp/psr7
+```
+
+Configure every affected HTTP target consistently:
+
+```php
+return [
+    'factory' => 'guzzlehttp',
+];
+```
+
+The previous implementation may be removed only when no other application dependency requires it.
+
+Built-in factory selection provides the canonical implementation bindings. An `external` selection requires application-owned declarative bindings for the effective factory interfaces.
+
+The classic SAPI transport requires compatible effective implementations of:
+
+- `Psr\Http\Message\ResponseFactoryInterface`
+- `Psr\Http\Message\StreamFactoryInterface`
+- `Psr\Http\Message\ServerRequestFactoryInterface`
+- `Psr\Http\Message\UriFactoryInterface`
+
+The first two participate in HTTP response construction and the canonical HTTP runtime. The latter two are consumed by the Skeleton SAPI request transport.
+
+The Skeleton does not introduce independent factory discovery, concrete factory construction, or automatic fallback between implementations.
+
 ### Package configuration
 
-All package-owned configuration overrides can be declared together in:
+Package-owned configuration is loaded during Bootstrap Phase B through the declared configuration roots.
+
+The application may provide overrides through:
 
 ```text
 config/roots.php
+config/<root>.php
 ```
 
-This file returns a map of configuration roots. Unlike `config/app.php`, it is loaded by the application configuration pipeline after bootstrap. It is optional, and the installed packages provide defaults for omitted keys.
+The aggregate `config/roots.php` returns a map of configuration roots. A root-specific file returns only its own subtree.
 
-The following example shows the complete configuration structure supported by the current Coretsia packages, using their default values:
-
-```php
-return [
-    'foundation' => [
-        'container' => [
-            'autowire_concrete' => true, // true|false.
-            'allow_reflection_for_concrete' => true, // true|false.
-        ],
-
-        'ids' => [
-            'default' => 'ulid', // ulid|uuid.
-        ],
-
-        'reset' => [
-            'tag' => 'kernel.reset', // Non-empty string without whitespace.
-
-            'priority' => [
-                'enabled' => true, // true|false.
-            ],
-
-            'group' => [
-                'default' => 'default', // [a-z][a-z0-9_-]{0,63}.
-            ],
-        ],
-    ],
-
-    'kernel' => [
-        'config' => [
-            'forbidden_top_level_roots' => [
-                'coretsia',
-                '_internal',
-            ],
-        ],
-
-        'boot' => [
-            // Phase A overrides belong in config/app.php.
-            'default_env' => 'local',
-            'default_preset' => 'micro',
-            'default_debug' => false,
-            'default_artifacts_cache_dir' => 'var/cache',
-        ],
-
-        'runtime' => [
-            'http_driver' => 'http.classic',
-            // http.classic|http.frankenphp|http.swoole|http.roadrunner.
-        ],
-
-        'env' => [
-            'source_policy' => [
-                'default_local' => 'strict_dotenv', // Only strict_dotenv.
-                'default_production' => 'allow_system', // Only allow_system.
-            ],
-
-            'dotenv' => [
-                'files' => [
-                    '.env',
-                    '.env.local',
-                    '.env.<env>',
-                    '.env.<env>.local',
-                ],
-            ],
-        ],
-
-        'modules' => [
-            'discovery' => [
-                'source' => 'composer', // Supported: composer.
-                'allowed_sources' => ['composer'],
-            ],
-        ],
-
-        'modes' => [
-            'schema_version' => 1, // Fixed at 1.
-            'defaults_path' => 'resources/modes', // Package-relative path.
-            'overrides_path' => 'config/modes', // Application-relative path.
-        ],
-
-        'fingerprint' => [
-            'application_ignore_prefixes' => [
-                'var/maintenance',
-            ],
-        ],
-
-        'uow' => [
-            'attributes' => [
-                'max_depth' => 10, // Integer >= 1.
-                'max_keys' => 200, // Integer >= 1.
-            ],
-        ],
-    ],
-
-    'cli' => [
-        'commands' => [
-            'overrides' => [], // Dynamic command map: summary, hidden, group.
-        ],
-
-        'workflows' => [
-            'definitions' => [], // Dynamic workflow map.
-        ],
-
-        'output' => [
-            'format_default' => 'adaptive', // adaptive|json|table|plain.
-
-            'adaptive' => [
-                'interactive' => 'table', // json|table|plain.
-                'non_interactive' => 'table', // json|table|plain.
-            ],
-
-            'color_default' => 'auto', // auto|always|never.
-
-            'table' => [
-                'max_width' => 120, // Integer 40..240.
-            ],
-        ],
-    ],
-
-    'errors' => [
-        'reporting' => [
-            'enabled' => false, // true|false.
-            'min_severity' => 'info', // info|warning|error|critical.
-            'exclude_codes' => [], // Non-empty strings without whitespace.
-            'sample_rate' => 10000, // Integer 0..10000 (basis points).
-
-            'mapper_failures' => [
-                'enabled' => false, // true|false.
-            ],
-        ],
-    ],
-
-    'logging' => [
-        'driver' => 'stream', // stream|file|null (string 'null').
-
-        'file' => [
-            'path' => '', // Absolute local directory required with driver=file.
-            'name' => 'app', // [a-z][a-z0-9_-]{0,63}.
-        ],
-
-        'level' => 'info', // debug|info|notice|warning|error|critical|alert|emergency.
-
-        'max_record_bytes' => 65536, // Integer 1024..65536.
-        'service_name' => 'auto', // auto or [a-z][a-z0-9_-]{0,63}.
-        'format' => 'jsonl', // jsonl|logfmt.
-    ],
-
-    // Optional: enable this block only when platform.worker is installed
-    // and enabled for the selected application target.
-    /*
-    'worker' => [
-        'workers' => 4, // Integer >= 1.
-        'max_requests' => 1000, // Integer >= 1.
-        'task_type' => 'queue', // queue|http.
-        'socket_path' => 'var/tmp/worker.sock', // Application-relative path.
-        'driver' => 'auto', // auto|pcntl|proc.
-
-        'proc' => [
-            'command' => [
-                '@php',
-                'vendor/coretsia/platform-worker/bin/coretsia-worker',
-            ],
-        ],
-
-        'control' => [
-            'transport' => 'auto', // auto|unix|tcp.
-        ],
-
-        'tcp' => [
-            'host' => '127.0.0.1', // Only 127.0.0.1.
-            'port' => 9327, // Integer 1..65535.
-        ],
-
-        'state_path' => 'var/tmp/worker.state.json',
-        'stop_flag_path' => 'var/tmp/worker.stop',
-
-        'start_timeout_ms' => 10000, // Integer 1..86400000.
-        'stop_timeout_ms' => 10000, // Integer 1..86400000.
-        'force_kill_timeout_ms' => 1000, // Integer 1..86400000.
-    ],
-    */
-];
-```
-
-The configuration example includes package-owned roots used by the canonical Micro runtime after the corresponding packages have been installed and selected. These CLI, Errors, Logging, and Redaction capabilities are not guaranteed by the initial Kernel-only Composer baseline. The commented `worker` block documents the optional Worker package and must only be activated when that package participates in the selected runtime module graph.
-
-`kernel.boot.*` documents package fallback defaults. To change effective early-bootstrap settings, use the corresponding top-level keys in `config/app.php`, permitted `CORETSIA_BOOT_*` environment sources, or explicit `BootstrapInput` where supported. Phase B application configuration is not loaded early enough to replace frozen Phase A bootstrap values.
-
-`cli.commands.overrides` and `cli.workflows.definitions` accept dynamic maps whose entries have additional CLI-owned validation rules. The example uses their valid empty defaults.
-
-The example is illustrative: omitted package keys retain their defaults. Package configuration does not install or enable runtime modules.
-
-Package configuration can be organized either in the aggregate `config/roots.php` file or in separate root-specific files named `config/<root>.php`. Each root-specific file returns only its own configuration subtree, without repeating the root name.
-
-For example, `config/foundation.php`:
-
-```php
-return [
-    'ids' => [
-        'default' => 'uuid', // ulid|uuid.
-    ],
-];
-```
-
-The same configuration can be declared in `config/roots.php`:
+For example:
 
 ```php
 return [
@@ -595,12 +473,26 @@ return [
             'default' => 'uuid',
         ],
     ],
+    'logging' => [
+        'level' => 'debug',
+    ],
 ];
 ```
 
-Both forms produce the same `foundation.ids.default` configuration value. The same split-file convention applies to other declared configuration roots, including `kernel`, `cli`, `errors`, `logging`, and `worker` when their owning modules are enabled.
+The same values may be declared in separate files:
 
-Root-specific overrides are also supported at environment and app-target levels:
+```text
+config/foundation.php
+config/logging.php
+```
+
+Only configuration roots declared by the installed packages are loaded. Kernel does not discover arbitrary configuration roots by scanning directories.
+
+The supported package-owned roots and their schemas remain defined by their owning packages. See Configuration Roots SSoT.
+
+### Configuration precedence
+
+Configuration may be organized into the following application-owned layers:
 
 ```text
 config/<root>.php
@@ -609,11 +501,24 @@ apps/<appTarget>/config/<root>.php
 apps/<appTarget>/config/environments/<appEnv>/<root>.php
 ```
 
-Each layer also supports its own aggregate `roots.php`. Within the same layer, a root-specific file takes precedence over matching entries in `roots.php`. Configuration layers are applied in order: application-wide, application environment, app-target, and app-target environment.
+Each layer also supports its aggregate `roots.php`.
 
-Only declared configuration roots are considered for split-file loading; Kernel does not scan configuration directories to discover arbitrary files. Applications may use aggregate files, root-specific files, or both.
+Configuration layers are applied in this order:
 
-## Environment configuration
+1. Application-wide.
+2. Application environment.
+3. Application target.
+4. Application target environment.
+
+Within the same layer, a root-specific file takes precedence over its matching entry in `roots.php`.
+
+Ordinary configuration values follow the existing merge and list replacement semantics. Lists are not implicitly appended across configuration layers.
+
+Bootstrap Phase A values remain exclusively owned by `config/app.php` and their permitted bootstrap environment sources. Phase B configuration cannot modify already resolved or frozen Bootstrap Phase A inputs.
+
+Application provider registration belongs exclusively to `apps/providers.php`. It is not a configuration root and does not select or install runtime modules.
+
+### Environment configuration
 
 The application includes:
 
@@ -664,24 +569,454 @@ Local and other non-production environments use the default `strict_dotenv` poli
 
 Kernel captures an immutable environment repository during bootstrap. Only recognized environment mappings contribute to the validated runtime configuration.
 
-## Version control
+## Command-line interface
 
-The project `.gitignore` excludes local environment files, generated dependencies under `vendor/`, and mutable runtime contents under `var/`.
+The Skeleton project-root `coretsia` launcher provides two independent execution paths.
 
-Keep `.env.example`, tracked `.gitkeep` files, and `composer.lock` under version control.
+### DependencySync operations
 
-## Extending the application
-
-The initial project is intentionally small. Add these areas when the application needs them:
+The project-owned `plan`, `review`, and `apply` operations are routed directly to:
 
 ```text
-modules/
-resources/
-tests/
-config/modes/
+bin/dependency-sync.php
 ```
 
-Application modules are part of the project codebase and are separate from installed Coretsia packages.
+They execute before normal CLI host boot and do not require the `platform.cli` runtime module.
+
+DependencySync operations are not packaged CLI commands.
+
+### Packaged CLI
+
+Normal CLI commands require the corresponding runtime packages to be installed and enabled.
+
+The project-root launcher delegates normal commands to the Composer-installed:
+
+```text
+vendor/bin/coretsia
+```
+
+The packaged CLI may also be invoked directly. Direct execution bypasses Skeleton-specific DependencySync routing.
+
+Examples of packaged commands:
+
+```bash
+php coretsia list
+php coretsia help
+php coretsia doctor
+php coretsia debug:modules --target=web
+php coretsia config:validate --target=web
+php coretsia config:debug --target=web
+php coretsia config:compile --target=web
+php coretsia routes:validate --app=web
+php coretsia routes:compile --app=web
+php coretsia cache:verify --target=web
+```
+
+Kernel operations use explicit `--target=web|api|console|worker` arguments. Routing operations use `--app=web|api|console|worker`.
+
+The operation target does not change the CLI host target, which remains Console.
+
+The `doctor` command is an ultra-early diagnostic path and does not require Kernel host boot or generated artifacts.
+
+If the packaged CLI binary is unavailable, the Skeleton launcher writes exactly:
+
+```text
+CORETSIA_CLI_BOOTSTRAP_FAILED: autoload-unavailable
+```
+
+to STDERR followed by one LF and exits with status `1`.
+
+### Application workflows
+
+The consumer-owned workflow catalog is declared under `cli.workflows.definitions` in `apps/console/config/cli.php`.
+
+The shipped definitions are:
+
+- `prepare-web`
+- `prepare-api`
+
+Both definitions belong to Console configuration, even when their steps operate on Web or API targets.
+
+List available workflows:
+
+```bash
+php coretsia workflow:list
+```
+
+`php coretsia workflow:run <workflow-id>` executes a selected application-owned definition.
+
+Workflow execution uses the existing workflow validation, command-reference validation, UnitOfWork, and output contracts. Structured output is available through `--format=json`.
+
+Execution is fail-fast and is not transactional across steps. Artifact publication completed by an earlier step is not rolled back when a later step fails.
+
+Workflow execution does not run DependencySync. Workflow command references do not install or enable runtime modules; removing a command-owning module requires updating or removing affected definitions.
+
+The underlying Kernel and Routing commands remain independently executable for selective preparation and diagnostics.
+
+### HTTP development scripts
+
+The Skeleton provides two consumer-project Composer scripts:
+
+- `serve`
+- `smoke:http`
+
+They are defined in the Skeleton root `composer.json`, not in the monorepo's developer Composer configuration.
+
+Both scripts resolve the application root from their own script location.
+
+#### Development server
+
+The `serve` script starts the PHP built-in development server for the selected Web or API target.
+
+Supported options:
+
+| Option     | Default     | Accepted values            |
+|------------|-------------|----------------------------|
+| `--target` | `web`       | `web`, `api`               |
+| `--host`   | `127.0.0.1` | `localhost`, `127.0.0.1`   |
+| `--port`   | `8080`      | Decimal integer `1..65535` |
+
+Options use exact `--name=value` syntax. Unknown, duplicate, empty, or malformed options fail.
+
+The accepted host values are normalized to `127.0.0.1`. The server is bound to the local loopback interface.
+
+The script uses the selected target's public directory and corresponding `index.php` router script.
+
+Composer's process timeout is disabled for the long-running server process.
+
+The command owns one directly started PHP development-server child process. It is not a production process supervisor or deployment server.
+
+A successful orderly termination returns `0`. Invalid invocation, startup, execution, or cleanup failure returns `1` with the fixed diagnostic `http-serve-failed`.
+
+#### HTTP smoke verification
+
+The `smoke:http` script verifies an already running development server.
+
+Supported options:
+
+| Option      | Default     | Accepted values                 |
+|-------------|-------------|---------------------------------|
+| `--target`  | `web`       | `web`, `api`                    |
+| `--host`    | `127.0.0.1` | `localhost`, `127.0.0.1`        |
+| `--port`    | `8080`      | Decimal integer `1..65535`      |
+| `--timeout` | `5`         | Decimal integer `1..60` seconds |
+
+The script sends a GET request to `/_alive`.
+
+It verifies HTTP 200, `text/plain; charset=utf-8`, the `no-store` cache policy, and the exact `ALIVE` response body.
+
+The smoke check does not follow redirects, start or supervise a server, or terminate an existing server.
+
+It verifies the readiness endpoint only. It does not prove successful dispatch of the application home route.
+
+Success returns `0`. Invalid invocation, unavailable server, timeout, or invalid response returns `1` with the fixed diagnostic `http-smoke-failed`.
+
+## Runtime artifacts
+
+The application-owned `prepare-web` and `prepare-api` workflows prepare Kernel and Routing artifacts in this order:
+
+1. Kernel configuration compilation and generation publication.
+2. Routing source declaration validation.
+3. Routing artifact compilation and publication.
+4. Kernel generation verification.
+
+The workflows are the canonical complete-preparation path. Individual Kernel and Routing commands remain available for selective execution and diagnostics.
+
+Runtime startup and development serving never compile, publish, repair, or synchronize artifacts automatically.
+
+### Artifact location and startup
+
+`artifactsCacheDir` in `config/app.php` defines the base artifact cache directory. The shipped value is `var/cache`. Kernel derives target-specific artifact roots through its canonical artifact path policy.
+
+Preparation and configured HTTP startup must resolve consistent effective Bootstrap Phase A inputs and the same artifact cache location.
+
+The shipped front controllers resolve the effective artifact runtime input through Kernel's public configured runtime input resolver before artifact-only runtime hydration.
+
+The deployed PHP process must use the same canonical bootstrap source inputs, effective `appEnv`, and bootstrap overrides as the preparation process.
+
+Front controllers do not declare artifact paths or synchronize artifact roots. Artifact-only runtime boot validates the selected immutable generation and never falls back to another generation or cache location.
+
+Changing `artifactsCacheDir` requires preparing the affected targets again; no front-controller source modification is needed.
+
+Kernel cache verification and Routing artifact readiness are independent checks. A clean Kernel generation does not prove that the Routing artifact is available and valid.
+
+A clean canonical artifact fingerprint also does not prove that every installed package version or package reference is unchanged.
+
+Re-run the applicable preparation workflow after changes to:
+
+- Installed runtime dependencies.
+- Effective bootstrap or application configuration.
+- Application container definitions and provider declarations.
+- Application route declarations.
+- Effective artifact cache location.
+
+## Web server and deployment
+
+The Skeleton provides separate Web and API HTTP entrypoints.
+
+### Production document roots
+
+Configure the production HTTP server with these exact document roots:
+
+| Application target | Document root     |
+|--------------------|-------------------|
+| Web                | `apps/web/public` |
+| API                | `apps/api/public` |
+
+`apps/web/public/index.php` and `apps/api/public/index.php` each delegate to the shared `bootstrap/HttpFrontController.php`.
+
+Both entrypoints delegate to the shared application-owned bootstrap:
+
+```text
+bootstrap/HttpFrontController.php
+```
+
+The shared bootstrap, Composer dependencies, application source, application configuration, and other internal files must remain outside the HTTP document roots.
+
+Do not expose the application root, `vendor/`, `bootstrap/`, `src/`, `config/`, or `var/` as publicly accessible directories.
+
+### Apache
+
+The Skeleton ships separate Apache rewrite configurations:
+
+```text
+apps/web/public/.htaccess
+apps/api/public/.htaccess
+```
+
+Each file uses its corresponding target-local `index.php` as the front controller.
+
+The configuration:
+
+- Uses `index.php` as the directory index.
+- Serves existing public files directly.
+- Serves existing public directories through their directory index.
+- Forwards other requests to the corresponding `index.php`.
+
+Apache deployment requires:
+
+- `mod_rewrite` enabled.
+- `.htaccess` processing enabled for the applicable document root.
+- `AllowOverride FileInfo Indexes`, or an equivalent applicable `AllowOverrideList` configuration.
+
+Directory listing should remain disabled in the applicable Apache virtual host configuration.
+
+The `.htaccess` files are Apache-specific. They are not universal HTTP server configuration files.
+
+### Nginx
+
+Nginx requires its own server-level configuration for each application target.
+
+Configure the appropriate document root and forward requests that do not resolve to existing public files or directories to that target's `index.php`.
+
+Do not attempt to use Apache `.htaccess` files as Nginx configuration.
+
+The Nginx configuration must preserve the same public-directory boundary: shared bootstrap, application source, Composer dependencies, configuration, and runtime state must not be directly accessible over HTTP.
+
+### Production Composer installation
+
+Deployment should use the committed Composer lock file:
+
+```bash
+composer install --no-dev --prefer-dist --no-interaction
+```
+
+Use the appropriate deployment-specific Composer options and environment configuration.
+
+Lock-based installation reproduces the dependency graph recorded in `composer.lock`. It does not perform dependency resolution or configuration-driven DependencySync.
+
+Do not use `composer update` as an ordinary production deployment operation.
+
+### Custom local hostnames
+
+A local hostname such as:
+
+```text
+my-site.loc
+```
+
+can be configured through the local hosts file and the selected HTTP server's virtual-host configuration.
+
+The virtual host must point to the corresponding target's public document root and forward application requests to its front controller.
+
+### Classic SAPI request transport
+
+The classic SAPI transport requires:
+
+```text
+enable_post_data_reading=0
+```
+
+This setting must be effective in the deployed PHP SAPI configuration.
+
+It allows the transport to preserve the complete unread request body through `php://input` and the selected PSR-17 stream factory.
+
+The transport does not buffer, decode, or reconstruct the complete request body and does not provide automatic multipart parsing or uploaded-file normalization.
+
+Forwarded proxy headers are not trusted automatically for scheme, authority, or client identity. Trusted-proxy interpretation remains owned by the existing HTTP runtime and its configured transport policy.
+
+The HTTP server and PHP SAPI own transport framing and server-level request handling.
+
+## Troubleshooting
+
+### Dependency installation and module selection
+
+A Composer package being installed does not automatically enable its runtime module.
+
+When a selected module is unavailable, verify:
+
+1. The corresponding package is installed.
+2. The effective target preset and `moduleOverrides` select the required module.
+3. The required transitive module dependencies are installed and available.
+4. The application has been explicitly synchronized through the project-owned DependencySync operations where installation changes are required.
+
+Module exclusion failures are distinct from application provider registration failures.
+
+Do not attempt to fix a missing application provider by introducing duplicate module requirements or changing Composer metadata.
+
+### HTTP factory failures
+
+A missing selected PSR-7/17 implementation indicates that the configured implementation is unavailable in the installed Composer dependency graph.
+
+For the shipped configuration, verify the Skeleton Composer requirements and the effective target-local factory selection.
+
+For an alternative built-in implementation, verify the corresponding Composer dependency and consistent factory selection across all affected HTTP targets.
+
+An external selection requires compatible application-owned declarative bindings for all required factory interfaces.
+
+A factory selection mismatch indicates that the effective bindings do not satisfy the selected implementation contract.
+
+Correct the effective configuration or bindings before explicitly preparing the affected targets again.
+
+Unexpected factory construction or infrastructure failures must not be treated as proof that a concrete implementation package is missing.
+
+See [HTTP factory configuration](#http-factory-configuration) for supported implementations and replacement requirements.
+
+### Kernel artifacts and startup configuration
+
+Missing, invalid, or mismatched Kernel generations are runtime artifact readiness failures.
+
+Bootstrap Phase A configuration resolution failures are a separate startup failure category. They must not be diagnosed as missing artifact generations.
+
+When startup reports invalid bootstrap configuration:
+
+1. Inspect the effective `config/app.php` and permitted bootstrap environment inputs.
+2. Correct the invalid source value or precedence conflict.
+3. Re-run the applicable preparation workflow.
+
+An unexpected infrastructure failure while loading package seed configuration or resolving package installation paths is not a reason to edit artifact locations manually.
+
+The application must not fall back to a previously prepared artifact root when the currently configured location is unavailable.
+
+### Application provider and container graph failures
+
+Application provider admission and runtime module selection are separate concerns.
+
+For an application composition failure, check:
+
+- `apps/providers.php` exists and returns a valid canonical target-keyed declaration.
+- Provider classes belonging to the selected target are available through Composer autoloading.
+- Provider identities are not duplicated within the selected declaration.
+- Required service bindings are contributed through the canonical declarative container definitions.
+- Actual service references and required-service contracts are satisfied.
+
+Invalid declarations, unavailable selected-target providers, duplicate provider identities, and incomplete service graphs have distinct canonical validation boundaries.
+
+Composer PSR-4 registration alone does not admit a class into the Kernel provider plan.
+
+Do not resolve missing application service dependencies by adding duplicated runtime module declarations or changing DependencySync-owned Composer metadata.
+
+### Routing and HttpApp readiness
+
+Routing source validation and Routing artifact readiness are independent of HTTP factory implementation availability.
+
+An empty source route table is valid for a general application. Successful route validation does not independently prove that an HTTP application action is registered or dispatchable.
+
+The shipped Skeleton has a separate home-route acceptance contract: both Web and API declare `GET /` through the application-owned route provider.
+
+If the shipped home route is missing, check the selected target's application provider declaration, `HomeServiceProvider`, route-provider registration, and the effective source configuration.
+
+An unavailable or invalid Routing artifact is a runtime preparation failure. Re-run the applicable preparation workflow after correcting the source or configuration problem.
+
+### HTTP startup status
+
+The classic HTTP bootstrap uses bounded, safe failure responses.
+
+The main startup status categories are:
+
+- HTTP 400 for explicitly classified invalid client transport input.
+- HTTP 503 for unavailable runtime dependencies, invalid effective factory readiness, unavailable or invalid artifacts, invalid bootstrap configuration, and selected runtime readiness failures.
+- HTTP 500 for unexpected infrastructure failures outside explicitly classified readiness boundaries.
+
+These startup responses are distinct from canonical application execution errors.
+
+Application errors are handled by the existing Errors and Problem Details runtime modules through the canonical HTTP pipeline. The application error response uses the existing `application/problem+json` contract.
+
+When Composer autoloading, runtime artifacts, or PSR-17 factories are unavailable, the shared bootstrap cannot rely on the normal HTTP runtime error pipeline. The application therefore retains its fixed native SAPI emergency response mechanism.
+
+A correctly prepared shipped application must execute its application-owned home route and return HTTP 200.
+
+### DependencySync recovery
+
+DependencySync retains its existing recovery receipt and recovery-required contracts.
+
+A Composer effect or fresh-process verification failure may require operator-owned recovery while preserving the corresponding recovery evidence.
+
+Do not delete recovery receipts, rewrite managed Composer state, or remove the synchronization lock as a routine recovery procedure.
+
+There is no automated DependencySync recovery command.
+
+Read-only plan and review operations do not perform recovery-directory cleanup. Recovery evidence must remain available whenever the canonical operation contract requires it.
+
+Use the canonical installation and artifact preparation procedures rather than manually editing generated state or attempting to reconstruct recovery evidence.
+
+See Application Dependency Sync SSoT for the normative ownership, verification, and recovery contracts.
+
+### Extending application composition
+
+Extend the existing target-scoped application providers. Application-specific actions and routes belong to the Skeleton project; they do not require a separate Composer package or Framework package metadata changes.
+
+#### Registering HTTP actions and routes
+
+Create an invokable application-owned action with a stable logical service identifier. Register it through an existing application composition root:
+
+```php
+$definitions
+    ->classService(
+        id: MyAction::ID,
+        class: MyAction::class,
+        shared: true,
+    )
+    ->tag(
+        tag: ReservedTags::HTTP_APP_ACTION,
+        serviceId: MyAction::ID,
+        priority: 0,
+        meta: [],
+    );
+```
+
+Implement `RouteProviderInterface` and expose route definitions through `routes()`:
+
+```php
+new RouteDefinition(
+    name: 'example',
+    methods: ['GET'],
+    pathTemplate: '/example',
+    handler: MyAction::ID,
+);
+```
+
+Register the route provider as a declarative service and admit it through the canonical Routing route-provider tag.
+
+The route's `handler` must use the same logical identifier as the registered action.
+
+The canonical `ReservedTags::HTTP_APP_ACTION` tag explicitly admits the action. Multiple routes may reference the same admitted service.
+
+The Foundation container owns service construction, dependency injection, and invokable action resolution.
+
+Routing owns route validation, compilation, publication, and matching. HttpApp owns action admission and invocation.
+
+Explicitly tagged action services are the sole action admission mechanism.
 
 ## Runtime diagnostics
 
@@ -694,3 +1029,9 @@ Never commit credentials, tokens, or private deployment values to `.env.example`
 `platform.redaction` supplies the shared sensitive-data redaction and sensitive-key classification ports; `platform/logging` owns its strict sink-field admission and mandatory whole-record redaction. The Skeleton does not define a separate redaction policy, classifier, or logging redaction-disable switch.
 
 For documentation and guides, see [coretsia.dev](https://coretsia.dev/).
+
+## Version control
+
+The project `.gitignore` excludes local environment files, generated dependencies under `vendor/`, and mutable runtime contents under `var/`.
+
+Keep `.env.example`, tracked `.gitkeep` files, and `composer.lock` under version control.

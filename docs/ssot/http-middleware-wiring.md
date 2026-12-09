@@ -22,11 +22,11 @@ owner: platform/http
 
 ## Scope
 
-This document is the Single Source of Truth for the `platform/http` execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, security-header finalization, and the boundary between middleware execution and `HttpKernel` final-response completion.
+This document is the Single Source of Truth for the platform/http execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, security-header finalization, and the boundary between middleware execution and HttpKernel final-response completion. It also defines the integration order between consumer-owned request construction/response emission and the canonical HTTP runtime, including the shipped Skeleton classic SAPI host.
 
 This document also owns the canonical application matching and final action dispatch composition roles, effective module participation checks, the public Pipeline composition API, and guarded continuation execution for global and invocation-local route-specific middleware.
 
-Concrete application dispatch, route metadata interpretation, middleware admission, routing handoff, and action invocation remain governed by `docs/ssot/http-app-dispatch.md`.
+Concrete application matching, route metadata interpretation, middleware admission, routing handoff, argument resolution, invocation, and response mapping remain governed by `docs/ssot/http-app-dispatch.md`. Canonical action-service identity and tag admission are governed by `docs/ssot/tags.md`, `docs/ssot/routing-and-http-app-contracts.md`, and `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`.
 
 The implementation boundary is:
 
@@ -55,6 +55,20 @@ packages/platform/http/src/Observability/HttpAccessLogWriter.php
 packages/platform/http/src/Observability/HttpRequestSpanRecorder.php
 ```
 
+The shipped consumer-owned classic SAPI integration is implemented at:
+
+```text
+packages/applications/skeleton/apps/web/public/index.php
+packages/applications/skeleton/apps/api/public/index.php
+packages/applications/skeleton/apps/web/config/http.php
+packages/applications/skeleton/apps/api/config/http.php
+packages/applications/skeleton/bootstrap/HttpFrontController.php
+packages/applications/skeleton/bootstrap/SapiTransport.php
+packages/applications/skeleton/bootstrap/SapiTransportException.php
+packages/applications/skeleton/bootstrap/StartupFailureResponder.php
+packages/applications/skeleton/composer.json
+```
+
 This document specifies HTTP wiring and completion behavior, not a new tag registry, container, UnitOfWork implementation, error-normalization pipeline, or HTTP error renderer.
 
 ## Normative language
@@ -67,7 +81,7 @@ A selected HTTP target MUST execute one deterministic PSR-15 middleware chain wh
 
 The runtime MUST preserve applicable response decorators for ordinary short-circuit responses. Request-level observability MUST consume the successfully finalized response or the canonical fatal completion result, independently of terminal system-endpoint decision observability.
 
-Uncaught failures during request preparation, pipeline execution, response finalization, or final response status validation MUST follow the canonical fatal completion path.
+Uncaught failures during Kernel-owned HTTP request preparation, pipeline execution, response finalization, or final response status validation MUST follow the canonical fatal completion path. Consumer transport readiness and SAPI request-construction failures occur before the canonical HttpKernel lifecycle and use the consumer-owned emergency presentation boundary.
 
 The runtime MUST reuse Foundation tagged-service discovery and declarative DI, Kernel-owned UnitOfWork hooks, and the canonical Problem Details boundary when selected, without introducing another observer pipeline or request lifecycle.
 
@@ -81,7 +95,9 @@ When `platform.http-app` participates in the effective target module plan, canon
 - `docs/ssot/di-tags-and-middleware-ordering.md` owns `TagRegistry::all()` ordering and Foundation's first-registration-wins tag deduplication.
 - Foundation owns declarative service and tag registration, reserved tag identifiers, tagged discovery, deterministic discovery ordering, and canonical container service resolution. Middleware contribution registration MUST NOT require HTTP execution machinery.
 - `platform/http` owns HTTP-specific metadata admission, conditional participation, global slot composition, canonical execution-role placement, and the reusable public PSR-15 Pipeline composition API. Foundation MUST NOT own PSR-15 execution.
-- `docs/ssot/http-app-dispatch.md` owns concrete application matching integration, request-local routing handoff, route-specific middleware selection and admission, action invocation, and response mapping. This document owns their integration with the canonical global HTTP composition and guarded continuation policy.
+- `docs/ssot/http-app-dispatch.md` owns concrete application matching integration, request-local routing handoff, route-specific middleware selection and admission, argument resolution, invocation, and response mapping. Canonical action-service identity and tag admission are governed by `docs/ssot/tags.md` and `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`. This document owns integration with canonical global HTTP composition and guarded continuation policy.
+- `docs/ssot/runtime-drivers.md` owns Kernel driver compatibility and the HTTP-owned readiness boundaries. The consumer-owned classic SAPI host owns SAPI request construction and native response emission; this document specifies only its ordering and integration with the canonical HTTP runtime.
+- `docs/ssot/errors-boundary.md` owns canonical Throwable normalization and reporting. `docs/ssot/problem-details.md` owns canonical HTTP Problem Details adaptation and rendering.
 - `docs/ssot/runtime-container-definitions.md` owns declarative container operations, service binding precedence, and source/compiled container construction semantics.
 - `docs/ssot/uow-and-reset-contracts.md` and `docs/ssot/uow-outcome-policy.md` own Kernel UnitOfWork and completion contracts. HTTP consumes those contracts without implementing its own hooks or reset orchestration.
 - `docs/ssot/context-keys.md` owns the canonical context key registry and writer ownership. `docs/ssot/context-store.md` owns shared context access, controlled mutation through the contracts-level ports, and structural safe-write validation.
@@ -103,6 +119,8 @@ When `platform.http-app` participates in the effective target module plan, canon
 - Effective HttpApp participation MUST require the canonical outermost Problem Details error boundary and guarded continuation execution.
 - Tag ordering, middleware instance resolution, PSR-15 traversal, and HTTP request completion have separate owners. None may recreate another owner's registry or lifecycle.
 - The resolved pipeline and HTTP completion services MUST have equivalent construction and execution semantics in source and compiled containers.
+- Consumer request readiness and PSR-7 request construction MUST complete before `HttpKernelInterface::handle()` enters the canonical middleware and error-boundary pipeline.
+- The consumer front controller MUST NOT own UnitOfWork, reset, canonical Throwable normalization, or Problem Details rendering.
 - Per-request requests, responses, selected request identity evidence, Throwables, traversal positions, timing tokens, and span handles MUST remain invocation-local, not shared mutable DI service state.
 - HTTP request identity preparation MUST execute after successful Kernel UnitOfWork begin and before the entire PSR-15 chain when enabled.
 - `RequestIdPolicy` MUST operate outside all nine HTTP middleware slots.
@@ -282,6 +300,36 @@ Canonical Problem Details participation is mandatory when `platform.http-app` is
 - A target without HttpApp MAY omit the Problem Details boundary. Canonical error-boundary declaration validation and generic middleware instance admission remain applicable, but the HttpApp-specific resolved error-boundary identity check does not apply. When the boundary is absent, downstream Throwables MUST propagate according to ordinary PSR-15 semantics; HTTP MUST NOT synthesize a replacement boundary.
 
 Error normalization remains owned by the canonical `ErrorHandlerInterface` flow; `platform/problem-details` owns descriptor adaptation and HTTP rendering. `platform/http` MUST NOT construct another handler, mapper registry, error renderer, or fallback presentation policy.
+
+## Consumer-owned request construction and response emission (MUST)
+
+The canonical HTTP middleware and error-boundary pipeline begins only after a consumer host has established readiness and supplied a constructed `ServerRequestInterface`. `platform/http` owns the PSR-15 execution pipeline, `HttpKernel` request lifecycle, and canonical response finalization. It does not read SAPI globals, construct requests from `php://input`, or emit native SAPI headers and body bytes.
+
+The shipped Skeleton provides two public entrypoints, `apps/web/public/index.php` and `apps/api/public/index.php`, which delegate to the shared application-owned `App\Bootstrap\HttpFrontController`. The front controller is the consumer host boundary; `App\Bootstrap\SapiTransport` is the consumer-owned adapter for classic SAPI request construction and response emission. Neither belongs to the `platform/http` implementation package.
+
+Before constructing the SAPI request or resolving `HttpKernelInterface`, the Skeleton front controller MUST:
+
+1. Establish configured artifact-only runtime hydration and the authoritative target `ModulePlan`.
+2. Confirm selected `platform.http` participation.
+3. Invoke `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()` to validate HTTP module participation, the canonical Kernel driver matrix, effective response/stream factories, and selected Routing readiness.
+4. Invoke `HttpRuntimeEntrypointGuard::assertServerRequestFactoriesAllowed()` to validate the effective `ServerRequestFactoryInterface` and `UriFactoryInterface` bindings required by this request-constructing host.
+5. Require the effective `kernel.runtime.http_driver` to equal `http.classic`, because this standalone host implements classic SAPI only. This host restriction MUST NOT be added to or duplicated inside the Kernel driver matrix.
+
+Both readiness operations MUST complete before request construction and before resolving `HttpKernelInterface`. Alternative HTTP adapters own their transport-specific readiness and MUST NOT inherit classic SAPI request-construction requirements when they receive an already constructed PSR-7 request.
+
+The selected `http.factory` value remains the sole factory selector. Built-in selections provide the canonical mappings for `ResponseFactoryInterface`, `StreamFactoryInterface`, `ServerRequestFactoryInterface`, and `UriFactoryInterface`. In `external` mode, `platform/http` contributes no concrete factory definitions or replacement aliases: the HTTP runtime still requires explicit compatible response/stream bindings, and a classic SAPI host additionally requires explicit compatible server-request/URI bindings. The shipped Skeleton explicitly selects `nyholm` in each target-local `config/http.php` and owns its `nyholm/psr7` Composer requirement. Installed packages MUST NOT select or replace an implementation implicitly.
+
+`SapiTransport` receives `ServerRequestFactoryInterface`, `UriFactoryInterface`, and `StreamFactoryInterface` through explicit constructor dependencies. It MUST NOT select a factory, resolve services through a container, instantiate a concrete vendor implementation, or introduce a second request/response implementation. It constructs the PSR-7 request from the authoritative classic SAPI inputs and preserves the admitted request method, request target, URI, and available server/header data under its transport contract.
+
+For the classic SAPI integration, complete unread request-body admission is mandatory. The host MUST set `enable_post_data_reading=0` before request execution. `SapiTransport` opens `php://input` as a readable binary stream and passes that resource through `StreamFactoryInterface::createStreamFromResource()` as the request body. It MUST NOT buffer, parse, decode, truncate, or reconstruct the body. Successful request construction transfers stream ownership to the returned request; failed construction closes the transport-owned stream. Automatic multipart parsing and uploaded-file normalization are not introduced by this baseline.
+
+After readiness and successful request construction, the front controller resolves the canonical `HttpKernelInterface`, calls `handle()` exactly once, and passes the returned finalized `ResponseInterface` to `SapiTransport::emit()` exactly once. `HttpKernel` owns Kernel UnitOfWork begin/completion, canonical middleware execution, and `HttpResponseFinalizer`; Kernel/Foundation retain reset ownership. `SapiTransport` performs only native response emission, including bounded body-stream reads. It MUST NOT perform response mapping, response finalization, Throwable normalization, Problem Details adaptation, or a second UnitOfWork/reset attempt.
+
+`HttpErrorHandlingMiddleware` executes as the canonical outermost middleware contribution inside the HTTP Pipeline when `platform.problem-details` is selected, and its participation is mandatory when HttpApp is enabled. It handles runtime Throwables through the existing `ErrorHandlerInterface` flow: `platform/errors` remains the sole canonical normalization and reporting owner, while `platform/problem-details` remains the sole canonical HTTP Problem Details adaptation and rendering owner. The consumer front controller MUST NOT resolve or invoke `ErrorHandlerInterface`, `ExceptionMapperInterface`, Problem Details adapters, renderers, or `HttpErrorHandlingMiddleware` directly. The middleware is not entered until readiness and request construction have succeeded and `HttpKernel::handle()` begins.
+
+`StartupFailureResponder` is a consumer-owned fixed emergency transport presenter for cases where no usable canonical runtime response can be returned, including pre-runtime readiness/request-construction failures and a Throwable that escapes `HttpKernel::handle()` without a returned response. It is loaded before consumer Composer autoload admission and requires neither Composer nor PSR implementations. It emits the bounded Web HTML or API JSON emergency representation and suppresses the body for `HEAD`. It does not replace the canonical runtime error path, normalize arbitrary Throwables, or render Problem Details. The consumer front controller MUST NOT reclassify or render a response returned by the canonical runtime. `SapiTransport` emits a returned canonical response under its native transport policy; if emission fails before commitment, the host MAY use the fixed emergency infrastructure response. If native response emission has committed, an emission failure MUST NOT trigger a second response.
+
+The consumer front controller and SAPI transport MUST NOT start or complete UnitOfWork, perform reset orchestration, retry middleware, rerun error normalization, or repeat response finalization. Response emission occurs only after `HttpKernel::handle()` has returned its finalized response and completed the canonical HTTP/Kernel request lifecycle.
 
 ## Tagged discovery and manual append lists (MUST)
 
@@ -1220,6 +1268,8 @@ Maintenance runtime state MUST remain filesystem-backed and application-root-loc
 
 Integration verification MUST cover deterministic per-slot ordering and deduplication, cross-slot failures, exact metadata and toggles, selected/unselected priority-`1000` boundary placement, returned short-circuit response unwind, exception conversion as a separate path, final-response completion and outcome classification, and source/compiled container parity.
 
+Consumer classic SAPI integration verification MUST cover Web/API delegation to the shared front controller, readiness-before-request-construction ordering, the host-owned `http.classic` restriction, explicit factory selection and external binding failure, fixed pre-runtime emergency responses, canonical HttpKernel invocation and response emission at most once, preservation of returned canonical runtime error responses, HEAD body suppression, and unchanged UnitOfWork/reset ownership. Request-body verification MUST establish that the complete unread `php://input` stream is transferred to the PSR-7 request without buffering or parsing. Representative existing host-boundary tests are `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php` and `tools/tests/Integration/SkeletonHttpEntrypointReadinessTest.php`; dedicated direct coverage of SapiTransport body-stream and response-stream edge cases remains a separate test-coverage requirement.
+
 Application dispatch composition verification MUST cover:
 
 - exact matching and final dispatch role identities, slot declarations, priorities, empty metadata, and rejection of manual substitutes;
@@ -1304,7 +1354,7 @@ Existing middleware ordering, outermost error-boundary placement, completed-resp
 This SSoT does not introduce or redefine:
 
 - reserved tags, priority registries, config roots, or `http.middleware.auto.*` flags;
-- concrete application route matching algorithms, application endpoints, route admission, action resolution and invocation policy, general application endpoint authorization, transport-specific request creation, or response emission;
+- concrete application route matching algorithms, application endpoints, route admission, action resolution and invocation policy, general application endpoint authorization, or implementation of consumer-specific transport adapters; the Skeleton classic SAPI integration is documented here as an ownership and execution-order contract, but SAPI request construction and native response emission remain consumer-owned;
 - debugging middleware, debug-specific slots, priorities, or an alternative terminal dispatcher;
 - a second DI container, middleware resolver, observer pipeline, lifecycle hook registry, or reset implementation;
 - a replacement canonical error handler, `ErrorDescriptor` model, Problem Details renderer, or diagnostic redaction boundary;
@@ -1323,6 +1373,8 @@ This SSoT does not introduce or redefine:
 - [Tag Registry](./tags.md)
 - [DI Tags and Middleware Ordering SSoT](./di-tags-and-middleware-ordering.md)
 - [Runtime Container Definitions (SSoT)](./runtime-container-definitions.md)
+- [Runtime Drivers SSoT](./runtime-drivers.md)
+- [Errors Boundary SSoT](./errors-boundary.md)
 - [Artifacts and Fingerprint Behavior SSoT](./artifacts-and-fingerprint.md)
 - [Config and env SSoT](./config-and-env.md)
 - [UoW and Reset Contracts SSoT](./uow-and-reset-contracts.md)

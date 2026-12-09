@@ -43,11 +43,38 @@ use Psr\Log\LoggerInterface;
 
 final class TracingPropagationApplicationUsageSmokeTest extends TestCase
 {
+    private string $applicationRoot = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $root = \sys_get_temp_dir()
+            . '/coretsia-selected-module-fixture-'
+            . \bin2hex(\random_bytes(8));
+
+        self::assertTrue(\mkdir($root, 0700));
+        $resolved = \realpath($root);
+        self::assertIsString($resolved);
+
+        $this->applicationRoot = \str_replace('\\', '/', $resolved);
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if (\is_dir($this->applicationRoot)) {
+            self::assertTrue(\rmdir($this->applicationRoot));
+        }
+
+        parent::tearDown();
+    }
+
     private const string TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-03';
 
     public function testExplicitApiSelectionExtractsAndInjectsWithoutRecordingOrContextMutation(): void
     {
-        [$builder, $resolution] = self::applicationBuilder(true);
+        [$builder, $resolution] = self::applicationBuilder(true, $this->applicationRoot);
         $container = $builder->build();
         $propagation = $container->get(ContextPropagationInterface::class);
         $store = $container->get(ContextStore::class);
@@ -106,7 +133,7 @@ final class TracingPropagationApplicationUsageSmokeTest extends TestCase
         self::assertSame($initialIncoming, $incoming);
         self::assertSame($initialOutbound, $outbound);
 
-        [$fallbackBuilder] = self::applicationBuilder(false);
+        [$fallbackBuilder] = self::applicationBuilder(false, $this->applicationRoot);
         self::assertSame($fallbackBuilder->tagRegistry()->tagNames(), $builder->tagRegistry()->tagNames());
         foreach ($fallbackBuilder->tagRegistry()->tagNames() as $tag) {
             self::assertSame(
@@ -132,7 +159,7 @@ final class TracingPropagationApplicationUsageSmokeTest extends TestCase
 
     public function testExcludedTracingPreservesFoundationNoopAndDoesNotSanitizeHeaders(): void
     {
-        [$builder, $resolution] = self::applicationBuilder(false);
+        [$builder, $resolution] = self::applicationBuilder(false, $this->applicationRoot);
         $container = $builder->build();
         $propagation = $container->get(ContextPropagationInterface::class);
         $carrier = ['traceparent' => 'invalid', 'tracestate' => 'caller-owned'];
@@ -150,8 +177,10 @@ final class TracingPropagationApplicationUsageSmokeTest extends TestCase
     /**
      * @return array{ContainerBuilder, ModuleResolution}
      */
-    private static function applicationBuilder(bool $enabled): array
-    {
+    private static function applicationBuilder(
+        bool $enabled,
+        string $applicationRoot,
+    ): array {
         $repositoryRoot = \dirname(__DIR__, 5);
         $versions = [];
         foreach (
@@ -181,7 +210,9 @@ final class TracingPropagationApplicationUsageSmokeTest extends TestCase
         );
         $modulePlan = new ModuleGraphResolver(new TopologicalSorter())->resolve('api', $manifest, $selection);
         $resolution = new ModuleResolution($manifest, $modulePlan);
-        $providerClasses = new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses();
+        $providerClasses = new ContainerProviderPlanResolver()
+            ->resolve($resolution, $applicationRoot)
+            ->providerClasses();
         $builder = new ContainerBuilder(['foundation' => []]);
         $providers = [];
         foreach ($providerClasses as $providerClass) {

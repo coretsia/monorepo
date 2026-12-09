@@ -25,6 +25,7 @@ use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Contracts\Routing\RouteMatch;
 use Coretsia\Contracts\Routing\RouterInterface;
 use Coretsia\Foundation\Container\ContainerBuilder;
+use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Platform\Http\Middleware\Pipeline;
@@ -115,7 +116,7 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
                 }
             });
         }, false);
-        $builder->factory('private.service', static function () use ($events, $response, $primary, $mode): object {
+        $builder->factory('private.action', static function () use ($events, $response, $primary, $mode): object {
             $events->append('resolve-action');
             if ($mode === 'construction') {
                 throw $primary;
@@ -311,7 +312,7 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
             ->willReturn($mode === '405' ? ['POST'] : []);
         $response = $this->createStub(ResponseInterface::class);
         $builder = $this->builder($ports, $router, true, true, true);
-        $builder->factory('private.service', static function () use ($events): never {
+        $builder->factory('private.action', static function () use ($events): never {
             $events->append('unexpected-action-resolution');
             throw new \LogicException('unexpected-action-resolution');
         });
@@ -498,7 +499,7 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
         $router->expects(self::once())->method('match')->willReturn($match);
         $router->expects(self::never())->method('allowedMethods');
         $builder = $this->builder($ports, $router, true, true, true);
-        $builder->factory('private.service', static function () use ($events, $response, $primary, $throws): object {
+        $builder->factory('private.action', static function () use ($events, $response, $primary, $throws): object {
             $events->append('resolve-action');
 
             return new ActionObservationAction($events, $response, $primary, $throws ? 'throw' : 'returned');
@@ -672,7 +673,6 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
             [
                 'private-action',
                 'private.action',
-                'private.service',
                 'private.route',
                 'private%2Fslug',
                 'private.test',
@@ -697,7 +697,6 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
         bool $logging,
     ): ContainerBuilder {
         $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-        $app['handlers'] = [['action_id' => 'private.action', 'service_id' => 'private.service']];
         $app['arguments']['allow_container_types'] = [ActionObservationArgument::class];
         $app['route_middleware'] = ['private.middleware'];
         $app['tracing']['enabled'] = $tracing;
@@ -708,6 +707,7 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
             'http_app' => $app,
         ];
         $builder = new ContainerBuilder($config);
+        $builder->tag(ReservedTags::HTTP_APP_ACTION, 'private.action');
         $builder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $builder->instance(RouterInterface::class, $router);
         $builder->instance(ResponseFactoryInterface::class, $this->createStub(ResponseFactoryInterface::class));

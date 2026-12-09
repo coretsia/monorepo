@@ -82,7 +82,9 @@ use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
 use Psr\Clock\ClockInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\UriFactoryInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -184,14 +186,16 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
 
         if ($selection !== 'external') {
             $factories = HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES[$selection];
-            $definitions->classService($factories['response'], $factories['response']);
-            if ($factories['stream'] !== $factories['response']) {
-                $definitions->classService($factories['stream'], $factories['stream']);
+
+            foreach (\array_unique($factories) as $factoryClass) {
+                $definitions->classService($factoryClass, $factoryClass);
             }
 
             $definitions
                 ->alias(ResponseFactoryInterface::class, $factories['response'])
-                ->alias(StreamFactoryInterface::class, $factories['stream']);
+                ->alias(StreamFactoryInterface::class, $factories['stream'])
+                ->alias(ServerRequestFactoryInterface::class, $factories['serverRequest'])
+                ->alias(UriFactoryInterface::class, $factories['uri']);
         }
 
         $definitions

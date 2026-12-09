@@ -42,7 +42,6 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
-use Coretsia\Foundation\Container\Exception\ContainerException;
 use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Observability\Tracing\NoopSpan;
 use Coretsia\Foundation\Serialization\StablePhpArrayParser;
@@ -58,6 +57,7 @@ use Coretsia\Kernel\Ops\KernelOpsExecutionServices;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverContributions;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
+use Coretsia\Platform\Http\Exception\HttpRuntimeReadinessException;
 use Coretsia\Platform\Http\HttpKernelInterface;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\Pipeline;
@@ -67,6 +67,7 @@ use Coretsia\Platform\Http\Runtime\HttpRuntimeEntrypointGuard;
 use Coretsia\Platform\Http\Tests\Support\SystemEndpointPsrFactories;
 use Coretsia\Platform\Http\Tests\Support\SystemEndpointRecordingLogger;
 use Coretsia\Platform\Http\Tests\Support\SystemEndpointRecordingMeter;
+use Coretsia\Platform\HttpApp\Exception\HttpAppDispatchException;
 use Coretsia\Platform\HttpApp\Middleware\ActionDispatchMiddleware;
 use Coretsia\Platform\HttpApp\Middleware\RouterMiddleware;
 use Coretsia\Platform\HttpApp\Routing\RouteDispatchState;
@@ -149,12 +150,30 @@ final class HelloRouteE2ETest extends TestCase
         self::assertSame('web', $manifestEnvelope['payload']['app']);
         self::assertSame('local', $configEnvelope['payload']['appEnv']);
         $graph = $containerEnvelope['payload'];
-        self::assertSame(HelloRouteAction::class, $graph['services']['hello.action']['construction']['class']);
-        self::assertFalse($graph['services']['hello.action']['shared']);
+        self::assertSame(HelloRouteAction::class, $graph['services']['hello.show:detail']['construction']['class']);
+        self::assertFalse($graph['services']['hello.show:detail']['shared']);
+        self::assertSame(HelloRouteAction::class, $graph['services']['hello.untagged']['construction']['class']);
+        self::assertFalse($graph['services']['hello.untagged']['shared']);
+        self::assertSame(
+            HelloRouteArgument::class,
+            $graph['services']['hello.invalid-action']['construction']['class'],
+        );
+        self::assertArrayNotHasKey('hello.unmapped', $graph['services']);
+        self::assertSame(
+            [
+                ['id' => 'hello.invalid-action', 'meta' => [], 'priority' => 0],
+                ['id' => 'hello.show:detail', 'meta' => [], 'priority' => 0],
+            ],
+            $graph['tags'][ReservedTags::HTTP_APP_ACTION],
+        );
         self::assertSame(CompiledRouter::class, $graph['aliases'][RouterInterface::class]);
         $execution = $source->get(KernelOpsExecutionServices::class);
         $resolution = $execution->moduleResolutionOrchestrator()->resolve($source->get(BootstrapConfig::class));
-        $definitionGraph = $execution->runtimeContainerGraphCompiler()->compile($resolution, $config->all())->toArray();
+        $definitionGraph = $execution->runtimeContainerGraphCompiler()->compile(
+            $resolution,
+            $config->all(),
+            $root,
+        )->toArray();
         foreach (['services', 'aliases', 'parameters', 'tags'] as $key) {
             self::assertSame($definitionGraph[$key], $graph[$key]);
         }
@@ -169,13 +188,25 @@ final class HelloRouteE2ETest extends TestCase
             \array_map(static fn (ConfigValueSource $item): array => $item->toArray(), $config->explain()),
             \array_map(static fn (ConfigValueSource $item): array => $item->toArray(), $hydrated->explain()),
         );
-        self::assertSame(self::appConfig()['handlers'], $hydrated->get('http_app.handlers'));
+        self::assertArrayNotHasKey('handlers', $config->get('http_app'));
+        self::assertArrayNotHasKey('handlers', $configEnvelope['payload']['config']['http_app']);
+        self::assertArrayNotHasKey('handlers', $hydrated->get('http_app'));
+        self::assertSame(
+            [],
+            \array_values(
+                \array_filter(
+                    $hydrated->explain(),
+                    static fn (ConfigValueSource $item): bool => \str_starts_with(
+                        $item->keyPath(),
+                        'http_app.handlers',
+                    ),
+                ),
+            ),
+        );
         self::assertSame([HelloRouteArgument::class], $hydrated->get('http_app.arguments.allow_container_types'));
         self::assertSame(self::appConfig()['route_middleware'], $hydrated->get('http_app.route_middleware'));
         foreach (
             [
-                'http_app.handlers[0].action_id',
-                'http_app.handlers[0].service_id',
                 'http_app.arguments.allow_container_types[0]',
                 'http_app.route_middleware[0]',
             ] as $key
@@ -212,7 +243,7 @@ final class HelloRouteE2ETest extends TestCase
         self::assertSame($test->dispatch($source), $test->dispatch($compiled));
         self::assertSame($generation, RoutingIntegrationFixture::generationBytes($artifactRoot));
         self::assertSame($routeEnvelope, $parser->parse((string) \file_get_contents($artifactRoot . '/routes.php')));
-        self::assertGraphFailures($source);
+        self::assertGraphFailures($root, $source);
         self::assertReadinessFailures($root, $artifactRoot);
         self::assertMissingModuleFailures($root, $source);
     }
@@ -221,7 +252,6 @@ final class HelloRouteE2ETest extends TestCase
     private static function appConfig(): array
     {
         return [
-            'handlers' => [['action_id' => 'hello.show:detail', 'service_id' => 'hello.action']],
             'arguments' => ['allow_container_types' => [HelloRouteArgument::class]],
             'route_middleware' => ['hello.z', 'hello.a', 'hello.deny', 'hello.mutate', 'hello.restore', 'hello.repeat'],
         ];
@@ -596,6 +626,169 @@ final class HelloRouteE2ETest extends TestCase
                 $before,
             ];
         }
+
+        foreach (
+            [
+                [
+                    '/handler-unmapped/probe',
+                    HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+                ],
+                [
+                    '/handler-untagged/probe',
+                    HttpAppDispatchException::REASON_HANDLER_UNMAPPED,
+                ],
+                [
+                    '/handler-invalid/probe',
+                    HttpAppDispatchException::REASON_HANDLER_INVALID,
+                ],
+            ] as [$path, $reason]
+        ) {
+            $state->events = [];
+            $state->failures = [];
+            $state->caught = null;
+            $state->mode = 'normal';
+            $state->retained = [];
+
+            $constructed = $state->constructed;
+            $invoked = $state->invoked;
+            $spanCount = $tracer->starts;
+            $ends = $tracer->ends;
+            $counter = \count($meter->incrementsFor('http.action_total'));
+            $logCount = \count($logger->recordsFor('http.action.completed'));
+            $durations = self::actionDurations($meter);
+
+            self::assertSame([], $context->all());
+
+            $request = $this->request($factories, 'GET', $path);
+
+            foreach ($previousContinuations as $continuation) {
+                self::assertSame(
+                    'http-pipeline-continuation-expired',
+                    self::failure(static fn () => $continuation->handle($request))->getMessage(),
+                );
+            }
+
+            $response = $kernel->handle($request);
+            $body = (string) $response->getBody();
+
+            self::assertSame(500, $response->getStatusCode(), $path);
+            self::assertSame(
+                'application/problem+json',
+                $response->getHeaderLine('Content-Type'),
+            );
+            self::assertSame(
+                '{"status":500,"title":"Internal Server Error","type":"about:blank"}' . "\n",
+                $body,
+            );
+            self::assertSame('', $response->getHeaderLine('Allow'));
+            self::assertSame('nosniff', $response->getHeaderLine('X-Content-Type-Options'));
+
+            $correlation = $response->getHeaderLine('X-Correlation-Id');
+
+            self::assertMatchesRegularExpression('/\A[0-9A-HJKMNP-TV-Z]{26}\z/D', $correlation);
+            self::assertNotContains($correlation, $identities);
+            self::assertSame($state->correlation, $correlation);
+
+            $identities[] = $correlation;
+
+            self::assertCount(1, $state->failures);
+            self::assertInstanceOf(
+                HttpAppDispatchException::class,
+                $state->failures[0],
+                $path . ': ' . $state->failures[0]->getMessage(),
+            );
+            self::assertSame($reason, $state->failures[0]->reason());
+            self::assertNull($state->failures[0]->getPrevious());
+
+            self::assertSame($constructed, $state->constructed);
+            self::assertSame($invoked, $state->invoked);
+            self::assertNotContains('construct', $state->events);
+            self::assertNotContains('invoke', $state->events);
+
+            self::assertSame('before', $state->events[0]);
+            self::assertSame(['after', 'reset'], \array_slice($state->events, -2));
+            self::assertSame(1, \count(\array_keys($state->events, 'before', true)));
+            self::assertSame(1, \count(\array_keys($state->events, 'after', true)));
+            self::assertSame(1, \count(\array_keys($state->events, 'reset', true)));
+            self::assertFalse($state->active);
+            self::assertSame([], $context->all());
+
+            $entered = \array_values(
+                \array_filter(
+                    $state->events,
+                    static fn (string $event): bool => \str_starts_with($event, 'enter:'),
+                ),
+            );
+
+            self::assertSame(
+                \array_map(static fn (string $id): string => 'enter:' . $id, $global),
+                $entered,
+            );
+
+            $labels = [
+                'method' => 'GET',
+                'status' => 'unknown',
+                'outcome' => 'threw',
+            ];
+
+            self::assertSame($spanCount + 1, $tracer->starts);
+            self::assertSame($ends + 1, $tracer->ends);
+            self::assertSame(
+                $counter + 1,
+                \count($meter->incrementsFor('http.action_total')),
+            );
+            self::assertSame(
+                ['http.action_total', 1, $labels],
+                $meter->incrementsFor('http.action_total')[$counter],
+            );
+            self::assertSame(
+                $logCount + 1,
+                \count($logger->recordsFor('http.action.completed')),
+            );
+            self::assertSame(
+                ['debug', 'http.action.completed', $labels],
+                $logger->recordsFor('http.action.completed')[$logCount],
+            );
+            self::assertSame($durations + 1, self::actionDurations($meter));
+
+            $before = $state->events;
+
+            foreach ($state->retained as $continuation) {
+                self::assertNotContains($continuation, $previousContinuations);
+                self::assertSame($continuationClass, $continuation::class);
+                self::assertNotContains($continuation::class, $host->serviceIds());
+
+                $failure = self::failure(static fn () => $continuation->handle($request));
+
+                self::assertSame(\LogicException::class, $failure::class);
+                self::assertSame('http-pipeline-continuation-expired', $failure->getMessage());
+                self::assertNull(new \ReflectionProperty($continuation, 'next')->getValue($continuation));
+                self::assertSame(
+                    [],
+                    new \ReflectionProperty($continuation, 'protectedValues')->getValue($continuation),
+                );
+                self::assertNull(
+                    new \ReflectionProperty($continuation, 'routingInputs')->getValue($continuation),
+                );
+            }
+
+            self::assertSame($before, $state->events);
+
+            $previousContinuations = $state->retained;
+
+            self::assertSame($serviceIds, $host->serviceIds());
+            self::assertSame($tagSnapshot, self::tags($host->get(TagRegistry::class)));
+
+            $snapshot[] = [
+                $response->getStatusCode(),
+                $body,
+                $response->getHeaderLine('Allow'),
+                $response->getHeaderLine('X-Hello-Order'),
+                $reason,
+                $before,
+            ];
+        }
+
         return $snapshot;
     }
 
@@ -751,24 +944,64 @@ final class HelloRouteE2ETest extends TestCase
         self::assertSame($before, $evidence->events);
     }
 
-    private static function assertGraphFailures(ContainerInterface $source): void
+    private static function assertGraphFailures(string $root, ContainerInterface $source): void
     {
         $execution = $source->get(KernelOpsExecutionServices::class);
         $resolution = $execution->moduleResolutionOrchestrator()->resolve($source->get(BootstrapConfig::class));
         $config = $source->get(ConfigRepositoryInterface::class)->all();
-        foreach (['handler', 'argument', 'middleware'] as $kind) {
+
+        foreach (['argument', 'middleware'] as $kind) {
             $bad = $config;
+
             match ($kind) {
-                'handler' => $bad['http_app']['handlers'][0]['service_id'] = 'hello.missing',
                 'argument' => $bad['http_app']['arguments']['allow_container_types'][] = HelloRouteMissingArgument::class,
                 'middleware' => $bad['http_app']['route_middleware'][] = 'hello.missing',
             };
+
             $failure = self::failure(
-                static fn () => $execution->runtimeContainerGraphCompiler()->compile($resolution, $bad),
+                static fn () => $execution->runtimeContainerGraphCompiler()->compile(
+                    $resolution,
+                    $bad,
+                    $root,
+                ),
             );
+
             self::assertInstanceOf(ContainerDefinitionInvalidException::class, $failure);
             self::assertSame('required-service-invalid', $failure->reason());
         }
+
+        $declaration = $root . '/apps/providers.php';
+
+        self::assertFileDoesNotExist($declaration);
+
+        RoutingIntegrationFixture::php(
+            $declaration,
+            [
+                'web' => [
+                    HelloRouteMissingActionTagDefinitions::class,
+                ],
+            ],
+        );
+
+        try {
+            $failure = self::failure(
+                static fn () => $execution->runtimeContainerGraphCompiler()->compile(
+                    $resolution,
+                    $config,
+                    $root,
+                ),
+            );
+
+            self::assertInstanceOf(ContainerDefinitionInvalidException::class, $failure);
+            self::assertSame(
+                ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
+                $failure->reason(),
+            );
+        } finally {
+            self::assertTrue(\unlink($declaration));
+        }
+
+        self::assertFileDoesNotExist($declaration);
     }
 
     private static function assertReadinessFailures(string $root, string $artifactRoot): void
@@ -792,20 +1025,20 @@ final class HelloRouteE2ETest extends TestCase
                 ) {
                     $state = $host->get(HelloRouteEvidence::class);
                     $failure = self::failure(static fn () => self::ready($host));
-                    self::assertInstanceOf(ContainerException::class, $failure);
-                    if ($host->get(RuntimeDiagnosticsInput::class)->artifactGenerationLoaded()) {
-                        self::assertSame('container-compiled-service-reference-failed', $failure->reason());
-                        self::assertNull($failure->getPrevious());
-                    } else {
-                        self::assertSame('container-definition-class-instantiation-failed', $failure->reason());
-                        self::assertInstanceOf(RoutesArtifactInvalidException::class, $failure->getPrevious());
-                    }
-                    // The compiled container deliberately drops nested construction failures.
-                    // Inspect the same real reader independently for the routing-owned reason.
+                    self::assertInstanceOf(HttpRuntimeReadinessException::class, $failure);
+                    self::assertSame(
+                        HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE,
+                        $failure->reason(),
+                    );
+                    self::assertNull($failure->getPrevious());
+
+                    // Inspect the same real reader independently for the Routing-owned reason.
                     $routingFailure = self::failure(static fn () => $host->get(RoutesArtifactReader::class)->read());
                     self::assertInstanceOf(RoutesArtifactInvalidException::class, $routingFailure);
                     self::assertSame(
-                        $mode === 'missing' ? 'routes-artifact-missing' : 'routes-artifact-malformed',
+                        $mode === 'missing'
+                            ? RoutesArtifactInvalidException::REASON_MISSING
+                            : RoutesArtifactInvalidException::REASON_MALFORMED,
                         $routingFailure->reason(),
                     );
                     self::assertSame([], $state->events);
@@ -897,7 +1130,21 @@ final class HelloRouteDefinitions implements ContainerDefinitionProviderInterfac
         $definitions
             ->classService(HelloRouteProvider::class, HelloRouteProvider::class)
             ->tag(ReservedTags::ROUTING_ROUTE_PROVIDER, HelloRouteProvider::class)
-            ->classService('hello.action', HelloRouteAction::class, [$evidence], false)
+            ->classService('hello.show:detail', HelloRouteAction::class, [$evidence], false)
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'hello.show:detail',
+                priority: 0,
+                meta: [],
+            )
+            ->classService('hello.untagged', HelloRouteAction::class, [$evidence], false)
+            ->classService('hello.invalid-action', HelloRouteArgument::class)
+            ->tag(
+                ReservedTags::HTTP_APP_ACTION,
+                'hello.invalid-action',
+                priority: 0,
+                meta: [],
+            )
             ->classService(HelloRouteArgument::class, HelloRouteArgument::class)
             ->classService(SystemEndpointPsrFactories::class, SystemEndpointPsrFactories::class)
             ->alias(ResponseFactoryInterface::class, SystemEndpointPsrFactories::class)
@@ -907,6 +1154,20 @@ final class HelloRouteDefinitions implements ContainerDefinitionProviderInterfac
             ->classService(TracerPortInterface::class, HelloRouteTracer::class)
             ->classService(HelloRouteErrorProbe::class, HelloRouteErrorProbe::class, [$evidence])
             ->tag(ReservedTags::ERROR_MAPPER, HelloRouteErrorProbe::class, 2000);
+    }
+}
+
+/** Test-only invalid application contribution for graph completeness validation. */
+final class HelloRouteMissingActionTagDefinitions implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        $definitions->tag(
+            ReservedTags::HTTP_APP_ACTION,
+            'hello.absent-action',
+            priority: 0,
+            meta: [],
+        );
     }
 }
 
@@ -993,6 +1254,23 @@ final class HelloRouteProvider implements RouteProviderInterface
                 metadata: ['http_app_middleware' => $middleware],
             );
         }
+
+        foreach (
+            [
+                ['handler-unmapped', 'hello.unmapped'],
+                ['handler-untagged', 'hello.untagged'],
+                ['handler-invalid', 'hello.invalid-action'],
+            ] as [$name, $handler]
+        ) {
+            $routes[] = new RouteDefinition(
+                $name,
+                ['GET'],
+                '/' . $name . '/{slug}',
+                $handler,
+                metadata: ['http_app_middleware' => []],
+            );
+        }
+
         return $routes;
     }
 }
@@ -1127,7 +1405,13 @@ class HelloRouteMiddleware implements MiddlewareInterface
             if ($this->id === 'low') {
                 $path = $request->getUri()->getPath();
                 TestCase::assertSame(
-                    \in_array($path, ['/_alive', '/health'], true) ? null : 'hello.show:detail',
+                    match ($path) {
+                        '/_alive', '/health' => null,
+                        '/handler-unmapped/probe' => 'hello.unmapped',
+                        '/handler-untagged/probe' => 'hello.untagged',
+                        '/handler-invalid/probe' => 'hello.invalid-action',
+                        default => 'hello.show:detail',
+                    },
                     $state->match()?->handler(),
                 );
             }

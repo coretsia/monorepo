@@ -161,10 +161,7 @@ final class KernelServiceFactory
      */
     public static function bootstrapConfigResolver(ContainerInterface $container): BootstrapConfigResolver
     {
-        return new BootstrapConfigResolver(
-            moduleIdSetNormalizer: self::moduleIdSetNormalizer(),
-            sourceResolver: self::sourceResolverService($container),
-        );
+        return self::createBootstrapConfigResolver(self::sourceResolverService($container));
     }
 
     /**
@@ -185,7 +182,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-boot-dependency-invalid');
         }
 
-        return new BootstrapSourceResolver($overridesLoader, $dotenvLoader, $envRepositoryBuilder);
+        return self::createBootstrapSourceResolver($overridesLoader, $dotenvLoader, $envRepositoryBuilder);
     }
 
     /**
@@ -213,8 +210,24 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-boot-dependency-invalid');
         }
 
-        return new EnvRepositoryBuilder(
-            dotenvLoader: $dotenvLoader,
+        return self::createEnvRepositoryBuilder($dotenvLoader);
+    }
+
+    /**
+     * Creates the canonical BootstrapConfig resolver before container construction.
+     *
+     * This factory performs construction only. The caller owns source resolution.
+     */
+    public static function standaloneBootstrapConfigResolver(): BootstrapConfigResolver
+    {
+        $dotenvLoader = self::dotenvLoader();
+
+        return self::createBootstrapConfigResolver(
+            self::createBootstrapSourceResolver(
+                overridesLoader: self::bootstrapOverridesLoader(),
+                dotenvLoader: $dotenvLoader,
+                envRepositoryBuilder: self::createEnvRepositoryBuilder($dotenvLoader),
+            ),
         );
     }
 
@@ -1791,6 +1804,30 @@ final class KernelServiceFactory
         }
 
         return $maxKeys;
+    }
+
+    private static function createBootstrapConfigResolver(
+        BootstrapSourceResolver $sourceResolver,
+    ): BootstrapConfigResolver {
+        return new BootstrapConfigResolver(
+            moduleIdSetNormalizer: self::moduleIdSetNormalizer(),
+            sourceResolver: $sourceResolver,
+        );
+    }
+
+    private static function createBootstrapSourceResolver(
+        BootstrapOverridesLoader $overridesLoader,
+        DotenvLoader $dotenvLoader,
+        EnvRepositoryBuilder $envRepositoryBuilder,
+    ): BootstrapSourceResolver {
+        return new BootstrapSourceResolver($overridesLoader, $dotenvLoader, $envRepositoryBuilder);
+    }
+
+    private static function createEnvRepositoryBuilder(DotenvLoader $dotenvLoader): EnvRepositoryBuilder
+    {
+        return new EnvRepositoryBuilder(
+            dotenvLoader: $dotenvLoader,
+        );
     }
 
     private static function contextWriter(

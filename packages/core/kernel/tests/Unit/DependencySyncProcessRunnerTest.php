@@ -591,6 +591,141 @@ final class DependencySyncProcessRunnerTest extends TestCase
         }
     }
 
+    public function testSuccessfulAndNonZeroProcessExitsPreserveCapturedOutput(): void
+    {
+        $root = self::root();
+
+        try {
+            $successScript = $root . '/success.php';
+            \file_put_contents(
+                $successScript,
+                '<?php fwrite(STDOUT, "stdout-success"); fwrite(STDERR, "stderr-success");',
+            );
+
+            $success = new DependencySyncProcessRunner()->runPhpScript(
+                $root,
+                $successScript,
+                [],
+                5,
+            );
+
+            self::assertSame([
+                'exitCode' => 0,
+                'timedOut' => false,
+                'stdout' => 'stdout-success',
+                'stderr' => 'stderr-success',
+            ], $success);
+
+            $failureScript = $root . '/failure.php';
+            \file_put_contents(
+                $failureScript,
+                '<?php fwrite(STDOUT, "stdout-failure"); fwrite(STDERR, "stderr-failure"); exit(23);',
+            );
+
+            $failure = new DependencySyncProcessRunner()->runPhpScript(
+                $root,
+                $failureScript,
+                [],
+                5,
+            );
+
+            self::assertSame([
+                'exitCode' => 23,
+                'timedOut' => false,
+                'stdout' => 'stdout-failure',
+                'stderr' => 'stderr-failure',
+            ], $failure);
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testFailedCaptureReadsBecomeUnavailableAndDiscardPartialOutput(): void
+    {
+        $wrapper = 'coretsia-capture-failure-test';
+        self::assertTrue(
+            \stream_wrapper_register($wrapper, DependencySyncFailingCaptureStream::class),
+        );
+
+        try {
+            $drain = new \ReflectionMethod(DependencySyncProcessRunner::class, 'drain');
+
+            foreach (['stdout', 'stderr'] as $streamName) {
+                $stream = \fopen($wrapper . '://' . $streamName, 'rb');
+                self::assertIsResource($stream);
+
+                $capture = '';
+                $arguments = [$stream, &$capture, 65_536];
+                $captured = $drain->invokeArgs(null, $arguments);
+                \fclose($stream);
+
+                self::assertFalse($captured);
+                self::assertSame(\str_repeat('p', 8192), $capture);
+            }
+
+            $posixSource = self::methodSource('runExact', 'runExactWindows');
+            self::assertSame(
+                2,
+                \substr_count(
+                    $posixSource,
+                    '$captureFailed = $captureFailed || !$stdoutCaptured || !$stderrCaptured;',
+                ),
+            );
+            self::assertSame(1, \substr_count($posixSource, '$captureFailed = false;'));
+            self::assertMatchesRegularExpression(
+                '/\'exitCode\' => \$captureFailed \? -1 : \$exitCode,\s*' .
+                '\'timedOut\' => \$timedOut,\s*' .
+                '\'stdout\' => \$captureFailed \? \'\' : \$stdout,\s*' .
+                '\'stderr\' => \$captureFailed \? \'\' : \$stderr,/s',
+                $posixSource,
+            );
+
+            $windowsSource = self::methodSource('runExactWindows', 'drain');
+            self::assertStringContainsString(
+                'if (@\\rewind($stdoutFile) && @\\rewind($stderrFile))',
+                $windowsSource,
+            );
+            self::assertStringContainsString(
+                'if (!\\is_string($stdout) || !\\is_string($stderr)) {',
+                $windowsSource,
+            );
+            self::assertStringContainsString(
+                '$stdout = @\\fread($stdoutFile, self::MAX_CAPTURED_STDOUT_BYTES);',
+                $windowsSource,
+            );
+            self::assertStringContainsString(
+                '$stderr = @\\fread($stderrFile, self::MAX_CAPTURED_STDERR_BYTES);',
+                $windowsSource,
+            );
+            self::assertMatchesRegularExpression(
+                '/\'exitCode\' => -1,\s*' .
+                '\'timedOut\' => \$timedOut,\s*' .
+                '\'stdout\' => \'\',\s*' .
+                '\'stderr\' => \'\',/s',
+                $windowsSource,
+            );
+            self::assertStringNotContainsString("'timedOut' => false", $windowsSource);
+        } finally {
+            self::assertTrue(\stream_wrapper_unregister($wrapper));
+        }
+    }
+
+    private static function methodSource(string $start, string $end): string
+    {
+        $path = new \ReflectionClass(DependencySyncProcessRunner::class)->getFileName();
+        self::assertIsString($path);
+
+        $source = \file_get_contents($path);
+        self::assertIsString($source);
+
+        $from = \strpos($source, 'private static function ' . $start);
+        $to = \strpos($source, 'private static function ' . $end);
+        self::assertIsInt($from);
+        self::assertIsInt($to);
+
+        return \substr($source, $from, $to - $from);
+    }
+
     private static function root(): string
     {
         $path = \sys_get_temp_dir() . '/coretsia-process-runner-' . \bin2hex(\random_bytes(8));
@@ -618,5 +753,62 @@ final class DependencySyncProcessRunnerTest extends TestCase
         }
 
         @\rmdir($path);
+    }
+}
+
+final class DependencySyncFailingCaptureStream
+{
+    /** @var resource|null */
+    public $context;
+
+    private bool $firstRead = true;
+
+    public function stream_open(
+        string $path,
+        string $mode,
+        int $options,
+        ?string &$openedPath,
+    ): bool {
+        return true;
+    }
+
+    public function stream_read(int $count): string|false
+    {
+        if (!$this->firstRead) {
+            return false;
+        }
+
+        $this->firstRead = false;
+
+        return \str_repeat('p', $count);
+    }
+
+    public function stream_eof(): bool
+    {
+        return false;
+    }
+
+    public function stream_stat(): array|false
+    {
+        return [];
+    }
+
+    public function stream_tell(): int
+    {
+        return 0;
+    }
+
+    public function stream_seek(int $offset, int $whence = \SEEK_SET): bool
+    {
+        return false;
+    }
+
+    public function stream_set_option(int $option, int $arg1, int $arg2): bool
+    {
+        return true;
+    }
+
+    public function stream_close(): void
+    {
     }
 }

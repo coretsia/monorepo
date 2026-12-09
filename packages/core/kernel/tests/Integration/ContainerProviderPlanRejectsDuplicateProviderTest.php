@@ -59,8 +59,14 @@ final class ContainerProviderPlanRejectsDuplicateProviderTest extends TestCase
             ),
         );
 
+        $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('provider-plan-duplicate-provider');
+
         try {
-            new ContainerProviderPlanResolver()->resolve($resolution);
+            self::assertFileDoesNotExist($applicationRoot . '/apps/providers.php');
+            new ContainerProviderPlanResolver()->resolve(
+                resolution: $resolution,
+                applicationRoot: $applicationRoot,
+            );
 
             self::fail('Expected duplicate provider class to be rejected.');
         } catch (ContainerDefinitionInvalidException $exception) {
@@ -72,6 +78,8 @@ final class ContainerProviderPlanRejectsDuplicateProviderTest extends TestCase
                 'CORETSIA_CONTAINER_DEFINITION_INVALID: container-definition-invalid',
                 $exception->getMessage(),
             );
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($applicationRoot);
         }
     }
 

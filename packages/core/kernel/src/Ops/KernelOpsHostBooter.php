@@ -28,6 +28,7 @@ use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Module\FoundationModule;
 use Coretsia\Foundation\Time\Stopwatch;
@@ -40,6 +41,7 @@ use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Config\ConfigKernel;
 use Coretsia\Kernel\Config\Exception\ConfigInvalidException;
 use Coretsia\Kernel\Config\Source\ConfigSourceLocationBuilder;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Module\KernelModule;
@@ -173,8 +175,18 @@ final class KernelOpsHostBooter
                 config: $completeConfig,
                 sources: $compiledConfig['sources'],
             );
-            $providerPlan = $providerPlanResolver->resolve($targetModuleResolution);
-            $sourceProviders = self::sourceProviders($providerPlan);
+            $completenessValidator = self::service(
+                $seedContainer,
+                ContainerGraphCompletenessValidator::class,
+            );
+            $providerPlan = $providerPlanResolver->resolve(
+                $targetModuleResolution,
+                $targetBootstrapConfig->applicationRoot(),
+            );
+            $sourceProviders = self::sourceProviders(
+                $providerPlan,
+                $completenessValidator,
+            );
 
             $finalBuilder = new ContainerBuilder(config: $completeConfig);
             $finalBuilder->registerProviders($sourceProviders);
@@ -202,8 +214,12 @@ final class KernelOpsHostBooter
             }
 
             return $container;
+        } catch (ContainerDefinitionInvalidException $exception) {
+            throw new KernelOpsFailedException($exception->reason());
         } catch (\Throwable) {
-            throw new KernelOpsFailedException(KernelOpsFailedException::REASON_HOST_BOOT_FAILED);
+            throw new KernelOpsFailedException(
+                KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
+            );
         }
     }
 
@@ -248,19 +264,43 @@ final class KernelOpsHostBooter
      */
     private static function sourceProviders(
         ContainerProviderPlan $providerPlan,
+        ContainerGraphCompletenessValidator $completenessValidator,
     ): array {
         $providers = [];
 
-        foreach ($providerPlan->providerClasses() as $providerClass) {
-            $provider = new $providerClass();
+        foreach ($providerPlan->entries() as $entry) {
+            $providerClass = $entry['providerClass'];
+            $applicationOwned = $entry['moduleId'] === null;
+
+            try {
+                $provider = new $providerClass();
+            } catch (\Throwable $exception) {
+                if (!$applicationOwned) {
+                    throw $exception;
+                }
+
+                throw ContainerDefinitionInvalidException::withReason(
+                    ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID,
+                );
+            }
 
             if (!$provider instanceof ContainerDefinitionProviderInterface) {
+                if ($applicationOwned) {
+                    throw ContainerDefinitionInvalidException::withReason(
+                        ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID,
+                    );
+                }
+
                 throw new \UnexpectedValueException('kernel-ops-source-provider-invalid');
             }
 
-            $sourceProvider = $provider instanceof ServiceProviderInterface
+            $sourceProvider = !$applicationOwned && $provider instanceof ServiceProviderInterface
                 ? $provider
-                : new KernelOpsSourceDefinitionProviderAdapter($provider);
+                : new KernelOpsSourceDefinitionProviderAdapter(
+                    provider: $provider,
+                    applicationOwned: $applicationOwned,
+                    completenessValidator: $completenessValidator,
+                );
 
             $providers[] = $sourceProvider;
         }

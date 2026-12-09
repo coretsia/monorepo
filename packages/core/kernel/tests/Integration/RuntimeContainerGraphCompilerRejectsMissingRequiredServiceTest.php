@@ -24,6 +24,23 @@ use PHPUnit\Framework\TestCase;
 
 final class RuntimeContainerGraphCompilerRejectsMissingRequiredServiceTest extends TestCase
 {
+    private string $applicationRoot;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('graph-required-service');
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        ArtifactPipelineTestSupport::removeTree($this->applicationRoot);
+
+        parent::tearDown();
+    }
+
     public function testRejectsMissingRequiredServiceAfterAllProvidersAreMerged(): void
     {
         try {
@@ -32,6 +49,7 @@ final class RuntimeContainerGraphCompilerRejectsMissingRequiredServiceTest exten
                     IncompleteContainerDefinitionProviderFixture::class,
                 ]),
                 compiledConfig: ArtifactPipelineTestSupport::defaultConfig(),
+                applicationRoot: $this->applicationRoot,
             );
 
             self::fail('Expected missing required service rejection.');

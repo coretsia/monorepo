@@ -1580,7 +1580,6 @@ eligible_after:
 - "3.50.0"
 - "3.120.0"
 - "3.130.0"
-- "3.135.0"
 
 goal: "Забезпечити відкладене контрольоване вимірювання продуктивності HTTP runtime для canonical micro-сценаріїв, з незалежним pinned-runner baseline та regression gating після готовності необхідних production-компонентів, без блокування product releases."
 provides:
@@ -1608,7 +1607,6 @@ ssot_refs:
   - 3.50.0 — HTTP runtime pipeline exists
   - 3.120.0 — routing runtime exists
   - 3.130.0 — http-app runtime exists
-  - 3.135.0 — browser-visible web app entrypoint exists
   - PERF.10.0 — shared benchmark toolkit foundation exists
 
 - Required deliverables (exact paths):

@@ -135,7 +135,8 @@ final readonly class JsonBodyParserMiddleware implements MiddlewareInterface
             throw BadJsonException::invalid();
         }
 
-        if ($media !== 'application/json'
+        if (
+            $media !== 'application/json'
             && \preg_match('/\Aapplication\/[a-z0-9!#$&^_.+-]+\+json\z/D', $media) !== 1
         ) {
             return false;
@@ -144,11 +145,13 @@ final readonly class JsonBodyParserMiddleware implements MiddlewareInterface
         $charsetSeen = false;
         foreach ($parts as $part) {
             $part = \trim($part, " \t");
-            if (\preg_match(
-                '/\A([a-z0-9_-]+)[ \t]*=[ \t]*(?:"([a-z0-9._-]+)"|([a-z0-9._-]+))\z/iD',
-                $part,
-                $matches,
-            ) !== 1) {
+            if (
+                \preg_match(
+                    '/\A([a-z0-9_-]+)[ \t]*=[ \t]*(?:"([a-z0-9._-]+)"|([a-z0-9._-]+))\z/iD',
+                    $part,
+                    $matches,
+                ) !== 1
+            ) {
                 throw BadJsonException::invalid();
             }
 
@@ -169,29 +172,42 @@ final readonly class JsonBodyParserMiddleware implements MiddlewareInterface
     private static function readBounded(StreamInterface $body, int $limit): string
     {
         $buffer = '';
+        $emptyRead = false;
+
         while (true) {
             try {
                 if ($body->eof()) {
                     return $buffer;
                 }
 
+                if ($emptyRead) {
+                    throw BadJsonException::invalid();
+                }
+
                 $remaining = $limit + 1 - \strlen($buffer);
+
                 if ($remaining <= 0) {
                     throw BadJsonException::invalid();
                 }
 
                 $chunk = $body->read(\min(8192, $remaining));
+
+                if ($chunk === '') {
+                    $emptyRead = true;
+                    continue;
+                }
             } catch (BadJsonException $exception) {
                 throw $exception;
             } catch (\Throwable) {
                 throw BadJsonException::invalid();
             }
 
-            if ($chunk === '' || \strlen($chunk) > $remaining) {
+            if (\strlen($chunk) > $remaining) {
                 throw BadJsonException::invalid();
             }
 
             $buffer .= $chunk;
+
             if (\strlen($buffer) > $limit) {
                 throw BadJsonException::invalid();
             }

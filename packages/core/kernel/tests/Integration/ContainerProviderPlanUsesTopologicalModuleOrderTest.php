@@ -54,7 +54,17 @@ final class ContainerProviderPlanUsesTopologicalModuleOrderTest extends TestCase
             ],
         );
 
-        $plan = new ContainerProviderPlanResolver()->resolve($resolution);
+        $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('provider-plan-topological-order');
+
+        try {
+            self::assertFileDoesNotExist($applicationRoot . '/apps/providers.php');
+            $plan = new ContainerProviderPlanResolver()->resolve(
+                resolution: $resolution,
+                applicationRoot: $applicationRoot,
+            );
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($applicationRoot);
+        }
 
         self::assertSame(
             [

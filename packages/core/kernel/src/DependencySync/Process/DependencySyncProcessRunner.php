@@ -39,7 +39,9 @@ final readonly class DependencySyncProcessRunner
         private string $composerExecutable = 'composer',
     ) {
         if (!self::isValidExecutableToken($this->composerExecutable)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            );
         }
     }
 
@@ -94,7 +96,9 @@ final readonly class DependencySyncProcessRunner
             || \is_link($scriptPath)
             || !\is_file(\PHP_BINARY)
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED,
+            );
         }
 
         $argv = [\PHP_BINARY, $resolved];
@@ -129,7 +133,9 @@ final readonly class DependencySyncProcessRunner
                 : self::resolveWindowsExecutableToken($executable);
 
             if ($resolved === null) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+                );
             }
 
             return self::resolvedComposerArgv($resolved);
@@ -142,7 +148,9 @@ final readonly class DependencySyncProcessRunner
         $resolved = @\realpath($executable);
 
         if (!\is_string($resolved) || !\is_file($resolved)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            );
         }
 
         return self::resolvedComposerArgv($resolved);
@@ -157,14 +165,18 @@ final readonly class DependencySyncProcessRunner
 
         if ($extension === 'php' || $extension === 'phar') {
             if (!\is_file(\PHP_BINARY)) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+                );
             }
 
             return [\PHP_BINARY, $resolved];
         }
 
         if (\DIRECTORY_SEPARATOR !== '\\' && !\is_executable($resolved)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            );
         }
 
         return [$resolved];
@@ -385,6 +397,7 @@ final readonly class DependencySyncProcessRunner
         $stdinClosed = false;
         $stdout = '';
         $stderr = '';
+        $captureFailed = false;
         $timedOut = false;
         $startedAt = \microtime(true);
         $knownExitCode = null;
@@ -408,8 +421,9 @@ final readonly class DependencySyncProcessRunner
                 }
             }
 
-            self::drain($pipes[1], $stdout, self::MAX_CAPTURED_STDOUT_BYTES);
-            self::drain($pipes[2], $stderr, self::MAX_CAPTURED_STDERR_BYTES);
+            $stdoutCaptured = self::drain($pipes[1], $stdout, self::MAX_CAPTURED_STDOUT_BYTES);
+            $stderrCaptured = self::drain($pipes[2], $stderr, self::MAX_CAPTURED_STDERR_BYTES);
+            $captureFailed = $captureFailed || !$stdoutCaptured || !$stderrCaptured;
 
             $status = @\proc_get_status($process);
 
@@ -442,8 +456,9 @@ final readonly class DependencySyncProcessRunner
             @\fclose($pipes[0]);
         }
 
-        self::drain($pipes[1], $stdout, self::MAX_CAPTURED_STDOUT_BYTES);
-        self::drain($pipes[2], $stderr, self::MAX_CAPTURED_STDERR_BYTES);
+        $stdoutCaptured = self::drain($pipes[1], $stdout, self::MAX_CAPTURED_STDOUT_BYTES);
+        $stderrCaptured = self::drain($pipes[2], $stderr, self::MAX_CAPTURED_STDERR_BYTES);
+        $captureFailed = $captureFailed || !$stdoutCaptured || !$stderrCaptured;
 
         @\fclose($pipes[1]);
         @\fclose($pipes[2]);
@@ -455,10 +470,10 @@ final readonly class DependencySyncProcessRunner
         }
 
         return [
-            'exitCode' => $exitCode,
+            'exitCode' => $captureFailed ? -1 : $exitCode,
             'timedOut' => $timedOut,
-            'stdout' => $stdout,
-            'stderr' => $stderr,
+            'stdout' => $captureFailed ? '' : $stdout,
+            'stderr' => $captureFailed ? '' : $stderr,
         ];
     }
 
@@ -594,18 +609,30 @@ final readonly class DependencySyncProcessRunner
                 $exitCode = 1;
             }
 
-            if (!@\rewind($stdoutFile) || !@\rewind($stderrFile)) {
-                throw DependencySyncException::forCode($startFailureCode);
+            $stdout = false;
+            $stderr = false;
+
+            if (@\rewind($stdoutFile) && @\rewind($stderrFile)) {
+                $stdout = @\fread($stdoutFile, self::MAX_CAPTURED_STDOUT_BYTES);
+                $stderr = @\fread($stderrFile, self::MAX_CAPTURED_STDERR_BYTES);
             }
 
-            $stdout = @\fread($stdoutFile, self::MAX_CAPTURED_STDOUT_BYTES);
-            $stderr = @\fread($stderrFile, self::MAX_CAPTURED_STDERR_BYTES);
+            if (!\is_string($stdout) || !\is_string($stderr)) {
+                // The process has already started. An unavailable execution
+                // outcome must not be interpreted as a normal process exit.
+                return [
+                    'exitCode' => -1,
+                    'timedOut' => $timedOut,
+                    'stdout' => '',
+                    'stderr' => '',
+                ];
+            }
 
             return [
                 'exitCode' => $exitCode,
                 'timedOut' => $timedOut,
-                'stdout' => \is_string($stdout) ? $stdout : '',
-                'stderr' => \is_string($stderr) ? $stderr : '',
+                'stdout' => $stdout,
+                'stderr' => $stderr,
             ];
         } finally {
             if (\is_resource($process)) {
@@ -624,12 +651,16 @@ final readonly class DependencySyncProcessRunner
         $pipe,
         string &$capture,
         int $limit,
-    ): void {
+    ): bool {
         while (true) {
             $chunk = @\fread($pipe, 8192);
 
-            if (!\is_string($chunk) || $chunk === '') {
-                return;
+            if (!\is_string($chunk)) {
+                return false;
+            }
+
+            if ($chunk === '') {
+                return true;
             }
 
             self::appendBounded($capture, $chunk, $limit);

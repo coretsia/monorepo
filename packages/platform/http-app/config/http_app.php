@@ -30,10 +30,15 @@ declare(strict_types=1);
  * Baseline invariants:
  * - the `http_app` root is owned by `platform/http-app`;
  * - module participation is determined by the authoritative ModulePlan;
- * - action handlers and route-specific middleware require explicit service admission;
- * - handler registrations and admission lists are configuration values;
+ * - action services are explicitly registered through canonical declarative
+ *   container definitions and admitted through ReservedTags::HTTP_APP_ACTION
+ *   independently of runtime configuration;
+ * - action admission and dispatch are owned by platform/http-app;
+ * - route-specific middleware and concrete service argument admission lists
+ *   are configuration values;
  * - route-specific middleware order is owned by route match metadata;
- * - semantic admission is provider-owned and uses the effective configuration;
+ * - semantic validation of configuration-owned admission lists remains
+ *   provider-owned and uses the effective configuration;
  * - request and route parameter injection are independently configurable;
  * - concrete service argument injection is opt-in through an explicit allowlist;
  * - JSON and HTML response mapping are independently configurable;
@@ -42,17 +47,6 @@ declare(strict_types=1);
  * - defaults contain no environment reads, service objects, or runtime wiring.
  */
 return [
-    /*
-     * Explicit action handler registrations.
-     *
-     * Each list entry is a closed map containing exactly `action_id` and
-     * `service_id`, both non-empty strings. Logical action ids are unique
-     * and are values, not structural configuration keys. Service ids refer
-     * to explicit canonical container registrations. No implicit class-name
-     * or service-id fallback is supported.
-     */
-    'handlers' => [],
-
     /*
      * Route-specific middleware admission list.
      *

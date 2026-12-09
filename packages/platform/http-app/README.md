@@ -18,7 +18,7 @@
 
 It integrates the effective Routing port into the canonical HTTP pipeline, admits explicitly registered invokable actions and argument sources, executes ordered route-specific PSR-15 middleware, maps action return values to HTTP responses, and classifies application route misses through the canonical error boundary.
 
-Scope: application route matching integration, immutable request-local routing handoff, explicit handler and middleware admission, guarded application dispatch, named action invocation, deterministic response mapping, canonical 404/405 mapping, and bounded action observability.
+Scope: application route matching integration, immutable request-local routing handoff, explicit tagged action-service and middleware admission, guarded application dispatch, named action invocation, deterministic response mapping, canonical 404/405 mapping, and bounded action observability.
 
 Out of scope: route compilation and artifact ownership, HTTP transport and runtime-driver selection, system endpoint execution, global middleware composition ownership, container implementation, error normalization and public error rendering, context storage, UnitOfWork and reset orchestration, and observability backend implementation.
 
@@ -75,7 +75,7 @@ Foundation owns declarative service definitions, reserved tags, tagged discovery
 - `Routing\RouteDispatchState` — immutable request-local handoff between matching and dispatch;
 - `Middleware\RouteMiddlewareSelector` — ordered selection from the matched route's metadata, subject to explicit configuration admission;
 - `Middleware\ActionDispatchMiddleware` — final effective global route contribution, invocation-local route middleware composition, and action terminal execution;
-- `Action\HandlerResolver`, `Action\ArgumentResolver`, and `Action\ActionInvoker` — explicit action admission, named argument resolution, and invocation;
+- `Action\HandlerResolver`, `Action\ArgumentResolver`, and `Action\ActionInvoker` — canonical tagged action-service admission, named argument resolution, and invocation;
 - `Response\ActionResponseMapper` — deterministic HTTP adaptation of admitted action return values;
 - `Error\HttpAppProblemMapper` — format-neutral descriptors for the two application routing exceptions;
 - independent tracing, metrics, and safe action completion logging at the admitted action terminal.
@@ -94,7 +94,13 @@ platform.problem-details
 platform.routing
 ```
 
-Each required module has a matching direct production Composer requirement. The canonical module planner must satisfy the full dependency graph, including transitive Kernel and Redaction requirements. Select the application-owned modules that contribute routes, handlers, and middleware in the intended `web` or `api` target. An unselected HttpApp module contributes neither its canonical middleware pair nor its mapper; package installation does not implicitly enable it.
+Each required module has a matching direct production Composer requirement. The canonical module planner must satisfy the full dependency graph, including transitive Kernel and Redaction requirements.
+
+Select the runtime modules that contribute module-owned routes in the intended `web` or `api` target. Application-owned route providers, action services, and middleware MAY instead be contributed through target-local application definition providers.
+
+Application provider composition does not select or activate runtime modules. Its canonical declaration and admission policy are defined by Runtime Container Definitions SSoT.
+
+An unselected HttpApp module contributes neither its canonical middleware pair nor its mapper; package installation does not implicitly enable it.
 
 The selected HTTP target MUST have its intended runtime driver, compatible effective `ResponseFactoryInterface` and `StreamFactoryInterface` bindings, and a ready boot-selected Routing artifact (`routes@1`) coordinated with its Kernel generation. Routing owns compilation and artifact admission; HTTP owns entrypoint readiness and the terminal request handler. Select CLI and Routing in the command-owning Console target when compiling routes through the canonical Routing commands. The Console plan does not select the HTTP target's application services.
 
@@ -117,7 +123,6 @@ The package owns the reserved `http_app` config root. The canonical `config/http
 
 ```php
 return [
-    'handlers' => [],
     'route_middleware' => [],
     'arguments' => [
         'allow_request' => true,
@@ -144,36 +149,122 @@ return [
 ];
 ```
 
-The declarative `config/rules.php` ruleset uses `schemaVersion: 1`, requires every canonical key, rejects additional keys in closed maps, and requires exact boolean flags. The three admission collections are lists. Structural validation belongs to the canonical configuration pipeline; semantic validation belongs to the provider and corresponding resolvers.
+The declarative `config/rules.php` ruleset uses `schemaVersion: 1`, requires every canonical key, rejects additional keys in closed maps, and requires exact boolean flags.
 
-The provider consumes the effective target-local `http_app` subtree through `ContainerDefinitionContext::configRoot()`. The existing read-only `ConfigRepositoryInterface` is supplied to the three resolvers by canonical service references. They read their respective lists once at construction and retain immutable validated lookups or allowlists. Source and compiled definitions share the same configuration semantics; no dynamic lookup map is copied into declarative constructor maps or container parameters.
+The two configuration-owned admission collections are lists. Structural validation belongs to the canonical configuration pipeline; semantic validation belongs to the provider and corresponding resolvers.
 
-## Handler registration and deferred service completeness
+Action service registration and admission are not configuration values and MUST NOT be represented through this subtree.
 
-`http_app.handlers` is a list of closed records containing exactly `action_id` and `service_id`, both non-empty strings. For example, a target-local configuration fragment for a synthetic application:
+The provider consumes the effective target-local `http_app` subtree through `ContainerDefinitionContext::configRoot()`.
+
+The existing read-only `ConfigRepositoryInterface` is supplied to `ArgumentResolver` and `RouteMiddlewareSelector` through canonical service references. They read their respective configuration-owned admission lists once at construction and retain immutable validated allowlists.
+
+`HandlerResolver` does not consume the configuration repository. It receives the explicit Foundation `Container` and `TagRegistry` dependencies.
+
+Source and compiled definitions share the same configuration semantics. Action service definitions and action tag contributions remain part of the canonical container definition graph rather than configuration-derived lookup maps or parameters.
+
+## Explicit action service registration and graph completeness
+
+Application actions MUST be explicitly registered through the existing Foundation declarative container definition APIs.
+
+Action admission uses the canonical `ReservedTags::HTTP_APP_ACTION` tag, whose identifier is `http_app.action` and whose semantic owner is exclusively `platform/http-app`.
+
+For example, within an application-owned `ContainerDefinitionProviderInterface::define()` method:
 
 ```php
-'handlers' => [
-    [
-        'action_id' => 'catalog.show:detail',
-        'service_id' => 'catalog.show.action',
-    ],
-],
+use Coretsia\Foundation\Tag\ReservedTags;
+
+$definitions
+    ->classService('catalog.show.action', ShowItemAction::class)
+    ->tag(
+        ReservedTags::HTTP_APP_ACTION,
+        'catalog.show.action',
+        priority: 0,
+        meta: [],
+    );
 ```
 
-The route's logical handler (`RouteMatch::handler()`) must equal the configured `action_id` exactly. The identifier grammar is `\A[A-Za-z_][A-Za-z0-9_.:-]*\z`, with a 256-byte limit. Duplicate action ids are rejected, even when their service ids agree. Distinct action ids may refer to the same service id. Service ids must satisfy Foundation's canonical declarative service-id policy and contain no ASCII control bytes.
+The route's logical handler MUST identify that exact service id:
 
-Logical action identifiers remain configuration values, not structural configuration keys. `HandlerResolver` builds one private immutable action-id-to-service-id lookup. It contains identifiers only, not service instances or callables, and is not a separate service registry. The canonical config-path, declarative map-key, and typed-reference grammars remain unchanged.
-
-Register application services explicitly in the owning module's canonical declarative definition provider. For example, within `define()`, assuming `ShowItemAction` is the application's autoloadable invokable class with no constructor dependencies:
-
-```php
-$definitions->classService('catalog.show.action', ShowItemAction::class);
+```text
+RouteDefinition::handler()
+    === RouteMatch::handler()
+    === 'catalog.show.action'
 ```
 
-`HttpAppServiceProvider::define()` validates handler records, concrete argument allowlists, and route middleware admission lists before declaring every configured service dependency through `ContainerDefinitionBuilder::requireService()`. Configured but missing bindings fail canonical Kernel production graph completeness validation, even for services not selected by a current route. Source definition application is not a substitute for final graph validation.
+The route handler is the exact logical service identity of the application action service. It is not a separate action identifier that must be translated into another container service id.
 
-Required-service declarations do not instantiate application services. Actual handler and admitted argument service resolution remains lazy; route-specific middleware is resolved only for the selected chain by the dispatcher. Foundation Container owns construction, factory invocation, aliases, sharing, and lifecycle. Runtime admission checks `Container::serviceIds()` before `get()`; `has()` alone is insufficient because it can admit implicit concrete-class autowiring. Unmapped logical ids never fall back to class names or container ids. A graph-valid binding whose construction or instance admission fails is a dispatch-time failure, not a route miss.
+The action tag contribution MUST use:
+
+- the exact logical service id;
+- priority `0`;
+- metadata `[]`.
+
+The service id MUST satisfy HttpApp's canonical logical identifier grammar, the 256-byte limit, and Foundation's canonical service-id admission.
+
+### Foundation aliases
+
+An action MAY use an explicitly declared Foundation alias as its logical service identity.
+
+When an alias is used, its own service id MUST be tagged through `ReservedTags::HTTP_APP_ACTION`.
+
+Tagging only the alias target does not implicitly admit the alias id. Foundation retains ownership of alias resolution, target identity, sharing, and lifecycle.
+
+### HandlerResolver admission
+
+`HandlerResolver` receives two explicit Foundation dependencies:
+
+- `Coretsia\Foundation\Container\Container`;
+- `Coretsia\Foundation\Tag\TagRegistry`.
+
+It consumes the effective `TagRegistry::all(ReservedTags::HTTP_APP_ACTION)` entries and validates every effective action tag contribution before resolving the selected action.
+
+Action selection is exact service-id membership. Tag priority and discovery position do not select an action.
+
+The resolver MUST verify that the requested logical service id exists in `Container::serviceIds()` before calling `Container::get()`.
+
+`Container::has()` alone is insufficient because Foundation supports concrete-class autowire fallback.
+
+An untagged service MUST NOT execute as an action, even when explicitly registered and invokable.
+
+An autowire-resolvable class MUST NOT become an admitted action solely because Foundation can construct it.
+
+Only the selected action service is resolved. Other tagged action services are not instantiated eagerly.
+
+### Canonical graph completeness
+
+Action tag targets participate in the existing canonical container graph.
+
+`ContainerGraphCompletenessValidator` validates tag targets through its existing generic graph completeness policy, including explicitly declared Foundation aliases.
+
+A missing action tag target fails through the canonical reference-invalid graph validation contract.
+
+HttpApp MUST NOT introduce a special-case graph validator or redundant `requireService()` declarations solely for action tag targets.
+
+This is independent of the configuration-owned allowlists:
+
+- `http_app.arguments.allow_container_types` retains its existing required-service validation;
+- `http_app.route_middleware` retains its existing required-service validation.
+
+Action tag admission MUST NOT replace or modify either allowlist.
+
+Graph completeness validation does not instantiate the action service and does not prove that its resolved instance satisfies the invokable-object contract.
+
+Actual action construction and instance admission remain dispatch-time responsibilities.
+
+### Routing and action admission boundary
+
+Routing stores and compiles the logical handler string without resolving application actions or inspecting HttpApp tags.
+
+Successful `routes:validate` and `routes:compile` operations establish valid Routing declarations and artifacts, not successful HttpApp action admission or invocation.
+
+A valid route whose handler does not have a corresponding effective action tag contribution fails through the existing `REASON_HANDLER_UNMAPPED` dispatch boundary.
+
+Handler identifiers MUST NOT be interpreted as class names, FQCNs, functions, callables, or PHP method references.
+
+A colon or double-colon sequence remains identifier data and MUST NOT authorize arbitrary `Class::method` execution.
+
+No implicit class-name resolution, untagged service execution, compatibility mapping, secondary action registry, or independent action discovery mechanism is introduced.
 
 ## Application matching and terminal dispatch
 
@@ -396,6 +487,7 @@ This package does not provide:
 - [HTTP System Endpoints SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-system-endpoints.md)
 - [Reserved Path Matching SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/reserved-path-matching.md)
 - [DI Tags and Middleware Ordering SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/di-tags-and-middleware-ordering.md)
+- [Tag Registry SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/tags.md)
 - [Json-like Runtime Values SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/json-like-runtime-values.md)
 - [ErrorDescriptor SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/error-descriptor.md)
 - [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md)

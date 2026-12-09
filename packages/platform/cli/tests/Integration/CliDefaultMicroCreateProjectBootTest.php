@@ -29,8 +29,8 @@ use Psr\Log\LoggerInterface;
 
 final class CliDefaultMicroCreateProjectBootTest extends CliIntegrationTestCase
 {
-    public function testShippedSkeletonBootstrapRequiresOnlyKernelBeforeMicroInstallation(): void
-    {
+    public function testShippedSkeletonBootstrapRequiresFrameworkAndDefaultPsrImplementationBeforeMicroInstallation(
+    ): void {
         $skeleton = \json_decode(
             (string) \file_get_contents(self::repositoryRoot() . '/packages/applications/skeleton/composer.json'),
             true,
@@ -48,7 +48,11 @@ final class CliDefaultMicroCreateProjectBootTest extends CliIntegrationTestCase
         );
 
         self::assertSame(
-            ['php' => '^8.4', 'coretsia/framework' => $release['publicConstraint']],
+            [
+                'php' => '^8.4',
+                'coretsia/framework' => $release['publicConstraint'],
+                'nyholm/psr7' => '^1.8',
+            ],
             $skeleton['require'],
         );
         self::assertSame(

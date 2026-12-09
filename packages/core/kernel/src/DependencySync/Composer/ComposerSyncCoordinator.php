@@ -64,7 +64,9 @@ final readonly class ComposerSyncCoordinator
         ?Closure $replanCallback = null,
     ): ProjectDependencySyncResult {
         if ($executionPolicy->apply() && $replanCallback === null) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+            );
         }
 
         $originalManifest = $this->manifestStore->readManifest($projectRoot);
@@ -106,6 +108,15 @@ final readonly class ComposerSyncCoordinator
                 $candidateIdentity,
                 $approvedPlanningPayload,
             ): ProjectDependencySyncResult {
+                $retainedReceipts = $this->manifestStore->inspectRecoveryStorage($projectRoot);
+
+                if ($retainedReceipts !== null && $retainedReceipts !== []) {
+                    throw DependencySyncException::forCode(
+                        DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                        ['recoveryReceiptId' => $retainedReceipts[0]],
+                    );
+                }
+
                 $this->manifestStore->assertProjectStateUnchanged(
                     $projectRoot,
                     $originalManifest['identity'],
@@ -128,7 +139,9 @@ final readonly class ComposerSyncCoordinator
                 }
 
                 if (!$replanned->equals($approvedPlan)) {
-                    throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+                    throw DependencySyncException::forCode(
+                        DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+                    );
                 }
 
                 $this->manifestStore->assertProjectStateUnchanged(
@@ -141,7 +154,9 @@ final readonly class ComposerSyncCoordinator
 
                 if ($reconciliation['protectedThirdPartyRoots'] !== []) {
                     if ($originalLock === null) {
-                        throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+                        throw DependencySyncException::forCode(
+                            DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+                        );
                     }
 
                     $protectedState = $this->installedProjectVerifier
@@ -157,7 +172,9 @@ final readonly class ComposerSyncCoordinator
                 );
 
                 if (self::manifestDisablesLock($originalManifest['document'])) {
-                    throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+                    throw DependencySyncException::forCode(
+                        DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+                    );
                 }
 
                 if (!$reconciliation['manifestChanged']) {
@@ -239,7 +256,9 @@ final readonly class ComposerSyncCoordinator
                 || !$executionPolicy->allowBroadUpdate()
                 || self::hasAbsentProtectedDevelopmentRoot($protectedState)
             ) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+                );
             }
 
             return $this->executeEffect(
@@ -259,7 +278,9 @@ final readonly class ComposerSyncCoordinator
         }
 
         if ($originalLock === null) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_LOCK_STALE);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_LOCK_STALE,
+            );
         }
 
         $verificationInput = DependencySyncVerificationCodec::encodeEnvelope(
@@ -273,6 +294,8 @@ final readonly class ComposerSyncCoordinator
                 $projectRoot,
                 $verificationInput,
             );
+
+            $this->manifestStore->pruneEmptyRecoveryParents($projectRoot);
 
             return self::result(
                 $approvedPlan,
@@ -288,7 +311,9 @@ final readonly class ComposerSyncCoordinator
                 !$executionPolicy->allowRepair()
                 || self::hasAbsentProtectedDevelopmentRoot($protectedState)
             ) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+                );
             }
         }
 
@@ -343,7 +368,9 @@ final readonly class ComposerSyncCoordinator
         array $protectedState,
     ): ProjectDependencySyncResult {
         if (self::hasAbsentProtectedDevelopmentRoot($protectedState)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+            );
         }
 
         $requiresBroadUpdate = $originalLock === null;
@@ -363,7 +390,9 @@ final readonly class ComposerSyncCoordinator
                 $protectedState !== []
                 || !$executionPolicy->allowBroadUpdate()
             ) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_UNSUPPORTED_POLICY,
+                );
             }
 
             $arguments = $this->effectArguments(
@@ -374,7 +403,9 @@ final readonly class ComposerSyncCoordinator
             $targets = self::coretsiaUpdateTargets($reconciliation['candidateDocument']);
 
             if ($targets === []) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::MANAGED_STATE_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::MANAGED_STATE_INVALID,
+                );
             }
 
             $arguments = $this->effectArguments(
@@ -516,13 +547,17 @@ final readonly class ComposerSyncCoordinator
             $currentManifest = $this->manifestStore->readManifest($projectRoot);
 
             if ($currentManifest['identity'] !== $candidateIdentity) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+                );
             }
 
             $currentLock = $this->manifestStore->readLockState($projectRoot);
 
             if ($currentLock === null) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_LOCK_STALE);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_LOCK_STALE,
+                );
             }
 
             $verificationInput = DependencySyncVerificationCodec::encodeEnvelope(
@@ -568,7 +603,9 @@ final readonly class ComposerSyncCoordinator
                 throw new \RuntimeException('dependency-sync-var-invalid');
             }
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_SYNC_LOCK_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_SYNC_LOCK_FAILED,
+            );
         }
 
         $lockPath = $var
@@ -612,8 +649,10 @@ final readonly class ComposerSyncCoordinator
             self::COMPOSER_TIMEOUT_SECONDS,
         );
 
-        if ($result['timedOut']) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+        if ($result['timedOut'] || $result['exitCode'] < 0) {
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            );
         }
 
         return $result['exitCode'] === 0;
@@ -647,7 +686,9 @@ final readonly class ComposerSyncCoordinator
         string $verificationInput,
     ): void {
         if (\strlen($verificationInput) > ProjectDependencySync::MAX_VERIFICATION_INPUT_BYTES) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID,
+            );
         }
 
         $script = $this->kernelPackageRoot
@@ -670,7 +711,9 @@ final readonly class ComposerSyncCoordinator
             || \strlen($stdout) > self::MAX_VERIFICATION_PROTOCOL_BYTES
             || !\in_array($result['exitCode'], [0, 2], true)
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED,
+            );
         }
 
         try {
@@ -725,7 +768,9 @@ final readonly class ComposerSyncCoordinator
                 throw new \UnexpectedValueException();
             }
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED,
+            );
         }
 
         throw DependencySyncException::forCode($protocol['code']);
@@ -753,7 +798,9 @@ final readonly class ComposerSyncCoordinator
         );
 
         if (\strlen($input) > ProjectDependencySync::MAX_VERIFICATION_INPUT_BYTES) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID,
+            );
         }
     }
 
@@ -762,11 +809,15 @@ final readonly class ComposerSyncCoordinator
         try {
             $id = $this->idGenerator->generate();
         } catch (IdGenerationFailedException) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED,
+            );
         }
 
         if (\preg_match('/\A[A-Za-z0-9_-]{1,128}\z/D', $id) !== 1) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::RECOVERY_STORAGE_FAILED,
+            );
         }
 
         return $id;
@@ -779,26 +830,32 @@ final readonly class ComposerSyncCoordinator
         string $originalManifestBytes,
         string $candidateIdentity,
         ?string $expectedLockIdentity,
-        DependencySyncException $_exception,
+        DependencySyncException $exception,
     ): never {
-        if ($publishedCandidate) {
-            try {
+        try {
+            if ($publishedCandidate) {
                 $this->manifestStore->restorePreComposerState(
                     $projectRoot,
                     $originalManifestBytes,
                     $candidateIdentity,
                     $expectedLockIdentity,
                 );
-            } catch (DependencySyncException $restoreFailure) {
-                $causeCode = $restoreFailure->errorCode() === DependencySyncErrorCodes::PROJECT_STATE_CHANGED
-                    ? DependencySyncErrorCodes::PROJECT_STATE_CHANGED
-                    : DependencySyncErrorCodes::COMPOSER_MANIFEST_WRITE_FAILED;
-
-                $this->recoveryRequired(
-                    $receiptId,
-                    $causeCode,
+            } else {
+                $this->manifestStore->assertProjectStateUnchanged(
+                    $projectRoot,
+                    $candidateIdentity,
+                    $expectedLockIdentity,
                 );
             }
+        } catch (DependencySyncException $restoreFailure) {
+            $causeCode = $restoreFailure->errorCode() === DependencySyncErrorCodes::PROJECT_STATE_CHANGED
+                ? DependencySyncErrorCodes::PROJECT_STATE_CHANGED
+                : DependencySyncErrorCodes::COMPOSER_MANIFEST_WRITE_FAILED;
+
+            $this->recoveryRequired(
+                $receiptId,
+                $causeCode,
+            );
         }
 
         try {
@@ -813,7 +870,7 @@ final readonly class ComposerSyncCoordinator
             );
         }
 
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED);
+        throw $exception;
     }
 
     private function discardBeforeProcessStart(
@@ -886,7 +943,9 @@ final readonly class ComposerSyncCoordinator
         }
 
         if (!$manifest->config instanceof \stdClass) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_MANIFEST_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_MANIFEST_INVALID,
+            );
         }
 
         return \property_exists($manifest->config, 'lock') && $manifest->config->lock === false;
@@ -896,7 +955,9 @@ final readonly class ComposerSyncCoordinator
     private static function coretsiaUpdateTargets(\stdClass $manifest): array
     {
         if (!\property_exists($manifest, 'require') || !$manifest->require instanceof \stdClass) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_MANIFEST_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_MANIFEST_INVALID,
+            );
         }
 
         $targets = [];

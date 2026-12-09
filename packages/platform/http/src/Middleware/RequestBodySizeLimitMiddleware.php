@@ -51,9 +51,10 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $contentLength = $request->getHeader('Content-Length');
-        if ($request->hasHeader('Content-Length') && (
-            $contentLength === [] || $request->hasHeader('Transfer-Encoding')
-        )) {
+        if (
+            $request->hasHeader('Content-Length')
+            && ($contentLength === [] || $request->hasHeader('Transfer-Encoding'))
+        ) {
             throw BodyTooLargeException::tooLarge();
         }
 
@@ -115,7 +116,9 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
             return;
         }
 
-        if (\count($values) !== 1 || $values[0] === ''
+        if (
+            \count($values) !== 1
+            || $values[0] === ''
             || \strlen($values[0]) > self::MAX_CONTENT_LENGTH_BYTES
             || \preg_match('/\A[0-9]+\z/D', $values[0]) !== 1
         ) {
@@ -128,7 +131,8 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
         }
 
         $limitText = (string) $limit;
-        if (\strlen($length) > \strlen($limitText)
+        if (
+            \strlen($length) > \strlen($limitText)
             || (\strlen($length) === \strlen($limitText) && \strcmp($length, $limitText) > 0)
         ) {
             throw BodyTooLargeException::tooLarge();
@@ -138,23 +142,34 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
     private static function readBounded(StreamInterface $body, int $limit): string
     {
         $buffer = '';
+        $emptyRead = false;
         while (\strlen($buffer) <= $limit) {
             try {
                 if ($body->eof()) {
                     return $buffer;
                 }
 
+                if ($emptyRead) {
+                    throw new \RuntimeException('http-request-body-stream-invalid');
+                }
+
                 $remaining = $limit + 1 - \strlen($buffer);
                 $chunk = $body->read(\min(8192, $remaining));
+
+                if ($chunk === '') {
+                    $emptyRead = true;
+                    continue;
+                }
             } catch (\Throwable) {
                 throw new \RuntimeException('http-request-body-stream-invalid');
             }
 
-            if ($chunk === '' || \strlen($chunk) > $remaining) {
+            if (\strlen($chunk) > $remaining) {
                 throw new \RuntimeException('http-request-body-stream-invalid');
             }
 
             $buffer .= $chunk;
+
             if (\strlen($buffer) > $limit) {
                 throw BodyTooLargeException::tooLarge();
             }

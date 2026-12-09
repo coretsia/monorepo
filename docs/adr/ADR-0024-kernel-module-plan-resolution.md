@@ -158,7 +158,7 @@ one compile / verify operation
 
 `ArtifactCompiler`, `CacheVerifier`, `ConfigFingerprintInputBuilder`, and `ConfigKernel` MUST consume their supplied operation inputs. They MUST NOT independently invoke module-resolution orchestration, read the installed manifest again, reconstruct `ModuleResolution`, or rediscover module providers or configuration-source locations.
 
-`RuntimeContainerGraphCompiler` MAY pass the already-supplied `ModuleResolution` to `ContainerProviderPlanResolver`; doing so does not create another installed-manifest discovery or module-resolution run.
+`RuntimeContainerGraphCompiler` passes the already-supplied `ModuleResolution` and the authoritative application root to `ContainerProviderPlanResolver`; this does not create another installed-manifest discovery or module-resolution run.
 
 CLI commands, HTTP runtime code, database runtime code, and other transport or adapter layers MUST NOT invoke compile-host module-resolution services as alternative orchestration entrypoints.
 
@@ -198,7 +198,11 @@ The `modules` map is keyed by module id and exported in byte-order `strcmp` orde
 
 `ModuleManifestBuilder` serializes this plan as the payload of the **existing** `module-manifest@1` envelope. The envelope `_meta.schemaVersion` remains `1`; `payload.schemaVersion` remains `ModulePlan::SCHEMA_VERSION == 1`. The exact payload key contract is enforced on read, and `ModulePlanArtifactHydrator` creates the immutable runtime `ModulePlan` from the validated artifact. `config@1`, `container@1`, and `artifact-generation@1` identities remain unchanged.
 
-`ModuleResolution` remains compile-host context, allowing `ContainerProviderPlanResolver` to combine installed descriptor provider metadata with the already resolved plan in `ModulePlan::topologicalOrder()`. Neither descriptor provider lists nor the `ModuleManifest` snapshot are runtime seeds.
+`ModuleResolution` remains compile-host context.
+
+`ContainerProviderPlanResolver` combines installed descriptor provider metadata from the same manifest snapshot with the resolved plan's topological order, then appends the selected target's application-owned providers from `<applicationRoot>/apps/providers.php`.
+
+Neither descriptor provider lists, application provider declarations, nor the `ModuleManifest` snapshot are runtime seeds or fields of `ModulePlan`.
 
 `ModuleResolution` is an immutable compile-time value containing exactly one installed `ModuleManifest` and its corresponding resolved `ModulePlan`. Its canonical accessors are `manifest(): ModuleManifest` and `plan(): ModulePlan`.
 
@@ -210,37 +214,123 @@ Only the validated, artifact-hydrated `ModulePlan` crosses the module-resolution
 
 ## Compile-time container provider plan
 
-`Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver` consumes one already-resolved `ModuleResolution` and returns an immutable `ContainerProviderPlan`. It MUST NOT initiate preset loading, module selection, installed-manifest discovery, or graph resolution.
+`Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver` consumes one already-resolved `ModuleResolution` and the authoritative application root:
 
-Modules are processed in the exact order supplied by `ModulePlan::topologicalOrder()`. For each enabled module, the resolver retrieves its `ModuleDescriptor` from the manifest in the same `ModuleResolution` snapshot and reads `ModuleDescriptor::metadata()['providers']`.
+```php
+public function resolve(
+    ModuleResolution $resolution,
+    string $applicationRoot,
+): ContainerProviderPlan
+```
 
-The resolver MUST preserve the declared provider order within each module. For every provider declaration, it MUST validate the safe FQCN, require the class to exist, require its reflected class name to match the declaration exactly, require it to be instantiable, and require it to implement `ContainerDefinitionProviderInterface`.
+The application-root argument is mandatory and MUST be supplied explicitly by the owning compile-time operation. It MUST NOT be inferred through an independent root-discovery mechanism or supplied through a compatibility default.
 
-A provider class declared more than once across the complete enabled module plan MUST be rejected using case-insensitive ASCII class-name identity.
+The resolver MUST preserve the single `ModuleResolution` snapshot. It MUST NOT initiate preset loading, module selection, installed-manifest discovery, or graph resolution.
+
+Module-owned providers are processed in the exact order supplied by `ModulePlan::topologicalOrder()`.
+
+For every enabled module, the resolver retrieves its `ModuleDescriptor` from the manifest belonging to the same `ModuleResolution` snapshot and reads `ModuleDescriptor::metadata()['providers']`.
+
+The resolver MUST preserve the declared provider order within each module.
+
+For every module-owned provider declaration, it MUST:
+
+- validate the safe provider FQCN;
+- require the class to exist;
+- require its reflected class name to match the declaration exactly;
+- require the class to be instantiable;
+- require implementation of `ContainerDefinitionProviderInterface`;
+- reject a constructor requiring arguments.
+
+A provider class declared more than once across the enabled module plan MUST be rejected using case-insensitive ASCII class-name identity.
+
+Application-owned provider declarations are read exclusively from:
+
+```
+<applicationRoot>/apps/providers.php
+```
+
+The declaration returns a plain associative PHP array keyed exclusively by canonical `AppTarget` values.
+
+Each declared target contains an ordered list of application-owned container-definition provider class names.
+
+The declaration is independent of Composer metadata, Bootstrap Phase A configuration, and Phase B configuration roots.
+
+The declaration contract is:
+
+- the application provider file MAY be absent;
+- the `apps/` directory MAY be absent;
+- any canonical application target MAY be omitted;
+- an omitted target or an empty provider list contributes no application providers;
+- omission of a target MUST NOT disable that application target;
+- an existing invalid or unreadable declaration file MUST fail closed;
+- every declared target key and provider-list shape MUST be validated;
+- provider classes belonging exclusively to unselected targets MUST NOT be autoloaded or semantically admitted.
+
+The selected application target is obtained exclusively from `ModulePlan::app()` belonging to the supplied `ModuleResolution`.
+
+Only the selected target's provider classes participate in class admission and provider-plan construction.
+
+Selected application provider classes MUST satisfy the same canonical provider class requirements as module-owned providers, including class existence, exact reflected class identity, instantiability, and `ContainerDefinitionProviderInterface` implementation.
+
+Application-owned providers form one terminal ordering group after all enabled module providers.
+
+The resulting provider order is:
+
+```
+module topological order
+    -> declared provider order within each enabled module
+    -> selected-target application provider declaration order
+```
+
+Application-owned provider entries use:
+
+- `moduleId = null`;
+- `moduleOrder = count(ModulePlan::topologicalOrder())`;
+- `providerOrder = zero-based index in the selected target's declared provider list`.
+
+Application `providerOrder` values MUST be contiguous, beginning at zero.
+
+`moduleId = null` is reserved exclusively for application-owned provider entries. Module-owned provider entries retain their canonical module identity and existing module ordering.
+
+A provider class declared more than once across the complete selected module and application provider plan MUST be rejected using case-insensitive ASCII class-name identity.
 
 `ContainerProviderPlan` contains an immutable ordered list of entries with exactly these fields:
 
-```text
+```
 moduleId
 providerClass
 moduleOrder
 providerOrder
 ```
 
-`moduleOrder` is the zero-based index of the module in `ModulePlan::topologicalOrder()`. `providerOrder` is the zero-based index of the provider within its module's declared provider list.
+`moduleId` is the canonical runtime module id for module-owned entries and `null` exclusively for application-owned entries.
 
-The resulting provider order is:
+The resolver MUST NOT:
 
-```text
-module topological order
-    -> declared provider order within each enabled module
-```
+- sort providers by FQCN;
+- reorder module-declared providers;
+- reorder application-declared providers;
+- infer application provider order from module metadata;
+- introduce an application module identity;
+- instantiate providers while constructing the plan;
+- retain provider instances;
+- extend `ModulePlan` with provider class lists;
+- introduce a separate application provider registry;
+- introduce runtime provider discovery;
+- make application provider declarations participate in runtime module selection or dependency closure.
 
-The resolver MUST NOT sort providers by FQCN, infer provider order from installed-manifest ordering, instantiate providers while constructing the plan, retain provider instances, or extend `ModulePlan` with provider class lists.
+Application-owned providers do not add runtime module prerequisites, module graph edges, installation requirements, or Composer root requirements.
+
+Provider planning remains compile-host-only and consumes one authoritative `ModuleResolution` snapshot plus its explicitly supplied application root.
 
 Provider class-validation failures and invalid `ContainerProviderPlan` construction MUST surface through the safe container-definition failure reason `provider-invalid`.
 
-`RuntimeContainerGraphCompiler` consumes this plan during compile-time container-definition compilation. It instantiates providers for that compilation operation, collects their definition sets in provider-plan order, and produces the canonical runtime definition graph. Provider instances and `ContainerProviderPlan` are not artifact payloads or runtime services.
+`RuntimeContainerGraphCompiler` consumes this plan during compile-time container-definition compilation.
+
+It instantiates providers for that compilation operation, collects their definition sets in provider-plan order, and produces the canonical runtime definition graph.
+
+Provider instances and `ContainerProviderPlan` are not artifact payloads or runtime services.
 
 ## Observability and failure precedence
 
@@ -290,7 +380,9 @@ Stateless compile-host resolver and factory services MUST NOT retain operation-s
 
 Per-operation freshness applies to the namespace-bound preset loader, loaded preset policy, effective `ModuleSelection`, installed `ModuleManifest`, resolved `ModulePlan`, `ModuleResolution`, and `ContainerProviderPlan`.
 
-`ContainerProviderPlanResolver` construction performs no module resolution, installed-metadata read, provider class loading, validation, or provider instantiation. Those operations belong to its explicit `resolve(ModuleResolution)` invocation and the subsequent compile-time container-definition compilation boundary.
+`ContainerProviderPlanResolver` construction performs no module resolution, installed-metadata read, application filesystem access, provider class loading, validation, or provider instantiation.
+
+Those operations belong to its explicit `resolve(ModuleResolution $resolution, string $applicationRoot)` invocation and the subsequent compile-time container-definition compilation boundary.
 
 ## Compile-host/runtime boundary
 

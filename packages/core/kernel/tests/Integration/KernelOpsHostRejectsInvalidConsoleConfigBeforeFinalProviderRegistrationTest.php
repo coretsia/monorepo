@@ -56,41 +56,88 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
             $source,
         );
 
+        self::assertMatchesRegularExpression(
+            '/\$targetModuleResolution\s*=\s*\$moduleResolutionOrchestrator->resolve\(\$targetBootstrapConfig\);/s',
+            $source,
+        );
+        self::assertSame(1, \substr_count($source, '$providerPlanResolver->resolve('));
+        self::assertMatchesRegularExpression(
+            '/\$providerPlan\s*=\s*\$providerPlanResolver->resolve\(\s*' .
+            '\$targetModuleResolution,\s*\$targetBootstrapConfig->applicationRoot\(\),\s*\);/s',
+            $source,
+        );
+        self::assertSame(1, \substr_count($source, 'self::sourceProviders('));
+        self::assertMatchesRegularExpression(
+            '/\$sourceProviders\s*=\s*self::sourceProviders\(\s*' .
+            '\$providerPlan,\s*\$completenessValidator,\s*\);/s',
+            $source,
+        );
+        self::assertSame(2, \substr_count($source, '->registerProviders('));
+        self::assertSame(1, \substr_count($source, '$seedBuilder->registerProviders($baselineProviders);'));
+        self::assertSame(1, \substr_count($source, '$finalBuilder->registerProviders($sourceProviders);'));
+        self::assertStringNotContainsString('apps/providers.php', $source);
+
+        $baselineRegister = \strpos($source, '$seedBuilder->registerProviders($baselineProviders);');
         $compile = \strpos($source, '$compiledConfig = $configKernel->compile(');
         $validationCheck = \strpos($source, 'if ($validation->isFailure())');
         $conversion = \strpos($source, 'ConfigInvalidException::fromValidationResult($validation)');
         $providerPlan = \strpos($source, '$providerPlan = $providerPlanResolver->resolve(');
-        $sourceProviders = \strpos($source, '$sourceProviders = self::sourceProviders($providerPlan)');
+        $sourceProviders = \strpos($source, '$sourceProviders = self::sourceProviders(');
         $finalBuilder = \strpos($source, '$finalBuilder = new ContainerBuilder(');
+        $finalRegister = \strpos($source, '$finalBuilder->registerProviders($sourceProviders);');
         $finalBuild = \strpos($source, '$container = $finalBuilder->build()');
 
         foreach (
             [
+                $baselineRegister,
                 $compile,
                 $validationCheck,
                 $conversion,
                 $providerPlan,
                 $sourceProviders,
                 $finalBuilder,
+                $finalRegister,
                 $finalBuild,
             ] as $position
         ) {
             self::assertIsInt($position);
         }
 
+        self::assertTrue($baselineRegister < $compile);
         self::assertTrue($compile < $validationCheck);
         self::assertTrue($validationCheck < $conversion);
         self::assertTrue($conversion < $providerPlan);
         self::assertTrue($providerPlan < $sourceProviders);
         self::assertTrue($sourceProviders < $finalBuilder);
         self::assertTrue($finalBuilder < $finalBuild);
+        self::assertTrue($finalBuilder < $finalRegister);
+        self::assertTrue($finalRegister < $finalBuild);
     }
 
     public function testInvalidConsolePhaseBConfigActuallyFailsHostBoot(): void
     {
         $root = ArtifactPipelineTestSupport::temporaryRoot('kernel-ops-host-invalid-console-phase-b');
+        $providerClass = __NAMESPACE__ . '\\InvalidConsolePhaseBApplicationProviderProbe';
+        $autoloadAttempts = 0;
+        $autoload = static function (string $class) use ($providerClass, &$autoloadAttempts): void {
+            if ($class === $providerClass) {
+                ++$autoloadAttempts;
+            }
+        };
+        \spl_autoload_register($autoload, prepend: true);
 
         try {
+            $declarationMarker = $root . '/provider-declaration-read';
+            \mkdir($root . '/apps', 0777, true);
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/apps/providers.php',
+                    '<?php \file_put_contents(' . \var_export($declarationMarker, true) . ', "read"); return '
+                    . \var_export(['console' => [$providerClass]], true) . ';',
+                ),
+            );
+            self::assertFalse(\class_exists($providerClass, false));
+
             ArtifactPipelineTestSupport::writePhpReturn(
                 $root . '/config/kernel.php',
                 [
@@ -112,8 +159,31 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
                     $exception->reason(),
                 );
                 self::assertNull($exception->getPrevious());
+                self::assertSame('CORETSIA_KERNEL_OPS_FAILED: host-boot-failed', $exception->getMessage());
             }
+
+            self::assertFileDoesNotExist($declarationMarker);
+            self::assertSame(0, $autoloadAttempts);
+
+            // With valid Phase B config the same declaration must reach provider admission.
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/config/kernel.php',
+                ['boot' => ['default_debug' => false]],
+            );
+
+            try {
+                new KernelOpsHostBooter()->boot(new KernelOpsHostInput($root));
+
+                self::fail('Expected the unavailable application provider to be rejected.');
+            } catch (KernelOpsFailedException $exception) {
+                self::assertSame(KernelOpsFailedException::REASON_PROVIDER_INVALID, $exception->reason());
+                self::assertNull($exception->getPrevious());
+            }
+
+            self::assertSame('read', \file_get_contents($declarationMarker));
+            self::assertSame(1, $autoloadAttempts);
         } finally {
+            \spl_autoload_unregister($autoload);
             ArtifactPipelineTestSupport::removeTree($root);
         }
     }

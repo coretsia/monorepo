@@ -3416,7 +3416,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
 
         $webArtifacts = $this->artifactSnapshot($root, 'web');
         $apiArtifacts = $this->artifactSnapshot($root, 'api');
-        $autoPrependFile = $root . '/var/transport-sapi-overrides.php';
+        $autoPrependFile = $root . '/var/transport~sapi-overrides.php';
 
         self::write(
             $autoPrependFile,
@@ -3616,7 +3616,11 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         string $contentType,
         string $body,
     ): void {
-        self::assertSame(200, $response['status'], $selection . ': ' . $response['body']);
+        self::assertSame(
+            200,
+            $response['status'],
+            $selection . ': ' . $response['body'] . "\n" . $response['diagnostics'],
+        );
         self::assertSame('application/json', $response['headers']['content-type'] ?? null);
         self::assertNoRuntimeDiagnostics($response);
 
@@ -4134,13 +4138,13 @@ final class SkeletonHttpTransportE2ETest extends TestCase
             '-d',
             'html_errors=0',
             '-d',
-            'auto_prepend_file=' . ($autoPrependFile ?? ''),
+            sprintf('auto_prepend_file="%s"', addcslashes($autoPrependFile ?? '', "\\\"\$")),
             '-d',
             'auto_append_file=',
             '-d',
             'log_errors=1',
             '-d',
-            'error_log=' . $capture . '/errors',
+            sprintf('error_log="%s"', addcslashes($capture . '/errors', "\\\"\$")),
             '-d',
             'error_reporting=-1',
         ];

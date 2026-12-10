@@ -26,6 +26,23 @@ use PHPUnit\Framework\TestCase;
 
 final class ContainerGraphFingerprintIsStableTest extends TestCase
 {
+    private string $applicationRoot;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('graph-fingerprint-stable');
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        ArtifactPipelineTestSupport::removeTree($this->applicationRoot);
+
+        parent::tearDown();
+    }
+
     public function testRepeatedProductionGraphCompilationProducesSameFingerprint(): void
     {
         $moduleResolution = ArtifactPipelineTestSupport::moduleResolution([
@@ -37,10 +54,12 @@ final class ContainerGraphFingerprintIsStableTest extends TestCase
         $firstGraph = $compiler->compile(
             moduleResolution: $moduleResolution,
             compiledConfig: $compiledConfig,
+            applicationRoot: $this->applicationRoot,
         );
         $secondGraph = $compiler->compile(
             moduleResolution: $moduleResolution,
             compiledConfig: $compiledConfig,
+            applicationRoot: $this->applicationRoot,
         );
 
         $bucketBuilder = new ContainerGraphFingerprintBucketBuilder();
@@ -72,12 +91,14 @@ final class ContainerGraphFingerprintIsStableTest extends TestCase
                 StableContainerGraphProviderA::class,
             ]),
             compiledConfig: $compiledConfig,
+            applicationRoot: $this->applicationRoot,
         );
         $secondGraph = $compiler->compile(
             moduleResolution: ArtifactPipelineTestSupport::moduleResolution([
                 StableContainerGraphProviderB::class,
             ]),
             compiledConfig: $compiledConfig,
+            applicationRoot: $this->applicationRoot,
         );
 
         $bucketBuilder = new ContainerGraphFingerprintBucketBuilder();

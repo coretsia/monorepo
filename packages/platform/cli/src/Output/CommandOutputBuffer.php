@@ -167,7 +167,7 @@ final class CommandOutputBuffer implements OutputInterface
     {
         return new JsonLikeNormalizationLimits(
             maxDepth: 32,
-            maxNodes: 4096,
+            maxNodes: 8192,
             maxStringBytes: self::MAX_RECORD_BYTES,
             maxTotalStringBytes: self::MAX_RECORD_BYTES,
         );

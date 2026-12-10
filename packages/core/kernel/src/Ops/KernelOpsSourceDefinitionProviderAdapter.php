@@ -22,14 +22,16 @@ use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 
 /**
  * Source-host registration adapter for a canonical definition-only provider.
  *
- * The adapter does not alter provider eligibility, order, definitions, tags,
- * aliases, parameters, or service contributions. It exists only so one
- * canonical declarative provider batch can be supplied to ContainerBuilder.
+ * Application-owned contributions are admitted before the shared definition
+ * batch is applied. Module-owned providers retain their existing delegation
+ * semantics; provider order and descriptor operation order are unchanged.
  *
  * @internal Kernel source-operations-host provider adapter.
  */
@@ -39,6 +41,8 @@ final readonly class KernelOpsSourceDefinitionProviderAdapter implements
 {
     public function __construct(
         private ContainerDefinitionProviderInterface $provider,
+        private bool $applicationOwned,
+        private ContainerGraphCompletenessValidator $completenessValidator,
     ) {
     }
 
@@ -51,9 +55,33 @@ final readonly class KernelOpsSourceDefinitionProviderAdapter implements
         ContainerDefinitionBuilder $definitions,
         ContainerDefinitionContext $context,
     ): void {
-        $this->provider->define(
-            $definitions,
-            $context,
-        );
+        if (!$this->applicationOwned) {
+            $this->provider->define(
+                $definitions,
+                $context,
+            );
+
+            return;
+        }
+
+        $operationCount = \count($definitions->build()->toDescriptorStream());
+
+        try {
+            $this->provider->define(
+                $definitions,
+                $context,
+            );
+
+            $this->completenessValidator->validateApplicationContribution(
+                definitions: $definitions->build(),
+                operationOffset: $operationCount,
+            );
+        } catch (ContainerDefinitionInvalidException $exception) {
+            throw $exception;
+        } catch (\Throwable) {
+            throw ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID,
+            );
+        }
     }
 }

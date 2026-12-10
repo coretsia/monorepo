@@ -22,6 +22,8 @@ use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\HttpApp\ArgumentResolverInterface;
 use Coretsia\Contracts\Routing\RouteMatch;
 use Coretsia\Foundation\Container\Container;
+use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Platform\HttpApp\Action\ArgumentResolver;
 use Coretsia\Platform\HttpApp\Action\HandlerResolver;
 use Coretsia\Platform\HttpApp\Exception\HttpAppDispatchException;
@@ -51,7 +53,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             }
         };
         $container = new Container(instances: [
-            'action.service' => $action,
+            'action' => $action,
             ArgumentResolverService::class => $service,
             ServerRequestInterface::class => $request,
         ]);
@@ -99,7 +101,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
                 throw new \LogicException('action-executed');
             }
         };
-        $container = new Container(instances: ['action.service' => $action, ServerRequestInterface::class => $request]);
+        $container = new Container(instances: ['action' => $action, ServerRequestInterface::class => $request]);
         $match = new RouteMatch('route', '/items/{request}', 'action', ['request' => 'private-route-value']);
         $resolver = $this->resolver($container, [], true, true);
         self::assertSame(['request' => $request], $resolver->resolveForAction($action, $match, $request));
@@ -138,7 +140,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
                     return new ArgumentResolverService();
                 },
             ],
-            instances: ['action.service' => $action],
+            instances: ['action' => $action],
         );
         $resolver = $this->resolver($container, [ArgumentResolverService::class], false, true);
         $match = new RouteMatch('route', '/items/{value}', 'action', ['value' => '123']);
@@ -208,9 +210,9 @@ final class ArgumentResolverAllowlistTest extends TestCase
             }
         };
         $match = new RouteMatch('route', '/items', 'action');
-        $container = new Container(instances: ['action.service' => $action], config: self::autowireConfig());
+        $container = new Container(instances: ['action' => $action], config: self::autowireConfig());
         self::assertTrue($container->has(ArgumentResolverService::class));
-        self::assertSame(['action.service'], $container->serviceIds());
+        self::assertSame(['action'], $container->serviceIds());
         $resolver = $this->resolver($container, [ArgumentResolverService::class], false, false);
         self::assertRejected(static fn () => $resolver->resolve('action', $match), 'http-app-argument-unresolvable');
         $service = new ArgumentResolverService();
@@ -223,7 +225,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
                     return $service;
                 },
             ],
-            instances: ['action.service' => $action],
+            instances: ['action' => $action],
         );
         foreach ([[], [\strtolower(ArgumentResolverService::class)]] as $allowlist) {
             $denied = $this->resolver($registered, $allowlist, false, false);
@@ -269,7 +271,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
                         return $service;
                     },
                 ],
-                instances: ['action.service' => $action],
+                instances: ['action' => $action],
             );
             $resolver = $this->resolver($container, [$type], false, false);
             self::assertRejected(
@@ -286,7 +288,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
         };
 
         $unregistered = new Container(
-            instances: ['action.service' => $optional],
+            instances: ['action' => $optional],
             config: self::autowireConfig(),
         );
         self::assertTrue($unregistered->has(ArgumentResolverService::class));
@@ -302,7 +304,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
         ) {
             $container = new Container(
                 definitions: [ArgumentResolverService::class => $definition],
-                instances: ['action.service' => $optional],
+                instances: ['action' => $optional],
             );
             $resolver = $this->resolver($container, [ArgumentResolverService::class], false, false);
             self::assertRejected(
@@ -316,7 +318,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     {
         $action = new ArgumentResolverRelativeAction();
         $container = new Container(instances: [
-            'action.service' => $action,
+            'action' => $action,
             ArgumentResolverRelativeAction::class => $action,
         ]);
         $resolver = $this->resolver($container, [ArgumentResolverRelativeAction::class], false, false);
@@ -332,7 +334,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
                 throw new \LogicException('argument-resolution-must-not-invoke-action');
             }
         };
-        $resolver = $this->resolver(new Container(instances: ['action.service' => $action]), [], false, true);
+        $resolver = $this->resolver(new Container(instances: ['action' => $action]), [], false, true);
         $match = new RouteMatch('route', '/items', 'action', ['Required' => 'private-value']);
         self::assertRejected(static fn () => $resolver->resolve('action', $match), 'http-app-argument-unresolvable');
     }
@@ -340,7 +342,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     #[DataProvider('unsupportedSignatures')]
     public function testUnsupportedSignaturesCannotEnterArgumentResolution(object $action): void
     {
-        $resolver = $this->resolver(new Container(instances: ['action.service' => $action]), [], true, true);
+        $resolver = $this->resolver(new Container(instances: ['action' => $action]), [], true, true);
         $match = new RouteMatch('route', '/items/{value}', 'action', ['value' => 'private-value']);
         self::assertRejected(static fn () => $resolver->resolve('action', $match), 'http-app-handler-invalid');
         self::assertRejected(
@@ -417,19 +419,32 @@ final class ArgumentResolverAllowlistTest extends TestCase
     private function resolver(Container $container, array $types, bool $request, bool $route): ArgumentResolver
     {
         $config = $this->createMock(ConfigRepositoryInterface::class);
-        $config->expects(self::exactly(2))->method('get')->willReturnCallback(
+        $config->expects(self::once())->method('get')->willReturnCallback(
             static function (string $key, mixed $default = null) use ($types): array {
                 self::assertNull($default);
 
                 return match ($key) {
-                    'http_app.handlers' => [['action_id' => 'action', 'service_id' => 'action.service']],
                     'http_app.arguments.allow_container_types' => $types,
                     default => throw new \LogicException('unexpected-config-key'),
                 };
             },
         );
 
-        return new ArgumentResolver(new HandlerResolver($container, $config), $container, $request, $route, $config);
+        return new ArgumentResolver(
+            new HandlerResolver($container, self::tags()),
+            $container,
+            $request,
+            $route,
+            $config,
+        );
+    }
+
+    private static function tags(): TagRegistry
+    {
+        $tags = new TagRegistry();
+        $tags->add(ReservedTags::HTTP_APP_ACTION, 'action', priority: 0, meta: []);
+
+        return $tags;
     }
 
     private static function assertRejected(\Closure $operation, string $reason): void

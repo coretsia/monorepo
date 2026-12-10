@@ -54,6 +54,7 @@ docs/ssot/artifacts.md
 docs/ssot/artifact-generations.md
 docs/ssot/artifacts-and-fingerprint.md
 docs/ssot/cache-verify.md
+docs/ssot/runtime-container-definitions.md
 ```
 
 The key design tension is that artifact generation, fingerprint calculation, and cache verification are related but must remain separate operations.
@@ -286,6 +287,7 @@ Kernel artifact graph compilation, fingerprint construction, payload/envelope pr
 
 ```text
 RuntimeContainerGraphCompiler
+ContainerProviderPlanResolver
 ContainerCompiler
 ContainerGraphCompletenessValidator
 ContainerGraphFingerprintBucketBuilder
@@ -310,7 +312,9 @@ ArtifactWriter
 ArtifactPathResolver
 ```
 
-`RuntimeContainerGraphCompiler` owns production provider-definition collection, ordered definition-set merging, low-level graph compilation, and final graph-completeness validation.
+`ContainerProviderPlanResolver` owns resolution of one ordered provider plan from the supplied `ModuleResolution` and authoritative application root.
+
+`RuntimeContainerGraphCompiler` owns production provider-definition collection, ordered definition-set merging, low-level graph compilation, and final graph-completeness validation using that provider plan.
 
 `ContainerCompiler` owns deterministic normalization of one ordered `ContainerDefinitionSet` into one canonical `DefinitionGraph`.
 
@@ -350,12 +354,26 @@ This split keeps graph production, graph identity, fingerprint construction, env
 
 Kernel artifact production materializes `container@1` as a REAL compiled-container artifact.
 
-The `container@1` payload is produced from canonical provider definitions selected through one `ModuleResolution`:
+The `container@1` payload is produced from canonical provider definitions selected through one `ModuleResolution` and the authoritative application root:
 
 ```text
-ModuleResolution + compiled Phase-B config
-  -> RuntimeContainerGraphCompiler
-      -> ContainerProviderPlanResolver
+one compile, hash, or verify operation
+  -> one ModuleResolution
+  -> one ConfigKernel::compile(...)
+  -> validated Phase-B configuration
+  -> BootstrapConfig::applicationRoot()
+  -> RuntimeContainerGraphCompiler::compile(
+       moduleResolution,
+       compiledConfig,
+       applicationRoot
+     )
+      -> ContainerProviderPlanResolver::resolve(
+           moduleResolution,
+           applicationRoot
+         )
+      -> one ordered ContainerProviderPlan
+      -> enabled module provider definitions
+      -> selected-target application provider definitions
       -> ordered provider definitions
       -> ContainerDefinitionSet::merge(...)
       -> ContainerCompiler
@@ -365,9 +383,21 @@ ModuleResolution + compiled Phase-B config
   -> container@1 envelope
 ```
 
+The authoritative application root is obtained from the same resolved `BootstrapConfig` used by the current operation. It is a mandatory input to `RuntimeContainerGraphCompiler::compile()` and is forwarded unchanged to `ContainerProviderPlanResolver::resolve()`.
+
+The selected application target is obtained from the same `ModuleResolution` snapshot. Application provider admission and definition collection follow successful Phase-B configuration validation.
+
+`ArtifactCompiler` and `CacheVerifier` reuse their existing `ModuleResolution` and compiled configuration result. Configuration hashing uses the same canonical graph-production policy. Application provider composition MUST NOT introduce another module resolution, another ConfigKernel compilation, or an independent provider planning operation.
+
 Production callers do not supply a raw descriptor iterable.
 
 The same canonical `DefinitionGraph` produced by this flow is also bound into the artifact fingerprint before artifact envelopes are built.
+
+Selected-target application provider definitions participate in the same canonical `DefinitionGraph` and therefore in the existing container-graph fingerprint bucket.
+
+Application provider-plan metadata, provider class inventories, declaration file paths, and source provider instances MUST NOT become separate fingerprint inputs.
+
+No independent application provider declaration fingerprint, additional fingerprint bucket, or artifact is introduced.
 
 The REAL `container@1` payload uses:
 

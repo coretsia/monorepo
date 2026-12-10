@@ -31,6 +31,7 @@ use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Provider\FoundationServiceProvider;
 use Coretsia\Foundation\Runtime\Reset\PriorityResetOrchestrator;
 use Coretsia\Foundation\Runtime\Reset\ResetOrchestrator;
+use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Platform\Http\Middleware\Pipeline;
@@ -61,13 +62,6 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
         ];
         $config['foundation']['container']['autowire_concrete'] = false;
         $config['foundation']['container']['allow_reflection_for_concrete'] = false;
-        $config['http_app']['handlers'] = [
-            ['action_id' => 'action.ok', 'service_id' => 'action.ok'],
-            ['action_id' => 'action.fail', 'service_id' => 'action.fail'],
-            ['action_id' => 'action.type', 'service_id' => 'action.type'],
-            ['action_id' => 'action.json', 'service_id' => 'action.json'],
-            ['action_id' => 'action.unsupported', 'service_id' => 'action.unsupported'],
-        ];
         $config['http_app']['route_middleware'] = ['route.middleware'];
         $foundation = new ContainerBuilder($config)->register(new FoundationServiceProvider())->build();
         $tracer = $foundation->get(TracerPortInterface::class);
@@ -118,6 +112,11 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
         $headed->expects(self::once())->method('withBody')->with(self::identicalTo($stream))->willReturn($mapped);
         // Only the effective noop ports and clock are imported. No context or reset service exists in this graph.
         $builder = new ContainerBuilder($config);
+        foreach (
+            ['action.ok', 'action.fail', 'action.type', 'action.json', 'action.unsupported'] as $serviceId
+        ) {
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, $serviceId, priority: 0, meta: []);
+        }
         $builder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $builder->instance(TracerPortInterface::class, $tracer);
         $builder->instance(MeterPortInterface::class, $meter);

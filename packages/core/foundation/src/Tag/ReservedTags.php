@@ -52,6 +52,8 @@ final class ReservedTags
     public const string HTTP_MIDDLEWARE_SYSTEM_POST = 'http.middleware.system_post';
     public const string HTTP_MIDDLEWARE_SYSTEM_PRE = 'http.middleware.system_pre';
 
+    public const string HTTP_APP_ACTION = 'http_app.action';
+
     public const string KERNEL_HOOK_AFTER_UOW = 'kernel.hook.after_uow';
     public const string KERNEL_HOOK_BEFORE_UOW = 'kernel.hook.before_uow';
     public const string KERNEL_RESET = 'kernel.reset';
@@ -77,6 +79,7 @@ final class ReservedTags
         self::HTTP_MIDDLEWARE_SYSTEM,
         self::HTTP_MIDDLEWARE_SYSTEM_POST,
         self::HTTP_MIDDLEWARE_SYSTEM_PRE,
+        self::HTTP_APP_ACTION,
         self::KERNEL_HOOK_AFTER_UOW,
         self::KERNEL_HOOK_BEFORE_UOW,
         self::KERNEL_RESET,

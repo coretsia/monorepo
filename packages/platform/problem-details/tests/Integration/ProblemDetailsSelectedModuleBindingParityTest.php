@@ -67,6 +67,33 @@ use Psr\Http\Message\StreamInterface;
 
 final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
 {
+    private string $applicationRoot = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $root = \sys_get_temp_dir()
+            . '/coretsia-selected-module-fixture-'
+            . \bin2hex(\random_bytes(8));
+
+        self::assertTrue(\mkdir($root, 0700));
+        $resolved = \realpath($root);
+        self::assertIsString($resolved);
+
+        $this->applicationRoot = \str_replace('\\', '/', $resolved);
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if (\is_dir($this->applicationRoot)) {
+            self::assertTrue(\rmdir($this->applicationRoot));
+        }
+
+        parent::tearDown();
+    }
+
     public function testExplicitSelectionClosesRuntimeDependenciesAndContributesOneMiddlewareProvider(): void
     {
         $selected = self::resolution(true);
@@ -86,17 +113,29 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
             'platform.redaction',
             'platform.errors',
         ], self::moduleIds($unselected));
-        self::assertSame([
-            FoundationServiceProvider::class,
-            RedactionServiceProvider::class,
-            ErrorsServiceProvider::class,
-            ProblemDetailsServiceProvider::class,
-        ], $providerResolver->resolve($selected)->providerClasses());
-        self::assertSame([
-            FoundationServiceProvider::class,
-            RedactionServiceProvider::class,
-            ErrorsServiceProvider::class,
-        ], $providerResolver->resolve($unselected)->providerClasses());
+        self::assertSame(
+            [
+                FoundationServiceProvider::class,
+                RedactionServiceProvider::class,
+                ErrorsServiceProvider::class,
+                ProblemDetailsServiceProvider::class,
+            ],
+            $providerResolver->resolve(
+                $selected,
+                $this->applicationRoot,
+            )->providerClasses(),
+        );
+        self::assertSame(
+            [
+                FoundationServiceProvider::class,
+                RedactionServiceProvider::class,
+                ErrorsServiceProvider::class,
+            ],
+            $providerResolver->resolve(
+                $unselected,
+                $this->applicationRoot,
+            )->providerClasses(),
+        );
     }
 
     public function testSelectedModuleWithoutHttpFactoriesIsRejectedByKernelCompilation(): void
@@ -105,7 +144,11 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
         $definitions = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext(self::config());
 
-        foreach (new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses() as $class) {
+        $providerClasses = new ContainerProviderPlanResolver()
+            ->resolve($resolution, $this->applicationRoot)
+            ->providerClasses();
+
+        foreach ($providerClasses as $class) {
             new $class()->define($definitions, $context);
         }
 
@@ -129,7 +172,7 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
     {
         foreach ([false, true] as $selected) {
             $resolution = self::resolution($selected);
-            [$source, $compiled] = self::containers($resolution);
+            [$source, $compiled] = self::containers($resolution, $this->applicationRoot);
 
             foreach ([$source, $compiled] as $container) {
                 $handler = $container->get(ErrorHandlerInterface::class);
@@ -219,10 +262,12 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
     /**
      * @return array{Container, Container}
      */
-    private static function containers(ModuleResolution $resolution): array
-    {
+    private static function containers(
+        ModuleResolution $resolution,
+        string $applicationRoot,
+    ): array {
         $config = self::config();
-        $providers = self::providers($resolution);
+        $providers = self::providers($resolution, $applicationRoot);
         $sourceBuilder = new ContainerBuilder($config);
         $sourceBuilder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $sourceBuilder->registerProviders($providers);
@@ -264,10 +309,16 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
     /**
      * @return list<ServiceProviderInterface&ContainerDefinitionProviderInterface>
      */
-    private static function providers(ModuleResolution $resolution): array
-    {
+    private static function providers(
+        ModuleResolution $resolution,
+        string $applicationRoot,
+    ): array {
         $providers = [];
-        foreach (new ContainerProviderPlanResolver()->resolve($resolution)->providerClasses() as $class) {
+        $providerClasses = new ContainerProviderPlanResolver()
+            ->resolve($resolution, $applicationRoot)
+            ->providerClasses();
+
+        foreach ($providerClasses as $class) {
             $providers[] = new $class();
         }
         // The compatible HTTP target is represented only by transport factories.

@@ -36,13 +36,44 @@ final class DependencySyncConsumerManifestBoundaryTest extends TestCase
         $require = $manifest['require'] ?? null;
 
         self::assertIsArray($require);
-        self::assertCount(2, $require);
+        $publicConstraint = ReleaseLine::fromFile(
+            $repoRoot . '/tools/release/release-line.json',
+        )->publicConstraint();
+
+        self::assertCount(3, $require);
         self::assertSame('^8.4', $require['php'] ?? null);
-        self::assertSame(
-            ReleaseLine::fromFile($repoRoot . '/tools/release/release-line.json')->publicConstraint(),
-            $require['coretsia/framework'] ?? null,
-        );
+        self::assertSame($publicConstraint, $require['coretsia/framework'] ?? null);
+        self::assertSame('^1.8', $require['nyholm/psr7'] ?? null);
         self::assertArrayNotHasKey('repositories', $manifest);
+
+        $framework = \json_decode(
+            (string) \file_get_contents($repoRoot . '/packages/framework/composer.json'),
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+
+        $frameworkRequire = $framework['require'] ?? null;
+
+        self::assertSame('metapackage', $framework['type'] ?? null);
+        self::assertIsArray($frameworkRequire);
+        self::assertCount(2, $frameworkRequire);
+        self::assertSame('^8.4', $frameworkRequire['php'] ?? null);
+        self::assertSame(
+            $publicConstraint,
+            $frameworkRequire['coretsia/core-kernel'] ?? null,
+        );
+        self::assertArrayNotHasKey('nyholm/psr7', $frameworkRequire);
+
+        $http = \json_decode(
+            (string) \file_get_contents($repoRoot . '/packages/platform/http/composer.json'),
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+
+        self::assertIsArray($http['require'] ?? null);
+        self::assertArrayNotHasKey('nyholm/psr7', $http['require']);
 
         $script = \file_get_contents($repoRoot . '/packages/applications/skeleton/bin/dependency-sync.php');
 

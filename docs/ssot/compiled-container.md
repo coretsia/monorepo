@@ -215,22 +215,41 @@ Both production operations MUST obtain their graph through:
 RuntimeContainerGraphCompiler
 ```
 
+The authoritative application root MUST be propagated from the same resolved `BootstrapConfig` used by the owning compile or verification operation.
+
+The canonical production graph compilation entrypoint is:
+
+```php
+public function compile(
+    ModuleResolution $moduleResolution,
+    array $compiledConfig,
+    string $applicationRoot,
+): DefinitionGraph
+```
+
+The application-root argument is mandatory and MUST NOT have a compatibility default.
+
 For one graph compilation, `RuntimeContainerGraphCompiler` MUST:
 
-1. create one `ContainerDefinitionContext` from the already-compiled Phase-B config;
-2. resolve one `ContainerProviderPlan` from the supplied `ModuleResolution`;
-3. process provider classes in exact plan order;
-4. instantiate each provider only at its ordered collection step;
-5. invoke the provider's canonical `define()` method;
-6. build one immutable `ContainerDefinitionSet` per provider;
-7. merge those sets in exact plan order;
-8. delegate the merged set to `ContainerCompiler`;
-9. validate final graph completeness;
-10. return one `DefinitionGraph`.
+1. consume the supplied `ModuleResolution`;
+2. consume the already-validated compiled Phase-B configuration;
+3. consume the authoritative application root;
+4. create one `ContainerDefinitionContext` from the compiled Phase-B config;
+5. resolve one `ContainerProviderPlan` through `ContainerProviderPlanResolver`;
+6. admit selected-target application providers through the canonical application provider declaration;
+7. process enabled module providers followed by selected-target application providers in exact plan order;
+8. instantiate each provider only at its ordered collection step;
+9. invoke the provider's canonical `define()` method;
+10. build one immutable `ContainerDefinitionSet` per provider;
+11. validate application-owned contribution ownership before merging its definition set;
+12. merge all sets in exact plan order;
+13. delegate the merged set to `ContainerCompiler`;
+14. validate final graph completeness;
+15. return one `DefinitionGraph`.
 
 The returned `DefinitionGraph` is immutable operation output.
 
-Within one artifact compilation or cache verification operation, that exact graph MUST be reused for:
+Within one artifact compilation, configuration-hashing operation, or cache verification operation, that exact graph MUST be reused for:
 
 ```text
 container-graph fingerprint bucket construction
@@ -985,7 +1004,7 @@ DefinitionGraph::toArray()
 
 The fingerprint input MUST contain safe graph identity and bounded summary counts, not the raw graph payload.
 
-Provider-plan metadata and provider class names MUST NOT be added as separate graph fingerprint fields.
+Provider-plan metadata, module and application provider class inventories, and application provider declaration paths MUST NOT be added as separate graph fingerprint fields.
 
 Class and factory identities already contained by canonical graph service definitions remain covered by the graph hash.
 
@@ -1189,6 +1208,12 @@ artifactRoot
 
 Those values may be normalized absolute runtime paths.
 
+The same immutable input shape is used by both canonical configured resolution and explicit caller-owned location inputs.
+
+Configured consumer startup obtains the input through `ArtifactRuntimeInputResolver`. Hosts that already own both resolved locations MAY construct the input explicitly.
+
+Neither construction path introduces additional artifact paths, configuration fields, or runtime seed identities.
+
 They MUST NOT be copied into:
 
 - canonical provider definitions;
@@ -1199,6 +1224,67 @@ They MUST NOT be copied into:
 - `config@1`;
 - graph fingerprint buckets;
 - complete fingerprint input.
+
+## Configured Artifact Runtime Input Resolution (MUST)
+
+Configured consumer startup MAY resolve the canonical artifact runtime input through the public Kernel facade:
+
+```text
+Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver
+```
+
+The canonical entrypoint is:
+
+```php
+public function resolve(
+    BootstrapInput $input,
+): ArtifactRuntimeInput
+```
+
+`ArtifactRuntimeInputResolver` is a final stateless facade with no constructor dependencies.
+
+Configured consumer startup MUST construct this facade explicitly outside runtime container registration.
+
+The resolver reuses:
+
+- the existing Kernel package seed configuration loader;
+- the canonical Bootstrap Phase A resolver;
+- the existing `BootstrapConfig` resolution;
+- the canonical `ArtifactPathResolver`.
+
+It returns the existing `ArtifactRuntimeInput` using the resolved application root and canonical artifact root.
+
+The configured artifact location policy remains owned by:
+
+```text
+docs/ssot/artifacts-and-fingerprint.md
+docs/adr/ADR-0023-kernel-bootstrap-phase-a.md
+```
+
+This resolution is a separate pre-runtime operation preceding artifact-only runtime boot.
+
+`ArtifactRuntimeInputResolver` MUST NOT:
+
+- execute ConfigKernel Phase B;
+- discover or resolve runtime modules;
+- resolve `ContainerProviderPlan`;
+- load or evaluate `apps/providers.php`;
+- instantiate or execute source definition providers;
+- construct a runtime container;
+- inspect artifact files or generation pointers;
+- select or validate an artifact generation;
+- invoke `ArtifactRuntimeBooter`;
+- register runtime services or introduce runtime seeds.
+
+The resolver MUST NOT introduce an additional artifact location configuration contract, artifact path fallback, or artifact-root construction mechanism.
+
+Hosts that already own resolved application and artifact roots MAY construct `ArtifactRuntimeInput` directly.
+
+Configured resolution and explicit caller-owned input MUST converge on the same immutable `ArtifactRuntimeInput` contract and the same artifact-only runtime boot boundary.
+
+`ArtifactRuntimeBooter` remains the exclusive owner of immutable generation selection, generation validation, runtime seed hydration, and compiled-container construction.
+
+`ArtifactRuntimeBooter` MUST NOT invoke configured input resolution or repeat Bootstrap Phase A.
 
 ## Artifact-Only Runtime Boot Inputs (MUST)
 
@@ -1245,7 +1331,15 @@ public function boot(
 
 `ArtifactRuntimeBooter` and its artifact readers MUST NOT execute, evaluate, include, or require generated artifact bytes during generation validation, runtime seed hydration, or compiled-container construction. `container.php` is a compiled declarative data structure; only its validated decoded model may drive runtime container construction.
 
-`ArtifactRuntimeBooter` MUST NOT accept caller-selected individual artifact paths.
+`ArtifactRuntimeBooter` MUST NOT:
+
+- accept caller-selected individual artifact paths;
+- run Bootstrap Phase A;
+- resolve configured artifact runtime input;
+- read or evaluate application provider declarations;
+- execute source definition providers.
+
+Configured artifact runtime input resolution MUST NOT introduce provider-based runtime fallback. Failure to resolve the configured input or boot the selected generation MUST remain a failure of the corresponding canonical boundary.
 
 `CompiledContainerFactory` MUST expose:
 
@@ -1392,7 +1486,6 @@ container-artifact-header-invalid
 container-artifact-payload-invalid
 container-artifact-schema-invalid
 container-artifact-schema-version-invalid
-container-artifact-legacy-stub
 container-artifact-non-compiled
 ```
 
@@ -1563,6 +1656,7 @@ packages/core/kernel/src/Container/ContainerGraphCompletenessValidator.php
 packages/core/kernel/src/Container/RuntimeContainerSeedIds.php
 packages/core/kernel/src/Container/RuntimeContainerSeedSet.php
 packages/core/kernel/src/Boot/ArtifactRuntimeInput.php
+packages/core/kernel/src/Boot/ArtifactRuntimeInputResolver.php
 packages/core/kernel/src/Boot/ArtifactRuntimeBooter.php
 packages/core/kernel/src/Boot/Exception/ArtifactRuntimeBootException.php
 packages/core/kernel/src/Boot/ArtifactRuntimeSeedFactory.php

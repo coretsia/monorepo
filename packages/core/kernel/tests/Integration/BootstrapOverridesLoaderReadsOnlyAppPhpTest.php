@@ -564,6 +564,248 @@ final class BootstrapOverridesLoaderReadsOnlyAppPhpTest extends TestCase
         }
     }
 
+    public function testIsolatedSuccessfulAndMissingOverrideLoadsPreserveCallerState(): void
+    {
+        foreach ([false, true] as $defaultHandler) {
+            self::assertIsolatedOverrideLoading(
+                'return ["debug" => true];',
+                success: true,
+                defaultHandler: $defaultHandler,
+            );
+            self::assertIsolatedOverrideLoading(null, success: true, defaultHandler: $defaultHandler);
+        }
+    }
+
+    public function testIsolatedHandlerChangesFailWithoutLeakingOrDamagingCallerState(): void
+    {
+        foreach ([false, true] as $defaultHandler) {
+            foreach (
+                [
+                    '\set_error_handler(null);',
+                    '\set_error_handler(null); \trigger_error("raw-disabled-handler-warning", E_USER_WARNING);',
+                    '\restore_error_handler(); \restore_error_handler();',
+                ] as $source
+            ) {
+                self::assertIsolatedOverrideLoading($source . "\nreturn [];", defaultHandler: $defaultHandler);
+            }
+        }
+
+        self::assertIsolatedOverrideLoading(
+            '\set_error_handler($GLOBALS["bootstrapCallerHandler"]); return [];',
+        );
+    }
+
+    public function testRestrictedOverrideFileAdmissionFailsWithoutLeakingOrDamagingCallerState(): void
+    {
+        foreach ([false, true] as $defaultHandler) {
+            self::assertIsolatedOverrideLoading(
+                'return ["debug" => true];',
+                defaultHandler: $defaultHandler,
+                restrictPath: true,
+            );
+        }
+    }
+
+    private static function assertIsolatedOverrideLoading(
+        ?string $body,
+        bool $success = false,
+        bool $defaultHandler = false,
+        bool $restrictPath = false,
+    ): void {
+        $applicationRoot = self::createApplicationRoot('isolated-loading');
+
+        try {
+            $allowedRoot = $applicationRoot . '/allowed';
+            self::ensureDirectory($allowedRoot);
+
+            if ($body !== null) {
+                self::writePhpSourceFile($applicationRoot . '/config/app.php', $body);
+            }
+
+            if ($restrictPath) {
+                self::assertFileExists($applicationRoot . '/config/app.php');
+            }
+
+            $scriptPath = $allowedRoot . '/child.php';
+            $stdoutPath = $allowedRoot . '/stdout.txt';
+            $stderrPath = $allowedRoot . '/stderr.txt';
+            $written = \file_put_contents(
+                $scriptPath,
+                <<<'PHP_CHILD'
+<?php
+
+declare(strict_types=1);
+
+use Coretsia\Kernel\Boot\BootstrapOverridesLoader;
+use Coretsia\Kernel\Boot\Exception\BootstrapException;
+
+require $argv[1] . '/Boot/Exception/BootstrapException.php';
+require $argv[1] . '/Boot/BootstrapOverridesLoader.php';
+
+$applicationRoot = $argv[2];
+$success = $argv[3] === '1';
+$defaultHandler = $argv[4] === '1';
+$restrictPath = $argv[5] === '1';
+$missing = $argv[6] === '1';
+$check = static function (bool $condition, string $message): void {
+    if (!$condition) {
+        throw new \LogicException($message);
+    }
+};
+$currentHandler = static function (): ?callable {
+    $handler = \set_error_handler(static fn (): bool => true);
+    \restore_error_handler();
+
+    return $handler;
+};
+
+if ($restrictPath) {
+    $check(\ini_set('open_basedir', $applicationRoot . '/allowed') !== false, 'restriction-not-installed');
+    $warnings = 0;
+    \set_error_handler(static function () use (&$warnings): bool {
+        ++$warnings;
+
+        return true;
+    });
+
+    try {
+        \clearstatcache(true);
+        $check(!\file_exists($applicationRoot . '/config/app.php'), 'restricted-file-admitted');
+    } finally {
+        \restore_error_handler();
+    }
+
+    $check($warnings > 0, 'filesystem-warning-not-reproduced');
+    \clearstatcache(true);
+}
+
+$captured = [];
+$lower = static function (int $severity) use (&$captured): bool {
+    $captured[] = ['lower', $severity];
+
+    return true;
+};
+$upper = static function (int $severity) use (&$captured): bool {
+    $captured[] = ['upper', $severity];
+
+    return true;
+};
+$GLOBALS['bootstrapCallerHandler'] = $upper;
+$reporting = E_ALL & ~E_USER_DEPRECATED;
+\error_reporting($reporting);
+
+if (!$defaultHandler) {
+    \set_error_handler($lower, E_USER_WARNING);
+    \set_error_handler($upper, E_USER_NOTICE);
+}
+
+$initialLevel = \ob_get_level();
+\ob_start();
+echo 'caller-owned-content';
+$callerLevel = \ob_get_level();
+
+try {
+    $overrides = new BootstrapOverridesLoader()->loadPartialFromApplicationRoot($applicationRoot);
+    $check($success, 'unsafe-overrides-accepted');
+    $check($overrides === ($missing ? [] : ['debug' => true]), 'overrides-result-invalid');
+} catch (BootstrapException $exception) {
+    $check(!$success, 'valid-overrides-rejected');
+    $check($exception->errorCode() === 'CORETSIA_BOOTSTRAP_FAILED', 'error-code-invalid');
+    $check($exception->reason() === 'bootstrap-overrides-invalid', 'reason-invalid');
+    $check($exception->getMessage() === 'CORETSIA_BOOTSTRAP_FAILED: bootstrap-overrides-invalid', 'message-invalid');
+    $check($exception->getCode() === 0, 'exception-code-invalid');
+    $check($exception->getPrevious() === null, 'previous-throwable-retained');
+}
+
+$check(\ob_get_level() === $callerLevel, 'output-buffer-level-changed');
+$check(\ob_get_contents() === 'caller-owned-content', 'caller-output-changed');
+\ob_end_clean();
+$check(\ob_get_level() === $initialLevel, 'loader-output-buffer-retained');
+$check($captured === [], 'diagnostic-reached-caller-handler');
+$check(\error_reporting() === $reporting, 'error-reporting-changed');
+
+if ($defaultHandler) {
+    $check($currentHandler() === null, 'default-handler-not-restored');
+    \restore_error_handler();
+    $check($currentHandler() === null, 'hidden-loader-handler-retained');
+} else {
+    $check($currentHandler() === $upper, 'upper-handler-not-restored');
+    \error_reporting(0);
+    \trigger_error('mask-probe', E_USER_WARNING);
+    \trigger_error('mask-probe', E_USER_NOTICE);
+    \restore_error_handler();
+    $check($currentHandler() === $lower, 'lower-handler-not-restored');
+    \trigger_error('mask-probe', E_USER_NOTICE);
+    \trigger_error('mask-probe', E_USER_WARNING);
+    \restore_error_handler();
+    $check($currentHandler() === null, 'hidden-loader-handler-retained');
+    \error_reporting($reporting);
+    $check($captured === [['upper', E_USER_NOTICE], ['lower', E_USER_WARNING]], 'caller-handler-masks-changed');
+}
+
+echo 'bootstrap-overrides-checks-complete';
+PHP_CHILD,
+            );
+            self::assertIsInt($written);
+
+            self::assertTrue(\function_exists('proc_open'));
+            $process = \proc_open(
+                [
+                    \PHP_BINARY,
+                    '-n',
+                    '-d',
+                    'display_errors=1',
+                    '-d',
+                    'log_errors=1',
+                    '-d',
+                    'error_log=',
+                    $scriptPath,
+                    \dirname(__DIR__, 2) . '/src',
+                    $applicationRoot,
+                    $success ? '1' : '0',
+                    $defaultHandler ? '1' : '0',
+                    $restrictPath ? '1' : '0',
+                    $body === null ? '1' : '0',
+                ],
+                [0 => ['pipe', 'r'], 1 => ['file', $stdoutPath, 'w'], 2 => ['file', $stderrPath, 'w']],
+                $pipes,
+            );
+            self::assertIsResource($process);
+            \fclose($pipes[0]);
+
+            try {
+                $deadline = \hrtime(true) + 10_000_000_000;
+
+                do {
+                    $status = \proc_get_status($process);
+
+                    if (!$status['running']) {
+                        break;
+                    }
+
+                    \usleep(10_000);
+                } while (\hrtime(true) < $deadline);
+
+                self::assertFalse($status['running'], 'Bootstrap overrides subprocess did not terminate.');
+                $exitCode = $status['exitcode'];
+            } finally {
+                if (\proc_get_status($process)['running']) {
+                    \proc_terminate($process, 9);
+                }
+
+                \proc_close($process);
+            }
+
+            $stdout = \file_get_contents($stdoutPath);
+            $stderr = \file_get_contents($stderrPath);
+            self::assertSame(0, $exitCode, (string) $stderr . (string) $stdout);
+            self::assertSame('bootstrap-overrides-checks-complete', $stdout);
+            self::assertSame('', $stderr);
+        } finally {
+            self::removeDirectory($applicationRoot);
+        }
+    }
+
     private static function writePhpSourceFile(string $file, string $body): void
     {
         self::ensureDirectory(\dirname($file));

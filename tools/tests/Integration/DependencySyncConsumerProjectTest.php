@@ -138,6 +138,462 @@ final class DependencySyncConsumerProjectTest extends TestCase
         }
     }
 
+    public function testShippedSkeletonSynchronizesWithoutApplicationProviderComposition(): void
+    {
+        $root = self::consumer(shippedSkeleton: true);
+
+        try {
+            $skeleton = \dirname(__DIR__, 3) . '/packages/applications/skeleton';
+            $productionManifest = self::manifest($skeleton);
+            $initialManifest = self::manifest($root);
+            $autoload = $productionManifest['autoload'];
+
+            unset($initialManifest['repositories']);
+
+            self::assertSame($productionManifest, $initialManifest);
+
+            foreach (
+                [
+                    'config/app.php',
+                    'apps/providers.php',
+                    'apps/web/config/http.php',
+                    'apps/api/config/http.php',
+                    'apps/console/config/cli.php',
+                ] as $path
+            ) {
+                self::assertFileExists($root . '/' . $path);
+                self::assertSame(
+                    \file_get_contents($skeleton . '/' . $path),
+                    \file_get_contents($root . '/' . $path),
+                );
+            }
+
+            $providerPath = $root . '/apps/providers.php';
+            $bootstrapPath = $root . '/config/app.php';
+
+            $providers = (string) \file_get_contents($providerPath);
+            $bootstrap = (string) \file_get_contents($bootstrapPath);
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = (string) \file_get_contents($root . '/composer.lock');
+
+            $nyholm = self::installedState($root, 'nyholm/psr7');
+            $nyholmLock = self::lockPackage($root, 'nyholm/psr7');
+
+            self::assertTrue($nyholm['installed']);
+            self::assertSame('^1.8', $productionManifest['require']['nyholm/psr7']);
+
+            $planned = self::successfulAdapter($root, ['plan']);
+            $reviewed = self::successfulAdapter($root, ['review']);
+            $plan = $planned['result'];
+
+            $webModules = [
+                'core.foundation',
+                'core.kernel',
+                'platform.cli',
+                'platform.errors',
+                'platform.http',
+                'platform.http-app',
+                'platform.logging',
+                'platform.problem-details',
+                'platform.redaction',
+                'platform.routing',
+            ];
+            $consoleModules = \array_values(
+                \array_diff(
+                    $webModules,
+                    [
+                        'platform.http-app',
+                        'platform.problem-details',
+                    ],
+                ),
+            );
+
+            self::assertSame(['api', 'console', 'web'], $plan['applications']);
+            self::assertSame(
+                [
+                    'api' => 'micro',
+                    'console' => 'micro',
+                    'web' => 'micro',
+                ],
+                $plan['effectivePresetsByTarget'],
+            );
+            self::assertSame(
+                [
+                    'api' => $webModules,
+                    'console' => $consoleModules,
+                    'web' => $webModules,
+                ],
+                $plan['enabledModuleIdsByTarget'],
+            );
+            self::assertSame($webModules, $plan['unionModuleIds']);
+
+            $desired = [];
+
+            foreach ($webModules as $moduleId) {
+                $desired['coretsia/' . \str_replace('.', '-', $moduleId)] = self::publicConstraint();
+            }
+
+            \ksort($desired, \SORT_STRING);
+
+            self::assertSame($desired, $plan['desiredRootRequirements']);
+            self::assertArrayNotHasKey('coretsia/skeleton', $desired);
+            self::assertArrayNotHasKey('nyholm/psr7', $desired);
+            self::assertFalse($reviewed['result']['changed']);
+            self::assertSame($plan, $reviewed['result']['plan']);
+            self::assertSame($desired, $reviewed['result']['managedRequireWrites']);
+            self::assertSame([], $reviewed['result']['managedRequireRemovals']);
+
+            self::assertSame($providers, \file_get_contents($providerPath));
+            self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+            self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+            self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+
+            $declarations = self::writeApplicationProviderProbe($root);
+
+            foreach ($declarations as $declaration) {
+                self::assertIsInt(\file_put_contents($providerPath, $declaration));
+
+                self::assertSame(
+                    $planned,
+                    self::successfulAdapter($root, ['plan']),
+                );
+                self::assertSame(
+                    $reviewed,
+                    self::successfulAdapter($root, ['review']),
+                );
+                self::assertSame($declaration, \file_get_contents($providerPath));
+                self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+                self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+                self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+                self::assertApplicationProviderProbeUntouched($root);
+            }
+
+            // Initial installation uses the complete, unmodified shipped declaration.
+            self::assertIsInt(\file_put_contents($providerPath, $providers));
+
+            $applied = self::successfulAdapter($root, ['apply']);
+
+            self::assertTrue($applied['result']['changed']);
+            self::assertSame($plan, $applied['result']['plan']);
+            self::assertSame($desired, $applied['result']['managedRequireWrites']);
+            self::assertSame([], $applied['result']['managedRequireRemovals']);
+            self::assertSame($providers, \file_get_contents($providerPath));
+            self::assertSame($bootstrap, \file_get_contents($bootstrapPath));
+            self::assertSame($nyholm, self::installedState($root, 'nyholm/psr7'));
+            self::assertSame($nyholmLock, self::lockPackage($root, 'nyholm/psr7'));
+
+            self::assertApplicationOwnedFactoryRequirement(
+                $root,
+                'nyholm/psr7',
+                '^1.8',
+                $autoload,
+            );
+
+            $managed = self::manifest($root)['extra']['coretsia']['dependencySync'];
+
+            self::assertSame(\array_keys($desired), $managed['managedRequire']);
+            self::assertSame($desired, $managed['lastAppliedRequire']);
+
+            foreach (\array_keys($desired) as $package) {
+                self::assertTrue(self::installedState($root, $package)['installed']);
+            }
+
+            self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+            self::assertApplicationProviderProbeUntouched($root);
+
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = (string) \file_get_contents($root . '/composer.lock');
+            $stableReview = self::successfulAdapter($root, ['review']);
+
+            self::assertSame($plan, $stableReview['result']['plan']);
+            self::assertSame([], $stableReview['result']['managedRequireWrites']);
+            self::assertSame([], $stableReview['result']['managedRequireRemovals']);
+
+            foreach ($declarations as $declaration) {
+                self::assertIsInt(\file_put_contents($providerPath, $declaration));
+
+                self::assertSame($planned, self::successfulAdapter($root, ['plan']));
+                self::assertSame($stableReview, self::successfulAdapter($root, ['review']));
+
+                self::assertStableSynchronization($root, $plan, $manifest, $lock);
+
+                self::assertSame($declaration, \file_get_contents($providerPath));
+                self::assertSame($nyholm, self::installedState($root, 'nyholm/psr7'));
+                self::assertSame($nyholmLock, self::lockPackage($root, 'nyholm/psr7'));
+                self::assertApplicationProviderProbeUntouched($root);
+
+                self::assertApplicationOwnedFactoryRequirement(
+                    $root,
+                    'nyholm/psr7',
+                    '^1.8',
+                    $autoload,
+                );
+            }
+
+            // Even an inadmissible declaration file type is outside DependencySync.
+            self::assertTrue(\unlink($providerPath));
+            self::assertTrue(\mkdir($providerPath));
+
+            self::assertSame($planned, self::successfulAdapter($root, ['plan']));
+            self::assertSame($stableReview, self::successfulAdapter($root, ['review']));
+            self::assertStableSynchronization($root, $plan, $manifest, $lock);
+
+            self::assertDirectoryExists($providerPath);
+            self::assertApplicationProviderProbeUntouched($root);
+            self::assertTrue(\rmdir($providerPath));
+
+            // A real Bootstrap Phase A change still controls module selection.
+            $configuration = require $bootstrapPath;
+
+            foreach (['api', 'console', 'web'] as $target) {
+                $configuration['moduleOverrides'][$target]['exclude'][] = 'platform.logging';
+            }
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $bootstrapPath,
+                    "<?php\n\nreturn " . \var_export($configuration, true) . ";\n",
+                ),
+            );
+            self::assertIsInt(\file_put_contents($providerPath, $providers));
+
+            $overridePlan = self::successfulAdapter($root, ['plan'])['result'];
+
+            $expectedByTarget = [];
+
+            foreach ($plan['enabledModuleIdsByTarget'] as $target => $modules) {
+                $expectedByTarget[$target] = \array_values(
+                    \array_diff($modules, ['platform.logging']),
+                );
+            }
+
+            self::assertSame(
+                $expectedByTarget,
+                $overridePlan['enabledModuleIdsByTarget'],
+            );
+
+            $overrideDesired = $desired;
+            unset($overrideDesired['coretsia/platform-logging']);
+
+            self::assertSame($overrideDesired, $overridePlan['desiredRootRequirements']);
+
+            $poison = $declarations[\array_key_last($declarations)];
+
+            self::assertIsInt(\file_put_contents($providerPath, $poison));
+            self::assertSame(
+                $overridePlan,
+                self::successfulAdapter($root, ['plan'])['result'],
+            );
+
+            $overrideReview = self::successfulAdapter($root, ['review']);
+
+            self::assertSame($overridePlan, $overrideReview['result']['plan']);
+            self::assertSame([], $overrideReview['result']['managedRequireWrites']);
+            self::assertSame(
+                ['coretsia/platform-logging'],
+                $overrideReview['result']['managedRequireRemovals'],
+            );
+
+            $overrideApply = self::successfulAdapter($root, ['apply']);
+
+            self::assertTrue($overrideApply['result']['changed']);
+            self::assertSame($overridePlan, $overrideApply['result']['plan']);
+            self::assertSame(
+                ['coretsia/platform-logging'],
+                $overrideApply['result']['managedRequireRemovals'],
+            );
+            self::assertArrayNotHasKey(
+                'coretsia/platform-logging',
+                self::manifest($root)['require'],
+            );
+
+            self::assertSame($poison, \file_get_contents($providerPath));
+            self::assertApplicationProviderProbeUntouched($root);
+            self::assertSame($nyholm, self::installedState($root, 'nyholm/psr7'));
+            self::assertSame($nyholmLock, self::lockPackage($root, 'nyholm/psr7'));
+            self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+
+            self::assertIsInt(\file_put_contents($bootstrapPath, $bootstrap));
+            self::assertIsInt(\file_put_contents($providerPath, $providers));
+
+            $restored = self::successfulAdapter($root, ['apply']);
+
+            self::assertTrue($restored['result']['changed']);
+            self::assertSame($plan, $restored['result']['plan']);
+            self::assertSame(
+                ['coretsia/platform-logging' => self::publicConstraint()],
+                $restored['result']['managedRequireWrites'],
+            );
+            self::assertSame($providers, \file_get_contents($providerPath));
+
+            self::assertApplicationOwnedFactoryRequirement(
+                $root,
+                'nyholm/psr7',
+                '^1.8',
+                $autoload,
+            );
+
+            self::assertStableSynchronization(
+                $root,
+                $plan,
+                (string) \file_get_contents($root . '/composer.json'),
+                (string) \file_get_contents($root . '/composer.lock'),
+            );
+            self::assertApplicationProviderProbeUntouched($root);
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testShippedSkeletonPreservesReplacementFactoryAndSupportsLockedInstallation(): void
+    {
+        $root = self::consumer(shippedSkeleton: true);
+
+        try {
+            $providers = (string) \file_get_contents($root . '/apps/providers.php');
+            $autoload = self::manifest($root)['autoload'];
+
+            $initial = self::successfulAdapter($root, ['apply']);
+            $plan = $initial['result']['plan'];
+
+            self::assertTrue($initial['result']['changed']);
+
+            self::assertApplicationOwnedFactoryRequirement(
+                $root,
+                'nyholm/psr7',
+                '^1.8',
+                $autoload,
+            );
+
+            $managed = self::manifest($root)['extra']['coretsia']['dependencySync'];
+
+            foreach (
+                [
+                    ['remove', 'nyholm/psr7'],
+                    ['require', 'guzzlehttp/psr7:^2.7'],
+                ] as $arguments
+            ) {
+                $result = self::runComposer(
+                    $root,
+                    [
+                        ...$arguments,
+                        '--no-interaction',
+                        '--no-plugins',
+                        '--no-scripts',
+                        '--no-ansi',
+                    ],
+                );
+
+                self::assertFalse($result['timedOut']);
+                self::assertSame(
+                    0,
+                    $result['exitCode'],
+                    $result['stdout'] . $result['stderr'],
+                );
+            }
+
+            foreach (['api', 'web'] as $target) {
+                $path = $root . '/apps/' . $target . '/config/http.php';
+                $config = require $path;
+
+                self::assertSame('nyholm', $config['factory']);
+
+                $config['factory'] = 'guzzlehttp';
+
+                self::assertIsInt(
+                    \file_put_contents(
+                        $path,
+                        "<?php\n\nreturn " . \var_export($config, true) . ";\n",
+                    ),
+                );
+            }
+
+            self::assertArrayNotHasKey('nyholm/psr7', self::manifest($root)['require']);
+            self::assertFalse(self::installedState($root, 'nyholm/psr7')['installed']);
+
+            $replacement = self::installedState($root, 'guzzlehttp/psr7');
+            $replacementLock = self::lockPackage($root, 'guzzlehttp/psr7');
+
+            self::assertTrue($replacement['installed']);
+            self::assertSame($managed, self::manifest($root)['extra']['coretsia']['dependencySync']);
+
+            self::assertApplicationOwnedFactoryRequirement(
+                $root,
+                'guzzlehttp/psr7',
+                '^2.7',
+                $autoload,
+            );
+
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = (string) \file_get_contents($root . '/composer.lock');
+
+            $planned = self::successfulAdapter($root, ['plan']);
+            $reviewed = self::successfulAdapter($root, ['review']);
+
+            self::assertSame($plan, $planned['result']);
+            self::assertSame($plan, $reviewed['result']['plan']);
+            self::assertFalse($reviewed['result']['changed']);
+            self::assertSame([], $reviewed['result']['managedRequireWrites']);
+            self::assertSame([], $reviewed['result']['managedRequireRemovals']);
+
+            self::assertStableSynchronization($root, $plan, $manifest, $lock);
+            self::assertStableSynchronization($root, $plan, $manifest, $lock);
+
+            self::assertSame($replacement, self::installedState($root, 'guzzlehttp/psr7'));
+            self::assertSame($replacementLock, self::lockPackage($root, 'guzzlehttp/psr7'));
+            self::assertFalse(self::installedState($root, 'nyholm/psr7')['installed']);
+            self::assertArrayNotHasKey('nyholm/psr7', self::manifest($root)['require']);
+
+            // The verified consumer can be installed again from its ordinary lock.
+            self::remove($root . '/vendor');
+            self::assertDirectoryDoesNotExist($root . '/vendor');
+
+            $installed = self::runComposer(
+                $root,
+                [
+                    'install',
+                    '--no-interaction',
+                    '--no-plugins',
+                    '--no-scripts',
+                    '--no-ansi',
+                    '--no-progress',
+                ],
+            );
+
+            self::assertFalse($installed['timedOut']);
+            self::assertSame(
+                0,
+                $installed['exitCode'],
+                $installed['stdout'] . $installed['stderr'],
+            );
+
+            self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+            self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+
+            self::assertSame($replacement, self::installedState($root, 'guzzlehttp/psr7'));
+            self::assertSame($replacementLock, self::lockPackage($root, 'guzzlehttp/psr7'));
+            self::assertFalse(self::installedState($root, 'nyholm/psr7')['installed']);
+
+            foreach (\array_keys($plan['desiredRootRequirements']) as $package) {
+                self::assertTrue(self::installedState($root, $package)['installed']);
+            }
+
+            self::assertApplicationOwnedFactoryRequirement(
+                $root,
+                'guzzlehttp/psr7',
+                '^2.7',
+                $autoload,
+            );
+
+            self::assertStableSynchronization($root, $plan, $manifest, $lock);
+            self::assertSame($providers, \file_get_contents($root . '/apps/providers.php'));
+            self::assertSame($managed, self::manifest($root)['extra']['coretsia']['dependencySync']);
+        } finally {
+            self::remove($root);
+        }
+    }
+
     public function testRealConsumerHybridInstallsPlatformWorkerWhenCatalogProvidesIt(): void
     {
         $root = self::consumer();
@@ -901,6 +1357,110 @@ PHP,
         }
     }
 
+    /** @return list<string> */
+    private static function writeApplicationProviderProbe(string $root): array
+    {
+        self::assertIsInt(
+            \file_put_contents(
+                $root . '/src/DependencySyncProbeProvider.php',
+                <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+
+\file_put_contents(\dirname(__DIR__) . '/provider-autoloaded', 'loaded');
+
+final class DependencySyncProbeProvider implements ContainerDefinitionProviderInterface
+{
+    public function __construct()
+    {
+        \file_put_contents(\dirname(__DIR__) . '/provider-constructed', 'constructed');
+    }
+
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        \file_put_contents(\dirname(__DIR__) . '/provider-executed', 'executed');
+    }
+}
+PHP,
+            ),
+        );
+
+        $prefix = "<?php\n\n"
+            . "file_put_contents(dirname(__DIR__) . '/provider-declaration-read', 'read');\n";
+
+        return [
+            $prefix
+            . "return ['web' => [\\App\\DependencySyncProbeProvider::class]];\n",
+            $prefix
+            . "return ['web' => ['requiredModules' => ['platform.worker']]];\n",
+            $prefix
+            . "throw new RuntimeException('Application provider declaration must not execute.');\n",
+        ];
+    }
+
+    private static function assertApplicationProviderProbeUntouched(string $root): void
+    {
+        foreach (
+            [
+                'provider-declaration-read',
+                'provider-autoloaded',
+                'provider-constructed',
+                'provider-executed',
+            ] as $marker
+        ) {
+            self::assertFileDoesNotExist($root . '/' . $marker);
+        }
+    }
+
+    /** @param array<string, mixed> $autoload */
+    private static function assertApplicationOwnedFactoryRequirement(
+        string $root,
+        string $package,
+        string $constraint,
+        array $autoload,
+    ): void {
+        $manifest = self::manifest($root);
+        $managed = $manifest['extra']['coretsia']['dependencySync'];
+
+        self::assertSame($constraint, $manifest['require'][$package]);
+        self::assertSame($autoload, $manifest['autoload']);
+        self::assertArrayNotHasKey('coretsia/skeleton', $manifest['require']);
+        self::assertNotContains($package, $managed['managedRequire']);
+        self::assertArrayNotHasKey($package, $managed['lastAppliedRequire']);
+        self::assertNotContains('coretsia/skeleton', $managed['managedRequire']);
+        self::assertArrayNotHasKey('coretsia/skeleton', $managed['lastAppliedRequire']);
+        self::assertTrue(self::installedState($root, $package)['installed']);
+    }
+
+    /** @param array<string, mixed> $plan */
+    private static function assertStableSynchronization(
+        string $root,
+        array $plan,
+        string $manifest,
+        string $lock,
+    ): void {
+        $result = self::successfulAdapter($root, ['apply']);
+
+        self::assertFalse($result['result']['changed']);
+        self::assertSame($plan, $result['result']['plan']);
+        self::assertSame([], $result['result']['managedRequireWrites']);
+        self::assertSame([], $result['result']['managedRequireRemovals']);
+        self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+        self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync/recovery');
+        self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+        self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+    }
+
     /**
      * @param list<string> $activeTargets
      * @param array<string, non-empty-string> $presets
@@ -944,13 +1504,17 @@ PHP,
     private static function consumer(
         ?string $protectedMode = null,
         bool $protectedDevelopment = false,
+        bool $shippedSkeleton = false,
     ): string {
-        $templateKey = ($protectedMode ?? 'none') . ':' . ($protectedDevelopment ? 'dev' : 'runtime');
+        $templateKey = ($protectedMode ?? 'none')
+            . ':' . ($protectedDevelopment ? 'dev' : 'runtime')
+            . ':' . ($shippedSkeleton ? 'shipped' : 'minimal');
 
         if (!isset(self::$consumerTemplates[$templateKey])) {
             self::$consumerTemplates[$templateKey] = self::createConsumerTemplate(
                 $protectedMode,
                 $protectedDevelopment,
+                $shippedSkeleton,
             );
         }
 
@@ -967,6 +1531,7 @@ PHP,
     private static function createConsumerTemplate(
         ?string $protectedMode,
         bool $protectedDevelopment,
+        bool $shippedSkeleton,
     ): string {
         self::requireComposer();
 
@@ -988,6 +1553,29 @@ PHP,
             $repoRoot . '/packages/applications/skeleton/config',
             $root . '/config',
         );
+
+        if ($shippedSkeleton) {
+            foreach (['apps', 'src', 'bootstrap'] as $directory) {
+                self::copyTree(
+                    $repoRoot . '/packages/applications/skeleton/' . $directory,
+                    $root . '/' . $directory,
+                );
+            }
+
+            self::assertTrue(
+                \copy(
+                    $repoRoot . '/packages/applications/skeleton/coretsia',
+                    $root . '/coretsia',
+                ),
+            );
+        } else {
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    "<?php\n\nreturn ['activeTargets' => ['web'], 'preset' => 'micro'];\n",
+                ),
+            );
+        }
 
         $releaseVersion = self::releaseVersion();
         $repositories = [];
@@ -1141,6 +1729,25 @@ PHP,
         $manifest['config'] = [
             'sort-packages' => true,
         ];
+
+        if ($shippedSkeleton) {
+            self::assertNull($protectedMode);
+            self::assertFalse($protectedDevelopment);
+
+            $manifest = \json_decode(
+                (string) \file_get_contents(
+                    $repoRoot . '/packages/applications/skeleton/composer.json',
+                ),
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertIsArray($manifest);
+            self::assertArrayNotHasKey('repositories', $manifest);
+
+            $manifest['repositories'] = $repositories;
+        }
 
         \file_put_contents(
             $root . '/composer.json',

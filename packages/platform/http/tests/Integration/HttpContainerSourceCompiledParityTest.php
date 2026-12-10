@@ -124,9 +124,11 @@ use Psr\Clock\ClockInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\StreamInterface;
+use Psr\Http\Message\UriFactoryInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
@@ -1059,9 +1061,11 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         string $selection,
         string $responseClass,
         string $streamClass,
+        string $serverRequestClass,
+        string $uriClass,
     ): void {
         foreach (HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES as $classes) {
-            foreach (\array_unique([$classes['response'], $classes['stream']]) as $class) {
+            foreach (\array_unique(\array_values($classes)) as $class) {
                 if (!\class_exists($class)) {
                     \class_alias(HttpParityExternalFactory::class, $class);
                 }
@@ -1076,8 +1080,9 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $aliases = [];
         $known = [];
         foreach (HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES as $classes) {
-            $known[$classes['response']] = true;
-            $known[$classes['stream']] = true;
+            foreach ($classes as $class) {
+                $known[$class] = true;
+            }
         }
         foreach ($operations as $operation) {
             if (($operation['kind'] ?? null) === 'service.class' && isset($known[$operation['id']])) {
@@ -1086,54 +1091,109 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             if (($operation['kind'] ?? null) === 'alias'
                 && \in_array(
                     $operation['alias'],
-                    [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+                    [
+                        ResponseFactoryInterface::class,
+                        StreamFactoryInterface::class,
+                        ServerRequestFactoryInterface::class,
+                        UriFactoryInterface::class,
+                    ],
                     true,
                 )
             ) {
                 $aliases[$operation['alias']] = $operation['serviceId'];
             }
         }
-        self::assertSame(\array_unique([$responseClass, $streamClass]), $factoryServices);
+
+        $expectedFactoryClasses = [
+            $responseClass,
+            $streamClass,
+            $serverRequestClass,
+            $uriClass,
+        ];
+        self::assertSame(\array_values(\array_unique($expectedFactoryClasses)), $factoryServices);
         self::assertSame([
             ResponseFactoryInterface::class => $responseClass,
             StreamFactoryInterface::class => $streamClass,
+            ServerRequestFactoryInterface::class => $serverRequestClass,
+            UriFactoryInterface::class => $uriClass,
         ], $aliases);
         self::assertTrue(\is_subclass_of($responseClass, ResponseFactoryInterface::class));
         self::assertTrue(\is_subclass_of($streamClass, StreamFactoryInterface::class));
+        self::assertTrue(\is_subclass_of($serverRequestClass, ServerRequestFactoryInterface::class));
+        self::assertTrue(\is_subclass_of($uriClass, UriFactoryInterface::class));
+
         $graph = self::compiler()->compile(self::definitions($config))->toArray();
         self::assertSame($responseClass, $graph['aliases'][ResponseFactoryInterface::class]);
         self::assertSame($streamClass, $graph['aliases'][StreamFactoryInterface::class]);
+        self::assertSame($serverRequestClass, $graph['aliases'][ServerRequestFactoryInterface::class]);
+        self::assertSame($uriClass, $graph['aliases'][UriFactoryInterface::class]);
 
         [$source, $compiled] = self::containers(self::definitions($config), $config);
         foreach ([$source, $compiled] as $container) {
-            $responses = $container->get(ResponseFactoryInterface::class);
-            $streams = $container->get(StreamFactoryInterface::class);
-            self::assertInstanceOf(ResponseFactoryInterface::class, $responses);
-            self::assertInstanceOf(StreamFactoryInterface::class, $streams);
+            $factories = [
+                ResponseFactoryInterface::class => $container->get(ResponseFactoryInterface::class),
+                StreamFactoryInterface::class => $container->get(StreamFactoryInterface::class),
+                ServerRequestFactoryInterface::class => $container->get(ServerRequestFactoryInterface::class),
+                UriFactoryInterface::class => $container->get(UriFactoryInterface::class),
+            ];
+            self::assertInstanceOf(ResponseFactoryInterface::class, $factories[ResponseFactoryInterface::class]);
+            self::assertInstanceOf(StreamFactoryInterface::class, $factories[StreamFactoryInterface::class]);
+            self::assertInstanceOf(
+                ServerRequestFactoryInterface::class,
+                $factories[ServerRequestFactoryInterface::class],
+            );
+            self::assertInstanceOf(UriFactoryInterface::class, $factories[UriFactoryInterface::class]);
 
-            if ($responseClass === $streamClass) {
-                self::assertSame($responses, $streams);
-            } else {
-                self::assertNotSame($responses, $streams);
+            $classesByContract = [
+                ResponseFactoryInterface::class => $responseClass,
+                StreamFactoryInterface::class => $streamClass,
+                ServerRequestFactoryInterface::class => $serverRequestClass,
+                UriFactoryInterface::class => $uriClass,
+            ];
+            $contracts = \array_keys($classesByContract);
+            foreach ($contracts as $index => $contract) {
+                foreach (\array_slice($contracts, $index + 1) as $otherContract) {
+                    if ($classesByContract[$contract] === $classesByContract[$otherContract]) {
+                        self::assertSame($factories[$contract], $factories[$otherContract]);
+                    } else {
+                        self::assertNotSame($factories[$contract], $factories[$otherContract]);
+                    }
+                }
             }
         }
     }
 
-    /** @return iterable<string, array{string, string, string}> */
+    /** @return iterable<string, array{string, string, string, string, string}> */
     public static function factorySelections(): iterable
     {
         yield 'nyholm-shared' => [
             'nyholm',
             'Nyholm\\Psr7\\Factory\\Psr17Factory',
             'Nyholm\\Psr7\\Factory\\Psr17Factory',
+            'Nyholm\\Psr7\\Factory\\Psr17Factory',
+            'Nyholm\\Psr7\\Factory\\Psr17Factory',
         ];
-        yield 'guzzlehttp-shared' => ['guzzlehttp', 'GuzzleHttp\\Psr7\\HttpFactory', 'GuzzleHttp\\Psr7\\HttpFactory'];
+        yield 'guzzlehttp-shared' => [
+            'guzzlehttp',
+            'GuzzleHttp\\Psr7\\HttpFactory',
+            'GuzzleHttp\\Psr7\\HttpFactory',
+            'GuzzleHttp\\Psr7\\HttpFactory',
+            'GuzzleHttp\\Psr7\\HttpFactory',
+        ];
         yield 'laminas-distinct' => [
             'laminas',
             'Laminas\\Diactoros\\ResponseFactory',
             'Laminas\\Diactoros\\StreamFactory',
+            'Laminas\\Diactoros\\ServerRequestFactory',
+            'Laminas\\Diactoros\\UriFactory',
         ];
-        yield 'slim-distinct' => ['slim', 'Slim\\Psr7\\Factory\\ResponseFactory', 'Slim\\Psr7\\Factory\\StreamFactory'];
+        yield 'slim-distinct' => [
+            'slim',
+            'Slim\\Psr7\\Factory\\ResponseFactory',
+            'Slim\\Psr7\\Factory\\StreamFactory',
+            'Slim\\Psr7\\Factory\\ServerRequestFactory',
+            'Slim\\Psr7\\Factory\\UriFactory',
+        ];
     }
 
     public function testSourceAndCompiledPipelinePoliciesFollowEffectiveModulePlan(): void
@@ -2105,18 +2165,28 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $definitions = new ContainerDefinitionBuilder();
         new HttpServiceProvider()->define($definitions, new ContainerDefinitionContext(self::config()));
         $operations = $definitions->build()->toDescriptorStream();
+        $builtInFactoryClasses = [];
+        foreach (HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES as $classes) {
+            $builtInFactoryClasses = [...$builtInFactoryClasses, ...\array_values($classes)];
+        }
+
         foreach ($operations as $operation) {
             self::assertFalse(
                 ($operation['kind'] ?? null) === 'alias'
                 && \in_array(
                     $operation['alias'],
-                    [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+                    [
+                        ResponseFactoryInterface::class,
+                        StreamFactoryInterface::class,
+                        ServerRequestFactoryInterface::class,
+                        UriFactoryInterface::class,
+                    ],
                     true,
                 ),
             );
             self::assertFalse(
                 ($operation['kind'] ?? null) === 'service.class'
-                && \in_array($operation['id'], [ResponseFactoryInterface::class, StreamFactoryInterface::class], true),
+                && \in_array($operation['id'], $builtInFactoryClasses, true),
             );
         }
     }
@@ -2125,10 +2195,18 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
     {
         $a = self::compiler()->compile(self::definitions(self::config('nyholm')))->toArray();
         $b = self::compiler()->compile(self::definitions(self::config('slim')))->toArray();
-        self::assertNotSame(
-            $a['aliases'][ResponseFactoryInterface::class],
-            $b['aliases'][ResponseFactoryInterface::class],
-        );
+
+        foreach (
+            [
+                ResponseFactoryInterface::class,
+                StreamFactoryInterface::class,
+                ServerRequestFactoryInterface::class,
+                UriFactoryInterface::class,
+            ] as $contract
+        ) {
+            self::assertNotSame($a['aliases'][$contract], $b['aliases'][$contract]);
+        }
+
         self::assertNotSame($a['aliases'][StreamFactoryInterface::class], $b['aliases'][StreamFactoryInterface::class]);
         self::assertSame($a['tags'], $b['tags']);
         foreach (
@@ -2698,7 +2776,11 @@ final class HttpParityRouter implements RouterInterface
 }
 
 /** A test-only PSR-17 implementation; no runtime factory package is required. */
-class HttpParityExternalFactory implements ResponseFactoryInterface, StreamFactoryInterface
+class HttpParityExternalFactory implements
+    ResponseFactoryInterface,
+    StreamFactoryInterface,
+    ServerRequestFactoryInterface,
+    UriFactoryInterface
 {
     public static ?ResponseInterface $response = null;
     public static ?StreamInterface $stream = null;
@@ -2726,6 +2808,19 @@ class HttpParityExternalFactory implements ResponseFactoryInterface, StreamFacto
     public function createStreamFromResource($resource): StreamInterface
     {
         throw new \LogicException('http-parity-resource-unsupported');
+    }
+
+    public function createServerRequest(
+        string $method,
+        $uri,
+        array $serverParams = [],
+    ): ServerRequestInterface {
+        throw new \LogicException('http-parity-server-request-unsupported');
+    }
+
+    public function createUri(string $uri = ''): UriInterface
+    {
+        throw new \LogicException('http-parity-uri-unsupported');
     }
 }
 

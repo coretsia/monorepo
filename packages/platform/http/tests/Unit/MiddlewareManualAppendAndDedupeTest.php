@@ -383,11 +383,15 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
                 return $this->response;
             }
         };
-        $actions = new ContainerBuilder(self::containerConfig(false))->instance('test.action', $action)->build();
+        $actionBuilder = new ContainerBuilder(self::containerConfig(false));
+        $actionBuilder
+            ->instance('action.show', $action)
+            ->tag(ReservedTags::HTTP_APP_ACTION, 'action.show', 0, []);
+        $actions = $actionBuilder->build();
         $services = $this->roleInstances(
             $router,
             $actions,
-            [['action_id' => 'action.show', 'service_id' => 'test.action']],
+            $actionBuilder->tagRegistry(),
         );
         $request = $this->createStub(ServerRequestInterface::class);
         $matched = $this->createStub(ServerRequestInterface::class);
@@ -475,7 +479,7 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
         $roles = $this->roleInstances(
             $this->createStub(RouterInterface::class),
             new ContainerBuilder(self::containerConfig(false))->build(),
-            [],
+            new TagRegistry(),
         );
         $ids = \array_keys($roles);
         foreach ($ids as $index => $id) {
@@ -528,7 +532,7 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
         $roles = $this->roleInstances(
             $this->createStub(RouterInterface::class),
             new ContainerBuilder(self::containerConfig(false))->build(),
-            [],
+            new TagRegistry(),
         );
         foreach (\array_keys($roles) as $id) {
             $builder = new ContainerBuilder(self::containerConfig(false));
@@ -580,7 +584,7 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
         $roles = $this->roleInstances(
             $this->createStub(RouterInterface::class),
             new ContainerBuilder(self::containerConfig(false))->build(),
-            [],
+            new TagRegistry(),
         );
         $boundary = $roles[HttpErrorHandlingMiddleware::class];
         foreach (
@@ -658,19 +662,17 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
     }
 
     /**
-     * @param list<array{action_id: string, service_id: string}> $registrations
      * @return array<string, MiddlewareInterface>
      */
-    private function roleInstances(RouterInterface $router, Container $actions, array $registrations): array
+    private function roleInstances(RouterInterface $router, Container $actions, TagRegistry $tags): array
     {
         $config = new ArrayConfigRepository([
             'http_app' => [
-                'handlers' => $registrations,
                 'arguments' => ['allow_container_types' => []],
                 'route_middleware' => [],
             ],
         ], []);
-        $handlers = new HandlerResolver($actions, $config);
+        $handlers = new HandlerResolver($actions, $tags);
         $arguments = new ArgumentResolver($handlers, $actions, false, false, $config);
         $responses = $this->createStub(ResponseFactoryInterface::class);
         $streams = $this->createStub(StreamFactoryInterface::class);

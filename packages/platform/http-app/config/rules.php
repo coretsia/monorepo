@@ -24,15 +24,16 @@ declare(strict_types=1);
  * - every declared key is required, including disabled feature settings;
  * - unknown keys are rejected at every declared map level;
  * - reserved `@*` keys are rejected by the same strict-shape policy;
- * - `http_app.handlers` must be a list of closed maps containing exactly
- *   `action_id` and `service_id`, both strings;
+ * - action service registration and admission use canonical declarative
+ *   container definitions and ReservedTags::HTTP_APP_ACTION independently
+ *   of runtime configuration;
  * - `http_app.route_middleware` must be a list of non-empty, whitespace-free
  *   service id strings;
  * - `http_app.arguments.allow_container_types` must be a list of strings;
  * - all argument, response mapping, tracing, metrics, and logging toggles
  *   must be actual booleans;
- * - semantic handler registration, concrete-service allowlist, and route
- *   middleware admission validation remain provider-owned;
+ * - semantic validation of the concrete-service allowlist and route
+ *   middleware admission remains provider-owned;
  * - module activation and route-specific middleware execution order are
  *   not configurable through this subtree.
  *
@@ -42,7 +43,7 @@ declare(strict_types=1);
  *
  * The defaults file must return the subtree only:
  *
- *     config/http_app.php => ['handlers' => [], 'route_middleware' => [], ...]
+ *     config/http_app.php => ['route_middleware' => [], ...]
  *
  * It must not return:
  *
@@ -53,24 +54,6 @@ return [
     'configRoot' => 'http_app',
     'additionalKeys' => false,
     'keys' => [
-        'handlers' => [
-            'required' => true,
-            'type' => 'list',
-            'items' => [
-                'type' => 'map',
-                'additionalKeys' => false,
-                'keys' => [
-                    'action_id' => [
-                        'required' => true,
-                        'type' => 'string',
-                    ],
-                    'service_id' => [
-                        'required' => true,
-                        'type' => 'string',
-                    ],
-                ],
-            ],
-        ],
         'route_middleware' => [
             'required' => true,
             'type' => 'list',

@@ -82,6 +82,7 @@ Adjacent contracts remain owned by their dedicated sources:
 
 - `docs/ssot/modes.md` owns `ModePreset`, effective preset policy, target-local overrides, and the `ModePreset` → `ModuleSelection` boundary;
 - `docs/ssot/modules-and-manifests.md` owns installed `ModuleManifest` and target-local `ModulePlan` semantics;
+- `docs/ssot/runtime-container-definitions.md` owns canonical application-owned provider declarations and runtime container composition; these declarations do not participate in DependencySync installation planning;
 - `docs/architecture/PACKAGING.md` owns package identity, distribution, and release-line packaging policy;
 - `docs/architecture/DEPENDENCIES.md` owns package and implementation dependency direction;
 - ADR-0033 owns the architectural decision to derive consumer Composer state from configuration-owned installation intent.
@@ -214,6 +215,46 @@ The internal approved planning payload uses `schemaVersion=1` and requires `boot
 All deterministic sets/maps use canonical byte-order ordering.
 
 The project-wide union is physical installation intent only. Runtime conflict and exclusion semantics remain per target.
+
+### Application-owned provider composition boundary
+
+The canonical application-owned provider declaration is:
+
+```text
+<applicationRoot>/apps/providers.php
+```
+
+Its declaration shape, selected-target admission, provider ordering, and runtime definition contribution semantics are owned by:
+
+```text
+docs/ssot/runtime-container-definitions.md
+```
+
+Application-owned provider composition is independent of runtime module installation planning.
+
+DependencySync MUST derive runtime package installation intent exclusively from the existing configuration-driven application membership, target-local presets, module overrides, canonical module dependency closure, and release installation catalog.
+
+The application-owned `apps/providers.php` declaration MUST NOT participate in:
+
+- effective `activeTargets` resolution;
+- `ProjectApplicationSet` construction;
+- `ProjectInstallationIntent`;
+- target-local `ModuleSelection`;
+- canonical module dependency closure;
+- `ProjectPackagePlan`;
+- `bootstrapInstallationIdentity`;
+- release installation catalog membership;
+- desired managed Composer root requirements.
+
+DependencySync MUST NOT load, validate, discover, instantiate, or register application-owned container definition providers.
+
+Application-owned providers are not runtime modules. Their identities MUST NOT become `ModuleId` values, module dependency edges, preset roots, module overrides, installed module metadata, or application-specific required-module declarations.
+
+Changing the application provider declaration or its selected-target provider list MUST NOT independently change the DependencySync installation plan or require managed Coretsia Composer requirement mutation.
+
+Application provider classes are loaded through the consumer project's existing Composer autoload configuration. Composer autoload declarations and application-owned Composer requirements remain project-owned. Any additional third-party dependency required by application code remains subject to ordinary consumer-owned Composer management.
+
+No provider-driven package installation planning, application module identity, application-specific required-module declaration, root self-requirement, or secondary installation catalog is introduced.
 
 ## Release installation catalog
 
@@ -392,11 +433,19 @@ DependencySync MUST preserve it and MUST NOT add it to the marker merely because
 
 `coretsia/framework` in the skeleton is project-owned baseline state.
 
+Application-owned Composer metadata, including `autoload` and `autoload-dev` declarations, remains project-owned and MUST be preserved by DependencySync.
+
+`preservedSatisfiers` is the deterministic map of desired package identities already satisfied by project-owned root `require` entries, with their existing constraints.
+
+These entries satisfy the physical package plan without transferring ownership into `managedRequire`, changing their constraints, or adding them to `lastAppliedRequire`.
+
+The `preservedSatisfiers` result MUST remain available through the existing plan/review/apply result contract.
+
 If a desired Coretsia package already exists in project-owned `require`, its existing constraint MUST be preserved and MAY satisfy the package plan.
 
 If a desired Coretsia package exists only in project-owned `require-dev`, synchronization MUST fail with `COMPOSER_UNSUPPORTED_POLICY` rather than moving or duplicating it.
 
-Unrelated `composer.json` values outside the managed subtree MUST preserve their JSON object/list/value semantics.
+All application-owned Composer metadata and unrelated `composer.json` values outside the managed subtree MUST preserve their JSON object/list/value semantics.
 
 ## Protected third-party roots
 
@@ -550,6 +599,14 @@ Failure retains the existing public envelope:
 }
 ```
 
+The adapter exits with status `0` for a successful `status = ok` response.
+
+The adapter exits with status `1` for a `status = error` response.
+
+Individual DependencySync error codes MUST NOT introduce separate process exit statuses.
+
+The existing bounded error context, machine JSON envelope, and exact field ownership remain unchanged.
+
 The stable `DependencySyncErrorCodes` registry, bounded sanitized context, field ordering, `schemaVersion=1`, and existing exit-code contract MUST remain unchanged.
 
 The public plan payload MUST NOT expose the internal `bootstrapInstallationIdentity`, raw bootstrap source snapshots, environment values, or credentials.
@@ -634,27 +691,177 @@ Review-only execution MUST NOT create/open project lock infrastructure.
 
 ## Recovery
 
-Before candidate publication or an effectful Composer process, required recovery state is written under:
+DependencySync recovery is owned by the existing `ComposerManifestStore` and `ComposerSyncCoordinator`.
+
+`ComposerSyncCoordinator` owns recovery receipt lifecycle orchestration. `ComposerManifestStore` owns recovery storage admission, durable snapshot persistence, controlled restoration, receipt deletion, retained receipt inspection, and bounded empty-parent pruning.
+
+Recovery material MUST exist before the first candidate manifest mutation or effectful Composer process startup.
+
+### Lazy recovery material creation
+
+Recovery storage uses the canonical application-root-relative location:
 
 ```text
 var/dependency-sync/recovery/<recoveryReceiptId>/
 ```
 
-Recovery material captures the exact original `composer.json` and, when present, the original `composer.lock`.
+Recovery directories and receipts MUST be created lazily only when the current apply operation has completed its existing locked planning, state admission, protected-root validation, and verification preflight and has determined that an effectful Composer operation is required.
 
-Recovery files MUST complete full write, flush, filesystem synchronization, close, and required permission handling before effects continue.
+The following operations MUST NOT create recovery receipts or recovery directories:
 
-Unsafe recovery paths or durability failures MUST fail with `RECOVERY_STORAGE_FAILED` before Composer starts.
+- `plan`;
+- `review`;
+- failures before recovery material becomes necessary;
+- preflight-determined no-op `apply`.
 
-The synchronization is not transactionally atomic across `composer.json`, `composer.lock`, and `vendor/`.
+A successful no-op apply MAY prune existing empty DependencySync-owned recovery parents under the existing exclusive project lock, but MUST NOT create recovery material.
 
-If an effectful Composer process has started and Composer or post-install verification fails, recovery material MUST be retained and the public failure MUST be `RECOVERY_REQUIRED` with bounded `recoveryReceiptId` and `causeCode` context.
+Each receipt contains:
 
-No hidden Composer rollback operation is executed.
+```text
+composer.json.original
+composer.lock.original (optional)
+```
 
-Successful synchronization MUST discard its recovery snapshot before returning clean success.
+The original manifest and optional lock bytes MUST be captured exactly.
 
-Failure to discard required recovery state is not clean success.
+Recovery snapshot persistence MUST complete all required writes, flushes, filesystem synchronization, close operations, and applicable permission handling before manifest mutation or Composer execution proceeds.
+
+Recovery receipt directories MUST be exclusively created. Recovery files MUST use exclusive creation rather than replacing existing files.
+
+The existing bounded receipt identity grammar and exact snapshot filename allowlist remain authoritative.
+
+A recovery receipt identity collision MUST fail with `RECOVERY_STORAGE_FAILED` without modifying or deleting any pre-existing receipt directory or its files.
+
+Incomplete receipt cleanup MUST operate only on a receipt directory successfully created by the current invocation. It MUST NOT remove a pre-existing receipt or unknown recovery entry.
+
+If required recovery material cannot be persisted safely, the operation MUST fail with `RECOVERY_STORAGE_FAILED` before candidate manifest publication or Composer effects.
+
+### Controlled pre-start cleanup
+
+A failure before Composer process startup does not by itself authorize recovery receipt deletion.
+
+The current operation MAY discard its own receipt only when the existing manifest publication or restoration contract establishes that recovery evidence is no longer required.
+
+When candidate manifest publication fails without changing the admitted project state, the current operation MAY discard its own receipt and propagate the original bounded failure.
+
+When Composer process startup fails after candidate publication, the coordinator MUST use the existing `restorePreComposerState()` contract to restore the original manifest after verifying the expected candidate and lock identities.
+
+When no candidate manifest was published, the coordinator MUST verify that the original project state remains unchanged before discarding its own receipt.
+
+A successfully verified controlled pre-start restoration permits deletion of the current operation's owned receipt.
+
+If restoration fails, project state changes unexpectedly, or the required unchanged-state assertion cannot be established, the current receipt MUST be retained and the operation MUST fail with `RECOVERY_REQUIRED`.
+
+The current operation MUST NOT discard a receipt merely because Composer execution did not start.
+
+Controlled pre-start cleanup MUST remain distinct from successful verified Composer effects. It does not represent a successful Composer synchronization.
+
+### Recovery retention and subsequent apply admission
+
+Once the Composer process has started, a failed, timed-out, or otherwise unsuccessful effectful execution MUST retain its recovery evidence.
+
+Recovery evidence MUST also be retained when any required post-effect operation cannot establish the expected installation state, including:
+
+- lock-current validation;
+- manifest and lock identity verification;
+- fresh-process installed verification;
+- any other required post-effect verification boundary.
+
+The current effectful operation MUST report:
+
+```text
+RECOVERY_REQUIRED
+```
+
+with bounded context:
+
+```text
+recoveryReceiptId
+causeCode
+```
+
+The `causeCode` identifies the bounded failure that made recovery evidence necessary.
+
+DependencySync MUST NOT claim transactional rollback of `composer.json`, `composer.lock`, and `vendor/`.
+
+No hidden Composer rollback or automatic destructive recovery is introduced.
+
+A receipt MUST be discarded after effectful Composer execution only when Composer effects have succeeded, the resulting lock and manifest state have been validated, and fresh-process installed verification has succeeded.
+
+Required receipt-discard failure MUST NOT be treated as clean success. It remains subject to `RECOVERY_STORAGE_FAILED`.
+
+Before a subsequent ordinary effectful `apply`, `ComposerSyncCoordinator` MUST inspect existing recovery storage under the existing exclusive project lock.
+
+The inspection distinguishes:
+
+- absent recovery storage;
+- existing empty recovery storage;
+- retained recovery receipts;
+- inadmissible recovery storage.
+
+Any retained recovery receipt MUST reject a new ordinary effectful apply with:
+
+```text
+RECOVERY_REQUIRED
+```
+
+The admission rejection context contains:
+
+```text
+recoveryReceiptId
+```
+
+This subsequent admission rejection is distinct from a `RECOVERY_REQUIRED` outcome produced by the current effectful operation.
+
+The original failure cause is not persisted as recovery receipt metadata. Subsequent apply admission MUST NOT attempt to reconstruct an unavailable original `causeCode` from the receipt.
+
+Retained recovery evidence MUST NOT be discarded merely to admit a new ordinary apply.
+
+### Recovery receipt inspection and pruning
+
+Recovery receipt inspection is read-only.
+
+Receipt admission MUST validate the existing receipt identity grammar, exact allowed filename set, required manifest snapshot presence, and non-symlink regular-file policy.
+
+Unknown entries, malformed receipt directories, incomplete retained snapshots, symlinks, and unsafe recovery storage MUST fail closed with:
+
+```text
+RECOVERY_STORAGE_FAILED
+```
+
+Inadmissible recovery storage MUST NOT be interpreted as evidence that recovery is unnecessary.
+
+Inspection failure MUST NOT trigger automatic manifest restoration, recovery receipt deletion, or destructive cleanup.
+
+Receipt deletion MUST validate the complete receipt entry set and file types before deleting any receipt file.
+
+After successful owned receipt deletion, the store MAY perform bounded, non-recursive empty-parent pruning under the existing exclusive project synchronization lock.
+
+Pruning order is:
+
+```text
+var/dependency-sync/recovery
+var/dependency-sync
+```
+
+Only empty canonical DependencySync-owned non-symlink directories MAY be removed.
+
+Pruning MUST NOT remove or modify:
+
+- `var/`;
+- the persistent project synchronization lock;
+- other recovery receipts;
+- unrelated files or directories;
+- unknown entries;
+- symlinked paths;
+- paths outside the authoritative application root.
+
+Optional empty-parent pruning failure MUST NOT change the outcome of successfully verified Composer effects or be reported as Composer execution failure, rollback, or `RECOVERY_REQUIRED`.
+
+Required recovery receipt persistence, inspection, and discard failures remain separate from optional empty-parent pruning failures.
+
+Read-only plan, review, and fresh-process verification MUST NOT perform recovery cleanup.
 
 ## Fresh installed verification
 
@@ -871,6 +1078,9 @@ Repository validation MUST keep the generated installation catalog rerun-no-diff
 
 This SSoT does not define or authorize:
 
+- implicit runtime artifact preparation, compilation, publication, or verification as a DependencySync side effect; Kernel artifact preparation remains a separate explicit operation;
+- application-owned provider declarations as runtime module identities, module dependency declarations, or Composer installation planning inputs;
+- application-specific required-module declarations, application root self-requirements, or provider-driven managed Composer requirements;
 - implicit target discovery from `apps/**`, preset keys, installed packages, or runtime state;
 - a zero-vendor bootstrap path;
 - automatic dependency synchronization during HTTP, CLI application, worker, or other runtime boot;

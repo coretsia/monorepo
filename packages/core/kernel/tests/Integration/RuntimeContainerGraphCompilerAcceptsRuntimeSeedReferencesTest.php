@@ -35,6 +35,23 @@ use Psr\Container\ContainerInterface;
 
 final class RuntimeContainerGraphCompilerAcceptsRuntimeSeedReferencesTest extends TestCase
 {
+    private string $applicationRoot;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('graph-runtime-seed-references');
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        ArtifactPipelineTestSupport::removeTree($this->applicationRoot);
+
+        parent::tearDown();
+    }
+
     public function testAcceptsCanonicalRuntimeSeedsAsExternalReferences(): void
     {
         $payload = ArtifactPipelineTestSupport::runtimeContainerGraphCompiler($this)->compile(
@@ -42,6 +59,7 @@ final class RuntimeContainerGraphCompilerAcceptsRuntimeSeedReferencesTest extend
                 RuntimeContainerGraphCompilerRuntimeSeedReferencesProvider::class,
             ]),
             compiledConfig: ArtifactPipelineTestSupport::defaultConfig(),
+            applicationRoot: $this->applicationRoot,
         )->toArray();
 
         self::assertArrayHasKey(

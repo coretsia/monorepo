@@ -14,7 +14,7 @@ name: architecture-evidence
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
 
 permissions:

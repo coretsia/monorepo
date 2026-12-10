@@ -72,6 +72,7 @@ use Coretsia\Kernel\Boot\Exception\BootstrapException;
 final readonly class BootstrapOverridesLoader
 {
     private const string OVERRIDE_FILE = 'config/app.php';
+    private const int MAX_ERROR_HANDLER_UNWIND = 256;
 
     private const string KEY_APP_ENV = 'appEnv';
     private const string KEY_PRESET = 'preset';
@@ -112,7 +113,9 @@ final readonly class BootstrapOverridesLoader
     public function load(BootstrapInput $input): array
     {
         return self::completeModuleOverrides(
-            $this->loadPartialFromApplicationRoot($input->applicationRoot()),
+            $this->loadPartialFromApplicationRoot(
+                $input->applicationRoot(),
+            ),
         );
     }
 
@@ -125,24 +128,44 @@ final readonly class BootstrapOverridesLoader
     public function loadPartialFromApplicationRoot(string $applicationRoot): array
     {
         if (!self::isNonEmptySafeSingleLineString($applicationRoot)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APPLICATION_ROOT);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APPLICATION_ROOT,
+            );
         }
 
         $file = self::joinPath($applicationRoot, self::OVERRIDE_FILE);
 
-        if (!\file_exists($file)) {
-            if (\is_link($file)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+        \set_error_handler(
+            static function (): never {
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
+            },
+        );
+
+        try {
+            if (!\file_exists($file)) {
+                if (\is_link($file)) {
+                    throw BootstrapException::withReason(
+                        BootstrapException::REASON_OVERRIDES_INVALID,
+                    );
+                }
+
+                return [];
             }
 
-            return [];
+            if (!\is_file($file) || !\is_readable($file)) {
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
+            }
+        } finally {
+            \restore_error_handler();
         }
 
-        if (!\is_file($file) || !\is_readable($file)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
-        }
-
-        return self::normalizePartialOverrides(self::loadArrayFile($file));
+        return self::normalizePartialOverrides(
+            self::loadArrayFile($file),
+        );
     }
 
     /**
@@ -161,7 +184,9 @@ final readonly class BootstrapOverridesLoader
     public static function normalizePartialOverrides(array $payload): array
     {
         if (\array_is_list($payload) && $payload !== []) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         /**
@@ -179,7 +204,9 @@ final readonly class BootstrapOverridesLoader
 
         foreach ($payload as $key => $value) {
             if (!\is_string($key) || !isset(self::ALLOWED_KEYS[$key])) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             if ($key === self::KEY_APP_ENV) {
@@ -218,7 +245,9 @@ final readonly class BootstrapOverridesLoader
             }
 
             if (!\is_bool($value)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             $out[self::KEY_DEBUG] = $value;
@@ -270,11 +299,19 @@ final readonly class BootstrapOverridesLoader
         $includeFailed = false;
         $payload = null;
         $handlerInstalled = false;
-        $priorHandler = null;
+        $initialErrorReporting = \error_reporting();
 
         $handler = static function (): never {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         };
+
+        $boundary = static function () use ($handler): never {
+            $handler();
+        };
+
+        $boundaryReference = \WeakReference::create($boundary);
 
         $capture = static function (string $chunk) use (&$outputProduced): string {
             if ($chunk !== '') {
@@ -285,12 +322,19 @@ final readonly class BootstrapOverridesLoader
         };
 
         if (!\ob_start($capture)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         try {
             \ob_start($capture);
-            $priorHandler = \set_error_handler($handler);
+            \error_reporting(0);
+            \set_error_handler($boundary);
+            \set_error_handler($handler);
+
+            unset($boundary);
+
             $handlerInstalled = true;
 
             try {
@@ -308,13 +352,12 @@ final readonly class BootstrapOverridesLoader
                 $bufferDisciplineValid = false;
             }
         } finally {
-            $cleanupHandlerInstalled = false;
+            $cleanupHandler = static function (): bool {
+                return true;
+            };
 
             try {
-                \set_error_handler(static function (): bool {
-                    return true;
-                });
-                $cleanupHandlerInstalled = true;
+                \set_error_handler($cleanupHandler);
 
                 while (\ob_get_level() > $initialBufferLevel) {
                     $pending = \ob_get_contents();
@@ -341,19 +384,20 @@ final readonly class BootstrapOverridesLoader
             } catch (\Throwable) {
                 $bufferDisciplineValid = false;
             } finally {
-                if ($cleanupHandlerInstalled) {
-                    \restore_error_handler();
-                }
-
-                if ($handlerInstalled) {
-                    try {
-                        $handlerDisciplineValid = self::restoreIncludeErrorHandler(
+                try {
+                    if ($handlerInstalled) {
+                        $handlerDisciplineValid = self::restoreIncludeErrorHandlers(
+                            $boundaryReference,
                             $handler,
-                            $priorHandler,
+                            $cleanupHandler,
                         );
-                    } catch (\Throwable) {
-                        $handlerDisciplineValid = false;
+                    } else {
+                        \restore_error_handler();
                     }
+                } catch (\Throwable) {
+                    $handlerDisciplineValid = false;
+                } finally {
+                    \error_reporting($initialErrorReporting);
                 }
 
                 if (\ob_get_level() !== $initialBufferLevel) {
@@ -363,10 +407,15 @@ final readonly class BootstrapOverridesLoader
         }
 
         if (
-            $includeFailed || $outputProduced || !$bufferDisciplineValid
-            || !$handlerDisciplineValid || !\is_array($payload)
+            $includeFailed
+            || $outputProduced
+            || !$bufferDisciplineValid
+            || !$handlerDisciplineValid
+            || !\is_array($payload)
         ) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         return $payload;
@@ -380,50 +429,60 @@ final readonly class BootstrapOverridesLoader
         \ob_end_clean();
 
         if (\ob_get_level() !== $levelBeforeClose - 1) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
     }
 
     /**
-     * Restores the previous handler and rejects unexpected handler changes.
+     * Restores the caller stack through a distinct loader-owned boundary.
+     *
+     * A removed boundary must not cause caller-owned handlers to be popped.
+     * This does not provide isolation from arbitrary executable PHP retaining
+     * or otherwise manipulating the protective boundary itself.
+     *
+     * @param \WeakReference<\Closure> $boundaryReference
      */
-    private static function restoreIncludeErrorHandler(\Closure $guard, mixed $previous): bool
-    {
+    private static function restoreIncludeErrorHandlers(
+        \WeakReference $boundaryReference,
+        \Closure $guard,
+        \Closure $cleanupGuard,
+    ): bool {
+        $expected = [$cleanupGuard, $guard];
         $unchanged = true;
         $probe = static function (): bool {
             return true;
         };
 
-        while (true) {
+        for ($attempt = 0; $attempt < self::MAX_ERROR_HANDLER_UNWIND; ++$attempt) {
             $current = \set_error_handler($probe);
             \restore_error_handler();
 
-            if ($current === $guard) {
-                \restore_error_handler();
+            $boundary = $boundaryReference->get();
 
-                return $unchanged;
-            }
-
-            // The include may already have removed our guard. Do not pop
-            // an error handler belonging to the caller.
-            if ($current === $previous) {
-                return false;
-            }
-
-            // The include may have popped handlers owned by the caller.
-            // A missing stack bottom cannot be reconstructed in-process.
-            if ($current === null) {
-                if ($previous !== null) {
-                    \set_error_handler($previous);
+            if ($boundary === null) {
+                if ($current === $cleanupGuard) {
+                    \restore_error_handler();
                 }
 
                 return false;
             }
 
-            $unchanged = false;
+            if ($current === $boundary) {
+                \restore_error_handler();
+
+                return $unchanged && $attempt === 2;
+            }
+
+            $unchanged = $unchanged && $current === ($expected[$attempt] ?? null);
+
+            unset($boundary);
 
             \restore_error_handler();
         }
+
+        return false;
     }
 
     /**
@@ -431,8 +490,13 @@ final readonly class BootstrapOverridesLoader
      */
     private static function normalizeSafeStringOverride(mixed $value): string
     {
-        if (!\is_string($value) || !self::isNonEmptySafeSingleLineString($value)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+        if (
+            !\is_string($value)
+            || !self::isNonEmptySafeSingleLineString($value)
+        ) {
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         return $value;
@@ -444,7 +508,9 @@ final readonly class BootstrapOverridesLoader
     private static function normalizeArtifactsCacheDirOverride(mixed $value): string
     {
         if (!BootstrapArtifactsCacheDir::isValid($value)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         /** @var non-empty-string $value */
@@ -457,18 +523,24 @@ final readonly class BootstrapOverridesLoader
     private static function normalizePresets(mixed $value): array
     {
         if (!\is_array($value)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         if ($value !== [] && \array_is_list($value)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         $out = [];
 
         foreach ($value as $appTarget => $presetName) {
             if (!\is_string($appTarget) || !AppTarget::isKnown($appTarget)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             $out[$appTarget] = self::normalizeSafeStringOverride($presetName);
@@ -486,15 +558,23 @@ final readonly class BootstrapOverridesLoader
     private static function normalizeActiveTargets(mixed $value): array
     {
         if (!\is_array($value) || !\array_is_list($value) || $value === []) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         $targets = [];
         $seen = [];
 
         foreach ($value as $target) {
-            if (!\is_string($target) || !AppTarget::isKnown($target) || isset($seen[$target])) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            if (
+                !\is_string($target)
+                || !AppTarget::isKnown($target)
+                || isset($seen[$target])
+            ) {
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             $seen[$target] = true;
@@ -510,24 +590,32 @@ final readonly class BootstrapOverridesLoader
     private static function normalizeModuleOverrides(mixed $value): array
     {
         if (!\is_array($value) || ($value !== [] && \array_is_list($value))) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         $out = [];
 
         foreach ($value as $target => $entry) {
             if (
-                !\is_string($target) || !AppTarget::isKnown($target)
-                || !\is_array($entry) || ($entry !== [] && \array_is_list($entry))
+                !\is_string($target)
+                || !AppTarget::isKnown($target)
+                || !\is_array($entry)
+                || ($entry !== [] && \array_is_list($entry))
             ) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             $normalized = [];
 
             foreach ($entry as $key => $list) {
                 if ($key !== 'include' && $key !== 'exclude') {
-                    throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                    throw BootstrapException::withReason(
+                        BootstrapException::REASON_OVERRIDES_INVALID,
+                    );
                 }
 
                 $normalized[$key] = self::normalizeModuleIdList($list);
@@ -545,24 +633,32 @@ final readonly class BootstrapOverridesLoader
     private static function normalizeModuleIdList(mixed $value): array
     {
         if (!\is_array($value) || !\array_is_list($value)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         $seen = [];
 
         foreach ($value as $id) {
             if (!\is_string($id) || !self::isNonEmptySafeSingleLineString($id)) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             try {
                 $canonical = ModuleId::fromString($id)->value();
             } catch (\InvalidArgumentException) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             if ($canonical !== $id || isset($seen[$canonical])) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
 
             $seen[$canonical] = true;

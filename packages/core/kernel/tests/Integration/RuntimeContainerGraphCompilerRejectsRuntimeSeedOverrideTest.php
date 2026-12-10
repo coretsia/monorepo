@@ -29,6 +29,23 @@ use PHPUnit\Framework\TestCase;
 
 final class RuntimeContainerGraphCompilerRejectsRuntimeSeedOverrideTest extends TestCase
 {
+    private string $applicationRoot;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('graph-runtime-seed-override');
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        ArtifactPipelineTestSupport::removeTree($this->applicationRoot);
+
+        parent::tearDown();
+    }
+
     /**
      * @param class-string<ContainerDefinitionProviderInterface> $providerClass
      */
@@ -41,6 +58,7 @@ final class RuntimeContainerGraphCompilerRejectsRuntimeSeedOverrideTest extends 
                     $providerClass,
                 ]),
                 compiledConfig: ArtifactPipelineTestSupport::defaultConfig(),
+                applicationRoot: $this->applicationRoot,
             );
 
             self::fail('Expected runtime seed override rejection.');

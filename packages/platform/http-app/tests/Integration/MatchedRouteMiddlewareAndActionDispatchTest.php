@@ -133,7 +133,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
         $builder = $this->builder(self::app(), $routingPort);
         $builder->instance(MatchedDispatchArgument::class, $service);
         $builder->factory(
-            'action.service',
+            '_Show.item:detail',
             static function () use ($resolved, $events, $response, $matches, $service): MatchedDispatchAction {
                 $events->append('resolve');
                 $action = new MatchedDispatchAction($events, $response, $matches[0], $service);
@@ -285,7 +285,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
             $events->append('unexpected-local-resolution');
             throw new \LogicException('unexpected-local-resolution');
         });
-        $builder->factory('action.service', static function () use ($events): never {
+        $builder->factory('_Show.item:detail', static function () use ($events): never {
             $events->append('unexpected-action-resolution');
             throw new \LogicException('unexpected-action-resolution');
         });
@@ -360,7 +360,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
                 $beforeMatching && $mode === 'expire' ? 0 : 1,
             ),
         );
-        $builder->factory('action.service', static function () use ($events, $response, $primary, $mode): object {
+        $builder->factory('_Show.item:detail', static function () use ($events, $response, $primary, $mode): object {
             $events->append('resolve');
 
             return new class($events, $response, $primary, $mode) {
@@ -409,7 +409,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
             self::assertInstanceOf(ServerRequestInterface::class, $incoming);
             self::assertGuard(
                 self::failure(static fn () => $escaped->handle($incoming)),
-                'http-pipeline-continuation-expired'
+                'http-pipeline-continuation-expired',
             );
             $expected = $mode === 'expire'
                 ? ($beforeMatching ? [] : ['match'])
@@ -444,7 +444,6 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
     private static function app(): array
     {
         $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-        $app['handlers'] = [['action_id' => '_Show.item:detail', 'service_id' => 'action.service']];
         $app['route_middleware'] = ['local.route'];
         $app['arguments']['allow_container_types'] = [MatchedDispatchArgument::class];
 
@@ -529,6 +528,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
         $config['foundation']['container']['autowire_concrete'] = true;
         $config['foundation']['container']['allow_reflection_for_concrete'] = true;
         $builder = new ContainerBuilder($config);
+        $builder->tag(ReservedTags::HTTP_APP_ACTION, '_Show.item:detail');
         $builder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $builder->instance(RouterInterface::class, $router);
         $builder->instance(ResponseFactoryInterface::class, $this->createStub(ResponseFactoryInterface::class));

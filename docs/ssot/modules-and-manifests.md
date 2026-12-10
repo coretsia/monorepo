@@ -24,7 +24,7 @@ owner: core/contracts
 
 This document is the Single Source of Truth for Coretsia module identity, module descriptor shape policy, the consumer installation catalog boundary, installed module manifest shape policy, per-target module plans, manifest reader semantics, deterministic module descriptor ordering, runtime module dependency metadata, and ordered compile-time provider metadata.
 
-This document governs contracts introduced by epic `1.70.0` under:
+The corresponding contracts are defined under:
 
 ```text
 packages/core/contracts/src/Module/
@@ -129,7 +129,7 @@ A module id MUST satisfy all of the following rules:
 The canonical validation pattern is:
 
 ```text
-^[a-z][a-z0-9]*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$
+\A[a-z][a-z0-9]*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z
 ```
 
 Constructor input MAY be normalized by ASCII-only lowercase conversion before validation.
@@ -307,6 +307,51 @@ Provider metadata does not authorize contracts code to load classes, instantiate
 
 Class existence, instantiability, declarative-provider compatibility, global duplicate detection, and module/provider plan ordering are Kernel-owned compile-time policies defined by ADR-0024.
 
+## Application-owned provider composition boundary
+
+`extra.coretsia.providers` describes container definition providers owned by installed runtime packages.
+
+A consuming application MAY separately declare application-owned container definition providers through:
+
+```text
+<applicationRoot>/apps/providers.php
+```
+
+Application-owned providers are not runtime modules.
+
+They MUST NOT be represented as:
+
+- `ModuleId` values;
+- `ModuleDescriptor` entries;
+- `ModuleManifest` entries;
+- `ModulePlan` entries;
+- canonical preset roots;
+- `moduleOverrides` entries;
+- runtime module dependency or conflict edges;
+- release installation catalog entries.
+
+Application provider composition MUST NOT alter runtime module discovery, target-local module selection, required dependency closure, or physical Composer installation planning.
+
+Application-owned provider declarations are a separate compile-time provider-planning input.
+
+They are combined with package-owned providers through the existing canonical `ContainerProviderPlan`, using the same `ModuleResolution` snapshot and the application target selected by `ModulePlan::app()`.
+
+Application providers participate after all enabled module providers and retain their exact selected-target declaration order.
+
+No application provider metadata is added to Composer manifests or runtime module descriptors.
+
+The canonical application provider declaration, admission, ordering, and definition contribution policy is referenced through:
+
+```
+docs/ssot/runtime-container-definitions.md
+```
+
+The target-aware provider-plan snapshot and ordering contract is defined in:
+
+```
+docs/adr/ADR-0024-kernel-module-plan-resolution.md
+```
+
 ## Kernel ModulePlan output invariants
 
 `ModuleManifest` in `core/contracts` is the immutable installed-module discovery snapshot. It is not the Kernel-generated `module-manifest@1` artifact, which contains the resolved `ModulePlan::toArray()` payload. No separate runtime installed-manifest type is introduced.
@@ -403,7 +448,7 @@ It is not a DTO-marker class by default.
 
 Descriptor invariants are governed by this SSoT and contracts shape rules, not DTO gate rules.
 
-A future epic MAY explicitly opt a descriptor into DTO policy, but until such an epic exists, `ModuleDescriptor` MUST be treated as a contracts VO.
+A descriptor MAY be opted into DTO policy only through an explicit canonical policy decision; absent such a decision, `ModuleDescriptor` MUST be treated as a contracts VO.
 
 The canonical exported descriptor shape is the array returned by:
 

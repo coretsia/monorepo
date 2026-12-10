@@ -110,12 +110,16 @@ Production compiled-container input is provider-produced, canonical, and closure
 The selected production compile model is:
 
 ```text
-ModuleResolution + compiled Phase-B config
+ModuleResolution
++ compiled Phase-B config
++ authoritative application root
   -> RuntimeContainerGraphCompiler
       -> ContainerProviderPlanResolver
+      -> ordered module and selected-target application provider plan
       -> provider instances in ContainerProviderPlan order
       -> one ContainerDefinitionBuilder per provider
       -> one ordered ContainerDefinitionSet per provider
+      -> application contribution ownership admission
       -> ContainerDefinitionSet::merge(...)
       -> ContainerCompiler
       -> DefinitionGraph
@@ -137,13 +141,34 @@ DefinitionGraph
   -> container@1 artifact envelope
 ```
 
-Both consumers must receive the same canonical graph produced for the current operation.
+Both consumers MUST receive the same canonical graph produced for the current operation.
 
-`ArtifactCompiler` and `CacheVerifier` must accept `ModuleResolution` and must not accept a raw descriptor iterable.
+`ArtifactCompiler` and `CacheVerifier` MUST accept one `ModuleResolution` snapshot and MUST NOT accept a raw descriptor iterable.
 
-`RuntimeContainerGraphCompiler` owns production provider-plan resolution, ordered provider instantiation, definition collection, ordered set merging, low-level graph compilation, and final graph-completeness validation.
+Both production operations MUST propagate the authoritative `BootstrapConfig::applicationRoot()` to `RuntimeContainerGraphCompiler`.
+
+The canonical production graph compilation entrypoint is:
+
+```php
+public function compile(
+    ModuleResolution $moduleResolution,
+    array $compiledConfig,
+    string $applicationRoot,
+): DefinitionGraph
+```
+
+The application-root argument is mandatory and MUST NOT have a compatibility default.
+
+`RuntimeContainerGraphCompiler` owns production provider-plan resolution, ordered provider instantiation, definition collection, application contribution admission, ordered set merging, low-level graph compilation, and final graph-completeness validation.
+
+The provider plan contains:
+
+- enabled module providers in canonical module topological order and module-declared provider order;
+- selected-target application providers in their exact `apps/providers.php` declaration order after every enabled module provider.
 
 Each planned provider is instantiated only at its ordered collection step and contributes through the same `define()` implementation used by source mode.
+
+Application-owned definition contributions MUST pass the existing application ownership admission policy before their definition sets participate in merging. Final graph completeness remains owned by `ContainerGraphCompletenessValidator`.
 
 `ContainerCompiler` remains the low-level deterministic normalizer. Its public input is one ordered `ContainerDefinitionSet`. Conversion through `ContainerDefinitionSet::toDescriptorStream()` is a private normalization detail.
 
@@ -173,53 +198,11 @@ Before the graph can be written or used as expected cache state, `ContainerGraph
 - runtime-seed ids defined or shadowed by graph services or aliases;
 - compile-host service ids present in runtime graph topology.
 
-The canonical external runtime-seed service-id allowlist is:
-
-```text
-Coretsia\Foundation\Container\Container
-Psr\Container\ContainerInterface
-Coretsia\Foundation\Tag\TagRegistry
-Coretsia\Contracts\Config\ConfigRepositoryInterface
-Coretsia\Kernel\Module\ModulePlan
-Coretsia\Kernel\Runtime\RuntimePathContext
-Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput
-```
+The canonical external runtime-seed service-id allowlist and its ownership categories remain unchanged.
 
 Runtime seeds may satisfy service argument references and required-service declarations.
 
-The canonical runtime-seed allowlist contains two ownership categories.
-
-Container-owned runtime support ids are:
-
-```text
-Coretsia\Foundation\Container\Container
-Psr\Container\ContainerInterface
-Coretsia\Foundation\Tag\TagRegistry
-```
-
-These instances are materialized by the Foundation runtime container itself.
-
-Entrypoint-owned runtime seed ids are:
-
-```text
-Coretsia\Contracts\Config\ConfigRepositoryInterface
-Coretsia\Kernel\Module\ModulePlan
-Coretsia\Kernel\Runtime\RuntimePathContext
-Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput
-```
-
-These objects are materialized by the artifact-only runtime entrypoint and supplied through an exact immutable `RuntimeContainerSeedSet`.
-
-The explicit law is:
-
-```text
-Runtime seeds are entrypoint-owned runtime objects.
-They are not provider definitions, artifact payloads, or fingerprint inputs.
-```
-
-The statement applies specifically to the entrypoint-owned seed objects. Container-owned support instances remain Foundation container infrastructure.
-
-Runtime seeds must not be alias targets, service-method factory services, or tagged services.
+They MUST NOT be alias targets, service-method factory services, or tagged services.
 
 The compiled graph must contain deterministic schema data only.
 
@@ -248,7 +231,7 @@ The compiled graph must enter fingerprint input through `ContainerGraphFingerpri
 
 The builder hashes the canonical `DefinitionGraph::toArray()` representation through stable JSON encoding and SHA-256, and exposes only safe bounded structural counts.
 
-Provider-plan metadata and provider class names are not added as separate fingerprint fields. Class and factory identities already present in canonical graph service definitions remain covered by the graph hash.
+Provider-plan metadata, provider class names, and application provider declaration paths MUST NOT be added as separate fingerprint fields. Class and factory identities already present in canonical graph service definitions remain covered by the graph hash.
 
 Filesystem paths, runtime instances, provider instances, and runtime seeds must not enter the graph fingerprint bucket.
 
@@ -259,8 +242,6 @@ Producer acceptance of an external runtime-seed reference establishes graph comp
 Artifact-only runtime boot materializes the entrypoint-owned seed objects through the canonical artifact hydration boundary before compiled graph services are registered.
 
 Runtime seed objects remain outside the compiled graph, generated artifact payloads, and fingerprint input.
-
-The compile-host `ModuleResolutionOrchestrator` loads the namespace-owned preset, creates `ModuleSelection`, reads one installed `ModuleManifest`, and obtains the resolved `ModulePlan` through the pure Phase B `ModulePlanResolver`. Provider planning consumes that same `ModuleResolution` snapshot. Runtime construction hydrates the validated plan artifact and never registers preset loaders, namespace sources, `ModuleSelectionFactory`, `ResolvedModuleOverrides`, or orchestration services as runtime graph definitions.
 
 ### Decision 5: Use one selected artifact generation for production runtime boot
 
@@ -282,6 +263,47 @@ artifactRoot
 ```
 
 It MUST NOT contain individual artifact paths.
+
+Configured consumer startup MAY resolve this input through the canonical public Kernel facade:
+
+```php
+public function resolve(
+    BootstrapInput $input,
+): ArtifactRuntimeInput
+```
+
+The facade is:
+
+```text
+Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver
+```
+
+`ArtifactRuntimeInputResolver` is a final stateless public facade with no constructor dependencies. Configured consumer startup constructs it explicitly outside container registration.
+
+The resolver:
+
+- reuses the existing Kernel package seed configuration loader;
+- reuses canonical Bootstrap Phase A resolution;
+- obtains the effective artifact cache directory through the resolved `BootstrapConfig`;
+- delegates target-specific artifact root construction to the existing `ArtifactPathResolver`;
+- returns the existing `ArtifactRuntimeInput` with its unchanged `applicationRoot` and `artifactRoot` fields.
+
+The configured location-resolution policy remains owned by:
+
+```text
+docs/ssot/artifacts-and-fingerprint.md
+docs/adr/ADR-0023-kernel-bootstrap-phase-a.md
+```
+
+Configured input resolution is a separate pre-runtime operation. It MUST NOT execute ConfigKernel Phase B, module discovery, module resolution, provider planning, provider execution, artifact inspection, generation selection, or runtime hydration.
+
+`ArtifactRuntimeInputResolver` MUST NOT construct or register a runtime container service, add a runtime seed, or contribute a compiled runtime definition.
+
+Hosts that already own resolved application and artifact roots MAY construct `ArtifactRuntimeInput` explicitly without using `ArtifactRuntimeInputResolver`.
+
+Both configured resolution and explicit caller-owned input converge at the same canonical `ArtifactRuntimeBooter::boot(ArtifactRuntimeInput)` boundary.
+
+`ArtifactRuntimeBooter` MUST NOT invoke `ArtifactRuntimeInputResolver` or repeat configured location resolution.
 
 The selected production boot policy is:
 
@@ -321,6 +343,8 @@ Production runtime boot MUST NOT:
 - accept caller-selected `module-manifest.php`, `config.php`, `container.php`, or `generation-manifest.php` paths;
 - silently fall back to provider-based container construction;
 - compile a new container;
+- run Bootstrap Phase A;
+- resolve configured artifact runtime input;
 - read source config files;
 - run source config discovery;
 - run module discovery;
@@ -541,7 +565,8 @@ Failure diagnostics MUST NOT expose:
 ### Trade-offs
 
 - Production runtime boot requires one complete valid selected generation containing all four generation files.
-- The runtime entrypoint must supply explicit `ArtifactRuntimeInput` with one artifact root.
+- Configured consumer startup resolves `ArtifactRuntimeInput` through the canonical Kernel facade, while hosts that already own resolved locations retain explicit `ArtifactRuntimeInput` construction.
+- Artifact-only runtime boot always consumes one explicit immutable input containing the application root and artifact root.
 - A cold cache without a valid `current` selection is not a valid production runtime boot state.
 - Provider-based fallback is intentionally unavailable in production artifact-only boot.
 - Developer-mode fallback, if ever needed, must be designed explicitly in a separate ADR.
@@ -619,6 +644,20 @@ This decision should be locked by tests covering:
 - invalid compiled-container hydration fails with `artifact-runtime-boot-container-artifact-invalid`;
 - `CompiledContainerFactory` builds a runtime Foundation container from an already-read REAL `container@1` envelope and an exact `RuntimeContainerSeedSet`;
 - `RuntimeContainerSeedSet` rejects missing, additional, arbitrary, and type-invalid seeds;
+- `RuntimeContainerGraphCompiler` receives the authoritative application root;
+- production graph compilation consumes one `ModuleResolution` and one compiled Phase-B configuration snapshot;
+- selected application providers are collected after all enabled module providers;
+- application provider declaration order is preserved;
+- application provider definitions pass ownership admission before merging;
+- source-host and compiled graph composition use the same application provider definitions;
+- changing application provider declaration paths or provider-plan metadata alone does not introduce independent fingerprint inputs;
+- configured `ArtifactRuntimeInputResolver` uses canonical Bootstrap Phase A and artifact-root resolution;
+- `ArtifactRuntimeInputResolver` does not execute ConfigKernel Phase B or provider composition;
+- configured input resolution and artifact-only runtime hydration remain separate;
+- explicitly constructed `ArtifactRuntimeInput` remains supported;
+- `ArtifactRuntimeBooter` does not run Bootstrap Phase A, read Composer metadata, or resolve configured artifact input;
+- artifact-only runtime boot does not evaluate application provider declarations;
+- no additional runtime seed or compiled-container payload field is introduced.
 - compiled services resolve `ConfigRepositoryInterface`, `ModulePlan`, `RuntimePathContext`, and `RuntimeDiagnosticsInput`;
 - runtime config provenance is restored from the canonical artifact source records;
 - artifact-only runtime diagnostics preserve the frozen environment and loaded-generation state across process environment and `current` changes;
@@ -687,5 +726,6 @@ This decision should be locked by tests covering:
 - `docs/adr/ADR-0014-di-container-tags-deterministic-order-reset-orchestration.md`
 - `docs/adr/ADR-0019-enhanced-reset-long-running.md`
 - `docs/adr/ADR-0020-kernel-runtime-uow-spi.md`
+- `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`
 - `docs/adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md`
 - `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`

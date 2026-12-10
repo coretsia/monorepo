@@ -64,6 +64,7 @@ use Coretsia\Kernel\Artifacts\Php\PhpArtifactReader;
 use Coretsia\Kernel\Artifacts\Php\StablePhpArrayDumper;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Artifacts\Verifier\CacheVerifier;
+use Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver;
 use Coretsia\Kernel\Boot\BootstrapConfig;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\BootstrapInput;
@@ -277,11 +278,31 @@ final class KernelCompileHostServicesAreNotRuntimeDefinitionsContractTest extend
         }
     }
 
+    public function testConfiguredRuntimeInputResolverIsNotRegisteredOrRequiredAtRuntime(): void
+    {
+        $config = self::validConfig();
+        $builder = new ContainerBuilder(config: $config);
+        $builder->register(
+            new FoundationServiceProvider(),
+            new KernelServiceProvider(),
+        );
+        $definitions = self::completeRuntimeDefinitionSet($config);
+
+        self::assertNotContains(ArtifactRuntimeInputResolver::class, self::COMPILE_HOST_SERVICE_IDS);
+        self::assertNotContains(ArtifactRuntimeInputResolver::class, $builder->serviceIds());
+        self::assertNotContains(ArtifactRuntimeInputResolver::class, RuntimeContainerSeedIds::all());
+        self::assertNotContains(
+            ArtifactRuntimeInputResolver::class,
+            self::bindingIds($definitions->toDescriptorStream()),
+        );
+        self::assertNotContains(ArtifactRuntimeInputResolver::class, $definitions->requiredServiceIds());
+    }
+
     public function testCompletenessValidatorRejectsEveryCompileHostServiceBinding(): void
     {
         $validator = new ContainerGraphCompletenessValidator();
 
-        foreach (self::COMPILE_HOST_SERVICE_IDS as $serviceId) {
+        foreach ([...self::COMPILE_HOST_SERVICE_IDS, ArtifactRuntimeInputResolver::class] as $serviceId) {
             try {
                 $validator->validate(
                     graph: DefinitionGraph::empty()->withService(
@@ -390,8 +411,7 @@ final class KernelCompileHostServicesAreNotRuntimeDefinitionsContractTest extend
         $appTargetDefinitions = \array_values(
             \array_filter(
                 $definitions->build()->toDescriptorStream(),
-                static fn (array $operation): bool => ($operation['id'] ?? null)
-                    === AppTargetProviderInterface::class,
+                static fn (array $operation): bool => ($operation['id'] ?? null) === AppTargetProviderInterface::class,
             ),
         );
 

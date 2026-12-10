@@ -18,19 +18,28 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Contracts\Cli\Command\CommandInterface;
 use Coretsia\Contracts\Config\ConfigValidationResult;
 use Coretsia\Contracts\Config\ConfigValidationViolation;
 use Coretsia\Contracts\Context\ContextAccessorInterface;
+use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
+use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
 use Coretsia\Contracts\Kernel\Ops\OpsResult;
+use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\SpanInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Artifacts\Fingerprint\ConfigFingerprintInputBuilder;
 use Coretsia\Kernel\Artifacts\Fingerprint\FingerprintCalculator;
 use Coretsia\Kernel\Artifacts\Operation\KernelArtifactOperation;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\Exception\BootstrapException;
 use Coretsia\Kernel\Config\ConfigKernel;
@@ -39,13 +48,34 @@ use Coretsia\Kernel\Config\Exception\ConfigDirectiveTypeMismatchException;
 use Coretsia\Kernel\Config\Exception\ConfigInvalidException;
 use Coretsia\Kernel\Config\Exception\ConfigReservedNamespaceException;
 use Coretsia\Kernel\Config\Source\ConfigSourceLocationBuilder;
+use Coretsia\Kernel\Container\ContainerCompiler;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
+use Coretsia\Kernel\Container\Exception\ContainerCompileFailedException;
 use Coretsia\Kernel\Container\RuntimeContainerGraphCompiler;
 use Coretsia\Kernel\Module\Exception\ModePresetNotFoundException;
+use Coretsia\Kernel\Module\ModulePlan;
+use Coretsia\Kernel\Module\ModulePlanEntry;
 use Coretsia\Kernel\Module\ModuleResolutionOrchestrator;
 use Coretsia\Kernel\Ops\KernelOpsFacade;
+use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Ops\KernelOpsHostInput;
+use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
+use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Kernel\Tests\Support\ModeInfrastructureTestSupport;
+use Coretsia\Platform\Cli\Command\CacheVerifyCommand;
+use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
+use Coretsia\Platform\Cli\Command\ConfigHashCommand;
+use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Kernel\KernelOpsRequestResolver;
+use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
+use Coretsia\Platform\Routing\Console\RoutesCommandTargetResolver;
+use Coretsia\Platform\Routing\Console\RoutesCompileCommand;
+use Coretsia\Platform\Routing\Console\RoutesValidateCommand;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\StreamInterface;
 use Psr\Log\AbstractLogger;
 use ReflectionClass;
 use ReflectionMethod;
@@ -76,6 +106,21 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
             ),
             ConfigDirectiveTypeMismatchException::mergeDirectiveValueMustBeMap('kernel.fixture'),
             ConfigInvalidException::fromValidationResult($validation),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+            ),
+            ContainerCompileFailedException::withReason(
+                ContainerCompileFailedException::REASON_GRAPH_INVALID,
+            ),
         ];
 
         $handledReason = new ReflectionMethod(KernelOpsFacade::class, 'handledReason');
@@ -235,6 +280,412 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
         );
     }
 
+    public function testContainerDefinitionAndCompileReasonsRemainActionableThroughHandledBoundary(): void
+    {
+        $cases = [
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_PROVIDER_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
+            ),
+            ContainerDefinitionInvalidException::withReason(
+                ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+            ),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_COMPILE_FAILED),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_DEFINITION_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_FACTORY_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_ARGUMENT_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_PARAMETER_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_TAG_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_GRAPH_INVALID),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_CLOSURE_DEFINITION),
+            ContainerCompileFailedException::withReason(ContainerCompileFailedException::REASON_CALLABLE_DEFINITION),
+            ContainerCompileFailedException::withReason(
+                ContainerCompileFailedException::REASON_NON_DETERMINISTIC_VALUE,
+            ),
+        ];
+
+        foreach ($cases as $exception) {
+            $result = self::execute(
+                facade: self::facade(
+                    new KernelOpsHandledReasonTracer(),
+                    new KernelOpsHandledReasonMeter(),
+                    new KernelOpsHandledReasonLogger(),
+                ),
+                operation: 'config.hash',
+                callback: static function () use ($exception): OpsResult {
+                    throw $exception;
+                },
+            );
+
+            self::assertSame('handled_error', $result->outcome());
+            self::assertSame($exception->reason(), $result->reason());
+            self::assertSame([], $result->data());
+        }
+    }
+
+    public function testUnresolvedRequiredServicesRemainFailClosed(): void
+    {
+        $definitions = new ContainerDefinitionBuilder();
+        $definitions->requireService(ResponseFactoryInterface::class);
+        $definitionSet = $definitions->build();
+        $graph = self::containerCompiler()->compile($definitionSet);
+
+        try {
+            new ContainerGraphCompletenessValidator()->validate($graph, $definitionSet);
+            self::fail('An unresolved required service must fail graph completeness validation.');
+        } catch (ContainerDefinitionInvalidException $exception) {
+            self::assertSame(
+                ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+                $exception->reason(),
+            );
+        }
+    }
+
+    public function testUnexpectedFailuresAloneBecomeGenericOperationFailed(): void
+    {
+        foreach (
+            [
+                new \LogicException('unclassified-operation-failure'),
+                new KernelOpsFailedException(KernelOpsFailedException::REASON_REFERENCE_INVALID),
+            ] as $failure
+        ) {
+            try {
+                self::execute(
+                    facade: self::facade(
+                        new KernelOpsHandledReasonTracer(),
+                        new KernelOpsHandledReasonMeter(),
+                        new KernelOpsHandledReasonLogger(),
+                    ),
+                    operation: 'config.hash',
+                    callback: static function () use ($failure): OpsResult {
+                        throw $failure;
+                    },
+                );
+
+                self::fail('An unclassified failure must not become a handled Kernel Ops result.');
+            } catch (KernelOpsFailedException $exception) {
+                self::assertSame(
+                    KernelOpsFailedException::REASON_OPERATION_FAILED,
+                    $exception->reason(),
+                );
+                self::assertNull($exception->getPrevious());
+            }
+        }
+    }
+
+    public function testTargetLocalSourceHostAndRoutingFailuresPreserveAdmittedReasons(): void
+    {
+        $cases = [
+            [
+                'Coretsia\\Kernel\\Tests\\Integration\\MissingTargetLocalProvider',
+                KernelOpsFailedException::REASON_PROVIDER_INVALID,
+            ],
+            [
+                KernelOpsTargetLocalDefinitionInvalidProvider::class,
+                KernelOpsFailedException::REASON_DEFINITION_INVALID,
+            ],
+            [
+                KernelOpsTargetLocalReferenceInvalidProvider::class,
+                KernelOpsFailedException::REASON_REFERENCE_INVALID,
+            ],
+            [
+                KernelOpsTargetLocalRequiredServiceInvalidProvider::class,
+                KernelOpsFailedException::REASON_REQUIRED_SERVICE_INVALID,
+            ],
+        ];
+
+        foreach ($cases as [$providerClass, $expectedReason]) {
+            $root = ArtifactPipelineTestSupport::temporaryRoot('kernel-ops-target-local-source-host');
+
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/apps/providers.php',
+                [
+                    'api' => [$providerClass],
+                ],
+            );
+
+            try {
+                try {
+                    new KernelOpsHostBooter()->bootForTarget(
+                        new KernelOpsHostInput($root),
+                        AppTarget::Api,
+                    );
+
+                    self::fail('The target-local source host must preserve the admitted provider reason.');
+                } catch (KernelOpsFailedException $exception) {
+                    self::assertSame($expectedReason, $exception->reason());
+                    self::assertNull($exception->getPrevious());
+                }
+
+                $targets = new RoutesCommandTargetResolver(
+                    paths: new RuntimePathContext($root, $root . '/var/cache'),
+                    diagnostics: new RuntimeDiagnosticsInput('test', false),
+                    modulePlan: self::consoleRoutingPlan(),
+                    hostBooter: new KernelOpsHostBooter(),
+                );
+
+                foreach (
+                    [
+                        [new RoutesValidateCommand($targets), RoutesValidateCommand::NAME],
+                        [new RoutesCompileCommand($targets), RoutesCompileCommand::NAME],
+                    ] as [$command, $name]
+                ) {
+                    $output = new CommandOutputBuffer();
+                    $exitCode = $command->run(
+                        new ArgvInput(
+                            tokens: [$name, '--app=api'],
+                            commandName: $name,
+                            arguments: [],
+                            options: ['app' => 'api'],
+                        ),
+                        $output,
+                    );
+
+                    self::assertSame(1, $exitCode);
+                    self::assertSame(
+                        [
+                            [
+                                'code' => KernelOpsFailedException::ERROR_CODE,
+                                'message' => $expectedReason,
+                                'type' => 'error',
+                            ],
+                        ],
+                        $output->finalize()->records(),
+                    );
+                }
+            } finally {
+                ArtifactPipelineTestSupport::removeTree($root);
+            }
+        }
+    }
+
+    public function testUltraEarlyCliBootstrapFailureContractRemainsIndependent(): void
+    {
+        $cliRoot = \dirname(__DIR__, 5) . '/packages/platform/cli/src';
+        $hostSource = \file_get_contents($cliRoot . '/Bootstrap/CliHostBootstrap.php');
+        $runnerSource = \file_get_contents($cliRoot . '/Bootstrap/UltraEarlyDoctorRunner.php');
+        $entrypointSource = \file_get_contents($cliRoot . '/Bootstrap/Entrypoint/cli.php');
+
+        self::assertIsString($hostSource);
+        self::assertIsString($runnerSource);
+        self::assertIsString($entrypointSource);
+
+        self::assertStringContainsString('catch (\\Throwable)', $hostSource);
+        self::assertStringContainsString(
+            'CORETSIA_CLI_HOST_BOOT_FAILED: host-boot-failed',
+            $hostSource,
+        );
+        self::assertStringContainsString('return 1;', $hostSource);
+        self::assertStringNotContainsString('$exception->getMessage()', $hostSource);
+        self::assertStringNotContainsString('KernelOpsFailedException', $hostSource);
+        self::assertStringNotContainsString('KernelOpsHostBooter', $runnerSource);
+        self::assertStringNotContainsString('KernelOpsFacade', $runnerSource);
+
+        $doctorSelection = \strpos($entrypointSource, '$doctor =');
+        $ultraEarly = \strpos($entrypointSource, 'new UltraEarlyDoctorRunner()->run($argv, $writer)');
+        $hostPathResolution = \strpos($entrypointSource, 'new CliEntrypointPathsResolver()->resolve(');
+
+        self::assertIsInt($doctorSelection);
+        self::assertIsInt($ultraEarly);
+        self::assertIsInt($hostPathResolution);
+        self::assertTrue($doctorSelection < $ultraEarly);
+        self::assertTrue($ultraEarly < $hostPathResolution);
+    }
+
+    public function testExternalHttpFactoryGraphFailuresRemainHandledAndValidBindingsCompile(): void
+    {
+        $missingBindingsRoot = self::httpFactoryApplicationRoot(false);
+
+        try {
+            $ops = self::operations($missingBindingsRoot);
+            $request = new KernelOpsRequest('web');
+            $validation = $ops->validateConfig($request);
+
+            self::assertSame('success', $validation->outcome());
+            self::assertSame(['counts', 'valid'], \array_keys($validation->data()));
+            self::assertTrue($validation->data()['valid']);
+
+            foreach (
+                [
+                    ['hashConfig', 'config.hash'],
+                    ['compileConfig', 'config.compile'],
+                    ['verifyCache', 'cache.verify'],
+                ] as [$method, $operation]
+            ) {
+                $result = $ops->{$method}($request);
+
+                self::assertSame($operation, $result->operation());
+                self::assertSame('handled_error', $result->outcome());
+                self::assertSame(
+                    ContainerCompileFailedException::REASON_GRAPH_INVALID,
+                    $result->reason(),
+                );
+                self::assertSame([], $result->data());
+            }
+
+            self::assertDirectoryDoesNotExist($missingBindingsRoot . '/var/cache/web');
+
+            self::assertKernelCommandFailure(
+                new ConfigHashCommand($ops, new KernelOpsRequestResolver()),
+                'web',
+            );
+            self::assertKernelCommandFailure(
+                new ConfigCompileCommand($ops, new KernelOpsRequestResolver()),
+                'web',
+            );
+            self::assertKernelCommandFailure(
+                new CacheVerifyCommand($ops, new KernelOpsRequestResolver()),
+                'web',
+            );
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($missingBindingsRoot);
+        }
+
+        $boundRoot = self::httpFactoryApplicationRoot(true);
+
+        try {
+            $ops = self::operations($boundRoot);
+            $request = new KernelOpsRequest('web');
+            $validation = $ops->validateConfig($request);
+
+            self::assertSame('success', $validation->outcome());
+            self::assertSame(['counts', 'valid'], \array_keys($validation->data()));
+            self::assertTrue($validation->data()['valid']);
+
+            $hash = $ops->hashConfig($request);
+            self::assertSame('success', $hash->outcome());
+
+            $compile = $ops->compileConfig($request);
+            self::assertSame('success', $compile->outcome());
+            self::assertSame($hash->data()['generation_id'], $compile->data()['generation_id']);
+
+            $verify = $ops->verifyCache($request);
+            self::assertSame('success', $verify->outcome());
+            self::assertSame('clean', $verify->data()['state']);
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($boundRoot);
+        }
+    }
+
+    private static function assertKernelCommandFailure(
+        CommandInterface $command,
+        string $target,
+    ): void {
+        $name = $command->name();
+        $output = new CommandOutputBuffer();
+        $exitCode = $command->run(
+            new ArgvInput(
+                tokens: [$name, '--target=' . $target],
+                commandName: $name,
+                arguments: [],
+                options: ['target' => $target],
+            ),
+            $output,
+        );
+
+        self::assertSame(1, $exitCode);
+        $records = $output->finalize()->records();
+        self::assertCount(1, $records);
+        self::assertSame('json', $records[0]['type']);
+        self::assertSame('handled_error', $records[0]['payload']['outcome']);
+        self::assertSame(
+            ContainerCompileFailedException::REASON_GRAPH_INVALID,
+            $records[0]['payload']['reason'],
+        );
+        self::assertSame([], $records[0]['payload']['data']);
+    }
+
+    private static function httpFactoryApplicationRoot(bool $withBindings): string
+    {
+        $root = ArtifactPipelineTestSupport::temporaryRoot(
+            $withBindings ? 'kernel-ops-http-factory-bound' : 'kernel-ops-http-factory-unbound',
+        );
+
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $root . '/config/logging.php',
+            ['driver' => 'null'],
+        );
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $root . '/config/app.php',
+            [
+                'moduleOverrides' => [
+                    'console' => [
+                        'exclude' => [
+                            'platform.http',
+                            'platform.http-app',
+                            'platform.problem-details',
+                        ],
+                    ],
+                ],
+            ],
+        );
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $root . '/apps/web/config/http.php',
+            ['factory' => 'external'],
+        );
+
+        if ($withBindings) {
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/apps/providers.php',
+                [
+                    'web' => [
+                        KernelOpsExternalHttpFactoriesProvider::class,
+                    ],
+                ],
+            );
+        }
+
+        return $root;
+    }
+
+    private static function operations(string $applicationRoot): KernelOpsInterface
+    {
+        $container = new KernelOpsHostBooter()->boot(
+            new KernelOpsHostInput($applicationRoot),
+        );
+        $ops = $container->get(KernelOpsInterface::class);
+
+        self::assertInstanceOf(KernelOpsInterface::class, $ops);
+
+        return $ops;
+    }
+
+    private static function containerCompiler(): ContainerCompiler
+    {
+        return new ContainerCompiler(
+            new KernelOpsHandledReasonTracer(),
+            new KernelOpsHandledReasonMeter(),
+            new KernelOpsHandledReasonLogger(),
+            new Stopwatch(),
+        );
+    }
+
+    private static function consoleRoutingPlan(): ModulePlan
+    {
+        $foundation = ModuleId::fromString('core.foundation');
+        $kernel = ModuleId::fromString('core.kernel');
+        $redaction = ModuleId::fromString('platform.redaction');
+        $routing = ModuleId::fromString('platform.routing');
+
+        return new ModulePlan(
+            app: 'console',
+            enabled: [$foundation, $kernel, $redaction, $routing],
+            excluded: [],
+            topologicalOrder: [$foundation, $kernel, $redaction, $routing],
+            modules: [
+                new ModulePlanEntry($foundation, 'coretsia/core-foundation'),
+                new ModulePlanEntry($kernel, 'coretsia/core-kernel', [$foundation]),
+                new ModulePlanEntry($redaction, 'coretsia/platform-redaction', [$foundation]),
+                new ModulePlanEntry($routing, 'coretsia/platform-routing', [$foundation, $kernel, $redaction]),
+            ],
+        );
+    }
+
     private static function execute(
         KernelOpsFacade $facade,
         string $operation,
@@ -345,6 +796,80 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
         self::assertIsInt($to);
 
         return \substr($source, $from, $to - $from);
+    }
+}
+
+final class KernelOpsTargetLocalDefinitionInvalidProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        throw ContainerDefinitionInvalidException::withReason(
+            ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+        );
+    }
+}
+
+final class KernelOpsTargetLocalReferenceInvalidProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        throw ContainerDefinitionInvalidException::withReason(
+            ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
+        );
+    }
+}
+
+final class KernelOpsTargetLocalRequiredServiceInvalidProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        throw ContainerDefinitionInvalidException::withReason(
+            ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+        );
+    }
+}
+
+final class KernelOpsExternalHttpFactoriesProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        $definitions
+            ->classService(ResponseFactoryInterface::class, KernelOpsExternalHttpResponseFactory::class)
+            ->classService(StreamFactoryInterface::class, KernelOpsExternalHttpStreamFactory::class);
+    }
+}
+
+final class KernelOpsExternalHttpResponseFactory implements ResponseFactoryInterface
+{
+    public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
+    {
+        throw new \LogicException('http-test-response-factory-not-invoked');
+    }
+}
+
+final class KernelOpsExternalHttpStreamFactory implements StreamFactoryInterface
+{
+    public function createStream(string $content = ''): StreamInterface
+    {
+        throw new \LogicException('http-test-stream-factory-not-invoked');
+    }
+
+    public function createStreamFromFile(string $filename, string $mode = 'r'): StreamInterface
+    {
+        throw new \LogicException('http-test-stream-factory-not-invoked');
+    }
+
+    public function createStreamFromResource($resource): StreamInterface
+    {
+        throw new \LogicException('http-test-stream-factory-not-invoked');
     }
 }
 

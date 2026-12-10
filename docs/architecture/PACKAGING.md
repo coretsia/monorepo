@@ -274,6 +274,38 @@ The following parts of the repository MUST NOT be considered publishable package
 
 > If tooling requires a composer package, it MUST be implemented as a normal package under `packages/devtools/*` (as a publishable unit), or explicitly marked as a tooling-only library with its own rule space (outside this document).
 
+### 7.3. Consumer-owned HTTP entrypoints (MUST)
+
+The Skeleton distribution ships executable Web and API front controllers as consumer application code:
+
+- `packages/applications/skeleton/apps/web/public/index.php`
+- `packages/applications/skeleton/apps/api/public/index.php`
+
+These front controllers are owned by the consuming application. They MUST NOT be treated as framework package defaults or framework-owned HTTP entrypoints.
+
+Each front controller derives the consumer application root from its own location and invokes the shared application-owned bootstrap with its explicit target (`web` or `api`).
+
+Front controllers MUST NOT own independent artifact-path resolution, runtime boot, request construction, response emission, or fallback response behavior.
+
+The shared classic SAPI bootstrap is:
+
+```text
+packages/applications/skeleton/bootstrap/HttpFrontController.php
+```
+
+It and its supporting transport and failure-handling classes remain under the consumer application root and outside both public document roots.
+
+The shared bootstrap coordinates configured Kernel artifact boot and canonical HTTP runtime execution. `SapiTransport` owns PSR-7 request construction and canonical finalized PSR-7 response emission. `StartupFailureResponder` owns fixed emergency SAPI response presentation when the bootstrap cannot produce a usable canonical response; it does not replace the runtime HTTP error-handling pipeline.
+
+Shared bootstrap code MUST NOT be placed under `apps/web/public/` or `apps/api/public/`.
+
+The Skeleton HTTP configuration is target-local:
+
+- `apps/web/config/http.php`
+- `apps/api/config/http.php`
+
+These files contain application overrides. The Skeleton MUST NOT provide a root-level `config/http.php` acting as a package-wide HTTP default. HTTP package defaults remain owned by the HTTP runtime package.
+
 ---
 
 ## 8) Package scaffold baseline (MUST)
@@ -533,10 +565,10 @@ Reserved slugs MAY be used only by canonical owner packages or paths explicitly 
 
 Current reserved slug ownership:
 
-| slug            | allowed canonical package_id | notes                                                                                                                                       |
-|-----------------|------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
-| `kernel`        | `core/kernel`                | Canonical kernel runtime owner package.                                                                                                     |
-| `observability` | none yet                     | Reserved umbrella term; use concrete packages such as logging, metrics, or tracing unless a future owner epic assigns this slug explicitly. |
+| slug            | allowed canonical package_id | notes                                                                                                                                            |
+|-----------------|------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `kernel`        | `core/kernel`                | Canonical kernel runtime owner package.                                                                                                          |
+| `observability` | none yet                     | Reserved umbrella term; use concrete packages such as logging, metrics, or tracing unless a future canonical owner assigns this slug explicitly. |
 
 The existing canonical package `packages/core/kernel/` MUST remain valid and MUST NOT fail package compliance because of the reserved-slug rule.
 
@@ -642,11 +674,34 @@ tools/release/release-line.json
 
 Do not edit public internal `coretsia/*` dependency constraints manually except as part of changing the release-line SSoT and running the canonical synchronization commands.
 
----
-
 ### 11.5. Consumer installation catalog and managed root constraints (MUST)
 
-`coretsia/framework` is the consumer baseline dependency distribution. The skeleton's explicit root requirement on `coretsia/framework` remains project-owned Composer state.
+`coretsia/framework` is the consumer baseline dependency distribution and the Kernel-only Framework metapackage.
+
+Its direct Composer requirements are limited to:
+
+- `php: ^8.4`
+- `coretsia/core-kernel` at the current release-line `publicConstraint` defined by §§11.2 and 11.4.
+
+The Framework baseline MUST NOT introduce mandatory concrete PSR-7/17 implementation dependencies or optional runtime package dependencies.
+
+The Skeleton is a separate Composer project distribution. Its root `composer.json` explicitly requires:
+
+- `php: ^8.4`
+- `coretsia/framework` at the same current release-line `publicConstraint`
+- `nyholm/psr7: ^1.8`
+
+The exact Coretsia Composer constraints are synchronized from the release-line SSoT into the corresponding manifests.
+
+The Nyholm requirement is owned by the Skeleton application. It is not part of the Framework metapackage or the Kernel-only runtime dependency baseline.
+
+The shipped Web and API target-local `config/http.php` files select `http.factory = nyholm`.
+
+This selection is an application override, not an HTTP package default. The HTTP package retains its canonical `external` factory default.
+
+Consumers retain ownership of concrete PSR-7/17 implementation dependencies and MAY replace Nyholm through ordinary Composer operations together with the corresponding target-local factory configuration.
+
+Framework and HTTP runtime packages MUST NOT introduce mandatory concrete PSR-7/17 implementation dependencies.
 
 Mode-dependent physical Coretsia package requirements are derived only through explicit Kernel DependencySync planning. The versioned consumer installation catalog is distributed inside `coretsia/core-kernel` at:
 

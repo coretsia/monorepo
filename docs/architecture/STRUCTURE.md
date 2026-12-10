@@ -71,16 +71,59 @@
 
 ### 0.4. Skeleton distribution and consumer application
 
-- `packages/applications/skeleton/` is the public `coretsia/skeleton` create-project template.
-- Template-owned application surfaces may include `apps/`, `modules/`, `config/`, `resources/`, `var/`, and `tests/`.
-- `packages/applications/skeleton/bin/dependency-sync.php` is the canonical project-owned adapter for explicit dependency-sync `plan` / `review` / `apply` operations.
-- `packages/applications/skeleton/coretsia` routes only these exact explicit operations to the adapter before normal CLI host boot; all other invocations delegate to the Composer-installed CLI binary.
-- The Skeleton-specific dependency synchronization routes are not `cli.command` services and do not participate in the normal CLI command catalog or UnitOfWork lifecycle.
-- `config/` in the skeleton template contains application overrides only, not framework defaults.
-- Package defaults exist only for runtime packages that own a reserved config root. Their canonical defaults files live under `packages/<layer>/<slug>/config/<root>.php` and are declared through `extra.coretsia.defaultsConfigPath`.
-- Config-free runtime packages do not contribute package default-config sources and MUST NOT be required to create placeholder config files.
+- `packages/applications/skeleton/` is the public `coretsia/skeleton` create-project template and an independent Composer project distribution.
 - After `composer create-project coretsia/skeleton <app>`, the extracted template root becomes the consumer application root.
-- The installation application set is explicit caller input; the presence of `apps/<appTarget>/`, preset keys, or other application directories MUST NOT infer target membership.
+- The Skeleton owns its application code, HTTP entrypoints, bootstrap, application configuration, application services, and application composition declarations.
+- The Skeleton root `composer.json` maps the `App\` namespace to `src/` through PSR-4 autoload configuration.
+- `src/` contains application-owned PHP classes and is not a separate Composer package or runtime module.
+
+Application provider composition:
+
+- `apps/providers.php` is the single canonical application-owned container-definition provider declaration.
+- The declaration returns a plain associative PHP array keyed exclusively by canonical `Coretsia\Kernel\Boot\AppTarget` values.
+- Each declared target contains an ordered list of application-owned container-definition provider class names.
+- The shipped Skeleton declares `App\Home\Provider\HomeServiceProvider` for Web and API.
+- Console and Worker are omitted from the shipped application provider declaration.
+- Application provider declarations are independent of target-local configuration directories under `apps/<target>/config/`.
+- Application provider declarations MUST NOT be placed in Composer metadata, Bootstrap Phase A configuration, or Phase B configuration roots.
+
+Application-owned provider and service roles:
+
+- Application provider classes implement `ContainerDefinitionProviderInterface` and participate in the canonical Kernel compile-time provider plan.
+- `App\Home\Provider\HomeServiceProvider` is the shipped application composition root.
+- Application composition roots declare ordinary application-owned service definitions, aliases, parameters, required service references, and reserved tag contributions through the existing Foundation declarative definition APIs.
+- Ordinary application services such as `App\Home\Http\Action\HomeAction` and `App\Home\Routing\HomeRouteProvider` are registered through application provider definitions. They do not require individual Kernel container provider-plan entries.
+- `HomeAction` is admitted through the reserved `http_app.action` tag.
+- `HomeRouteProvider` implements `RouteProviderInterface` and is admitted through the reserved `routing.route_provider` tag.
+- These tagged application services are runtime extension contributions, not runtime modules or application container-definition provider classes.
+
+Runtime package provider ownership remains separate:
+
+- Runtime package-owned definition providers are declared through installed Composer `extra.coretsia.providers` metadata.
+- Runtime package providers participate only through their enabled runtime modules and the canonical module provider plan.
+- Application-owned provider classes declared in `apps/providers.php` are not package-owned runtime providers.
+- The Skeleton Composer manifest contains application PSR-4 autoload configuration but no application provider inventory or application composition declaration.
+
+HTTP application structure:
+
+- `apps/web/public/index.php` is the consumer-owned Web HTTP front controller.
+- `apps/api/public/index.php` is the consumer-owned API HTTP front controller.
+- Both entrypoints invoke the shared application-owned `bootstrap/HttpFrontController.php`.
+- Shared bootstrap and SAPI transport code remain outside both public document roots.
+- The public front controllers declare their targets explicitly and do not independently construct requests, emit responses, resolve artifact paths, or boot runtime containers.
+
+Configuration and consumer tooling:
+
+- Root `config/` contains application-owned Bootstrap Phase A configuration and application overrides, not framework package defaults.
+- `apps/web/config/`, `apps/api/config/`, and `apps/console/config/` contain their respective target-local configuration overrides.
+- The central `apps/providers.php` declaration is independent of these target-local configuration directories.
+- `bin/dependency-sync.php` is the canonical project-owned adapter for explicit dependency-sync `plan`, `review`, and `apply` operations.
+- The project-root `coretsia` launcher routes only these exact explicit operations to the adapter before normal CLI host boot.
+- `bin/serve.php` and `bin/smoke-http.php` are consumer-project development serving and HTTP smoke entrypoints.
+- Skeleton `bin/` scripts belong to the consumer application and are distinct from repository-only `tools/**` machinery.
+- DependencySync operations do not participate in the normal `cli.command` catalog or Kernel UnitOfWork lifecycle.
+- Application provider composition does not participate in runtime module selection, dependency closure, Composer installation planning, or managed Composer requirement calculation.
+- Application providers are not runtime modules and MUST NOT receive synthetic module identities, module descriptors, or installation catalog entries.
 - Runtime/package code MUST NOT depend on `packages/applications/skeleton/` or any other monorepo source path.
 - Consumer DependencySync MUST NOT discover package identity by walking monorepo `packages/**` or importing repository-only `tools/**`.
 
@@ -148,13 +191,36 @@ coretsia/
 │   │   └── composer.json
 │   ├── applications/
 │   │   └── skeleton/
-│   │       ├── bin/
-│   │       │   └── dependency-sync.php
-│   │       ├── composer.json
-│   │       ├── .env.example
-│   │       ├── config/
 │   │       ├── apps/
-│   │       └── var/
+│   │       │   ├── api/
+│   │       │   │   ├── config/http.php
+│   │       │   │   └── public/index.php
+│   │       │   ├── console/
+│   │       │   │   └── config/cli.php
+│   │       │   ├── web/
+│   │       │   │   ├── config/http.php
+│   │       │   │   └── public/index.php
+│   │       │   └── providers.php
+│   │       ├── bin/
+│   │       │   ├── dependency-sync.php
+│   │       │   ├── serve.php
+│   │       │   └── smoke-http.php
+│   │       ├── bootstrap/
+│   │       │   ├── HttpFrontController.php
+│   │       │   ├── SapiTransport.php
+│   │       │   ├── SapiTransportException.php
+│   │       │   └── StartupFailureResponder.php
+│   │       ├── config/
+│   │       │   └── app.php
+│   │       ├── src/
+│   │       │   └── Home/
+│   │       │       ├── Http/Action/HomeAction.php
+│   │       │       ├── Provider/HomeServiceProvider.php
+│   │       │       └── Routing/HomeRouteProvider.php
+│   │       ├── var/
+│   │       ├── .env.example
+│   │       ├── composer.json
+│   │       └── coretsia
 │   ├── core/
 │   │   ├── contracts/
 │   │   ├── dto-attribute/
@@ -301,7 +367,7 @@ packages/core/contracts/src/
 ### 5.2. Preset packages (composer dependency convenience)
 
 - Composer preset distributions live under `packages/presets/preset-*/`.
-- Each distribution MUST represent the corresponding canonical mode's implemented default package composition from §9.
+- Each distribution MUST represent the corresponding canonical mode's target default package composition defined in §9.
 - Optional addons MUST NOT be included as additional default dependencies.
 - Composer preset distributions MUST NOT define runtime module roots or activate installed modules.
 - Kernel-owned PHP mode presets remain the authoritative runtime selection policy.
@@ -395,22 +461,24 @@ Conceptual layer-direction matrix:
 
 ## 9) Final mode map
 
-> Canonical target composition for `micro`, `express`, `hybrid`, and `enterprise`. Only implemented runtime modules may be selected by executable PHP presets.
+> Intended canonical target package composition for `micro`, `express`, `hybrid`, and `enterprise`. Sections 9.1–9.4 define the package and runtime-module composition each mode is designed to include; they are not an inventory of currently implemented or installed packages.
+>
+> Executable PHP preset resources may select only implemented runtime modules. Their current roots and resolved dependency closures are defined in `docs/ssot/modes.md`.
 
 ### 9.0. Composition rules
 
-- **Direct roots** — top-level `layer/slug` entries represent runtime packages selected by the mode. Executable PHP presets declare their corresponding `ModuleId` values under `required` (non-excludable) or `modules` (excludable).
-- **Transitive dependencies** — nested entries show modules included through `extra.coretsia.requires` rather than direct preset selection. They do not represent the complete dependency graph; validated module metadata remains authoritative.
+- **Direct roots** — top-level `layer/slug` entries represent the intended direct runtime-module roots of each mode's target composition. They define the target package composition and MUST NOT be interpreted as asserting that every listed package is currently implemented, installed, or selected by an executable PHP preset resource.
+- **Transitive dependencies** — nested entries represent intended transitive runtime-module dependency relationships rather than direct roots. Every implemented runtime package MUST declare its applicable dependency edges in `extra.coretsia.requires`; validated module metadata remains authoritative for executable runtime graph resolution.
 - **Composer dependencies** — libraries such as `core/contracts` contribute to the package dependency closure but are not runtime modules. Composer installation MUST NOT imply module activation.
-- **Mode composition** — canonical modes define independent default module selections with shared runtime foundations. Modes do not inherit package roots from one another.
-- **Kernel baseline** — `core.foundation` and `core.kernel` remain explicit `required` roots, regardless of their dependency relationship.
+- **Mode composition** — canonical modes define independent default target compositions with shared runtime foundations. Modes do not inherit package roots from one another.
+- **Kernel baseline** — `core.foundation` and `core.kernel` remain explicit `required` roots in executable PHP preset resources, regardless of their dependency relationship.
 - **Runtime composition** — Composer installation is project-wide; `ModuleSelection` and `ModulePlan` are application-target-local.
-- **Dependency ownership** — validated module metadata defines the effective runtime graph. Target dependency edges MUST be declared in `extra.coretsia.requires` when implemented.
-- **Cross-mode addons** — packages included by default in one canonical mode MAY be explicitly selected in another mode when their runtime dependencies and conflicts permit. This MUST NOT alter either canonical default composition.
+- **Dependency ownership** — validated module metadata defines the effective runtime graph of executable targets. Target dependency edges MUST be declared in `extra.coretsia.requires` for every implemented runtime module.
+- **Cross-mode addons** — packages included by default in one canonical mode MAY be explicitly selected in another mode when their runtime dependencies and conflicts permit. This MUST NOT alter either canonical default target composition.
 
 ### 9.1. Micro — production-safe HTTP minimum
 
-**Direct preset roots:**
+**Target direct roots:**
 
 - `core.foundation`
 - `core.kernel`
@@ -441,7 +509,7 @@ Conceptual layer-direction matrix:
 
 ### 9.2. Express — web, persistence, and I/O
 
-**Direct preset roots:**
+**Target direct roots:**
 
 - `core.foundation`
 - `core.kernel`
@@ -484,7 +552,7 @@ Conceptual layer-direction matrix:
 
 ### 9.3. Hybrid — business orchestration and worker workloads
 
-**Direct preset roots:**
+**Target direct roots:**
 
 - `core.foundation`
 - `core.kernel`
@@ -522,7 +590,7 @@ Conceptual layer-direction matrix:
 
 ### 9.4. Enterprise — operations, observability and governance
 
-**Direct preset roots:**
+**Target direct roots:**
 
 - `core.foundation`
 - `core.kernel`

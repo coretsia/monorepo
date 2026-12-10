@@ -69,7 +69,17 @@ final class ContainerProviderPlanPreservesDeclaredProviderOrderTest extends Test
             ),
         );
 
-        $plan = new ContainerProviderPlanResolver()->resolve($resolution);
+        $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('provider-plan-declared-order');
+
+        try {
+            self::assertFileDoesNotExist($applicationRoot . '/apps/providers.php');
+            $plan = new ContainerProviderPlanResolver()->resolve(
+                resolution: $resolution,
+                applicationRoot: $applicationRoot,
+            );
+        } finally {
+            ArtifactPipelineTestSupport::removeTree($applicationRoot);
+        }
 
         self::assertSame(
             [

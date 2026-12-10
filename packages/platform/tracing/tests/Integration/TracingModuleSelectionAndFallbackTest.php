@@ -40,11 +40,41 @@ use PHPUnit\Framework\TestCase;
 
 final class TracingModuleSelectionAndFallbackTest extends TestCase
 {
+    private string $applicationRoot = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $root = \sys_get_temp_dir()
+            . '/coretsia-selected-module-fixture-'
+            . \bin2hex(\random_bytes(8));
+
+        self::assertTrue(\mkdir($root, 0700));
+        $resolved = \realpath($root);
+        self::assertIsString($resolved);
+
+        $this->applicationRoot = \str_replace('\\', '/', $resolved);
+        self::assertFileDoesNotExist($this->applicationRoot . '/apps/providers.php');
+    }
+
+    protected function tearDown(): void
+    {
+        if (\is_dir($this->applicationRoot)) {
+            self::assertTrue(\rmdir($this->applicationRoot));
+        }
+
+        parent::tearDown();
+    }
+
     public function testUnselectedAndExplicitlyExcludedTracingKeepTheFoundationFallback(): void
     {
         foreach ([[], ['platform.tracing']] as $excluded) {
             $resolution = self::resolution(['core.foundation'], $excluded);
-            $plan = new ContainerProviderPlanResolver()->resolve($resolution);
+            $plan = new ContainerProviderPlanResolver()->resolve(
+                $resolution,
+                $this->applicationRoot,
+            );
 
             self::assertSame([FoundationServiceProvider::class], $plan->providerClasses());
             self::assertFalse($resolution->plan()->hasEnabledModule('platform.tracing'));
@@ -65,14 +95,17 @@ final class TracingModuleSelectionAndFallbackTest extends TestCase
     public function testExplicitSelectionUsesKernelModulePlanAndDoesNotReadTracingMode(): void
     {
         $resolution = self::resolution(['platform.tracing']);
-        $plan = new ContainerProviderPlanResolver()->resolve($resolution);
+        $plan = new ContainerProviderPlanResolver()->resolve(
+            $resolution,
+            $this->applicationRoot,
+        );
 
         self::assertSame(
             ['core.foundation', 'platform.tracing'],
             \array_map(
                 static fn (ModuleId $id): string => $id->value(),
                 $resolution->plan()->topologicalOrder(),
-            )
+            ),
         );
         self::assertSame([
             FoundationServiceProvider::class,

@@ -122,6 +122,14 @@ Coretsia\Kernel\Boot\Exception\ArtifactRuntimeBootException
 
 Those symbols do not extend Bootstrap Phase A and do not make artifact-only runtime boot part of Phase A resolution.
 
+Configured artifact runtime input resolution has a separate public pre-runtime facade:
+
+```text
+Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver
+```
+
+This facade accepts the existing `BootstrapInput` and returns the existing `ArtifactRuntimeInput`. It is not a Phase A implementation service or a general-purpose Phase A orchestration facade.
+
 Internal implementation helpers remain `@internal` and are not part of the public Kernel API.
 
 The internal Phase A implementation helpers are:
@@ -835,9 +843,9 @@ Provider registration must not:
 
 The factory must not keep mutable runtime state.
 
-## Decision 15: No public Phase A orchestration facade or aggregate result are introduced
+## Decision 15: No general-purpose public Phase A orchestration facade or aggregate result are introduced
 
-Kernel does not introduce public:
+Kernel does not introduce a general-purpose public:
 
 ```text
 Bootstrapper
@@ -846,13 +854,13 @@ BootstrapResult
 
 in this ADR.
 
-This is intentional.
+This keeps general Phase A source resolution, target-local configuration resolution, and environment snapshot construction as separate internal responsibilities.
 
 `BootstrapSourceResolver` is the canonical internal Phase A source orchestrator. It creates one `BootstrapSourceSnapshot` for the application root, frozen environment, source policy, and resolution attempt.
 
 `BootstrapConfigResolver` is the internal target-local configuration resolver. It accepts explicit `BootstrapInput` and the approved source snapshot and returns one `BootstrapConfig`. It does not load bootstrap sources or construct the environment repository.
 
-Both resolvers are internal. Neither introduces a public `Bootstrapper` or public `BootstrapResult`.
+Both resolvers remain internal. The narrow public `ArtifactRuntimeInputResolver` defined separately in Decision 18 does not expose either resolver, aggregate their internal results, or provide a general-purpose Bootstrap API. It resolves only the configured artifact runtime input required before artifact-only boot.
 
 The existing public values remain narrowly scoped:
 
@@ -862,9 +870,7 @@ The existing public values remain narrowly scoped:
 
 `BootstrapSourceSnapshot` is an internal value object, not a public aggregate result, runtime singleton, or verification envelope.
 
-The canonical Kernel source and compile-host owners reuse these values without creating a second ConfigKernel, preset registry, or environment-loading pipeline.
-
-`KernelArtifactOperation` remains the canonical internal compile/verify preparation owner.
+The canonical Kernel source and compile-host owners reuse these values without creating a second `ConfigKernel`, preset registry, or environment-loading pipeline.
 
 `platform/cli` invokes Kernel operations only through `Coretsia\Contracts\Kernel\Ops\KernelOpsInterface`.
 
@@ -976,6 +982,8 @@ It is one immutable per-operation value produced by `ConfigSourceLocationBuilder
 These services may construct, compile, write, read, or verify runtime artifacts.
 
 They are not runtime services consumed by the compiled application container.
+
+`ArtifactRuntimeInputResolver` is separate from this registered compile-host service set. Configured consumer startup constructs it explicitly before artifact-only runtime boot. It is not registered through `KernelServiceProvider::register()` or `KernelServiceProvider::define()`, is not a source-host service or required runtime service, and MUST NOT appear in compiled runtime definitions or runtime seeds. The canonical graph-completeness policy protects this pre-runtime-only facade identity without registering it in the source operations host.
 
 `KernelServiceProvider::define()` is limited to Kernel runtime definitions such as:
 
@@ -1114,6 +1122,63 @@ Those paths MUST NOT be copied into:
 
 The caller resolves only the artifact root. Generation selection and generation-specific path resolution remain internal to the artifact-only runtime boundary.
 
+## Decision 18: Configured artifact runtime input resolution is a separate pre-runtime boundary
+
+A configured runtime host that does not already own the resolved artifact root uses the public `ArtifactRuntimeInputResolver` facade before invoking artifact-only runtime boot.
+
+Its exact public construction and entrypoint are:
+
+```php
+$runtimeInput = (new ArtifactRuntimeInputResolver())->resolve(
+    new BootstrapInput(
+        applicationRoot: $applicationRoot,
+        appTarget: AppTarget::Web,
+    ),
+);
+```
+
+The exact contract is:
+
+```text
+resolve(BootstrapInput): ArtifactRuntimeInput
+```
+
+The resolver preserves the explicit application root and `AppTarget` supplied by `BootstrapInput`, together with every optional Phase A override carried by that input. It supports every canonical `AppTarget` independently of project-wide DependencySync `activeTargets`.
+
+For each resolution, the facade:
+
+1. constructs the existing `KernelOpsHostSeedConfigLoader` through `KernelServiceFactory::composerPackageInstallPathResolver()`;
+2. invokes `KernelOpsHostSeedConfigLoader::load()` exactly once and consumes its canonical package seed configuration, passing the existing `kernel` subtree to Phase A resolution;
+3. obtains the standalone `BootstrapConfigResolver` through `KernelServiceFactory::standaloneBootstrapConfigResolver()`;
+4. resolves one target-local `BootstrapConfig` through the existing `BootstrapConfigResolver` and canonical `BootstrapSourceResolver`;
+5. obtains the final target-specific artifact root exclusively through `KernelServiceFactory::artifactPathResolver()` and `ArtifactPathResolver::artifactRoot()`;
+6. constructs and returns the existing `ArtifactRuntimeInput` from the resolved application root and artifact root.
+
+`KernelOpsHostSeedConfigLoader` is the existing package seed configuration loading boundary shared with `KernelOpsHostBooter`. It loads the canonical Foundation and Kernel package configuration defaults. The configured resolver does not introduce another package defaults loader or read Composer installed metadata independently.
+
+The container-based and standalone Phase A construction paths remain owned by `KernelServiceFactory`. The source-host path obtains `BootstrapConfigResolver` from registered Phase A services through `KernelServiceFactory::bootstrapConfigResolver(ContainerInterface)`. The standalone path uses `KernelServiceFactory::standaloneBootstrapConfigResolver()` and the same internal source-resolver and config-resolver construction methods. The configured facade does not construct a temporary container or duplicate Phase A dependency construction.
+
+All existing source precedence, immutable source snapshot, explicit target, BootstrapInput override, dotenv/system environment, and artifact cache directory validation contracts remain owned by the existing Phase A services. The effective artifact cache directory comes only from the resolved `BootstrapConfig`; target-specific root construction remains exclusively owned by `ArtifactPathResolver`.
+
+The resolver propagates the existing `BootstrapException` and `ArtifactRuntimeInput` construction failures unchanged. Package seed loading retains the existing `KernelOpsHostSeedConfigLoader` fixed `RuntimeException` failure contract. The facade introduces no additional exception normalization or failure taxonomy.
+
+Configured artifact runtime input resolution MUST NOT:
+
+- execute ConfigKernel Phase B;
+- discover or resolve runtime modules;
+- perform application provider planning or composition;
+- compile or hydrate a runtime container;
+- inspect artifact availability, generation pointers, manifests, payloads, or artifact files;
+- select or validate an immutable generation;
+- compile, verify, publish, repair, or clean artifacts;
+- create, modify, or remove filesystem entries;
+- search or fall back to another artifact root;
+- invoke `ArtifactRuntimeBooter` or start a runtime lifecycle.
+
+The returned `ArtifactRuntimeInput` is passed unchanged to `ArtifactRuntimeBooter`. Hosts that already own resolved runtime locations MAY continue constructing `ArtifactRuntimeInput` explicitly. Artifact-only runtime boot remains source-independent and does not execute Bootstrap Phase A.
+
+This boundary introduces no additional Phase A source resolver, configuration root, validation policy, runtime seed, compiled runtime definition, or artifact location mechanism.
+
 ## Consequences
 
 ### Positive
@@ -1171,9 +1236,9 @@ The public API remains small.
 
 ### Negative / trade-offs
 
-There is no one-call public bootstrap facade.
+There is no general-purpose public `Bootstrapper` or `BootstrapResult`.
 
-Entrypoints that own narrow Phase A composition use the canonical `BootstrapSourceResolver` and `BootstrapConfigResolver` through existing Kernel wiring, reusing one approved snapshot and environment repository per operation attempt. `platform/cli` MUST instead resolve `KernelOpsInterface` through the dedicated Kernel source-operations host and MUST NOT call `KernelArtifactOperation` directly. Internal `KernelOpsFacade` preserves `KernelArtifactOperation` as the canonical compile/verify preparation owner for `compileConfig()` and `verifyCache()`.
+Configured artifact runtime hosts use the narrow public `ArtifactRuntimeInputResolver` boundary. Source operations continue through the dedicated Kernel source-operations host, and `platform/cli` MUST resolve `KernelOpsInterface` through that host and MUST NOT call `KernelArtifactOperation` directly. Internal `KernelOpsFacade` preserves `KernelArtifactOperation` as the canonical compile/verify preparation owner for `compileConfig()` and `verifyCache()`.
 
 `staging` defaults to `strict_dotenv`, so deployments that want system env precedence for staging must pass explicit `BootstrapEnvSourcePolicy::AllowSystem`.
 
@@ -1255,15 +1320,13 @@ The accepted design uses Kernel-owned `BootstrapEnvSourcePolicy`.
 
 Rejected.
 
-`BootstrapConfigResolver` already exists as an internal resolver, but it is not a public bootstrap orchestration facade.
+A general-purpose public `Bootstrapper` would compose multiple Phase A steps and would likely return both resolved config and env repository state.
 
-A public `Bootstrapper` would compose multiple Phase A steps and would likely return both resolved config and env repository state.
+Configured artifact runtime input resolution has a separate narrow facade because its consumer contract requires only the existing `ArtifactRuntimeInput`. That facade does not make `BootstrapConfigResolver` public or aggregate the Phase A environment snapshot.
 
-No public platform entrypoint contract defined by this ADR requires that one-call facade.
+Introducing a general-purpose public one-call facade would freeze orchestration prematurely and could grow into a hidden lifecycle/config merge owner.
 
-Introducing a public one-call facade without a concrete platform entrypoint requirement would freeze orchestration prematurely and could grow into a hidden lifecycle/config merge owner.
-
-The accepted design keeps orchestration explicit and keeps `BootstrapConfigResolver` narrow and internal.
+The accepted design keeps general Phase A orchestration explicit and keeps `BootstrapConfigResolver` narrow and internal.
 
 ### Alternative 7: Introduce public BootstrapResult now
 
@@ -1418,6 +1481,7 @@ packages/core/kernel/tests/Integration/BootstrapDoesNotScanAppsTest.php
 packages/core/kernel/tests/Integration/BootstrapOverridesLoaderReadsOnlyAppPhpTest.php
 packages/core/kernel/tests/Integration/BootstrapPresetResolutionPrecedenceTest.php
 packages/core/kernel/tests/Integration/ArtifactPipelineUsesConfiguredCacheDirTest.php
+packages/core/kernel/tests/Integration/ArtifactRuntimeInputResolverTest.php
 packages/core/kernel/tests/Integration/FingerprintDoesNotDependOnArtifactsCacheDirTest.php
 packages/core/kernel/tests/Integration/BootstrapWorksWithoutAnyApplicationConfigFilesTest.php
 packages/core/kernel/tests/Integration/BootstrapDotenvRespectedUnderStrictPolicyTest.php
@@ -1482,6 +1546,16 @@ Verification must prove:
 - source provenance and raw environment values do not enter installation verification identity;
 - allow-system policy lets system env values override dotenv values;
 - allow-system policy uses dotenv values only when system env keys are absent;
+- `ArtifactRuntimeInputResolver` resolves `BootstrapInput` to the existing `ArtifactRuntimeInput` for every explicit canonical `AppTarget`;
+- the configured resolver loads the canonical Foundation and Kernel package seed configuration exactly once per invocation;
+- the container-based and standalone Phase A construction paths reuse the same `KernelServiceFactory` construction policy;
+- configured resolution preserves the canonical source snapshot, source precedence, explicit target, and artifact cache directory validation contracts;
+- `ArtifactPathResolver::artifactRoot()` is the exclusive owner of target-specific configured artifact root construction;
+- preparation and configured startup resolve the same effective artifact location for equivalent Phase A inputs;
+- changing the effective artifact cache directory changes the configured root without modifying the filesystem or falling back to another root;
+- the configured resolver does not execute ConfigKernel Phase B, module discovery, provider composition, artifact inspection, or runtime hydration;
+- `ArtifactRuntimeInputResolver` is absent from registered source-host services, required runtime services, compiled runtime definitions, and runtime seeds;
+- `ArtifactRuntimeBooter` continues to consume an explicit `ArtifactRuntimeInput` without reading source configuration or executing Bootstrap Phase A.
 - present empty string remains present;
 - missing env keys remain `EnvValue::missing()`;
 - source metadata is redacted;
@@ -1519,8 +1593,10 @@ Verification must prove:
 - `docs/ssot/observability-and-errors.md`
 - `docs/ssot/runtime-container-definitions.md`
 - `docs/ssot/artifacts-and-fingerprint.md`
+- `docs/ssot/artifact-generations.md`
 
 ## Related ADR
 
 - `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
+- `docs/adr/ADR-0031-atomic-artifact-generations.md`
 - `docs/adr/ADR-0033-application-dependency-sync-installation-intent.md`

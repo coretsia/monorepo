@@ -30,12 +30,14 @@ use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\UriFactoryInterface;
 
 final class HttpPsrFactorySelectionTest extends TestCase
 {
     /**
-     * @param array{response: string, stream: string} $expected
+     * @param array{response: string, stream: string, serverRequest: string, uri: string} $expected
      */
     #[DataProvider('builtInSelections')]
     public function testExactFixedMappingAndOnlySelectedFactoryDefinitions(
@@ -59,9 +61,13 @@ final class HttpPsrFactorySelectionTest extends TestCase
         self::assertSame([
             ResponseFactoryInterface::class => $expected['response'],
             StreamFactoryInterface::class => $expected['stream'],
+            ServerRequestFactoryInterface::class => $expected['serverRequest'],
+            UriFactoryInterface::class => $expected['uri'],
         ], $aliases);
         self::assertContains(ResponseFactoryInterface::class, $set->requiredServiceIds());
         self::assertContains(StreamFactoryInterface::class, $set->requiredServiceIds());
+        self::assertNotContains(ServerRequestFactoryInterface::class, $set->requiredServiceIds());
+        self::assertNotContains(UriFactoryInterface::class, $set->requiredServiceIds());
 
         foreach (HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES as $other => $classes) {
             if ($other === $selection) {
@@ -75,7 +81,17 @@ final class HttpPsrFactorySelectionTest extends TestCase
         }
     }
 
-    /** @return iterable<string, array{string, array{response: string, stream: string}}> */
+    /**
+     * @return iterable<string, array{
+     *     string,
+     *     array{
+     *         response: string,
+     *         stream: string,
+     *         serverRequest: string,
+     *         uri: string
+     *     }
+     * }>
+     */
     public static function builtInSelections(): iterable
     {
         yield 'nyholm' => [
@@ -83,6 +99,8 @@ final class HttpPsrFactorySelectionTest extends TestCase
             [
                 'response' => 'Nyholm\\Psr7\\Factory\\Psr17Factory',
                 'stream' => 'Nyholm\\Psr7\\Factory\\Psr17Factory',
+                'serverRequest' => 'Nyholm\\Psr7\\Factory\\Psr17Factory',
+                'uri' => 'Nyholm\\Psr7\\Factory\\Psr17Factory',
             ],
         ];
         yield 'guzzlehttp' => [
@@ -90,6 +108,8 @@ final class HttpPsrFactorySelectionTest extends TestCase
             [
                 'response' => 'GuzzleHttp\\Psr7\\HttpFactory',
                 'stream' => 'GuzzleHttp\\Psr7\\HttpFactory',
+                'serverRequest' => 'GuzzleHttp\\Psr7\\HttpFactory',
+                'uri' => 'GuzzleHttp\\Psr7\\HttpFactory',
             ],
         ];
         yield 'laminas' => [
@@ -97,6 +117,8 @@ final class HttpPsrFactorySelectionTest extends TestCase
             [
                 'response' => 'Laminas\\Diactoros\\ResponseFactory',
                 'stream' => 'Laminas\\Diactoros\\StreamFactory',
+                'serverRequest' => 'Laminas\\Diactoros\\ServerRequestFactory',
+                'uri' => 'Laminas\\Diactoros\\UriFactory',
             ],
         ];
         yield 'slim' => [
@@ -104,11 +126,13 @@ final class HttpPsrFactorySelectionTest extends TestCase
             [
                 'response' => 'Slim\\Psr7\\Factory\\ResponseFactory',
                 'stream' => 'Slim\\Psr7\\Factory\\StreamFactory',
+                'serverRequest' => 'Slim\\Psr7\\Factory\\ServerRequestFactory',
+                'uri' => 'Slim\\Psr7\\Factory\\UriFactory',
             ],
         ];
     }
 
-    public function testSharedFactoryModesHaveOneServiceAndTwoAliases(): void
+    public function testSharedFactoryModesHaveOneServiceAndFourAliases(): void
     {
         foreach (['nyholm', 'guzzlehttp'] as $selection) {
             $set = self::definitions($selection);
@@ -116,32 +140,45 @@ final class HttpPsrFactorySelectionTest extends TestCase
             $aliases = self::factoryAliases($set);
 
             self::assertCount(1, $services);
+            self::assertCount(4, $aliases);
             self::assertSame($aliases[ResponseFactoryInterface::class], $aliases[StreamFactoryInterface::class]);
+            self::assertSame($aliases[ResponseFactoryInterface::class], $aliases[ServerRequestFactoryInterface::class]);
+            self::assertSame($aliases[ResponseFactoryInterface::class], $aliases[UriFactoryInterface::class]);
             self::assertSame(\array_key_first($services), $aliases[ResponseFactoryInterface::class]);
         }
     }
 
-    public function testSplitFactoryModesHaveTwoIndependentServicesAndAliases(): void
+    public function testSplitFactoryModesHaveFourIndependentServicesAndAliases(): void
     {
         foreach (['laminas', 'slim'] as $selection) {
             $set = self::definitions($selection);
             $services = self::factoryServices($set);
             $aliases = self::factoryAliases($set);
 
-            self::assertCount(2, $services);
-            self::assertNotSame($aliases[ResponseFactoryInterface::class], $aliases[StreamFactoryInterface::class]);
-            self::assertArrayHasKey($aliases[ResponseFactoryInterface::class], $services);
-            self::assertArrayHasKey($aliases[StreamFactoryInterface::class], $services);
+            self::assertCount(4, $services);
+            self::assertCount(4, \array_unique(\array_values($aliases)));
+            foreach (
+                [
+                    ResponseFactoryInterface::class,
+                    StreamFactoryInterface::class,
+                    ServerRequestFactoryInterface::class,
+                    UriFactoryInterface::class,
+                ] as $contract
+            ) {
+                self::assertArrayHasKey($aliases[$contract], $services);
+            }
         }
     }
 
-    public function testExternalContributesNoConcreteFactoryOrAliasesButRequiresBothPorts(): void
+    public function testExternalContributesNoFactoryAliasesAndRequiresOnlyResponseAndStreamPorts(): void
     {
         $set = self::definitions('external');
         self::assertSame([], self::factoryServices($set));
         self::assertSame([], self::factoryAliases($set));
         self::assertContains(ResponseFactoryInterface::class, $set->requiredServiceIds());
         self::assertContains(StreamFactoryInterface::class, $set->requiredServiceIds());
+        self::assertNotContains(ServerRequestFactoryInterface::class, $set->requiredServiceIds());
+        self::assertNotContains(UriFactoryInterface::class, $set->requiredServiceIds());
     }
 
     public function testDefinitionProductionNeverAutoloadsConcreteVendorFactories(): void
@@ -233,11 +270,17 @@ final class HttpPsrFactorySelectionTest extends TestCase
                         'GuzzleHttp\\Psr7\\HttpFactory',
                         'Laminas\\Diactoros\\ResponseFactory',
                         'Laminas\\Diactoros\\StreamFactory',
+                        'Laminas\\Diactoros\\ServerRequestFactory',
+                        'Laminas\\Diactoros\\UriFactory',
                         'Slim\\Psr7\\Factory\\ResponseFactory',
                         'Slim\\Psr7\\Factory\\StreamFactory',
+                        'Slim\\Psr7\\Factory\\ServerRequestFactory',
+                        'Slim\\Psr7\\Factory\\UriFactory',
                     ], true) && !\in_array($op['alias'] ?? null, [
                         ResponseFactoryInterface::class,
                         StreamFactoryInterface::class,
+                        ServerRequestFactoryInterface::class,
+                        UriFactoryInterface::class,
                     ], true),
             ),
         );
@@ -324,7 +367,12 @@ final class HttpPsrFactorySelectionTest extends TestCase
         $aliases = [];
         foreach ($set->toDescriptorStream() as $operation) {
             $id = $operation['alias'] ?? null;
-            if ($id === ResponseFactoryInterface::class || $id === StreamFactoryInterface::class) {
+            if (\in_array($id, [
+                ResponseFactoryInterface::class,
+                StreamFactoryInterface::class,
+                ServerRequestFactoryInterface::class,
+                UriFactoryInterface::class,
+            ], true)) {
                 $aliases[$id] = $operation['serviceId'];
             }
         }

@@ -465,6 +465,10 @@ Lock policy is:
 
 `ArtifactPathResolver` remains responsible for deriving the Kernel artifact root from resolved Bootstrap Phase A state.
 
+A configured runtime host that does not already own the resolved artifact root obtains the existing `ArtifactRuntimeInput` through the public `ArtifactRuntimeInputResolver` before artifact-only boot. The facade reuses canonical Bootstrap Phase A resolution and delegates root construction to `ArtifactPathResolver`; it does not inspect or select an artifact generation. A host that already owns the resolved location MAY construct `ArtifactRuntimeInput` explicitly.
+
+The configured input-resolution contract is owned by `ADR-0023-kernel-bootstrap-phase-a.md` and `docs/ssot/artifacts-and-fingerprint.md`. This ADR continues to own generation selection and the immutable generation storage boundary.
+
 Generation-specific paths are delegated to:
 
 ```text
@@ -602,6 +606,10 @@ It MUST NOT independently write production flat artifacts.
 - hydrate runtime state only from that selected generation;
 - build the container from the already-read `container@1` envelope.
 
+A configured runtime host MAY obtain this input by resolving its existing `BootstrapInput` through `ArtifactRuntimeInputResolver` before calling `ArtifactRuntimeBooter::boot()`. The returned `ArtifactRuntimeInput` is passed unchanged to the booter. Hosts that already own the resolved location MAY construct `ArtifactRuntimeInput` explicitly. Neither path changes the booter's source-independent artifact-only contract.
+
+`ArtifactRuntimeInputResolver` does not inspect `current`, locate a generation, or provide a generation fallback. `ArtifactGenerationLocator` remains the exclusive owner of current-generation location and validation; `ArtifactGenerationPathResolver` remains the owner of all paths below the artifact root.
+
 `ProcWorkerProcessDriver` MUST provide the proc Worker launcher with exactly one application-root-relative artifact-location argument:
 
 ```text
@@ -685,8 +693,12 @@ ArtifactCompiler
 CacheVerifier
   -> locates and compares the selected generation
 
+Configured runtime host
+  -> ArtifactRuntimeInputResolver
+  -> ArtifactRuntimeInput
+
 ArtifactRuntimeBooter
-  -> receives artifact root
+  -> receives the explicit artifact root
   -> locates current
   -> consumes one validated generation
 

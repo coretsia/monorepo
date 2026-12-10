@@ -23,6 +23,7 @@ The `kernel-public-api:gate` uses this file to lock which non-internal kernel sy
 - `Coretsia\Kernel\Boot\AppTarget`
 - `Coretsia\Kernel\Boot\ArtifactRuntimeBooter`
 - `Coretsia\Kernel\Boot\ArtifactRuntimeInput`
+- `Coretsia\Kernel\Boot\ArtifactRuntimeInputResolver`
 - `Coretsia\Kernel\Boot\BootstrapConfig`
 - `Coretsia\Kernel\Boot\BootstrapEnvSourcePolicy`
 - `Coretsia\Kernel\Boot\BootstrapInput`
@@ -78,7 +79,91 @@ The source host exposes authoritative configuration, module plan, runtime paths,
 
 `RuntimeDiagnosticsInput::artifactGenerationLoaded()` returns `false`. Source-host construction MUST NOT require or load a current artifact generation, invoke Kernel operations, or start a UnitOfWork.
 
-Host-boot failures use the canonical contracts-level `KernelOpsFailedException` failure boundary with `REASON_HOST_BOOT_FAILED`.
+Host-boot failures use the contracts-level `KernelOpsFailedException` boundary with error code:
+
+```text
+CORETSIA_KERNEL_OPS_FAILED
+```
+
+The complete admitted `KernelOpsFailedException` reason set is:
+
+```text
+operation-failed
+host-boot-failed
+provider-invalid
+definition-invalid
+reference-invalid
+required-service-invalid
+```
+
+The actual source-host boot reason set is:
+
+```text
+host-boot-failed
+provider-invalid
+definition-invalid
+reference-invalid
+required-service-invalid
+```
+
+`KernelOpsHostBooter` propagates the existing bounded declarative container failure reasons:
+
+```text
+provider-invalid
+definition-invalid
+reference-invalid
+required-service-invalid
+```
+
+Unexpected unclassified source-host construction failures use:
+
+```text
+host-boot-failed
+```
+
+`operation-failed` is not a source-host boot reason. It is used by the existing Kernel Ops execution facade for an unexpected unclassified failure occurring after source-host construction.
+
+Classified Kernel operation failures are returned through the existing `OpsResult` handled-error boundary. They MUST NOT be confused with source-host bootstrap failures.
+
+The existing `KernelOpsInterface` remains the integration boundary for invoking Kernel operations. Internal source-host wiring, container graph compilation, and provider-plan implementation classes are not public integration APIs.
+
+## Configured artifact runtime input resolution
+
+`ArtifactRuntimeInputResolver` is the public Kernel facade for configured artifact runtime location resolution.
+
+It supports standalone construction before runtime container hydration:
+
+```text
+new ArtifactRuntimeInputResolver()
+```
+
+Its exact public entrypoint is:
+
+```text
+public function resolve(BootstrapInput $input): ArtifactRuntimeInput
+```
+
+The resolver accepts the existing immutable `BootstrapInput`, including its explicitly supplied application root and `AppTarget`.
+
+It performs source-aware pre-runtime resolution through the canonical Bootstrap Phase A policy and returns the existing `ArtifactRuntimeInput` containing the resolved application root and target-specific artifact root.
+
+The resolver does not require a source operations host, an existing runtime container, or generated runtime artifacts.
+
+Existing `BootstrapException` failures propagate unchanged. Existing package configuration loading failures also propagate through their original failure boundary without exception normalization or a new public failure taxonomy.
+
+Configured runtime input resolution is separate from:
+
+- Kernel source operations hosting;
+- ConfigKernel Phase B compilation;
+- runtime module discovery and provider composition;
+- artifact generation selection;
+- artifact-only runtime hydration.
+
+Hosts that already own resolved runtime locations MAY continue constructing `ArtifactRuntimeInput` explicitly through its existing `applicationRoot` and `artifactRoot` constructor inputs.
+
+The existing `ArtifactRuntimeBooter::boot(ArtifactRuntimeInput $input): ContainerInterface` contract remains unchanged. `ArtifactRuntimeBooter` remains the exclusive public artifact-only runtime boot entrypoint.
+
+The configured resolver does not expose Bootstrap Phase A implementation helpers, artifact path construction helpers, Kernel service factories, or package seed configuration loading implementation services as public APIs.
 
 ## Internal implementation helpers
 

@@ -76,18 +76,19 @@ Non-owner packages:
 
 Resolution is single-choice. The first matching rule wins. Exact-match rules and more-specific rules take precedence over broader prefix rules.
 
-| pattern             | owner package_id   | notes                                                              |
-|---------------------|--------------------|--------------------------------------------------------------------|
-| `kernel.reset`      | `core/foundation`  | Reserved canonical default reset-discovery tag name.               |
-| `kernel.stateful`   | `core/foundation`  | Fixed enforcement marker.                                          |
-| `kernel.hook.*`     | `core/kernel`      | Kernel lifecycle hook namespace.                                   |
-| `kernel.*`          | `core/kernel`      | Applies to all other `kernel.*` tags not captured by earlier rows. |
-| `http.middleware.*` | `platform/http`    | Canonical HTTP middleware slot namespace.                          |
-| `cli.*`             | `platform/cli`     | Canonical CLI discovery namespace.                                 |
-| `error.*`           | `platform/errors`  | Canonical error discovery namespace.                               |
-| `health.*`          | `platform/health`  | Reserved now; owner package may be introduced later.               |
-| `routing.*`         | `platform/routing` | Canonical route provider discovery namespace.                      |
-| `worker.*`          | `platform/worker`  | Worker task-source extension namespace.                            |
+| pattern             | owner package_id    | notes                                                              |
+|---------------------|---------------------|--------------------------------------------------------------------|
+| `kernel.reset`      | `core/foundation`   | Reserved canonical default reset-discovery tag name.               |
+| `kernel.stateful`   | `core/foundation`   | Fixed enforcement marker.                                          |
+| `kernel.hook.*`     | `core/kernel`       | Kernel lifecycle hook namespace.                                   |
+| `kernel.*`          | `core/kernel`       | Applies to all other `kernel.*` tags not captured by earlier rows. |
+| `http.middleware.*` | `platform/http`     | Canonical HTTP middleware slot namespace.                          |
+| `http_app.action`   | `platform/http-app` | Explicit application action service admission.                     |
+| `cli.*`             | `platform/cli`      | Canonical CLI discovery namespace.                                 |
+| `error.*`           | `platform/errors`   | Canonical error discovery namespace.                               |
+| `health.*`          | `platform/health`   | Reserved now; owner package may be introduced later.               |
+| `routing.*`         | `platform/routing`  | Canonical route provider discovery namespace.                      |
+| `worker.*`          | `platform/worker`   | Worker task-source extension namespace.                            |
 
 ## Reserved Tag Registry (MUST)
 
@@ -97,26 +98,27 @@ Stability enum is single-choice:
 - `experimental`
 - `deprecated`
 
-| tag                           | owner package_id   | purpose                                     | stability      | notes                                                       |
-|-------------------------------|--------------------|---------------------------------------------|----------------|-------------------------------------------------------------|
-| `cli.command`                 | `platform/cli`     | CLI command discovery.                      | `stable`       | Canonical CLI discovery tag.                                |
-| `error.mapper`                | `platform/errors`  | Error mapper discovery.                     | `stable`       | Canonical discovery point for error mapping components.     |
-| `health.check`                | `platform/health`  | Health check discovery.                     | `experimental` | Reserved baseline row; owner package is future-facing.      |
-| `http.middleware.app`         | `platform/http`    | Main application middleware slot.           | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.app_post`    | `platform/http`    | Post-application middleware slot.           | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.app_pre`     | `platform/http`    | Pre-application middleware slot.            | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.route`       | `platform/http`    | Main route-scoped middleware slot.          | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.route_post`  | `platform/http`    | Post-route middleware slot.                 | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.route_pre`   | `platform/http`    | Pre-route middleware slot.                  | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.system`      | `platform/http`    | Main system middleware slot.                | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.system_post` | `platform/http`    | Post-system middleware slot.                | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `http.middleware.system_pre`  | `platform/http`    | Pre-system middleware slot.                 | `stable`       | Canonical HTTP middleware taxonomy.                         |
-| `kernel.hook.after_uow`       | `core/kernel`      | Post-unit-of-work lifecycle hook discovery. | `stable`       | Canonical kernel lifecycle hook.                            |
-| `kernel.hook.before_uow`      | `core/kernel`      | Pre-unit-of-work lifecycle hook discovery.  | `stable`       | Canonical kernel lifecycle hook.                            |
-| `kernel.reset`                | `core/foundation`  | Reset-capable service discovery.            | `stable`       | Reserved canonical default reset-discovery tag name.        |
-| `kernel.stateful`             | `core/foundation`  | Stateful-service enforcement marker.        | `stable`       | Fixed enforcement marker.                                   |
-| `routing.route_provider`      | `platform/routing` | Route provider discovery.                   | `stable`       | Canonical discovery point for explicit route compilation.   |
-| `worker.task_source`          | `platform/worker`  | Worker task-source discovery.               | `experimental` | Exact-one selection; metadata per `worker-task-sources.md`. |
+| tag                           | owner package_id    | purpose                                        | stability      | notes                                                       |
+|-------------------------------|---------------------|------------------------------------------------|----------------|-------------------------------------------------------------|
+| `cli.command`                 | `platform/cli`      | CLI command discovery.                         | `stable`       | Canonical CLI discovery tag.                                |
+| `error.mapper`                | `platform/errors`   | Error mapper discovery.                        | `stable`       | Canonical discovery point for error mapping components.     |
+| `health.check`                | `platform/health`   | Health check discovery.                        | `experimental` | Reserved baseline row; owner package is future-facing.      |
+| `http.middleware.app`         | `platform/http`     | Main application middleware slot.              | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.app_post`    | `platform/http`     | Post-application middleware slot.              | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.app_pre`     | `platform/http`     | Pre-application middleware slot.               | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.route`       | `platform/http`     | Main route-scoped middleware slot.             | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.route_post`  | `platform/http`     | Post-route middleware slot.                    | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.route_pre`   | `platform/http`     | Pre-route middleware slot.                     | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.system`      | `platform/http`     | Main system middleware slot.                   | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.system_post` | `platform/http`     | Post-system middleware slot.                   | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http.middleware.system_pre`  | `platform/http`     | Pre-system middleware slot.                    | `stable`       | Canonical HTTP middleware taxonomy.                         |
+| `http_app.action`             | `platform/http-app` | Explicit application action service admission. | `stable`       | Canonical HttpApp action service admission.                 |
+| `kernel.hook.after_uow`       | `core/kernel`       | Post-unit-of-work lifecycle hook discovery.    | `stable`       | Canonical kernel lifecycle hook.                            |
+| `kernel.hook.before_uow`      | `core/kernel`       | Pre-unit-of-work lifecycle hook discovery.     | `stable`       | Canonical kernel lifecycle hook.                            |
+| `kernel.reset`                | `core/foundation`   | Reset-capable service discovery.               | `stable`       | Reserved canonical default reset-discovery tag name.        |
+| `kernel.stateful`             | `core/foundation`   | Stateful-service enforcement marker.           | `stable`       | Fixed enforcement marker.                                   |
+| `routing.route_provider`      | `platform/routing`  | Route provider discovery.                      | `stable`       | Canonical discovery point for explicit route compilation.   |
+| `worker.task_source`          | `platform/worker`   | Worker task-source discovery.                  | `experimental` | Exact-one selection; metadata per `worker-task-sources.md`. |
 
 ## `cli.command` Contract (MUST)
 
@@ -182,6 +184,23 @@ Enabled runtime packages MAY contribute owner-specific `Coretsia\Contracts\Routi
 - Route groups MUST be flattened before crossing the `RouteProviderInterface` boundary. The Routing consumer MUST NOT accept or resolve route group instances as provider output.
 - Invalid metadata, service resolution failures, invalid service types, invalid or duplicate provider identities, and invalid provider output MUST fail explicit route compilation deterministically.
 - Provider discovery MUST NOT use filesystem scanning, Composer or module-manifest discovery, or PHP attribute scanning.
+
+## `http_app.action` Contract (MUST)
+
+`http_app.action` is owned by `platform/http-app`; `Coretsia\Foundation\Tag\ReservedTags::HTTP_APP_ACTION` supplies only its canonical identifier.
+
+The tag is an explicit admission marker for a logical HttpApp action service. It does not carry a separate action id, service mapping, callable, method, or dispatch policy.
+
+- Every effective entry returned by `TagRegistry::all(ReservedTags::HTTP_APP_ACTION)` MUST have a service id of at most 256 bytes matching `\A[A-Za-z_][A-Za-z0-9_.:-]*\z`. The id MUST also pass canonical Foundation service-id admission through `ContainerValueReference::service($serviceId)`.
+- Every effective entry MUST use the actual tag contribution values `priority = 0` and `meta = []`. Non-zero actual priority or non-empty metadata is invalid; consumers MUST NOT normalize or ignore those values.
+- `HandlerResolver::resolve()` MUST inspect every effective action-tag entry before resolving the requested action service. Any malformed effective contribution MUST fail with `HttpAppDispatchException::REASON_HANDLER_INVALID`, even when another entry matches the requested action.
+- An action is admitted only when the requested logical handler identifier is byte-for-byte equal to an effective tagged service id. The tagged service id is the action identifier consumed from `RouteDefinition::handler()` and `RouteMatch::handler()`. No separate `action_id` or `service_id` metadata is permitted.
+- An alias is admitted only when its own service id is tagged. Tagging an alias target does not implicitly admit the alias id, and tagging an alias does not infer or rewrite its target identity.
+- Action admission is exact service-id membership. It MUST NOT select an action by tag priority or discovery position. `HandlerResolver` MUST resolve only the selected explicitly registered service through the canonical Foundation container after membership admission; autowire availability alone does not admit an action.
+- Foundation `TagRegistry` remains the sole owner of deterministic enumeration and duplicate registration behavior. `TagRegistry::all()` returns the canonical order (priority descending, service id ascending by `strcmp`); repeated registrations of the same `(tag, serviceId)` use first-wins semantics. The HttpApp consumer MUST preserve the returned effective entries without re-sorting, re-deduplicating, or reconstructing discarded registrations.
+- No separate action registry, action discovery mechanism, provider registry, or runtime action mapping is permitted.
+
+The canonical handler admission and invocation contracts are defined by `docs/ssot/http-app-dispatch.md` and `docs/ssot/routing-and-http-app-contracts.md`.
 
 ## Forbidden Non-canonical Tags (MUST)
 

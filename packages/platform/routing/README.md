@@ -82,10 +82,29 @@ Service definitions do not resolve route providers or read artifacts. Runtime pa
 Composer installation and module activation are separate. The effective target-local `ModulePlan` determines Routing participation.
 
 - Select `platform.routing` and `platform.cli` in the command-owning Console target to expose Routing commands.
-- Select `platform.routing` and the intended route-contributing modules in each `web` or `api` target whose routes are to be compiled.
+- Select `platform.routing` and the intended route-contributing runtime modules in each `web` or `api` target whose routes are to be compiled.
 - Select HTTP independently for an HTTP runtime, with the intended driver and compatible PSR-7/17 factories. Routing does not supply HTTP transport bindings.
 
-Use the canonical application module-selection and dependency composition mechanisms, preserving existing presets and unrelated overrides. Installing a route-contributing package without enabling its owning module does not contribute its routes. The Console plan determines command availability, not the providers selected for Web or API compilation.
+Route-provider services are contributed through the canonical container definition plan of the target being compiled.
+
+A route provider MAY be registered through:
+
+- an enabled runtime module's declarative container definition provider;
+- a target-local application-owned container definition provider declared through the canonical `apps/providers.php` declaration.
+
+Both registration paths use the same Foundation declarative definition model and the same `routing.route_provider` tag. Application-owned provider composition does not enable runtime modules or participate in installation planning.
+
+The canonical application provider declaration shape, selected-target admission, ordering, and failure policy are defined by [Runtime Container Definitions SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/runtime-container-definitions.md). This package does not introduce another application provider registry or repeat its declaration metadata contract.
+
+Console command ownership is independent of Web/API route-provider discovery.
+
+The Console target MUST select `platform.routing` and `platform.cli` to expose `routes:validate` and `routes:compile`. These commands accept an explicit `--app=web|api` target.
+
+`RoutesCommandTargetResolver` boots the explicitly selected target through the existing Kernel source-host API. Route-provider discovery uses that target's effective provider plan and canonical container graph.
+
+The Console target's own provider declarations and route-provider contributions MUST NOT be treated as the Web/API provider set.
+
+Installing a route-contributing package without enabling its owning module or declaring its application-owned provider for the selected target does not contribute its routes.
 
 ## Public contracts
 
@@ -105,15 +124,32 @@ Consumers resolve `RouterInterface` and `RoutingArtifactReadinessInterface` thro
 
 A provider returns deterministic safe declarations. Provider identities and route names are stable logical identifiers; duplicate provider identities and duplicate route names are rejected. Handler identifiers describe logical actions, not executable values or filesystem paths.
 
-Register the provider service in its enabled owning module's canonical definition provider, using `ContainerDefinitionBuilder` and `ReservedTags::ROUTING_ROUTE_PROVIDER` (`routing.route_provider`). Tag metadata MUST be empty (`[]`). For example, within the definition provider's `define()` method, where `CatalogRouteProvider` is the application's own implementation of `RouteProviderInterface`:
+A route provider MUST be registered as an explicitly defined container service through a `ContainerDefinitionProviderInterface` participating in the selected target's canonical provider plan.
+
+The definition provider MAY belong to an enabled runtime module or to the selected target's canonical application-owned provider declaration.
+
+Use the existing Foundation `ContainerDefinitionBuilder` and `ReservedTags::ROUTING_ROUTE_PROVIDER` (`routing.route_provider`). Tag metadata MUST be empty (`[]`).
+
+For example, within a definition provider's `define()` method, where `CatalogRouteProvider` is the application's own implementation of `RouteProviderInterface`:
 
 ```php
 $definitions
     ->classService(CatalogRouteProvider::class, CatalogRouteProvider::class)
-    ->tag(ReservedTags::ROUTING_ROUTE_PROVIDER, CatalogRouteProvider::class, 10, []);
+    ->tag(
+        ReservedTags::ROUTING_ROUTE_PROVIDER,
+        CatalogRouteProvider::class,
+        priority: 10,
+        meta: [],
+    );
 ```
 
-`RouteProviderRegistry` enumerates only `TagRegistry::all(ReservedTags::ROUTING_ROUTE_PROVIDER)`. Foundation owns tag order: priority descending, then service id ascending (`strcmp`). Each provider's emitted route order is preserved exactly. Routing does not re-sort or deduplicate registry output, scan files, discover controllers or attributes, or resolve handlers.
+`RouteProviderRegistry` enumerates only `TagRegistry::all(ReservedTags::ROUTING_ROUTE_PROVIDER)`.
+
+Foundation owns tag order: priority descending, then service id ascending (`strcmp`). Each provider's emitted route order is preserved exactly. Routing does not re-sort or deduplicate registry output, scan files, discover controllers or attributes, or resolve handlers.
+
+Provider services are resolved lazily during explicit route compilation. Definition construction, artifact hydration, and runtime matching MUST NOT resolve route providers.
+
+A route provider's service definition MUST belong to the target whose route declarations it contributes. Console command registration and selected Web/API route-provider discovery remain separate target-local operations.
 
 ### Templates and matching precedence
 
@@ -279,7 +315,21 @@ Allowed-method enumeration does not invoke another observed match, read or mutat
 
 Runtime matching and allowed-method enumeration do not read artifact files, resolve route providers, interpret groups, compile or repair artifacts, resolve or execute middleware, resolve handlers, or invoke actions. Replacement of an artifact does not change a hydrated table; a new runtime is needed to consume a replacement.
 
-`RoutingArtifactReadiness` implements the contracts-level readiness port and consumes the same shared table as the router. Successful table construction establishes readiness; `assertReady()` does not perform another read or parse. When the effective HTTP target enables `platform.routing`, the HTTP-owned `HttpRuntimeEntrypointGuard` resolves the port and calls `assertReady()` after module, driver, and PSR-17 factory checks and before HTTP runtime construction. Missing or invalid required artifacts or bindings prevent startup. If Routing is not selected, HTTP does not require this artifact.
+`RoutingArtifactReadiness` implements the contracts-level readiness port and consumes the same shared table as the router. Successful table construction establishes readiness; `assertReady()` does not perform another read or parse.
+
+When the effective HTTP target enables `platform.routing`, the HTTP-owned `HttpRuntimeEntrypointGuard` resolves `RoutingArtifactReadinessInterface` after HTTP module, Kernel driver, and effective response/stream factory readiness checks and invokes `assertReady()` before HTTP runtime construction.
+
+An incompatible readiness service is classified through the HTTP-owned `HttpRuntimeReadinessException::routingInvalid()` boundary.
+
+Failures while resolving the selected readiness service or invoking `assertReady()` are classified through `HttpRuntimeReadinessException::routingUnavailable()`.
+
+This public HTTP classification means that selected Routing readiness could not be established. It MUST NOT be interpreted as a diagnosis of a particular missing, malformed, unreadable, or incompatible artifact.
+
+The HTTP readiness boundary does not depend on internal Routing exception classes and does not expose discarded owner-artifact failure diagnostics.
+
+A selected Routing readiness failure prevents HTTP runtime construction. If Routing is not selected, HTTP does not resolve the readiness port or require a Routing artifact. Installation alone does not activate this check.
+
+Routing continues to own exact artifact validation, artifact failure reasons, and owner-specific diagnostics within its own artifact and explicit CLI operation boundaries. The generic HTTP entrypoint classification does not change those Routing-owned contracts.
 
 Deployment MUST prepare the target-local route artifact and the Kernel generation separately, using the intended declarations, configuration, modules, and authoritative environment before starting the runtime. Kernel `cache:verify` does not verify the Routing artifact. Successful source validation alone is not publication.
 
@@ -348,6 +398,8 @@ Routing uses fixed safe error codes and reason tokens for expected failures:
 - `CORETSIA_ROUTES_ARTIFACT_WRITE_FAILED` — artifact publication failure.
 
 Source-host boot failures retain the canonical safe `KernelOpsFailedException` boundary. Invalid runtime input is a non-match, not an HTTP response. Unexpected failures are not converted into successful results. Public diagnostics do not disclose rejected descriptors, bytes, absolute paths, parser offsets, raw filesystem errors, or underlying exception messages.
+
+These Routing-owned error codes and safe reasons remain authoritative within explicit Routing command and artifact operations. They are not a requirement for HTTP entrypoint consumers to inspect or catch internal Routing exception classes.
 
 ## Security / Redaction
 

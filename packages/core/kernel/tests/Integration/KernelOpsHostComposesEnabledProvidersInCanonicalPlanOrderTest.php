@@ -27,6 +27,7 @@ use Coretsia\Foundation\Module\FoundationModule;
 use Coretsia\Foundation\Provider\FoundationServiceProvider;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Kernel\Boot\BootstrapConfig;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Module\KernelModule;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
@@ -184,7 +185,11 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
         ]);
 
         $sourceProviders = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
-        $providers = $sourceProviders->invoke(null, $plan);
+        $providers = $sourceProviders->invoke(
+            null,
+            $plan,
+            new ContainerGraphCompletenessValidator(),
+        );
 
         self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[0]);
         self::assertInstanceOf(KernelOpsPlanDualProvider::class, $providers[1]);
@@ -213,6 +218,70 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
                 $tagRegistry->all('fixture.command'),
             ),
         );
+    }
+
+    public function testApplicationProvidersExecuteAfterModuleProvidersInOneSharedBatch(): void
+    {
+        KernelOpsPlanDefinitionOnlyProvider::$definitionOrder = [];
+        $plan = new ContainerProviderPlan([
+            [
+                'moduleId' => 'core.fixture',
+                'providerClass' => KernelOpsPlanDefinitionOnlyProvider::class,
+                'moduleOrder' => 0,
+                'providerOrder' => 0,
+            ],
+            [
+                'moduleId' => 'core.fixture',
+                'providerClass' => KernelOpsPlanDualProvider::class,
+                'moduleOrder' => 0,
+                'providerOrder' => 1,
+            ],
+            [
+                'moduleId' => null,
+                'providerClass' => KernelOpsPlanZApplicationProvider::class,
+                'moduleOrder' => 1,
+                'providerOrder' => 0,
+            ],
+            [
+                'moduleId' => null,
+                'providerClass' => KernelOpsPlanAApplicationProvider::class,
+                'moduleOrder' => 1,
+                'providerOrder' => 1,
+            ],
+        ]);
+        $sourceProviders = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
+        $providers = $sourceProviders->invoke(
+            null,
+            $plan,
+            new ContainerGraphCompletenessValidator(),
+        );
+
+        self::assertCount(4, $providers);
+        self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[0]);
+        self::assertInstanceOf(KernelOpsPlanDualProvider::class, $providers[1]);
+        self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[2]);
+        self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[3]);
+
+        $builder = new ContainerBuilder();
+        $builder->registerProviders($providers);
+        $container = $builder->build();
+        $tagRegistry = $container->get(TagRegistry::class);
+
+        self::assertSame(
+            [
+                KernelOpsPlanDefinitionOnlyProvider::class,
+                KernelOpsPlanDualProvider::class,
+                KernelOpsPlanZApplicationProvider::class,
+                KernelOpsPlanAApplicationProvider::class,
+            ],
+            KernelOpsPlanDefinitionOnlyProvider::$definitionOrder,
+        );
+        self::assertSame(KernelOpsPlanTaggedService::class, $container->get('fixture.application-alias')::class);
+        self::assertInstanceOf(TagRegistry::class, $tagRegistry);
+        $tagged = $tagRegistry->all('fixture.command');
+        self::assertCount(1, $tagged);
+        self::assertSame(KernelOpsPlanTaggedService::class, $tagged[0]->id());
+        self::assertSame(0, $tagged[0]->priority());
     }
 
     public function testSourceHostResolvesRuntimeDiagnosticsFromCanonicalBootstrapEnvironment(): void
@@ -285,6 +354,9 @@ final class KernelOpsPlanDefinitionOnlyProvider implements ContainerDefinitionPr
     public static int $instances = 0;
     public static int $defines = 0;
 
+    /** @var list<class-string> */
+    public static array $definitionOrder = [];
+
     public function __construct()
     {
         ++self::$instances;
@@ -293,6 +365,7 @@ final class KernelOpsPlanDefinitionOnlyProvider implements ContainerDefinitionPr
     public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
     {
         ++self::$defines;
+        self::$definitionOrder[] = self::class;
         $definitions
             ->classService(KernelOpsPlanTaggedService::class, KernelOpsPlanTaggedService::class)
             ->tag('fixture.command', KernelOpsPlanTaggedService::class);
@@ -317,6 +390,25 @@ final class KernelOpsPlanDualProvider implements ServiceProviderInterface, Conta
     public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
     {
         ++self::$defines;
+        KernelOpsPlanDefinitionOnlyProvider::$definitionOrder[] = self::class;
+    }
+}
+
+final class KernelOpsPlanZApplicationProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        KernelOpsPlanDefinitionOnlyProvider::$definitionOrder[] = self::class;
+        $definitions->tag('fixture.command', KernelOpsPlanTaggedService::class, priority: 100);
+    }
+}
+
+final class KernelOpsPlanAApplicationProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        KernelOpsPlanDefinitionOnlyProvider::$definitionOrder[] = self::class;
+        $definitions->alias('fixture.application-alias', KernelOpsPlanTaggedService::class);
     }
 }
 

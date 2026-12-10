@@ -28,7 +28,7 @@ use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Module\ModuleResolution;
 
 /**
- * Compiles the production runtime container graph from enabled module providers.
+ * Compiles the production runtime container graph from module and application providers.
  *
  * Provider discovery and ordering consume one ModuleResolution snapshot. The
  * compiler instantiates providers only for the duration of one compile
@@ -52,10 +52,12 @@ final readonly class RuntimeContainerGraphCompiler
     public function compile(
         ModuleResolution $moduleResolution,
         array $compiledConfig,
+        string $applicationRoot,
     ): DefinitionGraph {
         $context = new ContainerDefinitionContext($compiledConfig);
         $providerPlan = $this->providerPlanResolver->resolve(
             $moduleResolution,
+            $applicationRoot,
         );
 
         /** @var list<ContainerDefinitionSet> $definitionSets */
@@ -74,7 +76,16 @@ final readonly class RuntimeContainerGraphCompiler
                     $context,
                 );
 
-                $definitionSets[] = $definitions->build();
+                $definitionSet = $definitions->build();
+
+                if ($entry['moduleId'] === null) {
+                    $this->completenessValidator->validateApplicationContribution(
+                        definitions: $definitionSet,
+                        operationOffset: 0,
+                    );
+                }
+
+                $definitionSets[] = $definitionSet;
             } catch (ContainerDefinitionInvalidException $exception) {
                 throw $exception;
             } catch (\Throwable $exception) {

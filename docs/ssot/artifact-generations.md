@@ -96,6 +96,7 @@ This document MUST NOT redefine:
 - cache verification outcome classification;
 - compiled-container runtime boot semantics;
 - Bootstrap Phase A artifact-cache-directory resolution;
+- configured artifact runtime input resolution and its public facade contract;
 - generation retention count or policy;
 - finalized-generation garbage collection;
 - background stale-generation cleanup;
@@ -141,7 +142,13 @@ The already-resolved Kernel artifact output root:
 <artifact-root>
 ```
 
-Its derivation remains owned by `ArtifactPathResolver` and Bootstrap Phase A policy.
+Its derivation remains owned by `ArtifactPathResolver` and canonical Bootstrap Phase A policy.
+
+A configured runtime host that does not already own the resolved location obtains the existing `ArtifactRuntimeInput` through the public `ArtifactRuntimeInputResolver` before artifact-only boot. The facade delegates effective artifact cache directory resolution to the existing `BootstrapConfigResolver` policy and target-specific root construction to `ArtifactPathResolver::artifactRoot()`. It does not inspect current, locate a generation, or perform runtime hydration.
+
+A host that already owns the resolved runtime locations MAY construct `ArtifactRuntimeInput` explicitly from its application root and artifact root.
+
+The configured location-resolution contract is owned by `docs/ssot/artifacts-and-fingerprint.md` and `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`.
 
 ### Generation id
 
@@ -233,7 +240,7 @@ The constructor boundary MUST validate each supplied envelope using the canonica
 The expected identities are:
 
 | basename              | artifact identity   |
-| --------------------- | ------------------- |
+|-----------------------|---------------------|
 | `module-manifest.php` | `module-manifest@1` |
 | `config.php`          | `config@1`          |
 | `container.php`       | `container@1`       |
@@ -1207,6 +1214,19 @@ Production compilation writes only immutable generations.
 
 Production cache verification reads only the generation selected through `current`.
 
+A configured runtime host that does not already own the resolved artifact location obtains `ArtifactRuntimeInput` before artifact-only boot:
+
+```text
+configured runtime host
+  -> BootstrapInput
+  -> ArtifactRuntimeInputResolver
+  -> canonical Bootstrap Phase A
+  -> ArtifactPathResolver::artifactRoot()
+  -> ArtifactRuntimeInput
+```
+
+This is location resolution only. It does not inspect artifact availability, read current, select a generation, or hydrate a runtime container. A host that already owns the resolved location MAY construct `ArtifactRuntimeInput` explicitly.
+
 Artifact-only runtime boot receives an explicit application root from its runtime host and exactly one artifact-location input, the artifact root, then consumes one validated generation selected through `current`.
 
 The active production boundary is:
@@ -1571,6 +1591,7 @@ These implementation points do not change this document's authority boundary.
 - [Kernel Artifacts and Fingerprint Behavior](./artifacts-and-fingerprint.md)
 - [Cache Verification Behavior](./cache-verify.md)
 - [Compiled Container Payload and Artifact-Only Boot Semantics](./compiled-container.md)
+- [ADR-0023: Kernel Bootstrap Phase A](../adr/ADR-0023-kernel-bootstrap-phase-a.md)
 - [ADR-0028: Kernel Artifacts, Fingerprint, and Cache Verification](../adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md)
 - [ADR-0029: Kernel compiled container artifact](../adr/ADR-0029-kernel-container-compile-artifact.md)
 - [ADR-0031: Atomic Artifact Generations](../adr/ADR-0031-atomic-artifact-generations.md)

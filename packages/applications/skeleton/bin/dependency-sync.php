@@ -32,10 +32,14 @@ $autoload = $projectRoot
     . 'autoload.php';
 
 if (!\is_file($autoload) || \is_link($autoload)) {
-    emitFailure(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+    emitFailure('BASELINE_NOT_INSTALLED');
 }
 
-require $autoload;
+try {
+    @require $autoload;
+} catch (\Throwable) {
+    emitFailure('BASELINE_NOT_INSTALLED');
+}
 
 try {
     $request = parseRequest($argv);
@@ -73,7 +77,7 @@ try {
         $exception->context(),
     );
 } catch (\Throwable) {
-    emitFailure(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+    emitFailure('INSTALLATION_INTENT_INVALID');
 }
 
 /**
@@ -93,7 +97,9 @@ function parseRequest(array $argv): array
     $operation = $argv[1] ?? null;
 
     if (!\in_array($operation, ['plan', 'review', 'apply'], true)) {
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+        throw DependencySyncException::forCode(
+            DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+        );
     }
 
     $presets = [];
@@ -107,14 +113,18 @@ function parseRequest(array $argv): array
     foreach (\array_slice($argv, 2) as $argument) {
         if (\str_starts_with($argument, '--preset=')) {
             if ($operation === 'apply') {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+                );
             }
 
             $value = \substr($argument, \strlen('--preset='));
             $separator = \strpos($value, '=');
 
             if ($separator === false) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+                );
             }
 
             $target = \substr($value, 0, $separator);
@@ -125,7 +135,9 @@ function parseRequest(array $argv): array
                 || !isSafeToken($preset)
                 || isset($presets[$target])
             ) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+                );
             }
 
             $presets[$target] = $preset;
@@ -134,20 +146,26 @@ function parseRequest(array $argv): array
 
         if (\array_key_exists($argument, $flags)) {
             if ($flags[$argument]) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+                );
             }
 
             $flags[$argument] = true;
             continue;
         }
 
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+        throw DependencySyncException::forCode(
+            DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+        );
     }
 
     \ksort($presets, \SORT_STRING);
 
     if ($operation !== 'apply' && \in_array(true, $flags, true)) {
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+        throw DependencySyncException::forCode(
+            DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+        );
     }
 
     return [
@@ -222,7 +240,7 @@ function emitFailure(
         'schemaVersion' => 1,
         'status' => 'error',
         'code' => $code,
-        'context' => $context,
+        'context' => $context === [] ? new \stdClass() : $context,
     ]);
 
     exit(1);

@@ -23,12 +23,14 @@ This document fixes the canonical commands/entrypoints that actually exist in th
 
 ## Global rules (applies to all commands)
 
-- Commands in this document MUST be executed from the repo root (if a command requires otherwise, that MUST be explicitly stated in the entry).
+- Repository commands in this document MUST be executed from the repo root unless their entry explicitly states another execution root.
+- Consumer-project commands MUST be executed from the installed consumer application root identified by their entry; they MUST NOT be treated as repository-root commands.
 - Adding/changing/removing a command MUST be accompanied by an update to this file.
 - Canonical entrypoints policy: in this SSoT, canonical entrypoints are:
-  - repo-root `composer <script>` (scripts from root `composer.json`) — preferred canonical entrypoints;
-  - `php <repo-relative-path>` — DIRECT canonical entrypoints only if the command does not yet have a repo-root composer wrapper.
-- If a command is documented as DIRECT (`php ...`), it SHOULD receive a repo-root `composer <script>` wrapper by the next cutline/milestone.
+  - repo-root `composer <script>` (scripts from the root `composer.json`) — preferred canonical entrypoints for repository-owned tooling;
+  - `php <repo-relative-path>` — DIRECT canonical entrypoints for repository-owned tooling only when no repo-root Composer wrapper exists;
+  - project-owned consumer launchers and Composer scripts declared by the shipped Skeleton `composer.json` — canonical only from an installed consumer application root, not repository-root Composer scripts or CI rails.
+- If a repository-owned command is documented as DIRECT (`php ...`), it SHOULD receive a repo-root `composer <script>` wrapper by the next cutline/milestone. This expectation MUST NOT be applied to project-owned consumer commands such as `php coretsia plan`, `php coretsia review`, `php coretsia apply`, `composer serve`, or `composer smoke:http`.
 - For every command, the following MUST be stated clearly:
   - canonical path/entrypoint,
   - outputs (what exactly is created/updated),
@@ -58,7 +60,7 @@ This document fixes the canonical commands/entrypoints that actually exist in th
 Each new command is added as a separate section under `## Commands` (the format currently used is `### <title>`), in the following form:
 
 - Id: stable id (snake / kebab, without spaces)
-- Entrypoint: canonical entrypoint (repo-root)
+- Entrypoint: canonical entrypoint and execution root (`repo root` or explicitly named `consumer project root`)
 - Category: classification (informational)
 - Outputs: list of files/directories that are created/updated
 - Determinism: mode table (deterministic / nondeterministic)
@@ -2715,7 +2717,7 @@ Category: application / dependency synchronization / planning \
 Outputs:
 - No project files are modified
 - Emits one JSON document containing the resolved application installation plan
-- Does not invoke Composer, modify package requirements, or create runtime artifacts
+- Does not invoke Composer, modify package requirements, create runtime artifacts, or create recovery receipts/directories
 
 Determinism:
 
@@ -2769,7 +2771,7 @@ Category: application / dependency synchronization / reconciliation review \
 Outputs:
 - No intentional modifications to `composer.json`, `composer.lock`, or `vendor/`
 - Emits one JSON document describing the proposed managed Composer root reconciliation
-- Does not execute Composer effects or create project synchronization locks
+- Does not execute Composer effects, create project synchronization locks, or create recovery receipts/directories
 
 Determinism:
 
@@ -2863,8 +2865,16 @@ Notes:
 - After an effectful Composer operation, the resulting lock and installed vendor state are verified in a fresh PHP process, which independently re-resolves effective `activeTargets` and bootstrap installation identity and verifies one installed ModulePlan for every current active target.
 - A repeated synchronization from a fresh PHP process is a stable no-op when effective installation-relevant bootstrap configuration, managed Composer requirements, lock/vendor state, and every active target's installed ModulePlan already match.
 - Composer effects are not transactionally atomic across `composer.json`, `composer.lock`, and `vendor/`.
-- If an effectful Composer process has started and a subsequent Composer or verification failure occurs, the operation reports `RECOVERY_REQUIRED` and retains the recovery receipt for explicit recovery.
-- Successful effectful synchronization discards its recovery snapshot before returning success.
+- Recovery storage at `var/dependency-sync/recovery/<recoveryReceiptId>/` is created lazily only after locked planning, state admission, protected-root validation, and verification preflight establish that an effectful Composer operation is required.
+- `plan`, `review`, preflight-determined no-op `apply`, and failures before recovery material becomes necessary MUST NOT create recovery receipts or recovery directories.
+- Before the first candidate manifest mutation or Composer process startup, the receipt stores the exact original `composer.json` bytes and, when present, the exact original `composer.lock` bytes. Required snapshot persistence must complete before either effect begins.
+- A failure before Composer startup does not by itself authorize receipt deletion. The current operation may discard its own receipt only after the existing publication contract proves the manifest was not changed or after `restorePreComposerState()` successfully restores and verifies the original state.
+- If Composer has started and its effects or any required post-effect verification fail, the operation reports `RECOVERY_REQUIRED` and retains the receipt. The current-operation context contains `recoveryReceiptId` and `causeCode`; DependencySync does not claim transactional rollback of `composer.json`, `composer.lock`, and `vendor/`.
+- A later ordinary effectful `apply` is rejected while retained recovery evidence exists; its admission context contains `recoveryReceiptId` only. It does not discard the receipt or reconstruct the original failure cause from receipt metadata.
+- Recovery receipt identity collisions MUST fail without modifying or deleting pre-existing recovery material. Unsafe or incomplete recovery storage, and required receipt persistence, inspection, or discard failures, use `RECOVERY_STORAGE_FAILED`.
+- Successful effectful synchronization discards its receipt only after Composer effects, resulting manifest/lock validation, and fresh-process installed verification have all succeeded. A required receipt-discard failure remains `RECOVERY_STORAGE_FAILED`, not clean success.
+- After successful owned receipt deletion, bounded non-recursive pruning MAY remove only empty non-symlink `var/dependency-sync/recovery` and then `var/dependency-sync` directories under the existing exclusive project lock. It MUST NOT remove `var/`, the persistent lock, other receipts, unrelated entries, symlinked paths, or paths outside the application root. Optional pruning failure does not change a successfully verified apply result.
+- Read-only `plan`, `review`, and fresh-process verification MUST NOT perform recovery cleanup. A successful no-op `apply` MAY prune already-existing empty owned recovery parents but MUST NOT create recovery material.
 - Successful `result` includes:
   - `changed`, indicating whether synchronization performed a change;
   - `managedRequireWrites`;
@@ -2886,6 +2896,85 @@ Usage (Skeleton application root):
 - `php coretsia apply --allow-composer-scripts --allow-composer-plugins`
 - `php coretsia apply --allow-broad-update`
 - `php bin/dependency-sync.php apply`
+
+---
+
+### Consumer-project HTTP development server
+
+Id: `application.http_serve` \
+Entrypoint: `composer serve` (installed consumer application root) \
+Category: application / HTTP / development serving \
+Outputs:
+- The serving launcher does not create or modify project files or runtime artifacts; requests handled by the application retain their own runtime side effects.
+- Runs one directly owned PHP development-server child in the foreground until supported orderly termination or an unexpected child exit.
+- Child stdout and stderr are redirected to the platform null device; the command does not forward PHP server diagnostics.
+
+Determinism:
+
+| Mode / flags                 | Determinism      | Notes                                                                                          |
+|------------------------------|------------------|------------------------------------------------------------------------------------------------|
+| default and accepted options | NONDETERMINISTIC | Listener availability, process lifetime, and served requests depend on the current host state. |
+
+Notes:
+- This is a Composer script declared by `packages/applications/skeleton/composer.json`; it is not a script in the monorepo-root `composer.json` and is not a repository CI rail.
+- Execute it from the installed consumer application root after the Skeleton project has been installed with Composer.
+- Composer first invokes `Composer\Config::disableProcessTimeout`, so the foreground server is not terminated by Composer's inherited process timeout.
+- The script resolves the consumer root from its own location and serves the selected target's `apps/<target>/public` directory through that directory's `index.php` front controller.
+- Accepted options use exact `--name=value` syntax; positional values, `--name value`, unknown options, duplicate options, empty values, and malformed values fail:
+  - `--target`: defaults to `web`; accepts `web` or `api`.
+  - `--host`: defaults to `127.0.0.1`; accepts `localhost` or `127.0.0.1`, both of which normalize to `127.0.0.1`.
+  - `--port`: defaults to `8080`; accepts an ASCII decimal integer in the range `1..65535`.
+- No `--timeout` option is accepted.
+- The listener is restricted to loopback. No public bind address or production process-supervisor mode is supported.
+- Before starting the child, the script verifies the selected docroot and front controller are readable, required native process/socket functions are available, and the requested port does not already accept a TCP connection. This TCP preflight sends no HTTP request or application payload. The child performs the final bind; a bind race or unexpected child exit remains a failure.
+- The child is started directly without an intermediary shell. During supported orderly termination, cleanup is limited to that owned child and uses bounded termination escalation; an unrelated listener is never terminated.
+- The command does not install or synchronize dependencies, invoke DependencySync, run a workflow, compile configuration, compile routes, or publish artifact generations. The selected target must already be prepared for successful application requests.
+- Success produces no tool-owned stdout or stderr and returns `0` after orderly termination. Composer may still print its normal script prelude.
+- Failure returns `1`, writes only the fixed safe token `http-serve-failed` to stderr, and emits no tool-owned stdout. The token does not distinguish the underlying cause. Check the target docroot and entrypoint, option syntax and ranges, loopback port availability, and availability of `proc_open`, `proc_get_status`, `proc_terminate`, `proc_close`, `hrtime`, `usleep`, and `stream_socket_client`.
+- This development server is not a production process supervisor.
+
+Usage (Skeleton application root):
+- `composer serve`
+- `composer serve -- --target=web`
+- `composer serve -- --target=api --host=localhost --port=8081`
+
+---
+
+### Consumer-project HTTP smoke check
+
+Id: `application.http_smoke` \
+Entrypoint: `composer smoke:http` (installed consumer application root) \
+Category: application / HTTP / development verification \
+Outputs:
+- none (read-only check of an already running consumer development server)
+- Does not start, supervise, restart, or terminate a server.
+- Does not modify project files or runtime artifacts.
+
+Determinism:
+
+| Mode / flags                 | Determinism      | Notes                                                                                                          |
+|------------------------------|------------------|----------------------------------------------------------------------------------------------------------------|
+| default and accepted options | NONDETERMINISTIC | The result depends on the server currently reachable at the selected loopback port and its `/_alive` response. |
+
+Notes:
+- This is a Composer script declared by `packages/applications/skeleton/composer.json`; it is not a script in the monorepo-root `composer.json` and is not a repository CI rail.
+- Execute it from the installed consumer application root. It verifies an already running server and never starts or owns that server's lifecycle.
+- Accepted options use exact `--name=value` syntax; positional values, `--name value`, unknown options, duplicate options, empty values, and malformed values fail:
+  - `--target`: defaults to `web`; accepts `web` or `api`.
+  - `--host`: defaults to `127.0.0.1`; accepts `localhost` or `127.0.0.1`, both of which normalize to `127.0.0.1`.
+  - `--port`: defaults to `8080`; accepts an ASCII decimal integer in the range `1..65535`.
+  - `--timeout`: defaults to `5` seconds; accepts an ASCII decimal integer in the range `1..60` seconds.
+- The command sends one `GET /_alive` request to the normalized loopback host and selected port. It requires a final HTTP `200`, exactly one `Content-Type: text/plain; charset=utf-8` header, exactly one `Cache-Control: no-store` header, and the exact five-byte `ALIVE` body followed by EOF. An optional `Content-Length` header is accepted when its decimal value is `5`; duplicate instances of the checked headers fail. Other syntactically valid response headers are ignored.
+- The `--target` value is validated as the intended `web` or `api` context but does not authenticate which application target is serving that endpoint. The check does not request `/`, prove home-route dispatch, verify the shipped `Hello Coretsia` response, or independently inspect/report the server's HTTP factory bindings; it observes only the liveness response.
+- PHP `allow_url_fopen` and the `http` stream wrapper must be available to the command.
+- The command does not install or synchronize dependencies, invoke DependencySync, run a workflow, compile configuration, compile routes, or publish artifact generations.
+- Success emits no tool-owned stdout or stderr and returns `0`. Composer may still print its normal script prelude.
+- Failure returns `1`, writes only the fixed safe token `http-smoke-failed` to stderr, and emits no tool-owned stdout. The token does not distinguish invalid options, an unavailable endpoint, a timeout, unavailable PHP stream support, or an unexpected response. Check that the server is running on the same loopback port and that `/_alive` returns the expected response.
+
+Usage (Skeleton application root):
+- `composer smoke:http`
+- `composer smoke:http -- --target=web`
+- `composer smoke:http -- --target=api --host=localhost --port=8081 --timeout=10`
 
 ---
 
@@ -3030,6 +3119,10 @@ Notes:
 - Purpose: discover configured CLI workflows without executing their steps.
 - Configuration ownership:
   - Workflow definitions originate exclusively from the validated `cli.workflows.definitions` configuration map.
+  - The packaged `platform.cli` default for `cli.workflows.definitions` remains empty; application-owned definitions are supplied through the selected target's effective CLI configuration.
+  - The shipped Skeleton supplies `prepare-web` and `prepare-api` in `apps/console/config/cli.php`. These definitions belong to the Console target configuration and are loaded through the authoritative Console Phase B configuration.
+  - The normal Console workflow catalog does not scan Web or API target-local configuration for workflow definitions. Definitions placed only in `apps/web/config/cli.php` or `apps/api/config/cli.php` are not discovered by the Console catalog.
+  - `prepare-web` and `prepare-api` are workflow definition names, not independent `cli.command` entries; they are invoked through the existing `workflow:run` command.
   - `WorkflowSchema` performs canonical normalization and deep structural validation.
   - `WorkflowCatalog` validates every referenced command against the final tag-backed `CommandCatalog`.
   - Workflow definitions are not discovered through filesystem scanning, command reflection, or a separate command registry.
@@ -3064,6 +3157,9 @@ Usage (repo root):
 - `php coretsia workflow:list --format=table`
 - `php coretsia workflow:list --format=json`
 - `php coretsia workflow:list --format=plain`
+
+Usage (Skeleton application root):
+- `php coretsia workflow:list`
 
 ---
 
@@ -3154,6 +3250,22 @@ Notes:
   - Generated application runtime artifacts are not required merely to dispatch the workflow command.
   - Each workflow step retains its owning command's normal runtime, authorization, validation, observability, and side-effect semantics.
   - Workflows involving nondeterministic or mutating operations MUST NOT be assumed suitable for deterministic rerun-no-diff CI rails.
+- Shipped Skeleton preparation workflows:
+  - `prepare-web` and `prepare-api` are application-owned definitions supplied only by `apps/console/config/cli.php`; they are not package defaults or independent command registrations.
+  - The definitions are loaded by the Console workflow catalog. The command execution target remains `console`; the step options explicitly select the Web or API operation target and do not change the workflow's command host.
+  - The Console target must retain the installed and enabled `platform.cli` command owner for `config:compile` and `cache:verify`, and the installed and enabled `platform.routing` command owner for `routes:validate` and `routes:compile`. The selected Web or API target must also enable `platform.routing` for its route operations; Composer package installation alone does not select a runtime module.
+  - Each definition contains exactly four steps, with no positional arguments, in this order:
+    - `prepare-web` executes `config:compile --target=web`; `prepare-api` executes `config:compile --target=api`.
+    - `prepare-web` executes `routes:validate --app=web`; `prepare-api` executes `routes:validate --app=api`.
+    - `prepare-web` executes `routes:compile --app=web`; `prepare-api` executes `routes:compile --app=api`.
+    - `prepare-web` executes `cache:verify --target=web`; `prepare-api` executes `cache:verify --target=api`.
+  - Kernel operations retain their command-owned `--target` option. Routing operations retain their command-owned `--app` option; the workflow definition MUST NOT translate one option into the other.
+  - `config:compile` publishes the selected target's Kernel generation, `routes:validate` is read-only, `routes:compile` publishes the selected target's Routing artifact, and `cache:verify` is read-only. The workflow definition and step order are deterministic configuration; execution is state-dependent and mutates artifacts through the existing compile commands.
+  - A `cache:verify` result of `dirty` or `invalid` is a completed verification step with exit code `2` or `3`; fail-fast workflow execution stops there and returns that exact first non-zero step code. A handled Kernel operation failure remains exit code `1`.
+  - Workflow steps are not transactional. A later failure does not roll back a Kernel generation or Routing artifact already published by an earlier step.
+  - These workflows do not run DependencySync or invoke Composer. The project-owned `plan`, `review`, and `apply` operations remain separate explicit consumer-project commands and must be completed as required to install the command-owning packages.
+  - Consumers that remove command-owning modules MUST update or remove the affected application-owned workflow definitions; the existing `WorkflowCatalog` validates all referenced commands against the final Console command catalog before any step executes.
+  - Web and API target-local workflow definitions are not a substitute for the Console-owned definitions and are not discovered by the normal Console catalog.
 - Output MUST be produced through `OutputInterface` only, without direct stdout, stderr, independent formatting, or additional redaction stages.
 - Example workflow policy:
   - `verify` in the usage examples is an illustrative workflow name, not a built-in workflow.
@@ -3166,6 +3278,11 @@ Usage (repo root):
 - `php coretsia workflow:run verify --format=table`
 - `php coretsia workflow:run verify --format=json`
 - `php coretsia workflow:run verify --format=plain`
+
+Usage (Skeleton application root):
+- `php coretsia workflow:run prepare-web`
+- `php coretsia workflow:run prepare-api`
+- `php coretsia workflow:run prepare-web --format=json`
 
 ---
 
@@ -3243,9 +3360,12 @@ Determinism:
 | `--format=json`     | deterministic | Renders the structured verification result through the canonical JSON output pipeline                 |
 
 Notes:
-- Purpose: verify whether the current runtime artifact generation matches the expected configuration and dependency graph.
+- Purpose: verify whether the current runtime artifact generation matches the expected configuration and declarative container graph.
 - Requires `--target=web|api|console|worker`; the CLI MUST NOT infer the target.
 - Delegates exclusively to `KernelOpsInterface::verifyCache()` through `KernelOpsRequestResolver`.
+- Kernel recomputes the effective Bootstrap Phase A inputs, expected Phase B configuration, selected `ModulePlan`, declarative container graph, fingerprint input, generation identity, and expected artifact bytes in memory before locating and comparing the currently selected generation.
+- Verification reuses the canonical configuration and `RuntimeContainerGraphCompiler` paths. It does not invoke `ArtifactCompiler`, compile or publish a new artifact generation, repair the current generation, or write expected artifact bytes.
+- Configuration or container-graph failures raised while the dispatched Kernel verification operation recomputes the selected target's expected inputs are handled Kernel operation failures (exit code `1`), not cache-state classifications. Failure to bootstrap the Console CLI source host occurs before command dispatch and is reported by `CliHostBootstrap` as `CORETSIA_CLI_HOST_BOOT_FAILED`, reason `host-boot-failed`, and exit code `1`.
 - Kernel owns expected generation calculation, current-generation resolution, artifact verification, and state classification.
 - Returns a structured result containing:
   - `app_target`, `operation`, `outcome`, and the effective `preset` when available;
@@ -3257,9 +3377,13 @@ Notes:
   - `2`: generation is `dirty`;
   - `3`: generation is `invalid`;
   - `1`: invalid input, handled Kernel failure, or uncaught execution failure.
-- `dirty` and `invalid` are verification states, not successful cache states, even when the Kernel operation itself completes.
+- `clean`, `dirty`, and `invalid` are completed verification states, not operation outcomes: `clean` exits `0`, `dirty` exits `2`, and `invalid` exits `3`. A Kernel operation failure before a normal verification result exits `1`.
+- Per-artifact reasons are bounded: `ok` means exact expected bytes; `missing` means no current generation is selected; `changed` means selected artifact bytes differ; `fingerprint_mismatch` means the selected valid generation id differs from the expected id; `invalid` means the current pointer or selected generation cannot be safely validated.
+- `dirty` and `invalid` are not repaired by verification. Run the explicit preparation operation when the expected state should be published; investigate invalid generation storage rather than treating it as ordinary byte drift.
 - CLI MUST NOT inspect `current`, generation manifests, or artifact files directly.
-- Verification MUST NOT trigger compilation or publication.
+- Verification MUST NOT trigger artifact-generation compilation or publication. It does recompute the expected configuration and graph inputs in memory as described above.
+- Cache verification does not instantiate HTTP factory services or prove their selected implementation compatibility; the selected HTTP entrypoint performs its own HTTP-owned factory checks at runtime.
+- Governing verification policy: `../ssot/cache-verify.md`.
 - Normal CLI execution requires successful Console source-host bootstrap before dispatch.
 
 Usage (repo root):
@@ -3296,7 +3420,22 @@ Notes:
 - Purpose: compile and atomically publish one runtime artifact generation for the selected application target.
 - Requires `--target=web|api|console|worker`.
 - Delegates exclusively to `KernelOpsInterface::compileConfig()`.
-- Kernel owns Bootstrap configuration, ModulePlan resolution, configuration compilation, runtime container graph compilation, fingerprint calculation, artifact generation, and atomic publication.
+- Kernel owns Bootstrap configuration, ModulePlan resolution, Phase B configuration validation, declarative runtime container graph compilation and completeness validation, fingerprint calculation, artifact generation, and atomic publication.
+- After configuration validation succeeds, `RuntimeContainerGraphCompiler` collects the selected target's enabled module and application provider definitions, compiles the final declarative graph, and validates its service, alias, parameter, factory, tag, and required-service references before fingerprinting and publication.
+- Handled container-definition and graph failures are returned through the Kernel operation result's safe `reason` field. Existing bounded reasons include:
+  - `provider-invalid`: inspect the selected target's resolved module and application provider set, including provider construction/admission and unexpected failures during provider `define()`; for application providers, verify the target entry in `apps/providers.php`.
+  - `definition-invalid` and `container-definition-invalid`: check declarative definition shape, allowed descriptor keys, and reserved service/alias bindings.
+  - `reference-invalid` and `container-graph-invalid`: check service, alias, parameter, tag-target, and factory-service references and final graph consistency.
+  - `required-service-invalid`: check explicit `ContainerDefinitionBuilder::requireService()` declarations.
+  - `container-compile-failed`: a bounded generic compiled-container failure without a more specific safe classification.
+  - `container-factory-invalid`, `container-argument-invalid`, `container-parameter-invalid`, and `container-tag-invalid`: check the corresponding declarative descriptor shape.
+  - `container-closure-definition` and `container-callable-definition`: replace closures and raw callable arrays with supported deterministic declarative factory descriptors.
+  - `container-non-deterministic-value`: replace unsupported objects, resources, floats, or other non-deterministic descriptor values with supported deterministic scalar, list, or map data.
+- These reasons are safe classification tokens, not detailed diagnostics. Kernel MUST NOT expose raw provider class names, service ids, source snippets, configuration or environment values, absolute paths, or Throwable messages through this boundary.
+- A Console source-operations host failure before command dispatch is reported by `CliHostBootstrap` as `CORETSIA_CLI_HOST_BOOT_FAILED` with reason `host-boot-failed` and exit code `1`; the underlying Kernel host failure reason is not exposed at this CLI boundary.
+- An unexpected failure inside a dispatched Kernel operation is collapsed to `CORETSIA_KERNEL_OPS_FAILED` with `operation-failed`; raw exception details are not exposed.
+- Successful graph compilation does not prove that the selected HTTP factory implementation can be loaded or that its runtime bindings satisfy the PSR contracts. HTTP factory readiness is checked at HTTP runtime startup by `HttpRuntimeEntrypointGuard`; request-constructing classic SAPI hosts additionally check the effective server-request and URI factories. This is separate from `config:validate`, `config:compile`, and artifact publication. See `../ssot/runtime-drivers.md` for the runtime readiness contract.
+- The declarative graph and its bounded definition/compile failure reasons are governed by `../ssot/compiled-container.md`.
 - The returned result includes:
   - `app_target`, `operation`, `outcome`, and effective `preset` when available;
   - `data.generation_id`;
@@ -3414,6 +3553,7 @@ Notes:
 - Requires `--target=web|api|console|worker`.
 - Delegates exclusively to `KernelOpsInterface::validateConfig()`.
 - Kernel owns configuration loading, merging, module selection, schema validation, and validation-result construction.
+- This command validates the effective Phase B configuration. It does not compile the declarative runtime container graph, resolve or instantiate PSR-7/17 factory services, or prove HTTP runtime readiness.
 - The validation summary contains:
   - `data.valid`: boolean validation status;
   - `data.counts.validated_root_count`;
@@ -3498,6 +3638,8 @@ Determinism:
 
 Notes:
 - Purpose: compile and publish the complete validated route table for an explicitly selected application target.
+- An empty route table is valid for a general application; successful validation and compilation may report `route_count: 0`. Routing does not require an application to declare a route.
+- The shipped Skeleton contributes one application-owned home route for each Web/API target. That is a Skeleton application acceptance expectation, not a general Routing validation or compilation requirement.
 - Both Routing commands are contributed by `platform.routing` through the canonical `cli.command` DI tag, with group `routes` and `hidden = false`.
 - `platform.cli` and `platform.routing` MUST be enabled in the effective Console ModulePlan. The selected Web or API ModulePlan MUST also enable `platform.routing`, with its required module dependencies satisfied. Package installation alone does not imply module selection. Selecting Routing only for Web or API does not expose its commands in the Console catalog.
 - Both commands accept no positional arguments and require one non-repeatable `--app` option with value `web` or `api`. No implicit target, `--target` option, or application-root override is supported.
@@ -3544,6 +3686,8 @@ Determinism:
 
 Notes:
 - Purpose: validate the complete target-local source route table without publishing artifacts.
+- An empty route table is valid for a general application; successful validation may report `route_count: 0`. Routing does not require an application to declare a route.
+- The shipped Skeleton contributes one application-owned home route for each Web/API target. That is a Skeleton application acceptance expectation, not a general Routing validation requirement.
 - Requires the same Console source host, explicit `--app=web|api` selection, command metadata, and effective module selection prerequisites as `routes:compile`.
 - Delegates to the same `RoutesCompiler::compile()` operation used by `routes:compile`, including complete envelope validation and serialized-byte limits. It MUST NOT resolve `RoutesArtifactWriter` or acquire the publication lock.
 - Successful execution emits exactly the structured payload `{"app":"web","valid":true,"route_count":3}` through `OutputInterface` (example). `app` is the selected `web` or `api` target, `valid` is the boolean `true`, and `route_count` is the number of validated routes as a non-negative integer.

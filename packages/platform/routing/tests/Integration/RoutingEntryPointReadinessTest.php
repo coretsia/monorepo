@@ -22,7 +22,6 @@ use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Routing\RouterInterface;
 use Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface;
-use Coretsia\Foundation\Container\Exception\ContainerException;
 use Coretsia\Foundation\Container\Exception\NotFoundException;
 use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
@@ -31,6 +30,8 @@ use Coretsia\Kernel\Module\ModulePlanEntry;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverContributions;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\Exception\RuntimeDriverInvalidConfigException;
+use Coretsia\Platform\Http\Exception\HttpFactoryReadinessException;
+use Coretsia\Platform\Http\Exception\HttpRuntimeReadinessException;
 use Coretsia\Platform\Http\Runtime\HttpRuntimeEntrypointGuard;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactReader;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactWriter;
@@ -73,9 +74,12 @@ final class RoutingEntryPointReadinessTest extends TestCase
                     $container,
                 );
                 self::fail('Expected readiness failure before HTTP runtime construction.');
-            } catch (ContainerException $exception) {
-                // Check the safe container boundary and the owner failure independently.
-                self::assertSame('container-definition-class-instantiation-failed', $exception->getMessage());
+            } catch (HttpRuntimeReadinessException $exception) {
+                // Check the canonical HTTP readiness boundary and the owner failure independently.
+                self::assertSame(
+                    HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE,
+                    $exception->reason(),
+                );
                 try {
                     $container->get(RoutesArtifactReader::class)->read();
                     self::fail('Expected owner artifact failure.');
@@ -112,8 +116,12 @@ final class RoutingEntryPointReadinessTest extends TestCase
             try {
                 self::allow($config, $plan, $probe);
                 self::fail('Expected unavailable factory rejection.');
-            } catch (\RuntimeException $exception) {
-                self::assertSame('http-factory-implementation-unavailable', $exception->getMessage());
+            } catch (HttpFactoryReadinessException $exception) {
+                self::assertSame(
+                    HttpFactoryReadinessException::REASON_IMPLEMENTATION_UNAVAILABLE,
+                    $exception->reason(),
+                );
+                self::assertSame('nyholm', $exception->selection());
             }
             self::assertSame([], $probe->reads);
             // This alias is confined to the isolated consumer process.
@@ -123,8 +131,12 @@ final class RoutingEntryPointReadinessTest extends TestCase
         try {
             self::allow($config, $plan, $probe);
             self::fail('Expected mismatched factory rejection.');
-        } catch (\RuntimeException $exception) {
-            self::assertSame('http-factory-selection-mismatch', $exception->getMessage());
+        } catch (HttpFactoryReadinessException $exception) {
+            self::assertSame(
+                HttpFactoryReadinessException::REASON_SELECTION_MISMATCH,
+                $exception->reason(),
+            );
+            self::assertSame('nyholm', $exception->selection());
         }
         self::assertSame([ResponseFactoryInterface::class, StreamFactoryInterface::class], $probe->reads);
 
@@ -169,57 +181,110 @@ final class RoutingEntryPointReadinessTest extends TestCase
         self::assertSame([ResponseFactoryInterface::class, StreamFactoryInterface::class], $container->reads);
         $factoryReads = [ResponseFactoryInterface::class, StreamFactoryInterface::class];
         $readinessReads = [...$factoryReads, RoutingArtifactReadinessInterface::class];
+
         foreach (
             [
-                [$noHttp, self::config('bad', 'bad'), [], 'http-runtime-module-not-enabled', []],
+                [
+                    $noHttp,
+                    self::config('bad', 'bad'),
+                    [],
+                    HttpRuntimeReadinessException::class,
+                    HttpRuntimeReadinessException::REASON_MODULE_NOT_ENABLED,
+                    [],
+                ],
                 [
                     $selected,
                     self::config('bad', 'bad'),
                     [],
+                    RuntimeDriverInvalidConfigException::class,
                     RuntimeDriverInvalidConfigException::ERROR_CODE . ': '
                     . RuntimeDriverInvalidConfigException::REASON_CONFIG_KEY_INVALID,
                     [],
                 ],
-                [$selected, self::config('http.classic', 'bad'), [], 'http-factory-selection-invalid', []],
-                [$selected, $config, [], 'container-service-not-found', [ResponseFactoryInterface::class]],
+                [
+                    $selected,
+                    self::config('http.classic', 'bad'),
+                    [],
+                    \InvalidArgumentException::class,
+                    'http-factory-selection-invalid',
+                    [],
+                ],
+                [
+                    $selected,
+                    $config,
+                    [],
+                    HttpFactoryReadinessException::class,
+                    HttpFactoryReadinessException::REASON_CONTRACT_INVALID,
+                    [],
+                ],
                 [
                     $selected,
                     $config,
                     [ResponseFactoryInterface::class => $factory],
-                    'container-service-not-found',
-                    $factoryReads,
+                    HttpFactoryReadinessException::class,
+                    HttpFactoryReadinessException::REASON_CONTRACT_INVALID,
+                    [],
+                ],
+                [
+                    $selected,
+                    $config,
+                    [StreamFactoryInterface::class => $factory],
+                    HttpFactoryReadinessException::class,
+                    HttpFactoryReadinessException::REASON_CONTRACT_INVALID,
+                    [],
                 ],
                 [
                     $selected,
                     $config,
                     [ResponseFactoryInterface::class => new \stdClass(), StreamFactoryInterface::class => $factory],
-                    'http-factory-contract-invalid',
-                    $factoryReads,
+                    HttpFactoryReadinessException::class,
+                    HttpFactoryReadinessException::REASON_CONTRACT_INVALID,
+                    [ResponseFactoryInterface::class],
                 ],
                 [
                     $selected,
                     $config,
                     [ResponseFactoryInterface::class => $factory, StreamFactoryInterface::class => new \stdClass()],
-                    'http-factory-contract-invalid',
+                    HttpFactoryReadinessException::class,
+                    HttpFactoryReadinessException::REASON_CONTRACT_INVALID,
                     $factoryReads,
                 ],
-                [$selected, $config, $bindings, 'container-service-not-found', $readinessReads],
+                [
+                    $selected,
+                    $config,
+                    $bindings,
+                    HttpRuntimeReadinessException::class,
+                    HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE,
+                    $readinessReads,
+                ],
                 [
                     $selected,
                     $config,
                     $bindings + [RoutingArtifactReadinessInterface::class => new \stdClass()],
-                    'http-routing-artifact-readiness-invalid',
+                    HttpRuntimeReadinessException::class,
+                    HttpRuntimeReadinessException::REASON_ROUTING_READINESS_INVALID,
                     $readinessReads,
                 ],
-            ] as [$plan, $caseConfig, $services, $message, $reads]
+            ] as [$plan, $caseConfig, $services, $exceptionClass, $reason, $reads]
         ) {
             $probe = new RoutingReadinessContainer($services);
+
             try {
                 self::allow($caseConfig, $plan, $probe);
                 self::fail('Expected entrypoint rejection.');
             } catch (\RuntimeException|\InvalidArgumentException $failure) {
-                self::assertSame($message, $failure->getMessage());
+                self::assertSame($exceptionClass, $failure::class);
+
+                if ($failure instanceof HttpRuntimeReadinessException) {
+                    self::assertSame($reason, $failure->reason());
+                } elseif ($failure instanceof HttpFactoryReadinessException) {
+                    self::assertSame($reason, $failure->reason());
+                    self::assertSame('external', $failure->selection());
+                } else {
+                    self::assertSame($reason, $failure->getMessage());
+                }
             }
+
             self::assertSame($reads, $probe->reads);
         }
         $readiness = new class() implements RoutingArtifactReadinessInterface {
@@ -253,9 +318,13 @@ final class RoutingEntryPointReadinessTest extends TestCase
         $probe = new RoutingReadinessContainer($bindings + [RoutingArtifactReadinessInterface::class => $throwing]);
         try {
             self::allow($config, $selected, $probe);
-            self::fail('Expected readiness failure to propagate.');
-        } catch (\RuntimeException $exception) {
-            self::assertSame($failure, $exception);
+            self::fail('Expected canonical HTTP readiness rejection.');
+        } catch (HttpRuntimeReadinessException $exception) {
+            self::assertSame(
+                HttpRuntimeReadinessException::REASON_ROUTING_READINESS_UNAVAILABLE,
+                $exception->reason(),
+            );
+            self::assertNull($exception->getPrevious());
         }
         self::assertSame($readinessReads, $probe->reads);
 

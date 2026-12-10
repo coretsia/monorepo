@@ -30,7 +30,7 @@ Application route matching and action dispatch are separate runtime responsibili
 
 Both global and invocation-local route-specific compositions use the same public HTTP Pipeline implementation. Application dispatch requires guarded continuations that preserve routing handoff identity and routing inputs throughout downstream delegation, without introducing another middleware engine, UnitOfWork, or reset lifecycle.
 
-The runtime also needs concrete PSR-17 response and stream factories, but its production dependencies cannot force one PSR-7 implementation on every application. Container compilation must be deterministic even when several implementations are installed. Configuration-driven selection and executable readiness are different boundaries: declarative definitions may describe classes that are unavailable in the current Composer installation, while the owning HTTP entrypoint must reject an unexecutable selection before constructing `HttpKernel` or its pipeline.
+The runtime needs effective PSR-17 response and stream factories for canonical response construction. An HTTP host that constructs a PSR-7 server request additionally needs effective server-request and URI factories. Production dependencies cannot force one PSR-7 implementation on every application. Container compilation must remain deterministic when several implementations are installed. Configuration-driven selection and executable readiness are different boundaries: declarative definitions may describe classes that are unavailable in the current Composer installation, while the owning HTTP entrypoint must reject an unexecutable selection before constructing the executable HTTP runtime.
 
 When enabled, HTTP request identity must be established after successful Kernel UnitOfWork begin and before the entire PSR-15 chain executes.
 
@@ -230,37 +230,47 @@ Canonical decision observability remains defined by `docs/ssot/observability.md`
 
 The validated Phase B `http` configuration subtree is supplied to `HttpServiceProvider::define()` through `ContainerDefinitionContext::configRoot('http')`. `http.factory` is the one explicit selector; its exact allowed values are `external`, `nyholm`, `guzzlehttp`, `laminas`, and `slim`, with default `external`. It does not accept `auto`, arbitrary class names, installation paths, or implementation-specific constructor expressions.
 
-`HttpServiceProvider` uses the following fixed package-owned class-string mapping:
+`HttpServiceProvider` uses the following fixed package-owned class-string mapping for the four PSR-17 factory roles:
 
 ```text
-nyholm     ResponseFactoryInterface -> Nyholm\Psr7\Factory\Psr17Factory
-           StreamFactoryInterface   -> Nyholm\Psr7\Factory\Psr17Factory
+nyholm     ResponseFactoryInterface        -> Nyholm\Psr7\Factory\Psr17Factory
+           StreamFactoryInterface          -> Nyholm\Psr7\Factory\Psr17Factory
+           ServerRequestFactoryInterface   -> Nyholm\Psr7\Factory\Psr17Factory
+           UriFactoryInterface             -> Nyholm\Psr7\Factory\Psr17Factory
 
-guzzlehttp ResponseFactoryInterface -> GuzzleHttp\Psr7\HttpFactory
-           StreamFactoryInterface   -> GuzzleHttp\Psr7\HttpFactory
+guzzlehttp ResponseFactoryInterface        -> GuzzleHttp\Psr7\HttpFactory
+           StreamFactoryInterface          -> GuzzleHttp\Psr7\HttpFactory
+           ServerRequestFactoryInterface   -> GuzzleHttp\Psr7\HttpFactory
+           UriFactoryInterface             -> GuzzleHttp\Psr7\HttpFactory
 
-laminas    ResponseFactoryInterface -> Laminas\Diactoros\ResponseFactory
-           StreamFactoryInterface   -> Laminas\Diactoros\StreamFactory
+laminas    ResponseFactoryInterface        -> Laminas\Diactoros\ResponseFactory
+           StreamFactoryInterface          -> Laminas\Diactoros\StreamFactory
+           ServerRequestFactoryInterface   -> Laminas\Diactoros\ServerRequestFactory
+           UriFactoryInterface             -> Laminas\Diactoros\UriFactory
 
-slim       ResponseFactoryInterface -> Slim\Psr7\Factory\ResponseFactory
-           StreamFactoryInterface   -> Slim\Psr7\Factory\StreamFactory
+slim       ResponseFactoryInterface        -> Slim\Psr7\Factory\ResponseFactory
+           StreamFactoryInterface          -> Slim\Psr7\Factory\StreamFactory
+           ServerRequestFactoryInterface   -> Slim\Psr7\Factory\ServerRequestFactory
+           UriFactoryInterface             -> Slim\Psr7\Factory\UriFactory
 ```
 
-Nyholm and Guzzle each use one shared concrete factory service for both PSR-17 interfaces. Laminas and Slim use two distinct concrete services. For built-in selections, the provider contributes only the selected class-service definition or definitions and the two corresponding canonical aliases. Installed but unselected implementations do not change definitions or selection.
+`Nyholm` and `Guzzle` each use one shared concrete factory service for all four PSR-17 interfaces. `Laminas` and `Slim` use four distinct concrete services. For built-in selections, the provider contributes only the selected class-service definition or definitions and the four corresponding canonical aliases. Installed but unselected implementations do not change definitions or selection.
 
-`http.factory=external` is explicitly application/distribution-owned: `platform/http` contributes no concrete factory classes or replacement aliases, but still requires both effective `ResponseFactoryInterface` and `StreamFactoryInterface` services. The consuming application or distribution selects, installs, and registers compatible implementations through its existing declarative DI; this decision does not prescribe its provider-registration mechanism. No concrete PSR-7/17 library is a mandatory production dependency of `platform/http`. Its external protocol dependencies are the PSR-7/15/17 interfaces and the existing PSR Container and Logging contracts, alongside its declared Coretsia core dependencies.
+`http.factory=external` is explicitly application/distribution-owned: `platform/http` contributes no concrete factory classes or replacement aliases. The HTTP runtime requires effective `ResponseFactoryInterface` and `StreamFactoryInterface` services for response production. An entrypoint that constructs a PSR-7 server request additionally requires effective `ServerRequestFactoryInterface` and `UriFactoryInterface` services through its existing declarative DI. The consuming application or distribution selects, installs, and registers compatible implementations; this decision does not prescribe its provider-registration mechanism. No concrete PSR-7/17 library is a mandatory production dependency of `platform/http`. Its external protocol dependencies are the PSR-7/15/17 interfaces and the existing PSR Container and Logging contracts, alongside its declared Coretsia core dependencies.
 
 ### Decision 8: Separate canonical container composition from executable HTTP readiness
 
 `ContainerDefinitionBuilder`, `ContainerDefinitionContext`, Foundation service/alias operations, and canonical completeness validation remain the only container-definition system. Definition production is deterministic and does not inspect installed vendor packages, instantiate a factory, or probe `class_exists()`. The canonical later-binding-wins policy remains authoritative for repeated service and alias definitions; `platform/http` does not reject a collision merely because it occurred.
 
-After the canonical target container has been composed, but **before** resolving `HttpKernelInterface` or constructing its executable middleware pipeline, the owning HTTP entrypoint must invoke `HttpRuntimeEntrypointGuard`. The guard checks explicit `platform.http` participation and delegates Kernel driver-matrix validation. For built-in `http.factory` selections it then checks that the configured implementation classes are Composer-autoloadable, resolves both final effective PSR-17 interface bindings through the existing container, verifies the corresponding contracts, and verifies the **exact** selected concrete classes. `external` accepts any compatible effective application-owned bindings without applying built-in identity constraints.
+After the canonical target container has been composed, but **before** resolving `HttpKernelInterface` or constructing its executable middleware pipeline, the owning HTTP entrypoint MUST invoke `HttpRuntimeEntrypointGuard::assertEntrypointAllowed()`. This boundary checks explicit `platform.http` participation, delegates Kernel driver-matrix validation, validates the final effective `ResponseFactoryInterface` and `StreamFactoryInterface` bindings, and then establishes selected Routing readiness. For built-in `http.factory` selections it verifies that the selected response/stream implementation classes are Composer-autoloadable, that the effective bindings implement their PSR-17 contracts, and that their concrete classes match the exact selected mapping. `external` accepts any compatible effective application-owned response/stream bindings without a built-in identity constraint.
 
-A later override is permissible under Foundation DI precedence; it becomes an HTTP readiness failure only when the final effective implementation violates the configured built-in selection or required PSR-17 contract. Missing external bindings fail through canonical container completeness or resolution, rather than a separate HTTP dependency-graph validator. Missing selected vendor classes, incompatible services, and built-in identity mismatches fail deterministically before HTTP UnitOfWork execution. No implicit alternative provider is consulted, no installed package is treated as a selection, and Kernel does not select a PSR-7/17 implementation.
+An entrypoint that constructs a `ServerRequestInterface` MUST additionally invoke `HttpRuntimeEntrypointGuard::assertServerRequestFactoriesAllowed()` before request construction. This separate boundary validates the effective `ServerRequestFactoryInterface` and `UriFactoryInterface` bindings against the same explicit selector and built-in identity policy. An entrypoint that already receives a constructed PSR-7 server request does not require request-construction factory readiness and retains the ordinary response/stream readiness contract.
 
-After effective PSR-17 factory validation, the guard resolves `Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface` and invokes `assertReady()` only when `platform.routing` is enabled in the effective target `ModulePlan`. Missing or invalid bindings and owner-artifact validation failures prevent HTTP construction. If Routing is not enabled, neither the port nor `routes.php` is required. HTTP does not implement Routing artifact validation or application matching; it introduces no direct dependency on `platform/routing`. See `docs/ssot/routing-artifact.md`.
+A later override is permissible under Foundation DI precedence; it becomes a readiness failure only when the final effective binding violates the configured built-in selection or required PSR-17 contract. Missing external bindings fail through canonical container completeness or resolution, rather than a separate HTTP dependency-graph validator. Missing selected vendor classes, incompatible services, and built-in identity mismatches fail deterministically before request construction or executable HTTP runtime construction. No implicit alternative provider is consulted, no installed package is treated as a selection, and Kernel does not select a PSR-7/17 implementation.
 
-The selected configuration and ordered canonical definitions are source/compiled container inputs. Changing `http.factory` changes the applicable factory definitions and effective aliases, and must participate in the existing configuration-derived container artifact fingerprint/invalidation semantics. Source and compiled containers must preserve equivalent service identity, factory compatibility, tag metadata, effective middleware order, and terminal resolution; there is no runtime-only factory path or second container.
+After response/stream factory validation, the guard resolves `Coretsia\Contracts\Routing\RoutingArtifactReadinessInterface` and invokes `assertReady()` only when `platform.routing` is enabled in the effective target `ModulePlan`. A missing or incompatible readiness binding, or an inability to establish readiness, prevents HTTP runtime construction. The typed HTTP readiness boundary does not expose container diagnostics or internal Routing artifact failure details. A generic inability to establish selected Routing readiness is not a diagnosis of a particular missing or invalid artifact. If Routing is not enabled, neither the port nor `routes.php` is required. HTTP does not implement Routing artifact validation or application matching; it introduces no direct dependency on `platform/routing`. See `docs/ssot/routing-artifact.md`.
+
+The selected configuration and ordered canonical definitions are source/compiled container inputs. Changing `http.factory` changes the applicable factory definitions and effective aliases, and MUST participate in the existing configuration-derived container artifact fingerprint/invalidation semantics. Source and compiled containers MUST preserve equivalent service identity, factory compatibility, tag metadata, effective middleware order, and terminal resolution; there is no runtime-only factory path or second container.
 
 ### Decision 9: Preserve owner-supplied Kernel runtime-driver contributions
 
@@ -419,6 +429,16 @@ This policy permits at most one framework-owned action terminal entry per canoni
 
 The Pipeline remains independent of routing implementations, HttpKernel lifecycle, configuration, module discovery, error mapping, ContextStore, and reset orchestration. All returned responses and propagated Throwables retain the existing outer error-boundary and canonical HTTP completion semantics.
 
+### Decision 14: Keep classic SAPI transport in the consuming application
+
+`platform/http` owns PSR-15 middleware composition, the `HttpKernel` request lifecycle, canonical response finalization, and the effective response/stream factory bindings. It does not read classic SAPI globals, construct a server request from SAPI input, emit native SAPI headers or body bytes, or select a consumer transport adapter.
+
+A consuming application or distribution owns any classic SAPI host it supplies. The shipped Skeleton provides Web and API public front controllers that delegate to one shared application-owned `HttpFrontController`. Its application-owned `SapiTransport` receives the effective `ServerRequestFactoryInterface`, `UriFactoryInterface`, and `StreamFactoryInterface` explicitly; it owns only PSR-7 request construction and native response emission. It does not select factories, resolve services through a container, import concrete vendor implementations, execute middleware, finalize responses, or own UnitOfWork/reset lifecycle.
+
+Before constructing the SAPI request or resolving `HttpKernelInterface`, the Skeleton host invokes both HTTP readiness boundaries: `assertEntrypointAllowed()` for HTTP module, Kernel driver, response/stream factory, and selected Routing readiness; and `assertServerRequestFactoriesAllowed()` for request-construction factories. The standalone SAPI host additionally requires the effective `kernel.runtime.http_driver` to be `http.classic`. That host-specific restriction does not extend or duplicate the Kernel driver matrix. Alternative HTTP adapters own their own transport and transport-specific readiness; an adapter that receives an already constructed PSR-7 request does not require the classic SAPI request-construction path.
+
+The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::handle()` exactly once, and passes the returned finalized response to `SapiTransport::emit()` exactly once. Kernel and `HttpKernel` retain UnitOfWork and reset ownership. The consumer transport does not add a second request lifecycle, middleware pipeline, response finalizer, error-normalization path, or Problem Details renderer. Fixed emergency presentation when no usable canonical runtime response is available remains consumer-owned and does not replace canonical runtime error handling.
+
 ## Consequences
 
 ### Positive consequences
@@ -439,14 +459,16 @@ The Pipeline remains independent of routing implementations, HttpKernel lifecycl
 - Maintenance short-circuits downstream request processing while preserving request identity preparation, the selected outermost error boundary, applicable response decorators, final-response hardening, and Kernel-owned completion.
 - HTTP and CLI share one filesystem-backed maintenance state owner without introducing another runtime-state registry.
 - Distinct stateless completion services preserve single-purpose DI boundaries, independent failure isolation, and Kernel-owned UoW/reset semantics.
-- Explicit PSR-17 selection supports one shared factory or two distinct factories while avoiding a mandatory vendor implementation.
+- Explicit PSR-17 selection maps all four factory roles to either one shared implementation or the selected implementation's canonical role-specific services without requiring a mandatory vendor package.
 - Canonical declarative definitions and later-binding-wins semantics remain identical in source and compiled containers.
-- Entry-point readiness rejects missing or mismatched selected implementations before HTTP request construction without modifying Kernel driver resolution.
+- Response/stream readiness remains mandatory for executable HTTP runtime construction, while server-request/URI readiness is required only from an entrypoint that constructs a PSR-7 server request.
+- Entry-point readiness rejects missing or mismatched selected implementations before request construction or executable HTTP runtime construction without modifying Kernel driver resolution.
+- Consumer-owned classic SAPI transport keeps SAPI globals and native response emission outside `platform/http` while reusing the canonical HTTP runtime and finalized response.
 - HTTP access-log events reuse the producer-neutral logging sink and its redaction policy without importing concrete Logging implementations.
 
 ### Trade-offs
 
-- The consuming HTTP application or distribution must install compatible PSR-7/17 packages and provide complete bindings for `external` selection.
+- The consuming HTTP application or distribution must install compatible PSR-7/17 packages and provide every binding required by its host for `external` selection. A classic SAPI host requires all four factory interfaces; an entrypoint receiving an existing PSR-7 request requires only the response/stream factories used by the HTTP runtime.
 - A built-in selection whose vendor classes are not autoloadable can be represented declaratively but cannot pass HTTP executable readiness.
 - Middleware that short-circuits within a post slot can prevent inner middleware from running, as required by standard PSR-15 semantics.
 - Effective HttpApp participation requires the canonical matching and final dispatch pair, mandatory outermost Problem Details participation, and guarded continuation execution.
@@ -513,7 +535,7 @@ Rejected because Foundation's canonical later-binding-wins behavior must remain 
 
 ### Let external selection register fallback factories or dictate application providers
 
-Rejected because `external` means both PSR-17 interface bindings are owned by the consuming application or distribution. A package-owned replacement or prescribed registration mechanism would contradict that explicit boundary.
+Rejected because external leaves the effective ResponseFactoryInterface and StreamFactoryInterface bindings application/distribution-owned, and also leaves ServerRequestFactoryInterface and UriFactoryInterface bindings host-owned when the consumer constructs requests. A package-owned replacement or prescribed registration mechanism would contradict that explicit boundary.
 
 ### Infer routing metadata from HTTP requests for completion logging
 
@@ -533,9 +555,13 @@ Rejected because runtime activation must remain observable across cooperating HT
 
 The effective target-local configuration controls middleware participation and the default retry delay. Application-local filesystem state independently controls runtime activation.
 
+### Put classic SAPI request construction and response emission in `platform/http`
+
+Rejected because the canonical HTTP runtime accepts an already constructed `ServerRequestInterface` and returns a finalized `ResponseInterface`. Reading SAPI globals and publishing native headers/body bytes are consumer-host responsibilities. A framework-owned SAPI adapter would couple the HTTP runtime to one hosting model and duplicate transport ownership for alternative adapters.
+
 ## Non-goals
 
-This decision does not implement concrete application route matching algorithms, route artifact ownership, application route admission or authorization, route-specific middleware selection policy, action resolution or invocation, request-from-globals transport adapters, or SAPI response emission. It does not perform application/distribution Composer package installation or introduce a new driver matrix, HTTP capability registry, alternate DI container, PSR request/response implementation, provider-discovery mechanism, runtime factory fallback, or additional middleware tags. It does not define a second error normalization, Problem Details renderer, redaction owner, logging backend, metrics collector, span-parent linkage mechanism, observer registry, UnitOfWork lifecycle, or reset implementation. It does not infer route templates or implement CORS, uploads, or rate limiting. It does not implement HSTS, CSP nonce generation, request-dependent security headers, TLS termination, or transport-level HTTPS enforcement.
+This decision does not implement concrete application route matching algorithms, route artifact ownership, application route admission or authorization, route-specific middleware selection policy, or action resolution or invocation. It does not implement consumer-owned request-from-globals transport adapters or native SAPI response emission; those remain outside `platform/http`. It does not perform application/distribution Composer package installation or introduce a new driver matrix, HTTP capability registry, alternate DI container, PSR request/response implementation, provider-discovery mechanism, runtime factory fallback, or additional middleware tags. It does not define a second error normalization, Problem Details renderer, redaction owner, logging backend, metrics collector, span-parent linkage mechanism, observer registry, UnitOfWork lifecycle, or reset implementation. It does not infer route templates or implement CORS, uploads, or rate limiting. It does not implement HSTS, CSP nonce generation, request-dependent security headers, TLS termination, or transport-level HTTPS enforcement.
 
 Maintenance does not implement system endpoints, distributed maintenance-state synchronization, crash-transactional filesystem updates, target-specific activation, CLI or Worker suspension, or another generated-artifact lifecycle.
 
@@ -551,7 +577,7 @@ Public Pipeline verification must cover exact constructor and service-resolution
 
 Routing-input mutation tests must reject changed method, encoded path, or host before intermediate downstream middleware entry, including attempts to restore those values later. Source and compiled composition must preserve equivalent continuation policies and effective canonical role participation. HTTP without HttpApp must retain ordinary Pipeline execution and existing error-boundary participation semantics.
 
-Source and compiled container tests must compare service definitions, effective aliases, factory sharing/distinction, final provider overrides, middleware tag metadata and ordering, terminal handling, and HTTP lifecycle outcomes. Factory readiness tests must distinguish declarative selection from missing autoloadable classes, missing external ports, incompatible implementations, and overwritten built-in identities; they must confirm failure before UnitOfWork, `HttpKernel`, terminal construction, and pipeline execution. Completion tests must cover safe final-response metrics/logging/span handling, independent optional failures, primary Throwable precedence, and the fixed `route_template='unknown'` value independently of terminal system-endpoint dispatch.
+Source and compiled container tests must compare service definitions, all four effective PSR-17 aliases, factory sharing/distinction, final provider overrides, middleware tag metadata and ordering, terminal handling, and HTTP lifecycle outcomes. Factory readiness tests must distinguish response/stream readiness from server-request/URI readiness, confirm that request factories are required only by request-constructing hosts, and distinguish declarative selection from missing autoloadable classes, missing external ports, incompatible implementations, and overwritten built-in identities. They must confirm failure before request construction, `UnitOfWork`, `HttpKernel`, terminal construction, and pipeline execution. Consumer-host integration tests must verify that the standalone Skeleton SAPI entrypoint admits only `http.classic`, constructs one request, invokes the canonical HttpKernel once, and emits its finalized response once. Completion tests must cover safe final-response metrics/logging/span handling, independent optional failures, primary Throwable precedence, and the fixed `route_template='unknown'` value independently of terminal system-endpoint dispatch.
 
 Request identity verification must cover separate mandatory writer and accessor dependencies, shared Foundation context identity in source and compiled containers, restricted owner-local read-back, disabled policy behavior, trusted upstream acceptance, canonical Foundation ULID generation, pre-pipeline context availability, exact final-response identity verification, independent identity-header enablement, deterministic fatal completion, shared declarative policy wiring, and canonical UnitOfWork reset isolation.
 

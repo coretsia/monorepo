@@ -36,7 +36,7 @@ namespace Coretsia\Contracts\Module;
  */
 final readonly class ModuleId
 {
-    private const string PATTERN = '/^[a-z][a-z0-9]*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
+    private const string PATTERN = '/\A[a-z][a-z0-9]*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/';
 
     private string $value;
 

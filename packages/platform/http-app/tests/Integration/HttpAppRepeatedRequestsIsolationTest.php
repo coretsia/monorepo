@@ -76,10 +76,6 @@ final class HttpAppRepeatedRequestsIsolationTest extends TestCase
         $record = new RepeatedHttpAppRecorder();
         $context = new ContextStore();
         $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-        $app['handlers'] = [
-            ['action_id' => 'action.a', 'service_id' => 'service.a'],
-            ['action_id' => 'action.b', 'service_id' => 'service.b'],
-        ];
         $app['arguments']['allow_container_types'] = [RepeatedHttpAppArgument::class];
         $app['route_middleware'] = ['route.nonshared', 'route.shared', 'route.unselected'];
         $config = [
@@ -158,7 +154,8 @@ final class HttpAppRepeatedRequestsIsolationTest extends TestCase
         $stopwatch = new Stopwatch();
         $builder->instance(Stopwatch::class, $stopwatch);
         foreach (['a', 'b'] as $id) {
-            $builder->factory('service.' . $id, static function () use ($record, $id, $cases): RepeatedHttpAppAction {
+            $builder->tag(ReservedTags::HTTP_APP_ACTION, 'action.' . $id);
+            $builder->factory('action.' . $id, static function () use ($record, $id, $cases): RepeatedHttpAppAction {
                 $record->events[] = 'resolve-action:' . $id;
                 $action = new RepeatedHttpAppAction($record, $id, $cases[$record->index][3], $cases[$record->index][6]);
                 $record->action = \WeakReference::create($action);
@@ -280,7 +277,7 @@ final class HttpAppRepeatedRequestsIsolationTest extends TestCase
                 'metricsEnabled',
                 'loggingEnabled',
             ],
-            HandlerResolver::class => ['registrations', 'container'],
+            HandlerResolver::class => ['container', 'tags'],
             ArgumentResolver::class => [
                 'containerTypes',
                 'handlerResolver',

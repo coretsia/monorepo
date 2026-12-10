@@ -51,6 +51,7 @@ use Coretsia\Kernel\Runtime\Exception\RuntimeDriverConflictException;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Http\Debug\DebugRouter;
+use Coretsia\Platform\Http\Exception\HttpFactoryReadinessException;
 use Coretsia\Platform\Http\HttpKernelInterface;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\Routing\FallbackResponses;
@@ -66,9 +67,11 @@ use Psr\Clock\ClockInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\StreamInterface;
+use Psr\Http\Message\UriFactoryInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -83,6 +86,7 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         $restoreAutoload = self::hideSelectedFactory($missing);
 
         $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::never())->method('has');
         $container->expects(self::never())->method('get');
         $runtime = $this->createMock(KernelRuntimeInterface::class);
         $runtime->expects(self::never())->method('beginUnitOfWork');
@@ -102,8 +106,14 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
                 $container,
             );
             $container->get(HttpKernelInterface::class);
-        } catch (\RuntimeException $exception) {
+        } catch (HttpFactoryReadinessException $exception) {
+            self::assertSame(
+                HttpFactoryReadinessException::REASON_IMPLEMENTATION_UNAVAILABLE,
+                $exception->reason(),
+            );
+            self::assertSame($missing, $exception->selection());
             self::assertSame('http-factory-implementation-unavailable', $exception->getMessage());
+            self::assertNull($exception->getPrevious());
 
             return;
         } finally {
@@ -130,9 +140,21 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         $streams = $case === 'invalid-stream' || $case === 'invalid-both'
             ? new \stdClass() : $this->createStub(StreamFactoryInterface::class);
         $lookups = [];
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('get')->willReturnCallback(
-            static function (string $id) use ($responses, $streams, &$lookups): object {
+        $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::exactly(2))->method('has')->willReturnCallback(
+            static fn (string $id): bool => \in_array(
+                $id,
+                [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+                true,
+            ),
+        );
+        $expectedLookups = match ($case) {
+            'invalid-response', 'invalid-both' => [ResponseFactoryInterface::class],
+            default => [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+        };
+        $container->expects(self::exactly(\count($expectedLookups)))->method('get')->willReturnCallback(
+            static function (string $id) use ($responses, $streams, $expectedLookups, &$lookups): object {
+                self::assertSame($expectedLookups[\count($lookups)], $id);
                 $lookups[] = $id;
 
                 return match ($id) {
@@ -151,9 +173,12 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
                 $container,
             );
             $container->get(HttpKernelInterface::class);
-        } catch (\RuntimeException $exception) {
+        } catch (HttpFactoryReadinessException $exception) {
+            self::assertSame($expectedFailure, $exception->reason());
+            self::assertSame('nyholm', $exception->selection());
             self::assertSame($expectedFailure, $exception->getMessage());
-            self::assertSame([ResponseFactoryInterface::class, StreamFactoryInterface::class], $lookups);
+            self::assertNull($exception->getPrevious());
+            self::assertSame($expectedLookups, $lookups);
 
             return;
         }
@@ -178,11 +203,22 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         $responses = $this->createStub(ResponseFactoryInterface::class);
         $streams = $this->createStub(StreamFactoryInterface::class);
         $kernel = $this->createStub(HttpKernelInterface::class);
-        $calls = [];
-        $container = $this->createStub(ContainerInterface::class);
-        $container->method('get')->willReturnCallback(
-            static function (string $id) use ($responses, $streams, $kernel, &$calls): object {
-                $calls[] = $id;
+        $events = [];
+        $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::exactly(2))->method('has')->willReturnCallback(
+            static function (string $id) use (&$events): bool {
+                $events[] = 'has:' . $id;
+
+                return \in_array(
+                    $id,
+                    [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+                    true,
+                );
+            },
+        );
+        $container->expects(self::exactly(3))->method('get')->willReturnCallback(
+            static function (string $id) use ($responses, $streams, $kernel, &$events): object {
+                $events[] = 'get:' . $id;
 
                 return match ($id) {
                     ResponseFactoryInterface::class => $responses,
@@ -201,10 +237,145 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         );
         self::assertSame($kernel, $container->get(HttpKernelInterface::class));
         self::assertSame([
-            ResponseFactoryInterface::class,
-            StreamFactoryInterface::class,
-            HttpKernelInterface::class,
-        ], $calls);
+            'has:' . ResponseFactoryInterface::class,
+            'has:' . StreamFactoryInterface::class,
+            'get:' . ResponseFactoryInterface::class,
+            'get:' . StreamFactoryInterface::class,
+            'get:' . HttpKernelInterface::class,
+        ], $events);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testSelectedBuiltInRequestFactoriesAreValidatedBeforeRequestConstruction(): void
+    {
+        $missing = 'nyholm';
+        $restoreAutoload = self::hideSelectedFactory($missing);
+        $unselected = HttpRuntimeEntrypointGuard::BUILTIN_FACTORY_CLASSES['guzzlehttp'];
+
+        foreach (\array_unique(\array_values($unselected)) as $class) {
+            if (!\class_exists($class, false)) {
+                \class_alias(HttpBootstrapCompatibleFactory::class, $class);
+            }
+        }
+
+        $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::never())->method('has');
+        $container->expects(self::never())->method('get');
+
+        try {
+            self::guard()->assertServerRequestFactoriesAllowed(
+                self::config($missing),
+                $container,
+            );
+            self::fail('A missing selected request-construction implementation must not fall back.');
+        } catch (HttpFactoryReadinessException $exception) {
+            self::assertSame(
+                HttpFactoryReadinessException::REASON_IMPLEMENTATION_UNAVAILABLE,
+                $exception->reason(),
+            );
+            self::assertSame('nyholm', $exception->selection());
+            self::assertSame('http-factory-implementation-unavailable', $exception->getMessage());
+            self::assertNull($exception->getPrevious());
+        } finally {
+            $restoreAutoload();
+        }
+    }
+
+    public function testExternalRequestFactoriesAreExplicitAndResolvedAfterPresenceChecks(): void
+    {
+        $serverRequests = $this->createStub(ServerRequestFactoryInterface::class);
+        $uris = $this->createStub(UriFactoryInterface::class);
+        $events = [];
+        $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::exactly(2))->method('has')->willReturnCallback(
+            static function (string $id) use (&$events): bool {
+                $events[] = 'has:' . $id;
+
+                return \in_array(
+                    $id,
+                    [ServerRequestFactoryInterface::class, UriFactoryInterface::class],
+                    true,
+                );
+            },
+        );
+        $container->expects(self::exactly(2))->method('get')->willReturnCallback(
+            static function (string $id) use ($serverRequests, $uris, &$events): object {
+                $events[] = 'get:' . $id;
+
+                return match ($id) {
+                    ServerRequestFactoryInterface::class => $serverRequests,
+                    UriFactoryInterface::class => $uris,
+                    default => throw new \LogicException('unexpected-request-factory-service'),
+                };
+            },
+        );
+
+        self::guard()->assertServerRequestFactoriesAllowed(self::config('external'), $container);
+        self::assertSame([
+            'has:' . ServerRequestFactoryInterface::class,
+            'has:' . UriFactoryInterface::class,
+            'get:' . ServerRequestFactoryInterface::class,
+            'get:' . UriFactoryInterface::class,
+        ], $events);
+    }
+
+    public function testMissingExternalRequestFactoryBindingFailsBeforeAnyFactoryResolution(): void
+    {
+        foreach (
+            [
+                [ServerRequestFactoryInterface::class, [ServerRequestFactoryInterface::class]],
+                [
+                    UriFactoryInterface::class,
+                    [ServerRequestFactoryInterface::class, UriFactoryInterface::class],
+                ],
+            ] as [$missing, $probes]
+        ) {
+            $seen = [];
+            $container = $this->createMock(ContainerInterface::class);
+            $container->expects(self::exactly(\count($probes)))->method('has')->willReturnCallback(
+                static function (string $id) use ($probes, $missing, &$seen): bool {
+                    self::assertSame($probes[\count($seen)], $id);
+                    $seen[] = $id;
+
+                    return $id !== $missing;
+                },
+            );
+            $container->expects(self::never())->method('get');
+
+            try {
+                self::guard()->assertServerRequestFactoriesAllowed(self::config('external'), $container);
+                self::fail('Missing external request-construction bindings must fail closed.');
+            } catch (HttpFactoryReadinessException $exception) {
+                self::assertSame(HttpFactoryReadinessException::REASON_CONTRACT_INVALID, $exception->reason());
+                self::assertSame('external', $exception->selection());
+                self::assertSame('http-factory-contract-invalid', $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
+        }
+    }
+
+    public function testExistingExternalRequestFactoryResolutionFailureRemainsAnInfrastructureFailure(): void
+    {
+        $failure = new \RuntimeException('request-factory-resolution-failed');
+        $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::exactly(2))->method('has')->willReturnCallback(
+            static fn (string $id): bool => \in_array(
+                $id,
+                [ServerRequestFactoryInterface::class, UriFactoryInterface::class],
+                true,
+            ),
+        );
+        $container->expects(self::once())->method('get')->with(ServerRequestFactoryInterface::class)
+            ->willThrowException($failure);
+
+        try {
+            self::guard()->assertServerRequestFactoriesAllowed(self::config('external'), $container);
+            self::fail('An admitted binding whose construction fails must preserve its infrastructure failure.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame($failure, $exception);
+            self::assertNotInstanceOf(HttpFactoryReadinessException::class, $exception);
+        }
     }
 
     #[DataProvider('missingExternalPorts')]
@@ -218,6 +389,8 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         $required = $providerDefinitions->build()->requiredServiceIds();
         self::assertContains(ResponseFactoryInterface::class, $required);
         self::assertContains(StreamFactoryInterface::class, $required);
+        self::assertNotContains(ServerRequestFactoryInterface::class, $required);
+        self::assertNotContains(UriFactoryInterface::class, $required);
         self::assertContains(ClockInterface::class, $required);
         self::assertContains(ModulePlan::class, $required);
         self::assertContains(RuntimeDiagnosticsInput::class, $required);
@@ -262,6 +435,8 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         self::assertContains(ClockInterface::class, $required);
         self::assertContains(ResponseFactoryInterface::class, $required);
         self::assertContains(StreamFactoryInterface::class, $required);
+        self::assertNotContains(ServerRequestFactoryInterface::class, $required);
+        self::assertNotContains(UriFactoryInterface::class, $required);
 
         $definitions = new ContainerDefinitionBuilder();
         $definitions
@@ -531,6 +706,13 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         $responses = $this->createStub(ResponseFactoryInterface::class);
         $streams = $this->createStub(StreamFactoryInterface::class);
         $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::exactly(2))->method('has')->willReturnCallback(
+            static fn (string $id): bool => \in_array(
+                $id,
+                [ResponseFactoryInterface::class, StreamFactoryInterface::class],
+                true,
+            ),
+        );
         $container->expects(self::exactly(2))->method('get')->willReturnCallback(
             static fn (string $id): object => match ($id) {
                 ResponseFactoryInterface::class => $responses,
@@ -555,6 +737,7 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
     public function testUnselectedHttpModuleFailsBeforeFactoryOrKernelResolution(): void
     {
         $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::never())->method('has');
         $container->expects(self::never())->method('get');
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('http-runtime-module-not-enabled');
@@ -569,6 +752,7 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
     public function testConflictingOwnerDriversFailBeforeAnyPsrFactoryOrHttpServiceResolution(): void
     {
         $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::never())->method('has');
         $container->expects(self::never())->method('get');
         $contributions = RuntimeDriverContributions::fromDrivers(
             [HttpDriver::WORKER, HttpDriver::FRANKENPHP],
@@ -611,6 +795,7 @@ final class HttpPsrFactoryBootstrapReadinessTest extends TestCase
         }
 
         $container = $this->createMock(ContainerInterface::class);
+        $container->expects(self::never())->method('has');
         $container->expects(self::never())->method('get');
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('http-factory-implementation-unavailable');
@@ -702,7 +887,11 @@ final class HttpBootstrapAutoloadFixture
 }
 
 /** Test-only compatible implementation used to model an installed unselected provider. */
-final class HttpBootstrapCompatibleFactory implements ResponseFactoryInterface, StreamFactoryInterface
+final class HttpBootstrapCompatibleFactory implements
+    ResponseFactoryInterface,
+    StreamFactoryInterface,
+    ServerRequestFactoryInterface,
+    UriFactoryInterface
 {
     public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
     {
@@ -722,5 +911,18 @@ final class HttpBootstrapCompatibleFactory implements ResponseFactoryInterface, 
     public function createStreamFromResource($resource): StreamInterface
     {
         throw new \LogicException('http-bootstrap-fixture-resource-not-executable');
+    }
+
+    public function createServerRequest(
+        string $method,
+        $uri,
+        array $serverParams = [],
+    ): ServerRequestInterface {
+        throw new \LogicException('http-bootstrap-fixture-server-request-not-executable');
+    }
+
+    public function createUri(string $uri = ''): UriInterface
+    {
+        throw new \LogicException('http-bootstrap-fixture-uri-not-executable');
     }
 }

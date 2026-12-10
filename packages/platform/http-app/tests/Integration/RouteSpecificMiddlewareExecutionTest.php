@@ -107,7 +107,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         $actionRequests = new \ArrayObject();
         $adaptedRequests = new \ArrayObject();
         $builder->factory(
-            'action.service',
+            'action.show',
             static function () use ($events, $response, $actionRequests): RouteSpecificAction {
                 $events->append('resolve-action');
 
@@ -220,7 +220,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         );
         $builder = $this->builder(self::app($mode === 'unadmitted' ? [] : [$id]), $this->router($match));
         $this->observe($builder, $observations, 0);
-        $builder->factory('action.service', static function () use ($events): never {
+        $builder->factory('action.show', static function () use ($events): never {
             $events->append('unexpected-action-resolution');
             throw new \LogicException('unexpected-action-resolution');
         });
@@ -290,7 +290,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
                 self::assertInstanceOf(ServerRequestInterface::class, $incoming);
                 self::assertGuard(
                     self::failure(static fn () => $escaped->handle($incoming)),
-                    'http-pipeline-continuation-expired'
+                    'http-pipeline-continuation-expired',
                 );
             }
             self::assertCount(0, $failures);
@@ -354,7 +354,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
                 throw new \LogicException('unexpected-prefix-execution');
             });
         });
-        $builder->factory('action.service', static function () use ($events): never {
+        $builder->factory('action.show', static function () use ($events): never {
             $events->append('unexpected-action-resolution');
             throw new \LogicException('unexpected-action-resolution');
         });
@@ -408,7 +408,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         $action = new \stdClass();
         // If admission fails, action resolution is never attempted.
         $resolutions = new \ArrayObject();
-        $builder->factory('action.service', static function () use ($resolutions, $action): object {
+        $builder->factory('action.show', static function () use ($resolutions, $action): object {
             $resolutions->append('action');
 
             return $action;
@@ -451,7 +451,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         );
         $builder = $this->builder(self::app($ids), $this->router($match));
         $this->observe($builder, $observations, 0);
-        $builder->factory('action.service', static function () use ($events): never {
+        $builder->factory('action.show', static function () use ($events): never {
             $events->append('unexpected-action-resolution');
             throw new \LogicException('unexpected-action-resolution');
         });
@@ -525,7 +525,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         $response = $this->createStub(ResponseInterface::class);
         $response->method('getStatusCode')->willReturn(200);
         $primary = new \RuntimeException('synthetic-action-failure');
-        $builder->factory('action.service', static function () use ($events, $response, $primary, $throws): object {
+        $builder->factory('action.show', static function () use ($events, $response, $primary, $throws): object {
             $events->append('resolve-action');
 
             return new class($events, $response, $primary, $throws) {
@@ -591,7 +591,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         )->willReturn($methods);
         $builder = $this->builder(self::app(['private.middleware']), $router);
         $this->observe($builder, $observations, 0);
-        foreach (['private.middleware', 'action.service'] as $id) {
+        foreach (['private.middleware', 'action.show'] as $id) {
             $builder->factory($id, static function () use ($events, $id): never {
                 $events->append($id);
                 throw new \LogicException('unexpected-service-resolution');
@@ -634,7 +634,6 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
     private static function app(array $ids): array
     {
         $app = require \dirname(__DIR__, 2) . '/config/http_app.php';
-        $app['handlers'] = [['action_id' => 'action.show', 'service_id' => 'action.service']];
         $app['route_middleware'] = $ids;
 
         return $app;
@@ -719,6 +718,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         $config['foundation']['container']['autowire_concrete'] = true;
         $config['foundation']['container']['allow_reflection_for_concrete'] = true;
         $builder = new ContainerBuilder($config);
+        $builder->tag(ReservedTags::HTTP_APP_ACTION, 'action.show');
         $builder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $builder->instance(RouterInterface::class, $router);
         $builder->instance(ResponseFactoryInterface::class, $this->createStub(ResponseFactoryInterface::class));

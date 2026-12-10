@@ -38,6 +38,19 @@ final class ComposerRootReconcilerTest extends TestCase
             'require-dev' => (object) [
                 'phpunit/phpunit' => '^12.0',
             ],
+            'autoload' => (object) [
+                'psr-4' => (object) [
+                    'App\\' => 'src/',
+                ],
+                'classmap' => ['legacy/'],
+                'files' => ['bootstrap/helpers.php'],
+                'exclude-from-classmap' => ['src/Fixtures/'],
+            ],
+            'autoload-dev' => (object) [
+                'psr-4' => (object) [
+                    'App\\Tests\\' => 'tests/',
+                ],
+            ],
             'scripts' => (object) [
                 'test' => 'phpunit',
             ],
@@ -101,12 +114,107 @@ final class ComposerRootReconcilerTest extends TestCase
             $result['candidateDocument']->require->{'ext-json'},
         );
         self::assertEquals(
+            $original->autoload,
+            $result['candidateDocument']->autoload,
+        );
+        self::assertEquals(
+            $original->{'autoload-dev'},
+            $result['candidateDocument']->{'autoload-dev'},
+        );
+        self::assertEquals(
             (object) ['test' => 'phpunit'],
             $result['candidateDocument']->scripts,
         );
         self::assertEquals(
             (object) ['empty' => (object) []],
             $result['candidateDocument']->extra->x,
+        );
+    }
+
+    public function testShippedNyholmRequirementRemainsReplaceableProjectOwnedDependency(): void
+    {
+        $path = \dirname(__DIR__, 4) . '/applications/skeleton/composer.json';
+        $bytes = \file_get_contents($path);
+
+        self::assertIsString($bytes);
+
+        $original = \json_decode(
+            $bytes,
+            false,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+
+        self::assertInstanceOf(\stdClass::class, $original);
+        self::assertSame('^1.8', $original->require->{'nyholm/psr7'});
+        self::assertSame('src/', $original->autoload->{'psr-4'}->{'App\\'});
+
+        $reconciler = new ComposerRootReconciler();
+        $plan = self::plan();
+
+        $result = $reconciler->reconcile(
+            $original,
+            self::copy($original),
+            $plan,
+        );
+
+        $candidate = $result['candidateDocument'];
+        $marker = $candidate->extra->coretsia->dependencySync;
+
+        self::assertTrue($result['manifestChanged']);
+        self::assertSame(
+            ['nyholm/psr7' => 'require'],
+            $result['protectedThirdPartyRoots'],
+        );
+        self::assertSame('^1.8', $candidate->require->{'nyholm/psr7'});
+        self::assertSame(
+            $plan->desiredRootRequirements(),
+            $result['managedRequireWrites'],
+        );
+        self::assertSame(
+            \array_keys($plan->desiredRootRequirements()),
+            $marker->managedRequire,
+        );
+        self::assertSame(
+            $plan->desiredRootRequirements(),
+            \get_object_vars($marker->lastAppliedRequire),
+        );
+        self::assertNotContains('nyholm/psr7', $marker->managedRequire);
+        self::assertFalse(\property_exists($marker->lastAppliedRequire, 'nyholm/psr7'));
+        self::assertEquals($original->autoload, $candidate->autoload);
+
+        // Ordinary Composer operations may replace the project-owned implementation.
+        $replacement = self::copy($candidate);
+        unset($replacement->require->{'nyholm/psr7'});
+        $replacement->require->{'guzzlehttp/psr7'} = '^2.7';
+
+        $reconciled = $reconciler->reconcile(
+            $replacement,
+            self::copy($replacement),
+            $plan,
+        );
+
+        $next = $reconciled['candidateDocument'];
+        $nextMarker = $next->extra->coretsia->dependencySync;
+
+        self::assertFalse($reconciled['manifestChanged']);
+        self::assertSame([], $reconciled['managedRequireWrites']);
+        self::assertSame([], $reconciled['managedRequireRemovals']);
+        self::assertSame(
+            ['guzzlehttp/psr7' => 'require'],
+            $reconciled['protectedThirdPartyRoots'],
+        );
+        self::assertFalse(\property_exists($next->require, 'nyholm/psr7'));
+        self::assertSame('^2.7', $next->require->{'guzzlehttp/psr7'});
+        self::assertNotContains('nyholm/psr7', $nextMarker->managedRequire);
+        self::assertNotContains('guzzlehttp/psr7', $nextMarker->managedRequire);
+        self::assertFalse(\property_exists($nextMarker->lastAppliedRequire, 'nyholm/psr7'));
+        self::assertFalse(\property_exists($nextMarker->lastAppliedRequire, 'guzzlehttp/psr7'));
+        self::assertEquals($marker, $nextMarker);
+        self::assertEquals($original->autoload, $next->autoload);
+        self::assertSame(
+            \json_encode($replacement, \JSON_THROW_ON_ERROR),
+            \json_encode($next, \JSON_THROW_ON_ERROR),
         );
     }
 

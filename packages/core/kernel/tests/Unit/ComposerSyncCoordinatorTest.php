@@ -764,6 +764,84 @@ final class ComposerSyncCoordinatorTest extends TestCase
         }
     }
 
+    public function testSuccessfulApplyIsNotRolledBackWhenRecoveryParentCannotBePruned(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $coordinator = self::coordinator($root);
+            $intent = self::intent();
+            $plan = self::plan($coordinator, $root, $intent);
+
+            self::writeLock($root);
+
+            $before = self::composerState($root);
+            $parent = $root . '/var/dependency-sync';
+            $unrelated = $parent . '/unrelated.txt';
+
+            self::assertTrue(\mkdir($parent, 0777, true));
+            self::assertIsInt(
+                \file_put_contents($unrelated, 'preserve unrelated entry'),
+            );
+
+            self::writeControl(
+                $root,
+                [
+                    'lockCurrent' => [true, true],
+                    'effectExitCodes' => [0],
+                    'writeLockOnEffect' => true,
+                    'verification' => ['ok'],
+                ],
+            );
+
+            $result = self::synchronizeWithApprovedReplan(
+                $coordinator,
+                $root,
+                $intent,
+                $plan,
+                new DependencySyncExecutionPolicy(apply: true),
+            );
+
+            self::assertTrue($result->changed());
+            self::assertSame(
+                ['validate', 'update', 'validate'],
+                \array_column(self::composerCalls($root), 0),
+            );
+            self::assertSame(1, self::verifierCount($root));
+
+            $store = new ComposerManifestStore();
+            $manifest = $store->readManifest($root);
+
+            self::assertNotSame($before['manifest'], $manifest['bytes']);
+            self::assertSame(
+                $plan->desiredRootRequirements(),
+                \get_object_vars(
+                    $manifest['document']->extra->coretsia->dependencySync->lastAppliedRequire,
+                ),
+            );
+            $lock = $store->readLockState($root);
+
+            self::assertIsArray($lock);
+            self::assertNotSame($before['lock'], $lock['bytes']);
+            self::assertSame(
+                "{\n  \"packages\": [],\n  \"packages-dev\": []\n}\n",
+                $lock['bytes'],
+            );
+
+            self::assertNull($store->inspectRecoveryStorage($root));
+            self::assertDirectoryDoesNotExist($parent . '/recovery');
+            self::assertDirectoryExists($parent);
+            self::assertSame(
+                'preserve unrelated entry',
+                \file_get_contents($unrelated),
+            );
+            self::assertDirectoryExists($root . '/var');
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+        } finally {
+            self::remove($root);
+        }
+    }
+
     public function testComposerScriptsAndPluginsAreAuthorizedIndependently(): void
     {
         foreach (
@@ -1249,6 +1327,483 @@ final class ComposerSyncCoordinatorTest extends TestCase
         }
     }
 
+    public function testProcessCaptureFailuresCannotAuthorizeApplyOrRecoveryDiscard(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $autoloadPath = \dirname(__DIR__, 5) . '/vendor/autoload.php';
+            $scriptPath = $root . '/capture-failure-child.php';
+
+            self::assertFileExists($autoloadPath);
+
+            $script = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Coretsia\Kernel\DependencySync\Process\DependencySyncProcessRunner;
+use Coretsia\Kernel\Tests\Unit\ComposerSyncCoordinatorTest;
+
+if (\function_exists('fread')) {
+    exit(91);
+}
+
+if (!\function_exists('fread')) {
+    function fread($stream, int $length): string|false
+    {
+        $trace = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS);
+        $caller = $trace[1] ?? [];
+
+        if (
+            ($caller['class'] ?? null) === DependencySyncProcessRunner::class
+            && \in_array(
+                $caller['function'] ?? null,
+                ['drain', 'runExactWindows'],
+                true,
+            )
+            && isset($GLOBALS['coretsiaCaptureFault'])
+        ) {
+            $fault = &$GLOBALS['coretsiaCaptureFault'];
+            $functions = \array_column($trace, 'function');
+            $effect = \in_array('executeEffect', $functions, true);
+
+            $stage = match (true) {
+                \in_array('runLockCurrentValidation', $functions, true) => $effect
+                    ? 'post-effect-lock'
+                    : 'preflight-lock',
+                \in_array('runFreshVerifier', $functions, true) => $effect
+                    ? 'post-effect-verifier'
+                    : 'preflight-verifier',
+                $effect => 'effect',
+                default => 'direct',
+            };
+
+            if ($stage === $fault['stage']) {
+                $id = \get_resource_id($stream);
+
+                if (!\in_array($id, $fault['streams'], true)) {
+                    $fault['streams'][] = $id;
+                }
+
+                $channel = $fault['streams'][0] === $id
+                    ? 'stdout'
+                    : 'stderr';
+
+                if (
+                    $channel === $fault['channel']
+                    && $fault['failures'] === 0
+                ) {
+                    ++$fault['failures'];
+
+                    $recovery = $fault['root'] . '/var/dependency-sync/recovery';
+
+                    \clearstatcache(true, $recovery);
+
+                    $fault['recoveryPresent'] = \is_dir($recovery);
+
+                    return false;
+                }
+            }
+        }
+
+        return \stream_get_contents($stream, $length);
+    }
+}
+
+require $argv[1];
+require_once $argv[2];
+
+ComposerSyncCoordinatorTest::exerciseCaptureFailures($argv[3]);
+
+\fwrite(STDOUT, "capture-failure-scenarios-ok\n");
+PHP;
+
+            self::assertIsInt(\file_put_contents($scriptPath, $script));
+
+            $process = \proc_open(
+                [
+                    \PHP_BINARY,
+                    '-d',
+                    'disable_functions=fread',
+                    $scriptPath,
+                    $autoloadPath,
+                    __FILE__,
+                    $root,
+                ],
+                [
+                    0 => ['pipe', 'r'],
+                    1 => ['file', $root . '/capture-stdout', 'w'],
+                    2 => ['file', $root . '/capture-stderr', 'w'],
+                ],
+                $pipes,
+                $root,
+                null,
+                ['bypass_shell' => true],
+            );
+
+            self::assertIsResource($process);
+
+            \fclose($pipes[0]);
+
+            $exitCode = \proc_close($process);
+
+            self::assertSame(
+                0,
+                $exitCode,
+                (string) \file_get_contents($root . '/capture-stderr'),
+            );
+            self::assertSame(
+                "capture-failure-scenarios-ok\n",
+                \file_get_contents($root . '/capture-stdout'),
+            );
+            self::assertSame(
+                '',
+                \file_get_contents($root . '/capture-stderr'),
+            );
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public static function exerciseCaptureFailures(string $root): void
+    {
+        $script = $root . '/capture-process.php';
+
+        self::assertIsInt(
+            \file_put_contents(
+                $script,
+                <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+\fwrite(STDOUT, 'stdout-content');
+\fwrite(STDERR, 'stderr-content');
+
+exit(0);
+PHP,
+            ),
+        );
+
+        foreach (['runExact', 'runExactWindows'] as $method) {
+            $runner = new \ReflectionMethod(
+                DependencySyncProcessRunner::class,
+                $method,
+            );
+
+            $arguments = [
+                $root,
+                [\PHP_BINARY, $script],
+                5,
+                '',
+                DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            ];
+
+            unset($GLOBALS['coretsiaCaptureFault']);
+
+            self::assertSame(
+                [
+                    'exitCode' => 0,
+                    'timedOut' => false,
+                    'stdout' => 'stdout-content',
+                    'stderr' => 'stderr-content',
+                ],
+                $runner->invokeArgs(null, $arguments),
+                $method,
+            );
+
+            foreach (['stdout', 'stderr'] as $channel) {
+                self::armCaptureFailure($root, 'direct', $channel);
+
+                try {
+                    self::assertSame(
+                        [
+                            'exitCode' => -1,
+                            'timedOut' => false,
+                            'stdout' => '',
+                            'stderr' => '',
+                        ],
+                        $runner->invokeArgs(null, $arguments),
+                        $method . ':' . $channel,
+                    );
+                    self::assertSame(
+                        1,
+                        $GLOBALS['coretsiaCaptureFault']['failures'],
+                    );
+                    self::assertCount(
+                        2,
+                        $GLOBALS['coretsiaCaptureFault']['streams'],
+                    );
+                } finally {
+                    unset($GLOBALS['coretsiaCaptureFault']);
+                }
+            }
+        }
+
+        foreach (['stdout', 'stderr'] as $channel) {
+            foreach (
+                [
+                    ['preflight-lock', true],
+                    ['preflight-lock', false],
+                    ['preflight-verifier', false],
+                    ['effect', true],
+                    ['effect', false],
+                    ['post-effect-lock', true],
+                    ['post-effect-lock', false],
+                    ['post-effect-verifier', true],
+                    ['post-effect-verifier', false],
+                ] as [$stage, $manifestChanged]
+            ) {
+                self::exerciseCoordinatorCaptureFailure(
+                    $stage,
+                    $channel,
+                    $manifestChanged,
+                );
+            }
+        }
+    }
+
+    private static function armCaptureFailure(
+        string $root,
+        string $stage,
+        string $channel,
+    ): void {
+        $GLOBALS['coretsiaCaptureFault'] = [
+            'root' => $root,
+            'stage' => $stage,
+            'channel' => $channel,
+            'streams' => [],
+            'failures' => 0,
+            'recoveryPresent' => null,
+        ];
+    }
+
+    private static function exerciseCoordinatorCaptureFailure(
+        string $stage,
+        string $channel,
+        bool $manifestChanged,
+    ): void {
+        $root = self::projectRoot();
+
+        try {
+            $coordinator = self::coordinator($root);
+            $intent = self::intent();
+            $plan = self::plan($coordinator, $root, $intent);
+
+            if (!$manifestChanged) {
+                self::writeManagedManifest($root, $plan);
+            }
+
+            self::writeLock($root);
+
+            $store = new ComposerManifestStore();
+            $before = self::composerState($root);
+            $originalManifest = $store->readManifest($root);
+            $originalLock = $store->readLockState($root);
+
+            self::assertIsArray($originalLock);
+
+            $reconciliation = new ComposerRootReconciler()->reconcile(
+                $originalManifest['document'],
+                $store->copyManifestDocument($originalManifest['document']),
+                $plan,
+            );
+
+            self::assertSame(
+                $manifestChanged,
+                $reconciliation['manifestChanged'],
+            );
+
+            $preflight = \str_starts_with($stage, 'preflight-');
+
+            $expectedManifestBytes = $manifestChanged && !$preflight
+                ? $store->encodeManifest($reconciliation['candidateDocument'])
+                : $originalManifest['bytes'];
+
+            self::writeControl(
+                $root,
+                [
+                    'lockCurrent' => !$manifestChanged && !$preflight
+                        ? [false, true]
+                        : [true, true],
+                    'effectExitCodes' => [0],
+                    'verification' => ['ok'],
+                    'captureOutput' => true,
+                ],
+            );
+
+            $case = $stage
+                . ':' . $channel
+                . ':' . ($manifestChanged ? 'changed' : 'unchanged');
+
+            $causeCode = match ($stage) {
+                'preflight-verifier',
+                'post-effect-verifier' => DependencySyncErrorCodes::VERIFICATION_EXECUTION_FAILED,
+                default => DependencySyncErrorCodes::COMPOSER_EXECUTION_FAILED,
+            };
+
+            self::armCaptureFailure($root, $stage, $channel);
+
+            $receiptId = null;
+
+            try {
+                self::synchronizeWithApprovedReplan(
+                    $coordinator,
+                    $root,
+                    $intent,
+                    $plan,
+                    new DependencySyncExecutionPolicy(
+                        apply: true,
+                        allowBroadUpdate: true,
+                        allowRepair: true,
+                    ),
+                );
+
+                self::fail('Expected unavailable process outcome: ' . $case);
+            } catch (DependencySyncException $exception) {
+                if ($preflight) {
+                    self::assertSame(
+                        $causeCode,
+                        $exception->errorCode(),
+                        $case,
+                    );
+                    self::assertSame([], $exception->context(), $case);
+                } else {
+                    self::assertSame(
+                        DependencySyncErrorCodes::RECOVERY_REQUIRED,
+                        $exception->errorCode(),
+                        $case,
+                    );
+                    self::assertSame(
+                        $causeCode,
+                        $exception->context()['causeCode'] ?? null,
+                        $case,
+                    );
+
+                    $receiptId = $exception->context()['recoveryReceiptId'] ?? null;
+
+                    self::assertIsString($receiptId);
+                    self::assertNotSame('', $receiptId);
+                }
+            }
+
+            self::assertSame(
+                1,
+                $GLOBALS['coretsiaCaptureFault']['failures'],
+                $case,
+            );
+            self::assertCount(
+                2,
+                $GLOBALS['coretsiaCaptureFault']['streams'],
+                $case,
+            );
+            self::assertSame(
+                !$preflight,
+                $GLOBALS['coretsiaCaptureFault']['recoveryPresent'],
+                $case,
+            );
+
+            $expectedCommands = match ($stage) {
+                'preflight-lock', 'preflight-verifier' => ['validate'],
+                'effect' => ['validate', 'update'],
+                default => ['validate', 'update', 'validate'],
+            };
+
+            self::assertSame(
+                $expectedCommands,
+                \array_column(self::composerCalls($root), 0),
+                $case,
+            );
+            self::assertSame(
+                \in_array(
+                    $stage,
+                    ['preflight-verifier', 'post-effect-verifier'],
+                    true,
+                ) ? 1 : 0,
+                self::verifierCount($root),
+                $case,
+            );
+
+            $currentManifest = $store->readManifest($root);
+            $currentLock = $store->readLockState($root);
+
+            self::assertIsArray($currentLock);
+            self::assertSame(
+                $expectedManifestBytes,
+                $currentManifest['bytes'],
+                $case,
+            );
+            self::assertSame(
+                'sha256:' . \hash('sha256', $expectedManifestBytes),
+                $currentManifest['identity'],
+                $case,
+            );
+            self::assertSame(
+                $originalLock['bytes'],
+                $currentLock['bytes'],
+                $case,
+            );
+            self::assertSame(
+                $originalLock['identity'],
+                $currentLock['identity'],
+                $case,
+            );
+
+            self::assertFileExists($root . '/var/locks/dependency-sync.lock');
+            self::assertDirectoryDoesNotExist($root . '/vendor');
+
+            if ($preflight) {
+                self::assertNull($receiptId);
+                self::assertComposerStateUnchanged($root, $before);
+                self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
+                self::assertNull($store->inspectRecoveryStorage($root));
+
+                return;
+            }
+
+            self::assertIsString($receiptId);
+
+            if ($manifestChanged) {
+                self::assertNotSame(
+                    $originalManifest['identity'],
+                    $currentManifest['identity'],
+                    $case,
+                );
+            } else {
+                self::assertSame(
+                    $originalManifest['identity'],
+                    $currentManifest['identity'],
+                    $case,
+                );
+            }
+
+            self::assertSame(
+                [$receiptId],
+                $store->inspectRecoveryStorage($root),
+                $case,
+            );
+
+            $receipt = $root . '/var/dependency-sync/recovery/' . $receiptId;
+
+            self::assertDirectoryExists($receipt);
+            self::assertSame(
+                $originalManifest['bytes'],
+                \file_get_contents($receipt . '/composer.json.original'),
+                $case,
+            );
+            self::assertSame(
+                $originalLock['bytes'],
+                \file_get_contents($receipt . '/composer.lock.original'),
+                $case,
+            );
+        } finally {
+            unset($GLOBALS['coretsiaCaptureFault']);
+
+            self::remove($root);
+        }
+    }
+
     private static function synchronizeWithApprovedReplan(
         ComposerSyncCoordinator $coordinator,
         string $root,
@@ -1575,6 +2130,11 @@ $arguments = \array_slice($argv, 1);
 
 $command = $arguments[0] ?? '';
 
+if (($control['captureOutput'] ?? false) === true) {
+    \fwrite(STDOUT, 'composer-output');
+    \fwrite(STDERR, 'composer-diagnostics');
+}
+
 if ($command === 'validate') {
     $counterPath = $root . '/.dependency-sync-test-validate-count';
     $index = (int) @\file_get_contents($counterPath);
@@ -1664,6 +2224,10 @@ $value = $sequence[$index]
     $counterPath,
     (string) ($index + 1),
 );
+
+if (($control['captureOutput'] ?? false) === true) {
+    \fwrite(STDERR, 'verifier-diagnostics');
+}
 
 if ($value === 'ok') {
     \fwrite(

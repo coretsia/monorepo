@@ -103,6 +103,64 @@ composer ci
 
 The `0.x` line is a development snapshot line. These tags are useful for early package publication, integration testing, and external smoke checks, but they are not stable support lines.
 
+### From v0.15.0 to v0.16.0
+
+#### Compatibility
+
+- No stable API compatibility guarantee is provided for `0.x` development snapshots.
+- Existing consumer projects are not automatically updated with newly shipped Skeleton files. Review application bootstrap, target-local configuration, Composer requirements, and operational scripts where applicable.
+- Rebuild existing Kernel runtime artifact generations and Routing artifacts using the upgraded code.
+
+#### Application composition and action registration
+
+Application-owned container definition providers may now be declared through `apps/providers.php`. Declare provider classes for each intended application target in their required execution order.
+
+Application providers must implement `ContainerDefinitionProviderInterface` and use the existing declarative definition APIs. Runtime module selection remains independent of application provider declarations.
+
+Remove the `handlers` member from every application-owned `http_app` configuration subtree, including empty registrations. The removed key is rejected by strict configuration validation.
+
+Register invokable action services through declarative DI and admit them using:
+
+```php
+$definitions->tag(
+    tag: ReservedTags::HTTP_APP_ACTION,
+    serviceId: $actionServiceId,
+    priority: 0,
+    meta: [],
+);
+```
+
+The action service id must exactly match the logical identifier returned by `RouteDefinition::handler()`.
+
+Review custom `HandlerResolver` construction and declarative constructor definitions to supply the canonical Container and TagRegistry dependencies. Custom Kernel composition integrations must explicitly supply the authoritative application root to provider planning and runtime graph compilation.
+
+See the [HTTP application dispatch policy](docs/ssot/http-app-dispatch.md) and [runtime container definitions policy](docs/ssot/runtime-container-definitions.md).
+
+#### HTTP startup and preparation
+
+Applications adopting the shipped classic SAPI transport must:
+
+- Install an explicitly selected PSR-7/17 implementation and configure the matching target-local `http.factory` value.
+- Set `enable_post_data_reading=0` before HTTP request execution.
+- Use consistent Bootstrap Phase A inputs for artifact preparation and configured runtime startup.
+- Preserve explicit module participation, factory readiness, and Routing artifact readiness checks in custom HTTP entrypoints.
+
+The HTTP package default remains `external`. Applications adopting the Skeleton default must explicitly retain its Nyholm dependency and target-local factory selection.
+
+When adopting the shipped preparation workflows, ensure their command-owning modules remain selected for the Console target. Review custom exclusions and workflow definitions together.
+
+See the [Skeleton documentation](packages/applications/skeleton/README.md) for application setup, supported factory implementations, development serving, and deployment requirements.
+
+#### Migration steps
+
+1. Update Coretsia Composer dependencies to the `0.16` release line and refresh application lockfiles intentionally.
+2. Update application provider declarations, action service registration, and affected custom composition integrations.
+3. Review effective module selections and authorize DependencySync `apply` after `plan` and `review` when required.
+4. Update HTTP entrypoints, factory configuration, and preparation workflows where applicable.
+5. Rebuild Kernel runtime artifact generations, validate and compile Routing artifacts, and verify Kernel cache integrity for each affected target.
+6. Verify application startup and HTTP execution, then restart or recycle affected long-running runtimes.
+7. Run the applicable configuration, architecture, quality, security, and regression checks.
+
 ### From v0.14.0 to v0.15.0
 
 #### Compatibility

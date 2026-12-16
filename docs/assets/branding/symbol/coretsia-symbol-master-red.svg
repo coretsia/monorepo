@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Coretsia Framework (Monorepo)
+
+  Project: Coretsia Framework (Monorepo)
+  Authors: Vladyslav Mudrichenko and contributors
+  Copyright (c) 2026 Vladyslav Mudrichenko
+
+  SPDX-FileCopyrightText: 2026 Vladyslav Mudrichenko
+  SPDX-License-Identifier: Apache-2.0
+
+  For contributors list, see git history.
+  See LICENSE and NOTICE in the project root for full license information.
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 960 960"
+     role="img"
+     aria-labelledby="coretsia-title coretsia-desc">
+  <title id="coretsia-title">Coretsia</title>
+  <desc id="coretsia-desc">The canonical Coretsia brand symbol.</desc>
+  <path transform="translate(70 -20)"
+        d="M 500 80 L 740 80 L 740 240 L 500 240 A 260 260 0 1 0 660 704.939015 L 660 888.329757 A 420 420 0 1 1 500 80 Z"
+        fill="#E8212D"/>
+</svg>

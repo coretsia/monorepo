@@ -46,6 +46,7 @@ use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Http\Console\MaintenanceDisableCommand;
 use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
 use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugCacheHandler;
 use Coretsia\Platform\Http\Debug\DebugConfigHandler;
 use Coretsia\Platform\Http\Debug\DebugGuard;
@@ -59,6 +60,8 @@ use Coretsia\Platform\Http\HttpKernelInterface;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Platform\Http\Middleware\CorsMiddleware;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
@@ -126,6 +129,7 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
         $hosts = HttpServiceFactory::section($http, 'hosts');
         $request = HttpServiceFactory::section($http, 'request');
         $json = HttpServiceFactory::section($request, 'json');
+        $form = HttpServiceFactory::section($request, 'form');
         $enrich = HttpServiceFactory::section(
             HttpServiceFactory::section($http, 'context'),
             'enrich',
@@ -150,13 +154,19 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
             'enabled',
         );
         $maintenanceEnabled = HttpServiceFactory::boolean($maintenance, 'enabled');
-        $maintenanceRetryAfterDefaultSeconds = HttpServiceFactory::integer($maintenance, 'retry_after_default_seconds');
+        $maintenanceRetryAfterDefaultSeconds = HttpServiceFactory::integer(
+            $maintenance,
+            'retry_after_default_seconds',
+        );
         $proxyEnabled = HttpServiceFactory::boolean($proxy, 'enabled');
         $contextEnabled = HttpServiceFactory::boolean($enrich, 'enabled');
         $hostsEnabled = HttpServiceFactory::boolean($hosts, 'enabled');
         $jsonEnabled = HttpServiceFactory::boolean($json, 'enabled');
         $maxBodyBytes = HttpServiceFactory::integer($request, 'max_body_bytes');
         $maxJsonDepth = HttpServiceFactory::integer($json, 'max_depth');
+        $formEnabled = HttpServiceFactory::boolean($form, 'enabled');
+        $maxFormFields = HttpServiceFactory::integer($form, 'max_fields');
+        $maxFormDepth = HttpServiceFactory::integer($form, 'max_depth');
         $allowedHosts = HttpServiceFactory::list($hosts, 'allowed');
 
         $definitions
@@ -236,6 +246,12 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 HttpsRedirectPolicy::class,
                 HttpServiceFactory::class,
                 'httpsRedirect',
+                [self::ref(ConfigRepositoryInterface::class)],
+            )
+            ->classMethodFactory(
+                CorsPolicy::class,
+                HttpServiceFactory::class,
+                'corsPolicy',
                 [self::ref(ConfigRepositoryInterface::class)],
             )
             ->classService(
@@ -369,6 +385,21 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 ],
             )
             ->classService(
+                CorsMiddleware::class,
+                CorsMiddleware::class,
+                [
+                    self::ref(CorsPolicy::class),
+                    self::ref(ResponseFactoryInterface::class),
+                    self::ref(StreamFactoryInterface::class),
+                    self::ref(TracerPortInterface::class),
+                    self::ref(MeterPortInterface::class),
+                    self::ref(LoggerInterface::class),
+                    $tracingEnabled,
+                    $metricsEnabled,
+                    $accessLogEnabled,
+                ],
+            )
+            ->classService(
                 RequestBodySizeLimitMiddleware::class,
                 RequestBodySizeLimitMiddleware::class,
                 [self::ref(StreamFactoryInterface::class), $maxBodyBytes],
@@ -377,6 +408,17 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 JsonBodyParserMiddleware::class,
                 JsonBodyParserMiddleware::class,
                 [self::ref(StreamFactoryInterface::class), $jsonEnabled, $maxJsonDepth, $maxBodyBytes],
+            )
+            ->classService(
+                FormBodyParserMiddleware::class,
+                FormBodyParserMiddleware::class,
+                [
+                    self::ref(StreamFactoryInterface::class),
+                    $formEnabled,
+                    $maxFormFields,
+                    $maxFormDepth,
+                    $maxBodyBytes,
+                ],
             );
 
         $tracingTagMeta = ['toggle' => 'http.tracing.enabled'];
@@ -385,56 +427,70 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
         $contextTagMeta = ['toggle' => 'http.context.enrich.enabled'];
         $hostsTagMeta = ['toggle' => 'http.hosts.enabled'];
         $httpsRedirectTagMeta = ['toggle' => 'http.https_redirect.enabled'];
+        $corsTagMeta = ['toggle' => 'http.cors.enabled'];
         $jsonTagMeta = ['toggle' => 'http.request.json.enabled'];
+        $formTagMeta = ['toggle' => 'http.request.form.enabled'];
 
         $definitions
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 TraceContextMiddleware::class,
-                priority: 930,
+                priority: 940,
                 meta: $tracingTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 MaintenanceMiddleware::class,
-                priority: 900,
+                priority: 910,
                 meta: $maintenanceTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 TrustedProxyMiddleware::class,
-                priority: 880,
+                priority: 890,
                 meta: $proxyTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 RequestContextMiddleware::class,
-                priority: 870,
+                priority: 880,
                 meta: $contextTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 TrustedHostMiddleware::class,
-                priority: 860,
+                priority: 870,
                 meta: $hostsTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 HttpsRedirectMiddleware::class,
-                priority: 850,
+                priority: 860,
                 meta: $httpsRedirectTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
+                CorsMiddleware::class,
+                priority: 850,
+                meta: $corsTagMeta,
+            )
+            ->tag(
+                ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 RequestBodySizeLimitMiddleware::class,
-                priority: 830,
+                priority: 840,
                 meta: [],
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
                 JsonBodyParserMiddleware::class,
-                priority: 800,
+                priority: 810,
                 meta: $jsonTagMeta,
+            )
+            ->tag(
+                ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
+                FormBodyParserMiddleware::class,
+                priority: 800,
+                meta: $formTagMeta,
             );
 
         $definitions
@@ -561,6 +617,7 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                     self::ref(HttpAccessLogWriter::class),
                     self::ref(HttpRequestSpanRecorder::class),
                     self::ref(RequestIdPolicy::class),
+                    self::ref(CorsPolicy::class),
                 ],
             )
             ->alias(HttpKernelInterface::class, HttpKernel::class);

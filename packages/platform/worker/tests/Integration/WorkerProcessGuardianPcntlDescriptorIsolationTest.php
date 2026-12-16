@@ -28,15 +28,61 @@ final class WorkerProcessGuardianPcntlDescriptorIsolationTest extends PackageTes
         $child = \strstr($runtime, 'if ($pid === 0)');
         self::assertIsString($child);
 
+        $blockSignalsMatches = [];
+        \preg_match(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_BLOCK,\s*\$forkSignals,\s*\$previousSignalMask,?\s*\)/',
+            $runtime,
+            $blockSignalsMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $blockSignals = $blockSignalsMatches[0][1] ?? false;
+        $fork = \strpos($runtime, '@\\pcntl_fork()');
+        $parentRestoreMatches = [];
+        \preg_match_all(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_SETMASK,\s*\$previousSignalMask,?\s*\)/',
+            $runtime,
+            $parentRestoreMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $parentRestoreOffsets = $parentRestoreMatches[0] ?? [];
+        $parentRestore = $parentRestoreOffsets === []
+            ? false
+            : $parentRestoreOffsets[\array_key_last($parentRestoreOffsets)][1];
+        $pidReturn = \strpos($runtime, 'return [\'pid-\' . $pid, $pid];');
+
+        foreach ([$blockSignals, $fork, $parentRestore, $pidReturn] as $offset) {
+            self::assertNotFalse($offset);
+        }
+
+        self::assertTrue($blockSignals < $fork);
+        self::assertTrue($fork < $parentRestore);
+        self::assertTrue($parentRestore < $pidReturn);
+
         $closeConnection = \strpos($child, '@\\fclose($this->connection)');
         $detachFence = \strpos($child, '$this->lifecycleLock?->detachInForkedChild()');
         $resetSignals = \strpos($child, 'self::resetForkedChildSignals()');
+        $unblockSignalsMatches = [];
+        \preg_match(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_UNBLOCK,\s*\$forkSignals,?\s*\)/',
+            $child,
+            $unblockSignalsMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $unblockSignals = $unblockSignalsMatches[0][1] ?? false;
         $exec = \strpos($child, '@\\pcntl_exec(');
 
-        foreach ([$closeConnection, $detachFence, $resetSignals, $exec] as $offset) {
+        foreach (
+            [$closeConnection, $detachFence, $resetSignals, $unblockSignals, $exec] as $offset
+        ) {
             self::assertNotFalse($offset);
         }
-        self::assertTrue($closeConnection < $detachFence && $detachFence < $resetSignals && $resetSignals < $exec);
+
+        self::assertTrue(
+            $closeConnection < $detachFence
+            && $detachFence < $resetSignals
+            && $resetSignals < $unblockSignals
+            && $unblockSignals < $exec,
+        );
 
         $lock = self::source('src/Runtime/WorkerLifecycleLock.php');
         self::assertStringContainsString("'c+be'", $lock);

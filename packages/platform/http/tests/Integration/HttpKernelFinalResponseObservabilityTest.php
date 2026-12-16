@@ -37,7 +37,10 @@ use Coretsia\Foundation\Id\UlidGenerator;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
+use Coretsia\Platform\Http\Cors\CorsRequestState;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
+use Coretsia\Platform\Http\Exception\BadFormException;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -121,6 +124,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
                 $ref(HttpAccessLogWriter::class),
                 $ref(HttpRequestSpanRecorder::class),
                 $ref(RequestIdPolicy::class),
+                $ref(CorsPolicy::class),
             ],
         ];
 
@@ -167,7 +171,9 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         }
 
         self::assertSame($expected, $actual);
-        self::assertCount(8, $middlewareTags);
+        self::assertNotContains(CorsRequestState::class, \array_column($operations, 'id'));
+        self::assertNotContains(CorsRequestState::class, $completionServices);
+        self::assertCount(10, $middlewareTags);
         self::assertSame([
             HttpResponseFinalizer::class,
             HttpRequestMetricsRecorder::class,
@@ -528,10 +534,12 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         bool $requestIdEnabled,
     ): void {
         $failure = match ($failureKind) {
+            'bad-form' => BadFormException::invalid(),
             'bad-json' => BadJsonException::invalid(),
             'body-too-large' => BodyTooLargeException::tooLarge(),
             'emergency' => new \RuntimeException('private-primary-error'),
         };
+        $method = $failureKind === 'bad-form' ? 'POST' : 'GET';
         $handle = self::handle();
         $runtime = $this->createMock(KernelRuntimeInterface::class);
         $runtime->expects(self::once())->method('beginUnitOfWork')->willReturn($handle);
@@ -549,6 +557,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         $response = $this->createMock(ResponseInterface::class);
         $response->method('getStatusCode')->willReturn($expectedStatus);
         $headers = [];
+        $response->expects(self::never())->method('withoutHeader');
         $response->expects(self::exactly($requestIdEnabled ? 4 : 3))->method('withHeader')
             ->willReturnCallback(
                 static function (string $name, string $value) use (&$headers, $response): ResponseInterface {
@@ -579,7 +588,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             $responseFactories,
             $streams,
         );
-        $labels = ['method' => 'GET', 'status' => $expectedStatus, 'outcome' => 'handled_error'];
+        $labels = ['method' => $method, 'status' => $expectedStatus, 'outcome' => 'handled_error'];
         $counters = [];
         $observations = [];
         $records = [];
@@ -601,6 +610,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             );
 
         $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::never())->method('warning');
         $logger->expects(self::once())->method('info')
             ->willReturnCallback(
                 static function (string $event, array $context) use (&$records): void {
@@ -628,7 +638,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
                 },
             );
         $request = $this->createStub(ServerRequestInterface::class);
-        $request->method('getMethod')->willReturn('GET');
+        $request->method('getMethod')->willReturn($method);
 
         self::assertSame(
             $response,
@@ -673,7 +683,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
                 [
                     'http.request.completed',
                     [
-                        'method' => 'GET',
+                        'method' => $method,
                         'status' => $expectedStatus,
                         'outcome' => 'handled_error',
                         'duration_ms' => $duration,
@@ -685,12 +695,12 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             'problem-details-access-log-mismatch',
         );
         self::assertTrue(
-            $startedSpans === [['http.request', ['method' => 'GET']]],
+            $startedSpans === [['http.request', ['method' => $method]]],
             'problem-details-span-start-mismatch',
         );
         self::assertTrue(
             $attributes === [
-                ['method', 'GET'],
+                ['method', $method],
                 ['status', $expectedStatus],
                 ['outcome', 'handled_error'],
             ],
@@ -710,6 +720,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             $suffix = $enabled ? '-request-id-enabled' : '-request-id-disabled';
 
             yield 'mapped-json-400' . $suffix => ['bad-json', 400, $enabled];
+            yield 'mapped-form-400' . $suffix => ['bad-form', 400, $enabled];
             yield 'mapped-payload-413' . $suffix => ['body-too-large', 413, $enabled];
             yield 'emergency-500' . $suffix => ['emergency', 500, $enabled];
         }
@@ -798,7 +809,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
 
             self::assertCount(1, $registrations);
             $registration = $registrations[0];
-            self::assertSame(930, $registration['priority']);
+            self::assertSame(940, $registration['priority']);
             self::assertSame(['toggle' => 'http.tracing.enabled'], $registration['meta']);
 
             $tags = new TagRegistry();
@@ -986,6 +997,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder($tracer, true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         self::assertTrue(
@@ -1604,6 +1616,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             new HttpAccessLogWriter($logger, $flags['access_log']),
             new HttpRequestSpanRecorder($tracer, $flags['tracing']),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 }

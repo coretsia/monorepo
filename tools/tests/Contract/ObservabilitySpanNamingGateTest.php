@@ -86,6 +86,33 @@ final class ObservabilitySpanNamingGateTest extends TestCase
             [],
         ];
 
+        yield 'accepts-canonical-http-cors-span-name' => [
+            static function (string $root): void {
+                self::writeRuntimePhp(
+                    $root,
+                    'AcceptedCorsSpan.php',
+                    <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Runtime;
+
+                use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
+
+                final class AcceptedCorsSpan
+                {
+                    public function run(TracerPortInterface $tracer): void
+                    {
+                        $tracer->startSpan('http.cors');
+                    }
+                }
+                PHP,
+                );
+            },
+            true,
+            [],
+        ];
+
         yield 'accepts-valid-singular-span-name-in-span' => [
             static function (string $root): void {
                 self::writeRuntimePhp(
@@ -314,6 +341,35 @@ final class ObservabilitySpanNamingGateTest extends TestCase
             false,
             [
                 'packages/core/foundation/src/PluralSpan.php: span-name-plural-operation',
+            ],
+        ];
+
+        yield 'rejects-genuinely-plural-http-span-operation' => [
+            static function (string $root): void {
+                self::writeRuntimePhp(
+                    $root,
+                    'PluralHttpSpan.php',
+                    <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Runtime;
+
+                use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
+
+                final class PluralHttpSpan
+                {
+                    public function run(TracerPortInterface $tracer): void
+                    {
+                        $tracer->startSpan('http.requests');
+                    }
+                }
+                PHP,
+                );
+            },
+            false,
+            [
+                'packages/core/foundation/src/PluralHttpSpan.php: span-name-plural-operation',
             ],
         ];
 

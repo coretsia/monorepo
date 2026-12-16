@@ -49,7 +49,9 @@ final readonly class HttpMiddlewareStackBuilder
         'http.context.enrich.enabled' => true,
         'http.hosts.enabled' => true,
         'http.https_redirect.enabled' => true,
+        'http.cors.enabled' => true,
         'http.request.json.enabled' => true,
+        'http.request.form.enabled' => true,
     ];
 
     public const string ERROR_BOUNDARY_SERVICE_ID = 'Coretsia\\Platform\\ProblemDetails\\Http\\Middleware\\HttpErrorHandlingMiddleware';

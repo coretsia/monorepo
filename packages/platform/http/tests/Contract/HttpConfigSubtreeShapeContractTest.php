@@ -28,6 +28,7 @@ use Coretsia\Kernel\Artifacts\ArtifactEnvelopeFactory;
 use Coretsia\Kernel\Artifacts\Builders\CompiledConfigBuilder;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Config\ConfigValidator;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -58,6 +59,7 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'hosts',
             'security_headers',
             'https_redirect',
+            'cors',
             'request',
         ], \array_keys($http));
 
@@ -86,6 +88,42 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'target_authority' => '',
         ], $http['https_redirect']);
         self::assertSame([
+            'enabled' => false,
+            'allowed_origins' => [],
+            'allowed_methods' => ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+            'allowed_headers' => [],
+            'exposed_headers' => ['X-Correlation-Id', 'X-Request-Id'],
+            'allow_credentials' => false,
+            'max_age' => 600,
+        ], $http['cors']);
+        self::assertSame([
+            'enabled' => false,
+            'max_fields' => 1024,
+            'max_depth' => 16,
+        ], $http['request']['form']);
+        self::assertSame(
+            [
+                'enabled',
+                'allowed_origins',
+                'allowed_methods',
+                'allowed_headers',
+                'exposed_headers',
+                'allow_credentials',
+                'max_age',
+            ],
+            \array_keys($http['cors']),
+        );
+        self::assertSame(['max_body_bytes', 'json', 'form'], \array_keys($http['request']));
+        self::assertSame(['enabled', 'max_fields', 'max_depth'], \array_keys($http['request']['form']));
+        self::assertSame(
+            \array_keys($http['cors']),
+            \array_keys($rules['keys']['cors']['keys']),
+        );
+        self::assertSame(
+            \array_keys($http['request']['form']),
+            \array_keys($rules['keys']['request']['keys']['form']['keys']),
+        );
+        self::assertSame([
             'endpoints' => [
                 'enabled' => false,
             ],
@@ -106,7 +144,7 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             );
         }
 
-        foreach (['maintenance', 'security_headers', 'https_redirect', 'debug'] as $section) {
+        foreach (['maintenance', 'security_headers', 'https_redirect', 'cors', 'debug'] as $section) {
             self::assertSame(
                 \array_keys($http[$section]),
                 \array_keys($rules['keys'][$section]['keys']),
@@ -200,6 +238,12 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
                 $http['request']['json']['extra'] = true;
             },
             static function (array &$http): void {
+                $http['request']['form']['extra'] = true;
+            },
+            static function (array &$http): void {
+                $http['cors']['extra'] = true;
+            },
+            static function (array &$http): void {
                 $http['correlation']['enabled'] = 'true';
             },
         ];
@@ -207,6 +251,223 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             $http = self::defaults();
             $mutate($http);
             self::assertTrue(self::validate($http)->isFailure());
+        }
+    }
+
+    public function testFormMapAndAllDeclaredKeysAreRequired(): void
+    {
+        $http = self::defaults();
+        unset($http['request']['form']);
+
+        self::assertTrue(self::validate($http)->isFailure());
+
+        foreach (['enabled', 'max_fields', 'max_depth'] as $key) {
+            $http = self::defaults();
+            unset($http['request']['form'][$key]);
+
+            self::assertTrue(self::validate($http)->isFailure(), 'request.form.' . $key);
+        }
+    }
+
+    public function testFormMapRejectsUnknownKeysAndReservedDirectives(): void
+    {
+        foreach (['unknown', '@enabled', '@replace', '@append', '@remove'] as $key) {
+            $http = self::defaults();
+            $http['request']['form'][$key] = [];
+
+            self::assertTrue(self::validate($http)->isFailure(), $key);
+        }
+    }
+
+    public function testFormSectionMustBeAStrictMap(): void
+    {
+        foreach ([null, false, 'disabled', [], [false]] as $value) {
+            $http = self::defaults();
+            $http['request']['form'] = $value;
+
+            self::assertTrue(self::validate($http)->isFailure());
+        }
+    }
+
+    #[DataProvider('invalidFormValues')]
+    public function testInvalidFormValuesFailCanonicalValidationEvenWhenDisabled(
+        string $key,
+        mixed $value,
+    ): void {
+        $http = self::defaults();
+        $http['request']['form']['enabled'] = false;
+        $http['request']['form'][$key] = $value;
+
+        self::assertTrue(self::validate($http)->isFailure());
+    }
+
+    /** @return iterable<string, array{string, mixed}> */
+    public static function invalidFormValues(): iterable
+    {
+        foreach (['true', 'false', 1, 0, 1.0, null, []] as $index => $value) {
+            yield 'enabled-' . $index => ['enabled', $value];
+        }
+
+        foreach (
+            [
+                'max_fields' => [0, 4097, '1024', 1024.0, true, null, []],
+                'max_depth' => [0, 33, '16', 16.0, false, null, []],
+            ] as $key => $values
+        ) {
+            foreach ($values as $index => $value) {
+                yield $key . '-' . $index => [$key, $value];
+            }
+        }
+    }
+
+    public function testFormIntegerBoundariesPassCanonicalValidation(): void
+    {
+        foreach ([false, true] as $enabled) {
+            foreach ([1, 1024, 4096] as $maxFields) {
+                foreach ([1, 16, 32] as $maxDepth) {
+                    $http = self::defaults();
+                    $http['request']['form'] = [
+                        'enabled' => $enabled,
+                        'max_fields' => $maxFields,
+                        'max_depth' => $maxDepth,
+                    ];
+
+                    self::assertTrue(self::validate($http)->isSuccess());
+                }
+            }
+        }
+    }
+
+    public function testCorsMapAndAllDeclaredKeysAreRequired(): void
+    {
+        $http = self::defaults();
+        unset($http['cors']);
+
+        self::assertTrue(self::validate($http)->isFailure());
+
+        foreach (\array_keys(self::defaults()['cors']) as $key) {
+            $http = self::defaults();
+            unset($http['cors'][$key]);
+
+            self::assertTrue(self::validate($http)->isFailure(), 'cors.' . $key);
+        }
+    }
+
+    public function testCorsMapRejectsUnknownKeysAndReservedDirectives(): void
+    {
+        foreach (['unknown', '@enabled', '@replace', '@append', '@remove'] as $key) {
+            $http = self::defaults();
+            $http['cors'][$key] = [];
+
+            self::assertTrue(self::validate($http)->isFailure(), $key);
+        }
+    }
+
+    public function testCorsSectionMustBeAStrictMapAndListsMustBeLists(): void
+    {
+        foreach ([null, false, 'disabled', [], [false]] as $value) {
+            $http = self::defaults();
+            $http['cors'] = $value;
+
+            self::assertTrue(self::validate($http)->isFailure());
+        }
+
+        foreach (['allowed_origins', 'allowed_methods', 'allowed_headers', 'exposed_headers'] as $key) {
+            $http = self::defaults();
+            $http['cors'][$key] = ['named' => 'value'];
+
+            self::assertTrue(self::validate($http)->isFailure(), $key);
+        }
+    }
+
+    #[DataProvider('invalidCorsValues')]
+    public function testInvalidCorsStructuralValuesFailEvenWhenDisabled(string $key, mixed $value): void
+    {
+        $http = self::defaults();
+        $http['cors']['enabled'] = false;
+        $http['cors'][$key] = $value;
+
+        self::assertTrue(self::validate($http)->isFailure(), $key);
+    }
+
+    /** @return iterable<string, array{string, mixed}> */
+    public static function invalidCorsValues(): iterable
+    {
+        foreach ([null, 'true', 'false', 1, 0, 1.0, []] as $index => $value) {
+            yield 'enabled-' . $index => ['enabled', $value];
+            yield 'credentials-' . $index => ['allow_credentials', $value];
+        }
+
+        foreach ([null, false, 'GET', ['GET' => 'GET'], [123], [true], [null], [[]]] as $index => $value) {
+            yield 'origins-' . $index => ['allowed_origins', $value];
+            yield 'allowed-headers-' . $index => ['allowed_headers', $value];
+            yield 'exposed-headers-' . $index => ['exposed_headers', $value];
+        }
+
+        foreach (
+            [null, false, 'GET', ['GET' => 'GET'], ['get'], ['CONNECT'], [123], [true], [null], [[]]] as $index => $value
+        ) {
+            yield 'methods-' . $index => ['allowed_methods', $value];
+        }
+
+        foreach ([-1, 86401, '600', 600.0, true, false, null, []] as $index => $value) {
+            yield 'max-age-' . $index => ['max_age', $value];
+        }
+    }
+
+    public function testCorsMethodAndMaxAgeBoundariesPassCanonicalValidation(): void
+    {
+        foreach ([false, true] as $enabled) {
+            foreach ([0, 600, 86400] as $maxAge) {
+                foreach ([[], ['GET'], ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']] as $methods) {
+                    $http = self::defaults();
+                    $http['cors']['enabled'] = $enabled;
+                    $http['cors']['allowed_methods'] = $methods;
+                    $http['cors']['max_age'] = $maxAge;
+
+                    self::assertTrue(self::validate($http)->isSuccess());
+                }
+            }
+        }
+    }
+
+    public function testCorsSemanticValidationRemainsOwnedByCorsPolicy(): void
+    {
+        $invalidPolicies = [
+            'origin-syntax' => ['allowed_origins' => ['https://example.test/path']],
+            'origin-duplicate' => ['allowed_origins' => ['https://example.test', 'https://example.test']],
+            'origin-cardinality' => ['allowed_origins' => \array_fill(0, 65, 'https://example.test')],
+            'method-duplicate' => ['allowed_methods' => ['GET', 'GET']],
+            'header-token' => ['allowed_headers' => ['bad/name']],
+            'header-duplicate' => ['allowed_headers' => ['X-Test', 'x-test']],
+            'header-cardinality' => ['allowed_headers' => \array_fill(0, 65, 'X-Test')],
+            'exposed-header-duplicate' => ['exposed_headers' => ['X-Test', 'x-test']],
+            'wildcard-credentials' => [
+                'allowed_origins' => ['*'],
+                'allow_credentials' => true,
+            ],
+        ];
+
+        foreach ($invalidPolicies as $name => $overrides) {
+            $http = self::defaults();
+            $http['cors'] = \array_replace($http['cors'], $overrides);
+
+            self::assertTrue(self::validate($http)->isSuccess(), $name);
+
+            try {
+                new CorsPolicy(
+                    $http['cors']['enabled'],
+                    $http['cors']['allowed_origins'],
+                    $http['cors']['allowed_methods'],
+                    $http['cors']['allowed_headers'],
+                    $http['cors']['exposed_headers'],
+                    $http['cors']['allow_credentials'],
+                    $http['cors']['max_age'],
+                );
+                self::fail('Expected CorsPolicy semantic validation to reject ' . $name . '.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertStringStartsWith('http-cors-', $exception->getMessage(), $name);
+            }
         }
     }
 

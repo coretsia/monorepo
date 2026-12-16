@@ -66,7 +66,9 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
                 'http.context.enrich.enabled',
                 'http.hosts.enabled',
                 'http.https_redirect.enabled',
+                'http.cors.enabled',
                 'http.request.json.enabled',
+                'http.request.form.enabled',
             ] as $key
         ) {
             yield $key => [$key];
@@ -94,6 +96,14 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
         yield 'unknown-path' => [['toggle' => 'http.request.unknown.enabled']];
         yield 'security-headers-not-middleware' => [['toggle' => 'http.security_headers.enabled']];
         yield 'maintenance-retry-after-not-toggle' => [['toggle' => 'http.maintenance.retry_after_default_seconds']];
+        yield 'form-max-fields-not-toggle' => [['toggle' => 'http.request.form.max_fields']];
+        yield 'form-max-depth-not-toggle' => [['toggle' => 'http.request.form.max_depth']];
+        yield 'cors-origins-not-toggle' => [['toggle' => 'http.cors.allowed_origins']];
+        yield 'cors-methods-not-toggle' => [['toggle' => 'http.cors.allowed_methods']];
+        yield 'cors-headers-not-toggle' => [['toggle' => 'http.cors.allowed_headers']];
+        yield 'cors-exposed-headers-not-toggle' => [['toggle' => 'http.cors.exposed_headers']];
+        yield 'cors-credentials-not-toggle' => [['toggle' => 'http.cors.allow_credentials']];
+        yield 'cors-max-age-not-toggle' => [['toggle' => 'http.cors.max_age']];
         yield 'short-path' => [['toggle' => 'http.tracing']];
         yield 'different-case' => [['toggle' => 'http.Tracing.enabled']];
         yield 'null-toggle' => [['toggle' => null]];
@@ -123,6 +133,121 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('http-middleware-toggle-invalid');
         new HttpMiddlewareStackBuilder($tags)->build($http);
+    }
+
+    #[DataProvider('malformedCorsAndFormToggleSections')]
+    public function testMalformedEffectiveCorsAndFormToggleSectionsFailClosed(
+        string $toggle,
+        string $section,
+        bool $present,
+        mixed $value,
+    ): void {
+        $http = self::defaults();
+
+        if ($section === 'request.form') {
+            if ($present) {
+                $http['request']['form'] = $value;
+            } else {
+                unset($http['request']['form']);
+            }
+        } elseif ($present) {
+            $http[$section] = $value;
+        } else {
+            unset($http[$section]);
+        }
+
+        self::assertFalse(self::validate($http));
+
+        $tags = new TagRegistry();
+        $tags->add(
+            ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
+            'App\\InvalidToggle',
+            850,
+            ['toggle' => $toggle],
+        );
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('http-middleware-toggle-invalid');
+
+        new HttpMiddlewareStackBuilder($tags)->build($http);
+    }
+
+    /** @return iterable<string, array{string, string, bool, mixed}> */
+    public static function malformedCorsAndFormToggleSections(): iterable
+    {
+        foreach (
+            [
+                'http.cors.enabled' => 'cors',
+                'http.request.form.enabled' => 'request.form',
+            ] as $toggle => $section
+        ) {
+            foreach (
+                [
+                    'missing-section' => [false, null],
+                    'null-section' => [true, null],
+                    'boolean-section' => [true, false],
+                    'string-section' => [true, 'enabled'],
+                    'empty-section' => [true, []],
+                    'list-section' => [true, [false]],
+                ] as $name => [$present, $value]
+            ) {
+                yield $toggle . '-' . $name => [$toggle, $section, $present, $value];
+            }
+        }
+    }
+
+    #[DataProvider('invalidCorsAndFormToggleConfigurations')]
+    public function testInvalidEffectiveCorsAndFormTogglesFailClosed(
+        string $toggle,
+        string $section,
+        bool $present,
+        mixed $value,
+    ): void {
+        $http = self::defaults();
+
+        if ($section === 'request.form') {
+            if (!$present) {
+                unset($http['request']['form']['enabled']);
+            } else {
+                $http['request']['form']['enabled'] = $value;
+            }
+        } elseif (!$present) {
+            unset($http[$section]['enabled']);
+        } else {
+            $http[$section]['enabled'] = $value;
+        }
+
+        self::assertFalse(self::validate($http));
+
+        $tags = new TagRegistry();
+        $tags->add(
+            ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
+            'App\\InvalidToggle',
+            850,
+            ['toggle' => $toggle],
+        );
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('http-middleware-toggle-invalid');
+
+        new HttpMiddlewareStackBuilder($tags)->build($http);
+    }
+
+    /** @return iterable<string, array{string, string, bool, mixed}> */
+    public static function invalidCorsAndFormToggleConfigurations(): iterable
+    {
+        foreach (
+            [
+                'http.cors.enabled' => 'cors',
+                'http.request.form.enabled' => 'request.form',
+            ] as $toggle => $sectionPath
+        ) {
+            yield $toggle . '-missing' => [$toggle, $sectionPath, false, null];
+
+            foreach (self::invalidBooleanToggleValues() as $name => [$value]) {
+                yield $toggle . '-' . $name => [$toggle, $sectionPath, true, $value];
+            }
+        }
     }
 
     #[DataProvider('invalidBooleanToggleValues')]

@@ -27,8 +27,10 @@ use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Id\UlidGenerator;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\HttpKernel;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
@@ -172,8 +174,10 @@ final class JsonBodyParserPsr7ParsedBodyTest extends TestCase
     }
 
     #[DataProvider('factorySeekabilities')]
-    public function testBodyLimiterAndJsonParserComposeWithEitherFactorySeekability(bool $factorySeekable): void
-    {
+    public function testBodyLimiterAndJsonParserComposeWithEitherFactorySeekability(
+        bool $factorySeekable,
+        bool $formEnabled,
+    ): void {
         $payload = '{"message":"byte-equivalent"}';
         $cursor = 0;
         $reads = [];
@@ -222,16 +226,19 @@ final class JsonBodyParserPsr7ParsedBodyTest extends TestCase
             new Pipeline([
                 new RequestBodySizeLimitMiddleware($streams, 1024),
                 new JsonBodyParserMiddleware($streams, true, 32, 1024),
+                new FormBodyParserMiddleware($streams, $formEnabled, 1024, 16, 1024),
             ], $terminal, false, [], false)->handle($request),
         );
         self::assertLessThanOrEqual(1025, \array_sum($reads));
     }
 
-    /** @return iterable<string, array{bool}> */
+    /** @return iterable<string, array{bool, bool}> */
     public static function factorySeekabilities(): iterable
     {
-        yield 'seekable-factory-result' => [true];
-        yield 'nonseekable-factory-result' => [false];
+        yield 'seekable-factory-result' => [true, false];
+        yield 'nonseekable-factory-result' => [false, false];
+        yield 'seekable-factory-result-form-enabled' => [true, true];
+        yield 'nonseekable-factory-result-form-enabled' => [false, true];
     }
 
     public function testValidJsonCanExceedFoundationStrictDiagnosticJsonLimit(): void
@@ -403,7 +410,109 @@ final class JsonBodyParserPsr7ParsedBodyTest extends TestCase
     {
         yield 'plain-text' => [true, 'text/plain'];
         yield 'url-encoded' => [true, 'application/x-www-form-urlencoded'];
+        yield 'url-encoded-with-charset' => [true, 'application/x-www-form-urlencoded; charset=UTF-8'];
+        yield 'multipart' => [true, 'multipart/form-data; boundary=coretsia-test'];
         yield 'disabled-json' => [false, 'application/json'];
+    }
+
+    #[DataProvider('streamFailureStages')]
+    public function testParserLocalStreamFailuresRetainCanonicalBadJsonClassification(string $stage): void
+    {
+        $body = $this->createMock(StreamInterface::class);
+        $body->method('isSeekable')->willReturn($stage !== 'tell');
+        $cursor = 3;
+
+        if ($stage === 'tell') {
+            $body->expects(self::once())->method('tell')
+                ->willThrowException(new \RuntimeException('private-cursor-failure'));
+            $body->expects(self::never())->method('rewind');
+            $body->expects(self::never())->method('seek');
+            $body->expects(self::never())->method('isReadable');
+        } else {
+            $body->expects(self::once())->method('tell')->willReturn($cursor);
+            $body->expects(self::once())->method('rewind');
+            $body->expects(self::once())->method('seek')->with($cursor);
+            $body->expects(self::once())->method('isReadable')->willReturn($stage !== 'unreadable');
+        }
+
+        if ($stage === 'read') {
+            $body->expects(self::once())->method('eof')->willReturn(false);
+            $body->expects(self::once())->method('read')
+                ->willThrowException(new \RuntimeException('private-read-failure'));
+        } else {
+            $body->expects(self::never())->method('eof');
+            $body->expects(self::never())->method('read');
+        }
+
+        $body->expects(self::never())->method('getContents');
+        $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getHeader')->with('Content-Type')->willReturn(['application/json']);
+        $request->expects(self::once())->method('getBody')->willReturn($body);
+        $request->expects(self::never())->method('withBody');
+        $request->expects(self::never())->method('withParsedBody');
+        $streams = $this->createMock(StreamFactoryInterface::class);
+        $streams->expects(self::never())->method('createStream');
+        $terminal = $this->createMock(RequestHandlerInterface::class);
+        $terminal->expects(self::never())->method('handle');
+
+        try {
+            new JsonBodyParserMiddleware($streams, true, 32, 1024)->process($request, $terminal);
+            self::fail('Parser-local stream failures must retain BadJsonException classification.');
+        } catch (BadJsonException $failure) {
+            self::assertSame(BadJsonException::ERROR_CODE, $failure->errorCode());
+            self::assertSame(BadJsonException::REASON_BAD_JSON, $failure->reason());
+            self::assertSame(BadJsonException::invalid()->getMessage(), $failure->getMessage());
+            self::assertNull($failure->getPrevious());
+            self::assertStringNotContainsString('private', $failure->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function streamFailureStages(): iterable
+    {
+        yield 'nonseekable-tell-failure' => ['tell'];
+        yield 'unreadable-seekable-stream' => ['unreadable'];
+        yield 'seekable-read-failure' => ['read'];
+    }
+
+    public function testDownstreamThrowableIsNotReclassifiedAsBadJson(): void
+    {
+        $payload = '{"message":"safe"}';
+        $cursor = 0;
+        $reads = [];
+        $body = $this->stream($payload, true, $cursor, $reads);
+        $request = $this->createMock(ServerRequestInterface::class);
+        $request->method('getHeader')->with('Content-Type')->willReturn(['application/json']);
+        $request->method('getBody')->willReturn($body);
+        $request->expects(self::never())->method('withBody');
+        $parsed = $this->createMock(ServerRequestInterface::class);
+        $parsed->method('getHeader')->with('Content-Type')->willReturn(['application/json']);
+        $parsed->method('getParsedBody')->willReturn(['message' => 'safe']);
+        $parsed->method('getBody')->willReturn($body);
+        $request->expects(self::once())->method('withParsedBody')
+            ->with(['message' => 'safe'])->willReturn($parsed);
+        $streams = $this->createMock(StreamFactoryInterface::class);
+        $streams->expects(self::never())->method('createStream');
+        $failure = new \RuntimeException('synthetic-downstream-failure');
+        $terminal = $this->createMock(RequestHandlerInterface::class);
+        $terminal->expects(self::once())->method('handle')->with(self::identicalTo($parsed))
+            ->willThrowException($failure);
+
+        try {
+            new Pipeline([
+                new JsonBodyParserMiddleware($streams, true, 32, 1024),
+                new FormBodyParserMiddleware($streams, true, 1024, 16, 1024),
+            ], $terminal, false, [], false)->handle($request);
+            self::fail('Downstream Throwable must propagate unchanged.');
+        } catch (\Throwable $actual) {
+            self::assertSame($failure, $actual);
+        }
+
+        self::assertSame(0, $cursor);
+        self::assertSame($payload, $body->getContents());
+        self::assertSame(['message' => 'safe'], $parsed->getParsedBody());
+        self::assertNotEmpty($reads);
+        self::assertLessThanOrEqual(1025, \array_sum($reads));
     }
 
     public function testParsedJsonNeverEntersRequestCompletionTelemetry(): void
@@ -507,6 +616,7 @@ final class JsonBodyParserPsr7ParsedBodyTest extends TestCase
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder($tracer, true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         self::assertSame($response, $kernel->handle($request));
@@ -522,6 +632,7 @@ final class JsonBodyParserPsr7ParsedBodyTest extends TestCase
     {
         $body = $this->createStub(StreamInterface::class);
         $body->method('isSeekable')->willReturn($seekable);
+        $body->method('isReadable')->willReturn(true);
         $body->method('tell')->willReturnCallback(static function () use (&$cursor): int {
             return $cursor;
         });

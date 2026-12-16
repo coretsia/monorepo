@@ -39,6 +39,7 @@ use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestContextMiddleware;
@@ -438,6 +439,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         self::assertSame($response, $kernel->handle($request));
@@ -703,6 +705,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         $finalizations = 0;
@@ -983,6 +986,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 }

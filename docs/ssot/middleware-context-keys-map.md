@@ -143,7 +143,7 @@ In the implemented HTTP baseline, only `RequestContextMiddleware` writes request
 
 `Coretsia\Platform\Routing\Runtime\CompiledRouter` owns `path_template` mutation during `RouterInterface::match()`. It is not middleware and has no row in this map.
 
-`SecurityHeadersPolicy` and `HttpsRedirectPolicy` are immutable configuration dependencies and do not participate in middleware ContextKeys ownership.
+`SecurityHeadersPolicy`, `HttpsRedirectPolicy`, and `CorsPolicy` are immutable configuration dependencies and do not participate in middleware ContextKeys ownership.
 
 Security-header application belongs to `HttpResponseFinalizer` outside the PSR-15 middleware chain and does not introduce additional ContextKeys reads or writes.
 
@@ -155,11 +155,12 @@ Security-header application belongs to `HttpResponseFinalizer` outside the PSR-1
 | `\Coretsia\Platform\Http\Middleware\RequestContextMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `client_ip`, `scheme`, `host`, `path`, `user_agent` | `—`                                                     | Canonical HTTP request context enrichment writer. `path` MUST NOT include query string and MUST NOT be exported raw to observability.                                                               |
 | `\Coretsia\Platform\Http\Middleware\TrustedHostMiddleware::class`                      | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `host`                                                  | MAY read canonical `host` if owner implementation validates against context. MUST NOT write raw authority/header payloads.                                                                          |
 | `\Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware::class`                    | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Consumes the canonical `coretsia.http.trusted_proxy` request-local attribute when proxy participation is enabled and valid. Otherwise uses the request URI scheme. No ContextStore reads or writes. |
-| `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`                             | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write raw Origin or header values into ContextStore.                                                                                                                                       |
+| `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`                             | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Uses the invocation-local PSR-7 `coretsia.http.cors_state` attribute. No ContextStore reads or writes. MUST NOT store raw Origin or request-header values in ContextStore.                          |
 | `\Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware::class`             | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write request bodies or raw payload metadata into ContextStore.                                                                                                                            |
 | `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write raw method override headers or body fields into ContextStore.                                                                                                                        |
 | `\Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware::class`               | `http.middleware.system_pre`  | `platform/http`            | `http_response_format`                              | `—`                                                     | MAY write a stable bounded response format category such as `html`, `json`, or `problem_json`.                                                                                                      |
 | `\Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write parsed request bodies or raw payloads into ContextStore.                                                                                                                             |
+| `\Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Publishes accepted form data through PSR-7 `withParsedBody()`. MUST NOT write parsed form fields or raw payloads into ContextStore.                                                                 |
 | `\Coretsia\Platform\Http\Middleware\EarlyRateLimitMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `client_ip`, `scheme`, `host`                           | Pre-application-identity throttling MAY read safe request metadata. MUST NOT write counters, tokens, or raw forwarding chains into ContextStore.                                                    |
 | `\Coretsia\Platform\Http\Debug\DebugEndpointsMiddleware::class`                        | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Future-only; not registered. Implemented development-only endpoints belong to the canonical terminal dispatcher and do not introduce ContextKeys reads or writes.                                   |
 | `\Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware::class` | `http.middleware.system_pre`  | `platform/problem-details` | `—`                                                 | `correlation_id`, `request_id`, `uow_id`                | Optional owner. MAY read safe ids for error correlation only when problem-details policy allows. MUST NOT expose raw context values.                                                                |
@@ -263,6 +264,42 @@ HTTPS redirect eligibility is likewise independent of middleware context enrichm
 `HttpsRedirectMiddleware` MUST consume canonical trusted-proxy scheme metadata exclusively through `TrustedProxyMiddleware::ATTRIBUTE` when proxy participation is enabled and the handoff is valid. Otherwise it MUST use the request URI scheme.
 
 It MUST NOT read `ContextKeys::SCHEME`, `ContextKeys::HOST`, or other ContextKeys to determine redirect eligibility or destination authority.
+
+### CORS decision handoff boundary
+
+CORS admission and final-response CORS header application are independent of middleware context enrichment.
+
+`CorsPolicy` and `CorsMiddleware` MUST NOT read or write canonical ContextKeys.
+
+When CORS is enabled, `HttpKernel` exclusively creates the invocation-local `CorsRequestState` and attaches it to the PSR-7 request under the exact reserved attribute:
+
+```text
+coretsia.http.cors_state
+```
+
+The canonical code-level identifier is:
+
+```text
+Coretsia\Platform\Http\Cors\CorsRequestState::ATTRIBUTE
+```
+
+`CorsMiddleware` exclusively records the completed admission decision in this state and removes the internal handoff attribute before downstream application processing.
+
+`HttpKernel` retains the original state object within the owning invocation and supplies it to `HttpResponseFinalizer` for canonical final-response CORS header application.
+
+The CORS handoff is a PSR-7 request attribute, not a ContextKey, ContextStore entry, shared container service, or additional routing handoff.
+
+Access to the handoff MUST NOT grant additional ContextKeys read or write permissions or diagnostic export permissions.
+
+Raw Origin values, requested header names and values, rejected admission inputs, and admitted CORS response-header maps MUST NOT be published through ContextStore.
+
+The handoff MUST NOT be retained across runtime invocations or registered for Kernel reset. Existing ContextStore lifecycle and reset ownership remain unchanged.
+
+The exact invocation-local CORS state ownership, admission, attribute removal, decision completion, and final-response application contracts are governed by:
+
+```text
+docs/ssot/http-middleware-wiring.md
+```
 
 ### Request id boundary
 

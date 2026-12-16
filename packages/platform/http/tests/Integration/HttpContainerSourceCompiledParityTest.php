@@ -27,6 +27,7 @@ use Coretsia\Contracts\Context\ContextWriterInterface;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
+use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Contracts\Routing\RouteMatch;
 use Coretsia\Contracts\Routing\RouterInterface;
 use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
@@ -70,15 +71,19 @@ use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Errors\Provider\ErrorsServiceProvider;
+use Coretsia\Platform\Http\Body\BoundedRequestBodyReader;
 use Coretsia\Platform\Http\Console\MaintenanceDisableCommand;
 use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
 use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
+use Coretsia\Platform\Http\Cors\CorsRequestState;
 use Coretsia\Platform\Http\Debug\DebugCacheHandler;
 use Coretsia\Platform\Http\Debug\DebugConfigHandler;
 use Coretsia\Platform\Http\Debug\DebugGuard;
 use Coretsia\Platform\Http\Debug\DebugHeadersHandler;
 use Coretsia\Platform\Http\Debug\DebugModuleListHandler;
 use Coretsia\Platform\Http\Debug\DebugRouter;
+use Coretsia\Platform\Http\Exception\BadFormException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -87,6 +92,8 @@ use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Platform\Http\Middleware\CorsMiddleware;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
@@ -176,6 +183,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         [$source, $compiled] = self::containers(self::definitions($config), $config);
         $stream = $this->createStub(StreamInterface::class);
         $stream->method('isSeekable')->willReturn(true);
+        $stream->method('isReadable')->willReturn(true);
         $stream->method('tell')->willReturn(0);
         $stream->method('eof')->willReturn(true);
         HttpParityExternalFactory::$stream = $stream;
@@ -407,6 +415,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
         $stream = $this->createStub(StreamInterface::class);
         $stream->method('isSeekable')->willReturn(true);
+        $stream->method('isReadable')->willReturn(true);
         $stream->method('tell')->willReturn(0);
         $stream->method('eof')->willReturn(true);
 
@@ -605,8 +614,11 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             RequestContextMiddleware::class,
             SecurityHeadersPolicy::class,
             HttpsRedirectPolicy::class,
+            CorsPolicy::class,
             TrustedProxyPolicy::class,
             HttpsRedirectMiddleware::class,
+            CorsMiddleware::class,
+            FormBodyParserMiddleware::class,
             MaintenanceStateStore::class,
             MaintenanceMiddleware::class,
             ...self::MAINTENANCE_COMMANDS,
@@ -617,6 +629,8 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         ];
 
         $services = [];
+        $allServiceDefinitions = [];
+        $allServiceIds = [];
         $tags = [];
         $cliTags = [];
         $lifecycleTags = [];
@@ -624,6 +638,16 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
         foreach ($operations as $operation) {
             $kind = $operation['kind'] ?? null;
+            if (\in_array(
+                $kind,
+                ['service.class', 'service.factory.class-method', 'service.factory.service-method'],
+                true,
+            )) {
+                $id = $operation['id'];
+                $allServiceIds[] = $id;
+                $allServiceDefinitions[$id] = $operation;
+            }
+
             if (\in_array($kind, ['service.class', 'service.factory.class-method'], true)) {
                 if (\in_array($operation['id'], $expected, true)) {
                     self::assertArrayNotHasKey($operation['id'], $services);
@@ -677,19 +701,34 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             }
         }
 
-        self::assertCount(26, $services);
-        self::assertCount(8, $tags);
+        self::assertCount(29, $services);
+        self::assertCount(10, $tags);
         self::assertCount(3, $cliTags);
+
+        self::assertNotContains(BoundedRequestBodyReader::class, $allServiceIds);
+        self::assertNotContains(BadFormException::class, $allServiceIds);
+        self::assertNotContains(CorsRequestState::class, $allServiceIds);
+        self::assertSame(
+            [],
+            \array_values(
+                \array_filter(
+                    $allServiceIds,
+                    static fn (string $id): bool => \str_ends_with($id, '\\CorsExceptionMapper'),
+                ),
+            ),
+        );
         self::assertSame(
             [
-                [TraceContextMiddleware::class, 930, ['toggle' => 'http.tracing.enabled']],
-                [MaintenanceMiddleware::class, 900, ['toggle' => 'http.maintenance.enabled']],
-                [TrustedProxyMiddleware::class, 880, ['toggle' => 'http.proxy.enabled']],
-                [RequestContextMiddleware::class, 870, ['toggle' => 'http.context.enrich.enabled']],
-                [TrustedHostMiddleware::class, 860, ['toggle' => 'http.hosts.enabled']],
-                [HttpsRedirectMiddleware::class, 850, ['toggle' => 'http.https_redirect.enabled']],
-                [RequestBodySizeLimitMiddleware::class, 830, []],
-                [JsonBodyParserMiddleware::class, 800, ['toggle' => 'http.request.json.enabled']],
+                [TraceContextMiddleware::class, 940, ['toggle' => 'http.tracing.enabled']],
+                [MaintenanceMiddleware::class, 910, ['toggle' => 'http.maintenance.enabled']],
+                [TrustedProxyMiddleware::class, 890, ['toggle' => 'http.proxy.enabled']],
+                [RequestContextMiddleware::class, 880, ['toggle' => 'http.context.enrich.enabled']],
+                [TrustedHostMiddleware::class, 870, ['toggle' => 'http.hosts.enabled']],
+                [HttpsRedirectMiddleware::class, 860, ['toggle' => 'http.https_redirect.enabled']],
+                [CorsMiddleware::class, 850, ['toggle' => 'http.cors.enabled']],
+                [RequestBodySizeLimitMiddleware::class, 840, []],
+                [JsonBodyParserMiddleware::class, 810, ['toggle' => 'http.request.json.enabled']],
+                [FormBodyParserMiddleware::class, 800, ['toggle' => 'http.request.form.enabled']],
             ],
             \array_map(
                 static fn (array $tag): array => [$tag['serviceId'], $tag['priority'], $tag['meta']],
@@ -763,6 +802,41 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         }
 
         $ref = static fn (string $id): array => ContainerValueReference::service($id)->toArray();
+        self::assertSame(
+            RequestBodySizeLimitMiddleware::class,
+            $allServiceDefinitions[RequestBodySizeLimitMiddleware::class]['class'],
+        );
+        self::assertSame([
+            $ref(StreamFactoryInterface::class),
+            $config['http']['request']['max_body_bytes'],
+        ], $allServiceDefinitions[RequestBodySizeLimitMiddleware::class]['arguments']);
+
+        self::assertSame(
+            JsonBodyParserMiddleware::class,
+            $allServiceDefinitions[JsonBodyParserMiddleware::class]['class'],
+        );
+        self::assertSame([
+            $ref(StreamFactoryInterface::class),
+            $config['http']['request']['json']['enabled'],
+            $config['http']['request']['json']['max_depth'],
+            $config['http']['request']['max_body_bytes'],
+        ], $allServiceDefinitions[JsonBodyParserMiddleware::class]['arguments']);
+
+        self::assertSame([
+            'class' => RequestBodySizeLimitMiddleware::class,
+        ], $graph['services'][RequestBodySizeLimitMiddleware::class]['construction']);
+        self::assertSame(
+            $allServiceDefinitions[RequestBodySizeLimitMiddleware::class]['arguments'],
+            $graph['services'][RequestBodySizeLimitMiddleware::class]['arguments'],
+        );
+
+        self::assertSame([
+            'class' => JsonBodyParserMiddleware::class,
+        ], $graph['services'][JsonBodyParserMiddleware::class]['construction']);
+        self::assertSame(
+            $allServiceDefinitions[JsonBodyParserMiddleware::class]['arguments'],
+            $graph['services'][JsonBodyParserMiddleware::class]['arguments'],
+        );
         self::assertSame('service.factory.class-method', $services[Pipeline::class]['kind']);
         self::assertSame(HttpServiceFactory::class, $services[Pipeline::class]['factoryClass']);
         self::assertSame('pipeline', $services[Pipeline::class]['method']);
@@ -891,6 +965,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             [
                 SecurityHeadersPolicy::class => 'securityHeaders',
                 HttpsRedirectPolicy::class => 'httpsRedirect',
+                CorsPolicy::class => 'corsPolicy',
                 TrustedProxyPolicy::class => 'trustedProxy',
             ] as $id => $method
         ) {
@@ -927,6 +1002,28 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             $config['http']['access_log']['enabled'],
         ], $services[HttpsRedirectMiddleware::class]['arguments']);
 
+        self::assertSame(FormBodyParserMiddleware::class, $services[FormBodyParserMiddleware::class]['class']);
+        self::assertSame([
+            $ref(StreamFactoryInterface::class),
+            $config['http']['request']['form']['enabled'],
+            $config['http']['request']['form']['max_fields'],
+            $config['http']['request']['form']['max_depth'],
+            $config['http']['request']['max_body_bytes'],
+        ], $services[FormBodyParserMiddleware::class]['arguments']);
+
+        self::assertSame(CorsMiddleware::class, $services[CorsMiddleware::class]['class']);
+        self::assertSame([
+            $ref(CorsPolicy::class),
+            $ref(ResponseFactoryInterface::class),
+            $ref(StreamFactoryInterface::class),
+            $ref(TracerPortInterface::class),
+            $ref(MeterPortInterface::class),
+            $ref(LoggerInterface::class),
+            $config['http']['tracing']['enabled'],
+            $config['http']['metrics']['enabled'],
+            $config['http']['access_log']['enabled'],
+        ], $services[CorsMiddleware::class]['arguments']);
+
         self::assertSame([
             $ref(CorrelationIdProviderInterface::class),
             true,
@@ -941,6 +1038,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             $ref(Pipeline::class),
             ...\array_map($ref, self::COMPLETION_SERVICES),
             $ref(RequestIdPolicy::class),
+            $ref(CorsPolicy::class),
         ], $services[HttpKernel::class]['arguments']);
 
         self::assertSame(UuidGenerator::class, $graph['aliases'][IdGeneratorInterface::class]);
@@ -1028,6 +1126,217 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
         self::assertSame(HttpParityExternalFactory::class, $graph['aliases'][ResponseFactoryInterface::class]);
         self::assertSame(HttpParityExternalFactory::class, $graph['aliases'][StreamFactoryInterface::class]);
+    }
+
+    public function testSourceAndCompiledContainersResolveSharedCorsPolicyAndTargetLocalFormConfiguration(): void
+    {
+        $config = self::config();
+        $config['http']['cors'] = [
+            'enabled' => true,
+            'allowed_origins' => ['https://target.example.test'],
+            'allowed_methods' => ['GET', 'POST'],
+            'allowed_headers' => ['Authorization', 'Content-Type'],
+            'exposed_headers' => ['X-Target-Visible'],
+            'allow_credentials' => true,
+            'max_age' => 321,
+        ];
+        $config['http']['request']['max_body_bytes'] = 4096;
+        $config['http']['request']['form'] = [
+            'enabled' => true,
+            'max_fields' => 37,
+            'max_depth' => 7,
+        ];
+        $config['http']['request']['json']['enabled'] = true;
+        $config['http']['https_redirect']['enabled'] = true;
+        $config['http']['https_redirect']['target_authority'] = 'target.example.test';
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+
+        $preflight = $this->createStub(ServerRequestInterface::class);
+        $preflight->method('getMethod')->willReturn('OPTIONS');
+        $preflight->method('getHeader')->willReturnCallback(
+            static fn (string $name): array => match (\strtolower($name)) {
+                'origin' => ['https://target.example.test'],
+                'access-control-request-method' => ['POST'],
+                'access-control-request-headers' => ['Content-Type, Authorization'],
+                default => [],
+            },
+        );
+
+        $simple = $this->createStub(ServerRequestInterface::class);
+        $simple->method('getMethod')->willReturn('GET');
+        $simple->method('getHeader')->willReturnCallback(
+            static fn (string $name): array => \strtolower($name) === 'origin'
+                ? ['https://target.example.test']
+                : [],
+        );
+
+        $resolved = [];
+
+        foreach ([$source, $compiled] as $container) {
+            $policy = $container->get(CorsPolicy::class);
+            $corsMiddleware = $container->get(CorsMiddleware::class);
+            $formParser = $container->get(FormBodyParserMiddleware::class);
+            $kernel = $container->get(HttpKernel::class);
+
+            self::assertInstanceOf(CorsPolicy::class, $policy);
+            self::assertTrue($policy->enabled());
+            self::assertInstanceOf(CorsMiddleware::class, $corsMiddleware);
+            self::assertInstanceOf(FormBodyParserMiddleware::class, $formParser);
+            self::assertInstanceOf(HttpKernel::class, $kernel);
+            self::assertSame(
+                $policy,
+                new \ReflectionProperty(CorsMiddleware::class, 'policy')->getValue($corsMiddleware),
+            );
+            self::assertSame(
+                $policy,
+                new \ReflectionProperty(HttpKernel::class, 'corsPolicy')->getValue($kernel),
+            );
+
+            self::assertSame('preflight', $policy->operation($preflight));
+            $preflightHeaders = $policy->evaluate($preflight, 'preflight');
+            self::assertSame([
+                'Access-Control-Allow-Origin' => 'https://target.example.test',
+                'Access-Control-Allow-Credentials' => 'true',
+                'Access-Control-Allow-Methods' => 'POST',
+                'Access-Control-Allow-Headers' => 'authorization, content-type',
+                'Access-Control-Max-Age' => '321',
+            ], $preflightHeaders);
+
+            self::assertSame('simple', $policy->operation($simple));
+            $simpleHeaders = $policy->evaluate($simple, 'simple');
+            self::assertSame([
+                'Access-Control-Allow-Origin' => 'https://target.example.test',
+                'Access-Control-Allow-Credentials' => 'true',
+                'Access-Control-Expose-Headers' => 'x-target-visible',
+            ], $simpleHeaders);
+
+            $formConfiguration = [
+                'enabled' => new \ReflectionProperty(FormBodyParserMiddleware::class, 'enabled')
+                    ->getValue($formParser),
+                'maxFields' => new \ReflectionProperty(FormBodyParserMiddleware::class, 'maxFields')
+                    ->getValue($formParser),
+                'maxDepth' => new \ReflectionProperty(FormBodyParserMiddleware::class, 'maxDepth')
+                    ->getValue($formParser),
+                'maxBodyBytes' => new \ReflectionProperty(FormBodyParserMiddleware::class, 'maxBodyBytes')
+                    ->getValue($formParser),
+            ];
+            self::assertSame([
+                'enabled' => true,
+                'maxFields' => 37,
+                'maxDepth' => 7,
+                'maxBodyBytes' => 4096,
+            ], $formConfiguration);
+
+            $pipeline = $container->get(Pipeline::class);
+            $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+            $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
+            $httpsRedirectIndex = \array_search(HttpsRedirectMiddleware::class, $ids, true);
+            $corsIndex = \array_search(CorsMiddleware::class, $ids, true);
+            $bodyLimitIndex = \array_search(RequestBodySizeLimitMiddleware::class, $ids, true);
+            $jsonIndex = \array_search(JsonBodyParserMiddleware::class, $ids, true);
+            $formIndex = \array_search(FormBodyParserMiddleware::class, $ids, true);
+
+            self::assertIsInt($httpsRedirectIndex);
+            self::assertIsInt($corsIndex);
+            self::assertIsInt($bodyLimitIndex);
+            self::assertIsInt($jsonIndex);
+            self::assertIsInt($formIndex);
+            self::assertTrue($httpsRedirectIndex < $corsIndex);
+            self::assertTrue($corsIndex < $bodyLimitIndex);
+            self::assertTrue($bodyLimitIndex < $jsonIndex);
+            self::assertTrue($jsonIndex < $formIndex);
+
+            $resolved[] = [$preflightHeaders, $simpleHeaders, $formConfiguration, $ids];
+        }
+
+        self::assertSame($resolved[0], $resolved[1]);
+    }
+
+    public function testCorsJsonAndFormParticipationIsIndependentInSourceAndCompiledContainers(): void
+    {
+        foreach ([false, true] as $corsEnabled) {
+            foreach ([false, true] as $jsonEnabled) {
+                foreach ([false, true] as $formEnabled) {
+                    $config = self::config();
+                    $config['http']['cors']['enabled'] = $corsEnabled;
+                    $config['http']['request']['json']['enabled'] = $jsonEnabled;
+                    $config['http']['request']['form']['enabled'] = $formEnabled;
+
+                    [$source, $compiled] = self::containers(self::definitions($config), $config);
+                    $sequences = [];
+
+                    foreach ([$source, $compiled] as $container) {
+                        self::assertInstanceOf(CorsMiddleware::class, $container->get(CorsMiddleware::class));
+                        self::assertInstanceOf(
+                            FormBodyParserMiddleware::class,
+                            $container->get(FormBodyParserMiddleware::class),
+                        );
+
+                        $pipeline = $container->get(Pipeline::class);
+                        $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+                        $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
+                        $sequences[] = $ids;
+
+                        self::assertSame($corsEnabled, \in_array(CorsMiddleware::class, $ids, true));
+                        self::assertSame($jsonEnabled, \in_array(JsonBodyParserMiddleware::class, $ids, true));
+                        self::assertSame($formEnabled, \in_array(FormBodyParserMiddleware::class, $ids, true));
+
+                        $bodyLimitIndex = \array_search(RequestBodySizeLimitMiddleware::class, $ids, true);
+                        self::assertIsInt($bodyLimitIndex);
+
+                        if ($corsEnabled) {
+                            $corsIndex = \array_search(CorsMiddleware::class, $ids, true);
+                            self::assertIsInt($corsIndex);
+                            self::assertTrue($corsIndex < $bodyLimitIndex);
+                        }
+
+                        if ($formEnabled) {
+                            $formIndex = \array_search(FormBodyParserMiddleware::class, $ids, true);
+                            self::assertIsInt($formIndex);
+                            self::assertTrue($bodyLimitIndex < $formIndex);
+
+                            if ($jsonEnabled) {
+                                $jsonIndex = \array_search(JsonBodyParserMiddleware::class, $ids, true);
+                                self::assertIsInt($jsonIndex);
+                                self::assertTrue($jsonIndex < $formIndex);
+                            }
+                        }
+                    }
+
+                    self::assertSame($sequences[0], $sequences[1]);
+                }
+            }
+        }
+    }
+
+    public function testInvalidSemanticCorsConfigurationFailsDuringPolicyResolutionInBothContainerModes(): void
+    {
+        $config = self::config();
+        $config['http']['cors']['enabled'] = false;
+        $config['http']['cors']['allowed_methods'] = ['get'];
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+
+        foreach (
+            [
+                [$source, 'container-definition-factory-failed'],
+                [$compiled, 'container-compiled-factory-failed'],
+            ] as [$container, $reason]
+        ) {
+            try {
+                $container->get(CorsPolicy::class);
+                self::fail('invalid-cors-policy-must-fail-during-resolution');
+            } catch (ContainerException $actual) {
+                self::assertSame($reason, $actual->reason());
+
+                if ($container === $source) {
+                    $previous = $actual->getPrevious();
+                    self::assertInstanceOf(\InvalidArgumentException::class, $previous);
+                    self::assertSame('http-cors-allowed-methods-invalid', $previous->getMessage());
+                }
+            }
+        }
     }
 
     /** @return iterable<string, array{bool, bool, bool}> */
@@ -1254,6 +1563,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 'accessLog',
                 'spans',
                 'requestIds',
+                'corsPolicy',
             ],
             HttpResponseFinalizer::class => [
                 'correlationIds',
@@ -1371,6 +1681,18 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 self::assertFalse($property->isStatic());
             }
         }
+
+        $corsPolicyProperty = new \ReflectionProperty(HttpKernel::class, 'corsPolicy');
+        self::assertSame(CorsPolicy::class, (string) $corsPolicyProperty->getType());
+        self::assertTrue($corsPolicyProperty->isReadOnly());
+
+        foreach ([HttpKernel::class, HttpResponseFinalizer::class] as $class) {
+            $propertyTypes = \array_map(
+                static fn (\ReflectionProperty $property): string => (string) $property->getType(),
+                new \ReflectionClass($class)->getProperties(),
+            );
+            self::assertNotContains(CorsRequestState::class, $propertyTypes);
+        }
     }
 
     public function testRequestIdPolicyIsAMandatoryConstructorDependencyOfBothHttpOwners(): void
@@ -1394,6 +1716,28 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             self::assertFalse($parameter->isOptional());
             self::assertFalse($parameter->isDefaultValueAvailable());
         }
+    }
+
+    public function testCorsPolicyIsAMandatoryConstructorDependencyOfHttpKernel(): void
+    {
+        $constructor = new \ReflectionClass(HttpKernel::class)->getConstructor();
+        self::assertNotNull($constructor);
+
+        $parameters = [];
+        foreach ($constructor->getParameters() as $parameter) {
+            $parameters[$parameter->getName()] = $parameter;
+        }
+
+        self::assertArrayHasKey('corsPolicy', $parameters);
+
+        $parameter = $parameters['corsPolicy'];
+        $type = $parameter->getType();
+
+        self::assertInstanceOf(\ReflectionNamedType::class, $type);
+        self::assertSame(CorsPolicy::class, $type->getName());
+        self::assertFalse($type->allowsNull());
+        self::assertFalse($parameter->isOptional());
+        self::assertFalse($parameter->isDefaultValueAvailable());
     }
 
     public function testSecurityHeadersPolicyIsAMandatoryConstructorDependencyOfTheFinalizer(): void
@@ -1430,6 +1774,9 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 SecurityHeadersPolicy::class,
                 HttpsRedirectPolicy::class,
                 HttpsRedirectMiddleware::class,
+                CorsPolicy::class,
+                CorsMiddleware::class,
+                FormBodyParserMiddleware::class,
             ] as $class
         ) {
             $reflection = new \ReflectionClass($class);
@@ -2521,6 +2868,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
         $stream = $this->createStub(StreamInterface::class);
         $stream->method('isSeekable')->willReturn(true);
+        $stream->method('isReadable')->willReturn(true);
         $stream->method('tell')->willReturn(0);
         $stream->method('eof')->willReturn(true);
 

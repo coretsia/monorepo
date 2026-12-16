@@ -40,6 +40,7 @@ use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -394,6 +395,7 @@ final class RequestIdLifecycleIntegrationTest extends TestCase
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder($tracer, true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         for ($invocation = 0; $invocation < 2; ++$invocation) {

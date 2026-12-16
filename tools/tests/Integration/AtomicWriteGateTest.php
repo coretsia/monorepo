@@ -110,6 +110,109 @@ PHP,
         self::assertSame('', $result['stderr']);
     }
 
+    public function testProcOpenStdinPipeFwritePasses(): void
+    {
+        $fixtureRoot = $this->makeFixtureRoot('atomic_write_gate_process_pipe_');
+        $allowlist = $fixtureRoot . '/allowlist.php';
+
+        $this->writeBytesExact(
+            $fixtureRoot . '/ProcessPipeWriter.php',
+            <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function writeProcessInput(string $command, string $bytes): void
+{
+    $descriptorSpec = [
+        0 => ['pipe', 'rb'],
+        1 => ['pipe', 'wb'],
+    ];
+
+    $process = proc_open($command, $descriptorSpec, $pipes);
+
+    if (!is_resource($process)) {
+        return;
+    }
+
+    fwrite($pipes[0], $bytes);
+    fclose($pipes[0]);
+    proc_close($process);
+}
+
+PHP,
+        );
+
+        $this->writeBytesExact(
+            $allowlist,
+            <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+return [];
+
+PHP,
+        );
+
+        $result = $this->runGate([
+            '--path=' . $fixtureRoot,
+            '--allowlist=' . $allowlist,
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame('', $result['stdout']);
+        self::assertSame('', $result['stderr']);
+    }
+
+    public function testFwriteWithoutProcOpenPipeProvenanceFailsDeterministically(): void
+    {
+        $fixtureRoot = $this->makeFixtureRoot('atomic_write_gate_unverified_fwrite_');
+        $allowlist = $fixtureRoot . '/allowlist.php';
+
+        $this->writeBytesExact(
+            $fixtureRoot . '/UnverifiedWriter.php',
+            <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function writeToUnknownStream(array $pipes): void
+{
+    fwrite($pipes[0], 'unsafe');
+}
+
+PHP,
+        );
+
+        $this->writeBytesExact(
+            $allowlist,
+            <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+return [];
+
+PHP,
+        );
+
+        $result = $this->runGate([
+            '--path=' . $fixtureRoot,
+            '--allowlist=' . $allowlist,
+        ]);
+
+        self::assertSame(1, $result['exit']);
+        self::assertSame('', $result['stdout']);
+
+        $lines = $this->stderrLines($result['stderr']);
+
+        self::assertSame('CORETSIA_ATOMIC_WRITE_VIOLATION', $lines[0] ?? null);
+        self::assertContains('tools/runtime-fixture/UnverifiedWriter.php:7', $lines);
+
+        $this->assertOutputIsRedacted($result['stderr'], $fixtureRoot);
+    }
+
     public function testWritableFopenFailsDeterministically(): void
     {
         $fixtureRoot = $this->makeFixtureRoot('atomic_write_gate_fopen_');

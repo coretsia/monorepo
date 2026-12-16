@@ -41,6 +41,7 @@ use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -257,7 +258,7 @@ final class SecurityHeadersAppliedToAllResponsesTest extends TestCase
         $tags->add(
             ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
             HttpsRedirectMiddleware::class,
-            850,
+            860,
             ['toggle' => 'http.https_redirect.enabled'],
         );
         if ($shortCircuit) {
@@ -310,6 +311,7 @@ final class SecurityHeadersAppliedToAllResponsesTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         if ($fatal) {

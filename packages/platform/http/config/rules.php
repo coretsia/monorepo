@@ -32,8 +32,8 @@ declare(strict_types=1);
  *   owned by HttpMiddlewareStackBuilder;
  * - correlation, request-id, upstream request-id acceptance, tracing, metrics,
  *   access logging, maintenance, proxy, debug endpoints, context enrichment,
- *   host validation, security headers, HTTPS redirect, and JSON parsing
- *   toggles must be actual booleans;
+ *   host validation, security headers, HTTPS redirect, CORS, JSON parsing, and
+ *   form parsing toggles must be actual booleans;
  * - `http.maintenance.retry_after_default_seconds` must be an integer
  *   in 1..86400;
  * - `http.correlation.header_name` and `http.request_id.header_name` must be
@@ -62,12 +62,26 @@ declare(strict_types=1);
  *   allowed-value, and integer range rules;
  * - structural validation applies independently of feature enablement;
  * - semantic policy validation executes during policy construction;
+ * - CORS semantic validation executes during CorsPolicy construction through
+ *   the canonical HTTP container, so invalid policy configuration prevents
+ *   successful HttpKernel resolution before the first HTTP UnitOfWork;
  * - SecurityHeadersPolicy is validated independently of enablement;
  * - an enabled HttpsRedirectPolicy is validated during canonical middleware
  *   resolution before request execution; disabled redirect configuration
  *   does not require eager policy resolution solely for semantic validation;
- * - `http.request.max_body_bytes` must be an integer in 1..16777216;
+ * - `http.request.max_body_bytes` must be an integer in 1..16777216 and is
+ *   shared by the JSON and URL-encoded form parsers;
  * - `http.request.json.max_depth` must be an integer in 1..512;
+ * - `http.request.form.max_fields` must be an integer in 1..4096;
+ * - `http.request.form.max_depth` must be an integer in 1..32;
+ * - CORS structural validation covers required keys, strict booleans, list
+ *   shapes, supported methods, and max-age bounds independently of enablement;
+ * - CorsPolicy exclusively owns semantic origin and authority validation,
+ *   header-token grammar, duplicate rejection, collection cardinality, and
+ *   wildcard/credentials invariants;
+ * - form configuration validation applies independently of parser enablement;
+ * - form parser limits are declared in HTTP configuration and do not depend
+ *   on PHP INI directives;
  * - no `http.middleware.auto.*`, implicit factory selection, implementation
  *   class-name, Composer installation, optional module activation, general
  *   application routing, or environment-specific disclosure override keys
@@ -466,6 +480,64 @@ return [
                 ],
             ],
         ],
+        'cors' => [
+            'required' => true,
+            'type' => 'map',
+            'additionalKeys' => false,
+            'keys' => [
+                'enabled' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'allowed_origins' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'non-empty-string-no-ws',
+                    ],
+                ],
+                'allowed_methods' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'string',
+                        'allowedValues' => [
+                            'GET',
+                            'HEAD',
+                            'POST',
+                            'PUT',
+                            'PATCH',
+                            'DELETE',
+                            'OPTIONS',
+                        ],
+                    ],
+                ],
+                'allowed_headers' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'non-empty-string-no-ws',
+                    ],
+                ],
+                'exposed_headers' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'non-empty-string-no-ws',
+                    ],
+                ],
+                'allow_credentials' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'max_age' => [
+                    'required' => true,
+                    'type' => 'int',
+                    'min' => 0,
+                    'max' => 86400,
+                ],
+            ],
+        ],
         'request' => [
             'required' => true,
             'type' => 'map',
@@ -491,6 +563,29 @@ return [
                             'type' => 'int',
                             'min' => 1,
                             'max' => 512,
+                        ],
+                    ],
+                ],
+                'form' => [
+                    'required' => true,
+                    'type' => 'map',
+                    'additionalKeys' => false,
+                    'keys' => [
+                        'enabled' => [
+                            'required' => true,
+                            'type' => 'bool',
+                        ],
+                        'max_fields' => [
+                            'required' => true,
+                            'type' => 'int',
+                            'min' => 1,
+                            'max' => 4096,
+                        ],
+                        'max_depth' => [
+                            'required' => true,
+                            'type' => 'int',
+                            'min' => 1,
+                            'max' => 32,
                         ],
                     ],
                 ],

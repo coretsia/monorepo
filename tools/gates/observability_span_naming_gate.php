@@ -572,10 +572,7 @@ function coretsia_observability_span_naming_gate_detect_tracer_call(
         }
 
         $methodIndex = PhpTokenStream::nextSignificantIndex($tokens, $secondOp + 1);
-        if ($methodIndex === null || !PhpTokenStream::isToken(
-            $tokens[$methodIndex],
-            T_STRING
-        )) {
+        if ($methodIndex === null || !PhpTokenStream::isToken($tokens[$methodIndex], T_STRING)) {
             return null;
         }
 
@@ -610,10 +607,7 @@ function coretsia_observability_span_naming_gate_resolve_span_name_arg(array $ar
 {
     $meaningful = PhpTokenStream::significantTokens($arg);
 
-    if (\count($meaningful) === 1 && PhpTokenStream::isToken(
-        $meaningful[0],
-        T_CONSTANT_ENCAPSED_STRING,
-    )) {
+    if (\count($meaningful) === 1 && PhpTokenStream::isToken($meaningful[0], T_CONSTANT_ENCAPSED_STRING)) {
         return PhpTokenStream::decodeStringLiteral((string) $meaningful[0][1]);
     }
 
@@ -646,7 +640,8 @@ function coretsia_observability_span_naming_gate_validate_span_name(string $span
 
 function coretsia_observability_span_naming_gate_operation_looks_plural(string $operation): bool
 {
-    return \str_ends_with($operation, 's')
+    return $operation !== 'cors'
+        && \str_ends_with($operation, 's')
         && !\str_ends_with($operation, 'ss')
         && !\str_ends_with($operation, 'us');
 }

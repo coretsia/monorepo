@@ -24675,7 +24675,7 @@ Docs:
 
 ---
 
-### 3.150.0 CORS middleware (inside platform/http) (MUST) [IMPL]
+### 3.150.0 CORS middleware, URL-encoded form parsing & classic SAPI transport hardening (inside platform/http) (MUST) [IMPL]
 
 ---
 type: package
@@ -24688,44 +24688,139 @@ composer: "coretsia/platform-http"
 kind: runtime
 module_id: "platform.http"
 
-goal: "Централізований CORS з deterministic поведінкою (preflight 204, stable headers order) до negotiation/routing/auth/csrf."
+goal: "Централізований deterministic CORS admission у platform/http через PSR-15 middleware до negotiation/routing/auth/csrf, deterministic preflight 204, invocation-local CORS decision handoff до наявного HttpResponseFinalizer, bounded URL-encoded form parsing із збереженням raw PSR-7 body, canonical error normalization та hardened classic SAPI readiness без другого middleware pipeline, mapper або response finalizer."
 provides:
 - "Deterministic CORS policy + preflight handling (204) у PSR-15 middleware"
-- "Stable CORS headers order + safe logging/metrics (no raw Origin/headers)"
-- "SSoT placement lock: `http.middleware.system_pre` prio 840 + catalog/fixture update in same PR"
+- "Invocation-local CORS decision handoff and deterministic CORS response-header application through the existing HttpResponseFinalizer, including canonical error responses returned after successful CORS admission"
+- "Deterministic CORS header mutation order"
+- "Safe logging/metrics/spans без raw Origin та request headers"
+- "Bounded deterministic application/x-www-form-urlencoded parsing through PSR-15 FormBodyParserMiddleware"
+- "Shared bounded PSR-7 body-reading primitives for HTTP request admission and body parsers"
+- "Canonical HTTP 400 normalization for invalid URL-encoded form payloads"
+- "Classic SAPI readiness hardening and real HTTP 503 transport-readiness evidence"
+- "Web skeleton form-parser activation and executable Apache mod_php configuration"
+- "SSoT placement lock: canonical http.middleware.system_pre priority reallocation + CORS priority 850 + FormBodyParserMiddleware priority 800 + catalog/fixture update in same PR"
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: "docs/adr/ADR-XXXX-cors-middleware.md"
+adr: "docs/adr/ADR-0044-cors-middleware.md"
 ssot_refs:
 - "docs/ssot/http-middleware-catalog.md"
+- "docs/ssot/http-middleware-wiring.md"
+- "docs/ssot/middleware-context-keys-map.md"
+- "docs/ssot/config-roots.md"
+- "docs/ssot/observability.md"
+- "docs/ssot/observability-and-errors.md"
+- "docs/ssot/logging-policy.md"
+- "docs/ssot/error-descriptor.md"
+- "docs/ssot/uow-and-reset-contracts.md"
 ---
 
-- [ ] update `3.150.0 CORS middleware` to register `CorsExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata so blocked-origin failures use canonical normalization instead of ad-hoc HTTP responses or a local mirror of the Foundation tag constant.
+- [x] Pre-stable versioning discipline (MUST):
+  - [x] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [x] update existing versioned baselines in place without appending new version snapshots
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Pre-stable documentation discipline (MUST):
+  - [x] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [x] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [x] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [x] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [x] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - Phase 0 `platform/http` stack model exists and executes `http.middleware.system_pre`.
+  - 3.10.0 — canonical error normalization and shared exception-mapper discovery exist
+  - 3.40.0 — canonical Problem Details HTTP adaptation and rendering exist
+  - 3.50.0 — deterministic HTTP middleware stack, HttpKernel lifecycle, declarative DI wiring, and executable middleware catalog lock exist
+  - existing HTTP-owned request-id and security-header finalization are implemented through `HttpResponseFinalizer`
+  - existing maintenance and HTTPS redirect middleware retain their canonical relative order and short-circuit precedence over CORS; this epic reassigns their numeric priorities as part of the same canonical system_pre catalog update
+  - existing consumer HTTP transport and PSR-17 factory selection remain authoritative
 
-- Required deliverables (exact paths):
-  - `docs/ssot/http-middleware-catalog.md` — middleware catalog (must be updated with CORS row)
-  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — shared executable catalog lock created by `3.50.0`
-  - `packages/platform/http/src/Provider/HttpServiceProvider.php` — place to wire middleware
+- Required pre-existing paths (exact paths):
+  - `packages/core/foundation/src/Tag/ReservedTags.php`
+  - `packages/core/foundation/src/Tag/TagRegistry.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionBuilder.php`
+  - `packages/core/foundation/src/Container/Definition/ContainerValueReference.php`
+  - `packages/core/contracts/src/Config/ConfigRepositoryInterface.php`
+  - `packages/core/contracts/src/Observability/Errors/ExceptionMapperInterface.php`
+  - `packages/core/contracts/src/Observability/Errors/ErrorDescriptor.php`
+  - `packages/core/contracts/src/Observability/Tracing/TracerPortInterface.php`
+  - `packages/core/contracts/src/Observability/Tracing/SpanInterface.php`
+  - `packages/core/contracts/src/Observability/Metrics/MeterPortInterface.php`
+  - `packages/platform/http/src/Host/TrustedHostPolicy.php`
+  - `packages/platform/http/src/HttpKernel.php`
+  - `packages/platform/http/src/Middleware/Pipeline.php`
+  - `packages/platform/http/src/Middleware/RequestBodySizeLimitMiddleware.php`
+  - `packages/platform/http/src/Middleware/JsonBodyParserMiddleware.php`
+  - `packages/platform/http/src/Exception/BadJsonException.php`
+  - `packages/platform/http/src/Exception/BodyTooLargeException.php`
+  - `packages/applications/skeleton/bootstrap/SapiTransport.php`
+  - `packages/applications/skeleton/bootstrap/SapiTransportException.php`
+  - `packages/applications/skeleton/bootstrap/HttpFrontController.php`
+  - `packages/applications/skeleton/bootstrap/StartupFailureResponder.php`
+  - `packages/applications/skeleton/apps/web/config/http.php`
+  - `packages/applications/skeleton/apps/web/public/.htaccess`
+  - `packages/applications/skeleton/apps/api/public/.htaccess`
+  - `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - `packages/platform/http/src/Response/HttpResponseFinalizer.php`
+  - `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - `packages/platform/http/config/http.php`
+  - `packages/platform/http/config/rules.php`
+  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - `docs/ssot/http-middleware-catalog.md`
+  - `docs/ssot/http-middleware-wiring.md`
+  - `docs/ssot/observability.md`
+  - `docs/ssot/logging-policy.md`
+
+- Scope:
+  - The paths above identify existing prerequisites and reuse references; they are not the implementation change list
+  - A path from this list MUST be modified only when it is also explicitly listed under `Creates` or `Modifies`; otherwise it MUST remain unchanged
+
+- Test-only integration prerequisites:
+  - `packages/platform/errors/src/Provider/ErrorsServiceProvider.php`
+  - `packages/platform/problem-details/src/Provider/ProblemDetailsServiceProvider.php`
+  - `packages/platform/problem-details/src/Http/Middleware/HttpErrorHandlingMiddleware.php`
+  - `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+  - `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - `tools/tests/Integration/Support/SkeletonHttpConsumerFixture.php`
+  - `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+  - real canonical error-flow tests MAY compose the existing optional runtime packages without introducing production dependencies from `platform/http` to those packages
 
 - Required config roots/keys:
-  - `http.cors.*` — CORS policy keys (introduced by this epic; no external precondition)
+  - existing `http` config root owned by `platform/http`
+  - `http.tracing.enabled`
+  - `http.metrics.enabled`
+  - `http.access_log.enabled`
+  - existing `http.middleware.<slot>` manual append lists
+  - existing `http.request.max_body_bytes` — shared inbound request-body byte budget
+  - existing `http.request.json.*` — canonical JSON parser configuration
+  - `http.request.form.*` — URL-encoded form parser configuration introduced by this epic
+  - `http.cors.*` keys are introduced by this epic under the existing `http` root
+  - `enable_post_data_reading` — host-owned PHP `INI_PERDIR` directive; not a Coretsia configuration key
 
 - Existing root reuse note (MUST):
-  - This epic extends an existing reserved config root with additional subkeys only.
-  - It MUST NOT be treated as a config-root owner/introduction epic.
+  - This epic extends an existing reserved config root with additional subkeys only
+  - It MUST NOT be treated as a config-root owner/introduction epic
 
 - Required tags:
-  - `http.middleware.system_pre` — middleware slot (owner=`platform/http`)
+  - `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` — existing HTTP middleware slot
+  - `ReservedTags::ERROR_MAPPER` — existing canonical exception-mapper discovery tag
+  - no new reserved tag or package-local mirror constant is introduced
 
 - Required contracts / ports:
   - `Psr\Http\Server\MiddlewareInterface` — middleware
@@ -24737,7 +24832,7 @@ ssot_refs:
 Depends on:
 - `core/contracts`
 - `core/foundation`
-- `core/kernel` *(platform/http baseline dep from Phase 0)*
+- `core/kernel`
 
 Forbidden:
 - `platform/http-app`
@@ -24747,23 +24842,85 @@ Forbidden:
 - `platform/*` (any other runtime packages)
 - `integrations/*`
 
+The existing production dependency graph remains unchanged.
+
+The forbidden dependencies apply to production source. Integration tests MAY explicitly compose the existing Errors and Problem Details modules through the established test harness.
+
+This epic MUST NOT add Composer dependencies, module requirements, Deptrac layer permissions, or a direct dependency on `platform/redaction`.
+
+The existing `platform/http` production dependency graph remains authoritative.
+
+Skeleton changes are consumer-side transport configuration and target-local feature activation only.
+
+`platform/http` MUST NOT depend on the Skeleton, PHP SAPI superglobals, native request-body parsing, or application-owned transport classes.
+
+The Skeleton MUST NOT implement URL-encoded form parsing or introduce a second HTTP middleware pipeline.
+
 #### Uses ports (API surface, NOT deps) (optional)
 
 - PSR:
   - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Server\RequestHandlerInterface`
   - `Psr\Http\Message\ServerRequestInterface`
   - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Http\Message\ResponseFactoryInterface`
+  - `Psr\Http\Message\StreamFactoryInterface`
+  - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (noop-safe)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (noop-safe)
+  - `Coretsia\Contracts\Config\ConfigRepositoryInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Tracing\SpanInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
 
 ### Entry points / integration points (MUST)
 
 - CLI:
   - N/A
 - HTTP:
-  - middleware: `\Coretsia\Http\Middleware\CorsMiddleware::class`
-  - middleware slots/tags: `http.middleware.system_pre` priority `840` meta `{toggle:'http.cors.enabled'}`
+  - existing runtime entrypoint: `Coretsia\Platform\Http\HttpKernelInterface::handle()`
+  - middleware: `Coretsia\Platform\Http\Middleware\CorsMiddleware`
+  - middleware tag: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - priority: `850`
+  - exact metadata: `['toggle' => 'http.cors.enabled']`
+  - tagged participation is resolved by the existing `HttpMiddlewareStackBuilder`
+  - CORS admission and preflight response construction are owned exclusively by `CorsMiddleware`
+  - CORS policy evaluation is owned exclusively by `CorsPolicy`
+  - `HttpKernel` owns invocation-local CORS decision handoff preparation
+  - `HttpResponseFinalizer` consumes the completed CORS decision after the entire PSR-15 pipeline returns
+  - finalization MUST NOT independently re-evaluate the original request or infer successful CORS admission from the returned HTTP status
+  - higher-priority middleware short-circuits retain their existing precedence
+  - blocked CORS decisions propagate through the existing `HttpExceptionMapper` and selected canonical HTTP error boundary
+  - URL-encoded form parser: `Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware`
+  - middleware tag: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - priority: `800`
+  - exact metadata: `['toggle' => 'http.request.form.enabled']`
+  - form parsing executes after RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware, before subsequent application and route processing
+  - form parsing publishes accepted data exclusively through PSR-7 `withParsedBody()`
+  - form parser participation is independent of CORS enablement
+  - classic SAPI readiness remains owned by the existing consumer SapiTransport and StartupFailureResponder
+  - invalid form payloads use the existing HttpExceptionMapper and selected canonical HTTP error boundary
+  - no second runtime entrypoint, middleware pipeline, error renderer, or response-finalization lifecycle is introduced
+- Canonical `http.middleware.system_pre` priority allocation (MUST):
+  - implemented `platform/http` registrations:
+    - `TraceContextMiddleware`: `940`
+    - `MaintenanceMiddleware`: `910`
+    - `TrustedProxyMiddleware`: `890`
+    - `RequestContextMiddleware`: `880`
+    - `TrustedHostMiddleware`: `870`
+    - `HttpsRedirectMiddleware`: `860`
+    - `CorsMiddleware`: `850`
+    - `RequestBodySizeLimitMiddleware`: `840`
+    - `JsonBodyParserMiddleware`: `810`
+    - `FormBodyParserMiddleware`: `800`
+  - future-only `platform/http` reservations:
+    - `MethodOverrideMiddleware`: `830`
+    - `ContentNegotiationMiddleware`: `820`
+    - `EarlyRateLimitMiddleware`: `790`
+    - `DebugEndpointsMiddleware`: `580`
+  - the Problem Details error boundary at `1000`, optional-package entries, and priorities in all other middleware slots remain unchanged
+  - `TagRegistry` remains the sole priority-order authority; no additional priority sorting is introduced
 - Kernel hooks/tags:
   - N/A
 - Artifacts:
@@ -24773,63 +24930,1904 @@ Forbidden:
 
 #### Creates
 
-- [ ] `packages/platform/http/src/Cors/CorsPolicy.php` — VO (allowed origins/methods/headers, deterministic)
-- [ ] `packages/platform/http/src/Middleware/CorsMiddleware.php` — PSR-15, handles preflight + response headers
-- [ ] `packages/platform/http/src/Exception/CorsBlockedException.php` — `CORETSIA_HTTP_CORS_BLOCKED`
-- [ ] `packages/platform/http/src/Error/CorsExceptionMapper.php`
-  - [ ] implements `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
-  - [ ] maps `CorsBlockedException` → `ErrorDescriptor` with optional HTTP hint `403`
-  - [ ] MUST NOT leak raw `Origin` / request header values (`hash/len` only)
-  - [ ] MUST be registered via DI tag `error.mapper` using a package-local internal mirror constant
-    - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
-    - [ ] MUST NOT import `platform/errors`, because it is a forbidden compile-time dependency here
-- [ ] `docs/guides/cors.md` — policy examples + security notes
+- [x] `packages/platform/http/src/Cors/CorsPolicy.php`
+  - [x] final readonly class
+  - [x] package-internal immutable HTTP policy; documented `@internal`
+  - [x] constructor receives exactly:
+    - [x] `bool $enabled`
+    - [x] `array $allowedOrigins`
+    - [x] `array $allowedMethods`
+    - [x] `array $allowedHeaders`
+    - [x] `array $exposedHeaders`
+    - [x] `bool $allowCredentials`
+    - [x] `int $maxAge`
+  - [x] constructed through the existing `HttpServiceFactory::corsPolicy()`
+  - [x] semantic configuration validation executes independently of feature enablement
+  - [x] configuration limits:
+    - [x] `allowedOrigins`: at most 64 entries
+    - [x] `allowedMethods`: at most 7 entries
+    - [x] `allowedHeaders`: at most 64 entries
+    - [x] `exposedHeaders`: at most 64 entries
+    - [x] individual origin: at most 261 bytes
+    - [x] individual header name: at most 128 bytes
+    - [x] `maxAge`: integer `0..86400`
+  - [x] every configured collection MUST be a list
+  - [x] every list entry MUST be a string
+  - [x] no scalar coercion, silent trimming, silent duplicate elimination, or invalid-entry omission during configuration validation
+  - [x] exact supported methods:
+    - [x] `GET`
+    - [x] `HEAD`
+    - [x] `POST`
+    - [x] `PUT`
+    - [x] `PATCH`
+    - [x] `DELETE`
+    - [x] `OPTIONS`
+  - [x] configured methods MUST use their exact canonical uppercase representation
+  - [x] duplicate methods MUST be rejected
+  - [x] configured origins:
+    - [x] accept canonical serialized ASCII HTTP(S) origins with exact `http://` or `https://` scheme
+    - [x] reuse the existing `TrustedHostPolicy` constructor validation for the authority component, following the existing `HttpsRedirectPolicy` reuse pattern
+    - [x] MUST NOT implement a second hostname, IPv4, IPv6, or authority validator
+    - [x] reject userinfo, paths, query strings, fragments, whitespace, control bytes, and noncanonical authorities
+    - [x] explicit default ports `80` for HTTP and `443` for HTTPS MUST be rejected in canonical serialized origins
+    - [x] no DNS lookup, IDNA conversion, URL decoding, wildcard-subdomain matching, or regular-expression origin allowlists
+    - [x] duplicate canonical origins MUST be rejected
+    - [x] `null` is accepted only as an explicitly configured exact origin
+    - [x] `*` is accepted only as the sole `allowedOrigins` entry
+    - [x] `*` MUST NOT authorize the serialized opaque origin `null`
+    - [x] `*` combined with `allowCredentials=true` MUST be rejected
+    - [x] an empty allowlist denies every request containing an Origin header
+  - [x] configured allowed and exposed header names:
+    - [x] validate against the complete ASCII HTTP field-name token grammar
+    - [x] normalize using ASCII lowercase
+    - [x] reject case-insensitive duplicates
+    - [x] reject the wildcard value `*`
+    - [x] exposed headers MUST NOT include `set-cookie` or `set-cookie2`
+    - [x] store normalized header names in deterministic `strcmp` order
+  - [x] invalid semantic configuration throws fixed `InvalidArgumentException` messages:
+    - [x] `http-cors-allowed-origins-invalid`
+    - [x] `http-cors-allowed-methods-invalid`
+    - [x] `http-cors-allowed-headers-invalid`
+    - [x] `http-cors-exposed-headers-invalid`
+    - [x] `http-cors-credentials-invalid`
+    - [x] `http-cors-max-age-invalid`
+  - [x] Evaluation and finalization ownership:
+    - [x] evaluation is pure and deterministic; repeated evaluation of the same request produces the same decision
+    - [x] CorsMiddleware is the exclusive caller of `operation()` and `evaluate()`
+    - [x] HttpResponseFinalizer consumes the completed CorsRequestState and MUST NOT independently re-evaluate the request or CORS admission policy
+    - [x] Vary merge mechanics remain owned by HttpResponseFinalizer; CorsPolicy owns only the required Vary dimensions
+  - [x] package-internal API:
+    - [x] `public function enabled(): bool`
+    - [x] `public function operation(ServerRequestInterface $request): ?string`
+    - [x] `public function evaluate(ServerRequestInterface $request, string $operation): ?array`
+    - [x] `public static function varyHeaders(string $operation): array`
+    - [x] `public const array RESPONSE_HEADER_NAMES` containing the exact canonical order:
+      - [x] `Access-Control-Allow-Origin`
+      - [x] `Access-Control-Allow-Credentials`
+      - [x] `Access-Control-Allow-Methods`
+      - [x] `Access-Control-Allow-Headers`
+      - [x] `Access-Control-Expose-Headers`
+      - [x] `Access-Control-Max-Age`
+  - [x] `operation()` returns exactly:
+    - [x] `null` when the policy is disabled or Origin is absent
+    - [x] `preflight` when Origin is present, the request method is exactly `OPTIONS`, and Access-Control-Request-Method is present
+    - [x] `simple` for every other Origin-bearing request
+    - [x] operation `simple` denotes any non-preflight CORS request; it does not assert Fetch CORS-safelisted request classification
+    - [x] ordinary OPTIONS without Access-Control-Request-Method MUST NOT be classified as preflight
+    - [x] `varyHeaders('simple')` returns `['Origin']`
+    - [x] `varyHeaders('preflight')` returns `['Origin', 'Access-Control-Request-Method', 'Access-Control-Request-Headers']`
+  - [x] `evaluate()`:
+    - [x] accepts only the operation selected through `operation()`
+    - [x] returns `null` for a blocked CORS decision
+    - [x] returns a deterministic `array<string, string>` of admitted CORS response headers for an allowed decision
+    - [x] does not mutate the request or response
+    - [x] does not create responses or throw `CorsBlockedException`
+    - [x] distinguishes invalid client input from unexpected PSR-7 or infrastructure failures
+    - [x] unexpected Throwables MUST propagate unchanged and MUST NOT be converted into blocked decisions
+  - [x] request Origin validation:
+    - [x] read all Origin values through `getHeader('Origin')`
+    - [x] require exactly one non-empty canonical serialized origin
+    - [x] reject multiple values, comma-separated values, wildcard request values, malformed authorities, and noncanonical origin representations
+    - [x] reuse the same origin syntax validation used for configured origins
+    - [x] exact byte-for-byte membership for explicit allowed origins
+    - [x] wildcard matching occurs only after successful origin syntax validation
+    - [x] never derive Origin from Host, request URI, Forwarded, X-Forwarded-Host, or ContextStore
+  - [x] preflight admission:
+    - [x] require exactly one Access-Control-Request-Method value
+    - [x] require its exact canonical supported method representation
+    - [x] require membership in the configured allowed methods
+    - [x] Access-Control-Request-Headers may be absent
+    - [x] when present, parse all field values as one comma-separated list
+    - [x] permit only ASCII space and tab as surrounding list-item OWS
+    - [x] reject empty list items, invalid tokens, control bytes, wildcard names, and malformed list structure
+    - [x] accept at most 8192 aggregate bytes and 64 requested header entries before deduplication
+    - [x] normalize requested header names using ASCII lowercase
+    - [x] deduplicate valid requested header names case-insensitively
+    - [x] every requested header name MUST belong to the configured allowed headers
+    - [x] an empty configured header allowlist authorizes no requested header names, including names that may be Fetch-safelisted
+    - [x] do not inspect actual request body, cookies, Authorization values, or unrelated request headers
+  - [x] non-preflight admission:
+    - [x] require the actual request method to belong to the configured allowed methods
+    - [x] do not apply the preflight requested-header allowlist to the complete actual request-header collection
+    - [x] do not perform authentication, authorization, CSRF validation, or browser safelist reconstruction
+  - [x] admitted response-header map:
+    - [x] `Access-Control-Allow-Origin`: exact admitted origin or `*` for the configured wildcard policy
+    - [x] `Access-Control-Allow-Credentials`: exactly `true` when configured; otherwise omitted
+    - [x] preflight-only `Access-Control-Allow-Methods`: requested admitted method
+    - [x] preflight-only `Access-Control-Allow-Headers`: admitted requested header names in `strcmp` order joined by `, `; omitted when empty
+    - [x] non-preflight-only `Access-Control-Expose-Headers`: configured normalized header names joined by `, `; omitted when empty
+    - [x] preflight-only `Access-Control-Max-Age`: decimal representation of configured `maxAge`
+    - [x] header map is constructed in `CorsPolicy::RESPONSE_HEADER_NAMES` order; `HttpResponseFinalizer` consumes the same list for removal and reserved-header collision protection
+    - [x] no `Vary` value is materialized here because Vary merging depends on the completed response
+    - [x] no response-header value contains unvalidated request bytes
+  - [x] stateless across requests
+  - [x] no retained request, response, Origin, requested method, requested headers, decision, or Throwable
+  - [x] no config repository, service locator, ContextStore, logger, tracer, meter, UnitOfWork, or reset dependency
+  - [x] no additional policy implementation, decision registry, or generic HTTP header parser is introduced
+
+- [x] `packages/platform/http/src/Cors/CorsRequestState.php`
+  - [x] final invocation-local HTTP decision handoff; documented `@internal`
+  - [x] public typed constant:
+    - [x] `public const string ATTRIBUTE = 'coretsia.http.cors_state'`
+  - [x] constructor receives exactly:
+    - [x] `bool $optionsRequest`
+  - [x] `$optionsRequest` stores the immutable original-method classification supplied by HttpKernel using the exact case-sensitive comparison `$request->getMethod() === 'OPTIONS'`
+  - [x] exact API:
+    - [x] `public function complete(string $operation, ?array $headers): void`
+    - [x] `public function decision(): ?array`
+    - [x] `public function optionsRequest(): bool`
+  - [x] initial decision is `null`
+  - [x] `decision()` returns exactly:
+    - [x] `null` when no CORS admission decision has completed
+    - [x] `array{operation: 'preflight'|'simple', headers: array<string, string>|null}` after one completed decision
+  - [x] a completed decision with `headers=null` represents blocked admission
+  - [x] a completed decision with a header map represents successful admission
+  - [x] when `decision()` is null, `optionsRequest()` supplies the fallback Vary profile classification for HttpResponseFinalizer
+  - [x] fallback Vary selection MUST NOT establish or imply successful CORS admission
+  - [x] `complete()` accepts only the exact supported operation vocabulary
+  - [x] completing the `preflight` operation is valid only when `optionsRequest()` is true; otherwise throw `InvalidArgumentException('http-cors-operation-invalid')`
+  - [x] duplicate completion throws `LogicException('http-cors-decision-already-completed')`
+  - [x] invalid operation throws `InvalidArgumentException('http-cors-operation-invalid')`
+  - [x] stores only the invocation-local OPTIONS classification and completed decision
+  - [x] admitted response-header values remain protocol data, not diagnostic metadata
+  - [x] MUST NOT retain a ServerRequestInterface, ResponseInterface, StreamInterface, raw rejected input, Throwable, or observability handle
+  - [x] created exclusively inside the existing HttpKernel invocation
+  - [x] passed to CorsMiddleware through the reserved PSR-7 request attribute
+  - [x] the original object identity is retained locally by HttpKernel for finalization
+  - [x] CorsMiddleware removes the handoff attribute before delegating to downstream application processing
+  - [x] MUST NOT be registered in the container, TagRegistry, ContextStore, or any shared registry
+  - [x] MUST NOT implement `ResetInterface`
+  - [x] MUST NOT receive `kernel.stateful` or `kernel.reset` tags because its lifetime is one invocation
+  - [x] no config, policy evaluation, response mutation, observability, or error normalization
+
+- [x] `packages/platform/http/src/Middleware/CorsMiddleware.php`
+  - [x] final readonly class
+  - [x] implements `Psr\Http\Server\MiddlewareInterface`
+  - [x] documented `@internal`
+  - [x] constructor receives exactly:
+    - [x] `CorsPolicy $policy`
+    - [x] `ResponseFactoryInterface $responses`
+    - [x] `StreamFactoryInterface $streams`
+    - [x] `TracerPortInterface $tracer`
+    - [x] `MeterPortInterface $meter`
+    - [x] `LoggerInterface $logger`
+    - [x] `bool $tracingEnabled`
+    - [x] `bool $metricsEnabled`
+    - [x] `bool $accessLogEnabled`
+  - [x] Constructor dependencies:
+    - [x] shared `CorsPolicy`
+    - [x] existing `ResponseFactoryInterface`
+    - [x] existing `StreamFactoryInterface`
+    - [x] existing `TracerPortInterface`
+    - [x] existing `MeterPortInterface`
+    - [x] existing `LoggerInterface`
+    - [x] effective `http.tracing.enabled`
+    - [x] effective `http.metrics.enabled`
+    - [x] effective `http.access_log.enabled`
+  - [x] no CORS request or response state retained between invocations
+  - [x] calls `CorsPolicy::operation()` and `CorsPolicy::evaluate()` for admission
+  - [x] allowed preflight constructs the bodyless 204 using the injected `ResponseFactoryInterface` and `StreamFactoryInterface`
+  - [x] middleware MUST NOT apply Access-Control response headers or Vary
+  - [x] final response mutation remains exclusively owned by HttpResponseFinalizer
+  - [x] CORS span outcome vocabulary is exactly `allowed|blocked|failed`
+  - [x] unexpected policy or preflight-response construction failures after successful span start use `outcome=failed`
+  - [x] implements the existing PSR-15 `process()` contract
+  - [x] disabled policy:
+    - [x] immediately delegates the unchanged request
+    - [x] does not inspect Origin or other CORS request headers
+    - [x] does not require invocation-local CORS state
+    - [x] does not emit CORS-specific spans, metrics, or logs
+    - [x] preserves this behavior when manually appended
+  - [x] enabled policy:
+    - [x] obtains the invocation-local `CorsRequestState` through its canonical request attribute
+    - [x] missing or incompatible state throws `LogicException('http-cors-request-state-invalid')`
+    - [x] missing state is an infrastructure/composition failure, not a blocked CORS decision
+    - [x] determines operation exclusively through `CorsPolicy::operation()`
+    - [x] consumes the original transport request method preserved by all preceding middleware and response decorators
+    - [x] method rewriting before enabled CORS admission is forbidden on conforming execution paths
+    - [x] no additional request-method snapshot, rewrite registry, or policy-evaluation mechanism
+    - [x] invokes `CorsPolicy::evaluate()` exactly once for each Origin-bearing request
+    - [x] no secondary origin, method, header, or credentials validation implementation
+  - [x] no-Origin request:
+    - [x] delegates exactly once
+    - [x] removes the internal CORS handoff attribute before downstream processing
+    - [x] does not complete an admission decision
+    - [x] does not emit CORS-specific observability
+  - [x] allowed non-preflight request:
+    - [x] completes the invocation-local CORS decision before delegation
+    - [x] records the completed allowed decision before delegation
+    - [x] removes the internal CORS handoff attribute before downstream processing
+    - [x] invokes the downstream handler exactly once
+    - [x] does not catch or normalize downstream Throwables
+    - [x] does not apply response headers during PSR-15 unwind
+  - [x] allowed preflight request:
+    - [x] creates the response through the existing `ResponseFactoryInterface::createResponse(204)`
+    - [x] supplies an empty body through `StreamFactoryInterface::createStream('')`
+    - [x] applies the body through the immutable PSR-7 response API
+    - [x] does not add Content-Length, Transfer-Encoding, Content-Type, or a response payload
+    - [x] validates the returned response status and immutable response mutation result
+    - [x] incompatible response construction throws `RuntimeException('http-cors-preflight-response-invalid')`
+    - [x] completes the admitted preflight decision only after successful response construction
+    - [x] records the completed allowed decision exactly once
+    - [x] returns the response without invoking the downstream handler
+    - [x] applicable outer post-decorator traversal remains unchanged
+  - [x] blocked decision:
+    - [x] completes the invocation-local state with the selected operation and `headers=null`
+    - [x] records the completed blocked decision exactly once
+    - [x] throws `CorsBlockedException::blocked()`
+    - [x] MUST NOT invoke the downstream handler
+    - [x] MUST NOT construct a local 403 response, Problem Details body, fallback response, or error descriptor
+  - [x] spans:
+    - [x] canonical span name: `http.cors`
+    - [x] attempt exactly one span start per Origin-bearing admission operation when `http.tracing.enabled=true`
+    - [x] start attributes contain exactly `operation=preflight|simple`
+    - [x] completed decision adds `outcome=allowed|blocked`
+    - [x] unexpected policy or preflight-response construction failure after successful span start uses `outcome=failed`
+    - [x] the span ends before downstream invocation or propagation of the primary Throwable
+    - [x] span start, attribute update, and end failures are independently isolated
+    - [x] a successfully started span receives exactly one end attempt
+    - [x] no Throwable recording, raw Origin, request-header values, or additional attributes
+  - [x] metrics:
+    - [x] `http.cors.preflight_total` — counter, delta `1`, exact label `outcome=ok|blocked`
+    - [x] increment once for each successfully constructed allowed preflight or completed blocked preflight
+    - [x] `http.cors.blocked_total` — counter, delta `1`, exact labels `status=403`, `outcome=blocked`
+    - [x] blocked preflight increments both counters exactly once
+    - [x] blocked non-preflight increments only `http.cors.blocked_total`
+    - [x] `status=403` denotes the blocked-policy HTTP hint, not an observed finalized response status
+    - [x] no completed-decision metric for unexpected policy or response construction failure
+    - [x] `http.metrics.enabled=false` suppresses both counters
+    - [x] each metric failure is isolated independently
+  - [x] logs:
+    - [x] fixed event identifier `http.cors.blocked`
+    - [x] PSR-3 `warning` level
+    - [x] exactly one warning attempt per completed blocked decision when `http.access_log.enabled=true`
+    - [x] exact producer context:
+      - [x] `operation=preflight|simple`
+      - [x] `outcome=blocked`
+      - [x] `status=403`
+    - [x] no raw Origin, header names or values, hash, length, request identity, Throwable, or arbitrary diagnostic context
+    - [x] logger failure MUST NOT prevent propagation of `CorsBlockedException`
+  - [x] CORS decision observability remains independent of finalized HTTP request observability
+  - [x] no duplicate `http.request` span, request counter, request-duration metric, or request-completion log
+  - [x] all request-local values and span handles remain invocation-local
+  - [x] no ContextStore reads or writes, UnitOfWork lifecycle, reset invocation, or shared mutable request state
+
+- [x] `packages/platform/http/src/Body/BoundedRequestBodyReader.php`
+  - [x] final stateless package-internal class; documented `@internal`
+  - [x] extract the existing bounded PSR-7 stream-reading mechanics from RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware
+  - [x] exact API:
+    - [x] `public static function read(StreamInterface $body, int $maxBodyBytes): string`
+    - [x] `public static function readPreserving(ServerRequestInterface $request, StreamFactoryInterface $streams, int $maxBodyBytes): array`
+  - [x] `readPreserving()` returns `array{request: ServerRequestInterface, body: string}`
+  - [x] enforce the existing byte-budget range `1..16777216`
+  - [x] read in bounded chunks of at most 8192 bytes
+  - [x] detect overflow using the configured budget plus one byte
+  - [x] reject repeated empty reads without EOF
+  - [x] reject incompatible stream reads exceeding the requested byte count
+  - [x] exceeding the byte budget throws the existing BodyTooLargeException
+  - [x] unreadable streams and unexpected stream-operation failures use the fixed `http-request-body-stream-invalid` infrastructure failure
+  - [x] seekable streams:
+    - [x] capture the original stream position
+    - [x] read from offset zero
+    - [x] restore the original position before returning or propagating failure
+    - [x] preserve primary failure precedence when cursor restoration also fails
+    - [x] preserve the original request and stream identity
+  - [x] non-seekable streams:
+    - [x] require `tell()` to succeed and report cursor `0` before reading
+    - [x] a detectably consumed non-seekable stream with a non-zero cursor MUST throw the existing BodyTooLargeException before reading or reconstructing the stream
+    - [x] failure to obtain the non-seekable stream cursor through `tell()` MUST throw `RuntimeException('http-request-body-stream-invalid')` before reading or reconstructing the body
+    - [x] preserve the existing complete-unread-stream transport contract
+    - [x] read the complete bounded body
+    - [x] reconstruct the byte-equivalent stream through the supplied StreamFactoryInterface
+    - [x] return the immutable request produced by `withBody()`
+  - [x] preserve caller-specific failure classification:
+    - [x] RequestBodySizeLimitMiddleware and FormBodyParserMiddleware propagate BodyTooLargeException for byte-budget violations and detectably consumed non-seekable streams
+    - [x] RequestBodySizeLimitMiddleware and FormBodyParserMiddleware preserve actual stream-operation and factory failures, including non-seekable `tell()` failures, as infrastructure failures
+    - [x] JsonBodyParserMiddleware preserves its existing BadJsonException normalization for failures originating within its bounded reader call
+  - [x] no Content-Type detection or Content-Length admission policy
+  - [x] no JSON, URL-encoded, or multipart decoding
+  - [x] no native PHP input-stream access or superglobal reads
+  - [x] no additional buffering beyond the existing bounded body-reading contract
+  - [x] no shared request cache, spooling subsystem, DI service, or registry
+  - [x] no retained request, stream, body bytes, or Throwable
+  - [x] no ContextStore reads/writes, spans, metrics, logs, UnitOfWork, or reset ownership
+
+- [x] `packages/platform/http/src/Body/UrlEncodedFormDecoder.php`
+  - [x] final stateless package-internal class with a private no-argument constructor; documented `@internal`
+  - [x] exact API:
+    - [x] `public static function decode(string $body, int $maxFields, int $maxDepth): array`
+  - [x] accepts the complete bounded URL-encoded body string and the already validated `maxFields` and `maxDepth` values
+  - [x] returns the decoded nested PHP array without retaining or mutating the input
+  - [x] preserves accepted field insertion order and string leaf values
+  - [x] owns all URL-encoded pair parsing and nested field construction
+  - [x] process the body as an ampersand-separated sequence of name/value pairs
+  - [x] scan the bounded body incrementally and stop as soon as submitted pair count exceeds maxFields
+  - [x] MUST NOT materialize the complete pair list using `explode('&', $body)` or an equivalent unbounded intermediate collection
+  - [x] split raw pairs on literal `&` and at the first literal `=` before percent decoding
+  - [x] decode each raw field name and value exactly once
+  - [x] parse bracket notation only after decoding the field name
+  - [x] semicolon MUST remain ordinary field-name/value data; only literal ampersand separates pairs
+  - [x] an empty body produces an empty parsed array
+  - [x] split each non-empty pair at the first `=` only
+  - [x] a pair without `=` represents a field with an empty string value
+  - [x] decode `+` as ASCII space
+  - [x] validate every percent escape before decoding
+  - [x] decode percent escapes exactly once through PHP URL-decoding primitives
+  - [x] reject malformed percent escapes, empty field names, malformed bracket syntax, and invalid UTF-8
+  - [x] reject decoded NUL bytes
+  - [x] preserve decoded field values as strings without numeric, boolean, null, or JSON coercion
+  - [x] preserve dots, spaces, and hyphens in decoded field names without PHP variable-name normalization
+  - [x] maximum decoded field-name length: 256 bytes
+  - [x] count submitted field pairs before insertion or deduplication
+  - [x] reject payloads exceeding `maxFields`; never silently truncate
+  - [x] for non-empty bodies, reject every empty pair, including leading, consecutive, and trailing separators; only the zero-byte body represents an empty form
+  - [x] support scalar fields, named bracket-map segments, explicit numeric indexes, and terminal `[]` append notation
+  - [x] support deterministic nested values such as `user[name]=Coretsia` and `tags[]=php&tags[]=http`
+  - [x] maximum nesting depth is controlled exclusively by `maxDepth`, excluding the top-level field
+  - [x] explicit numeric bracket indexes MUST use canonical non-negative decimal representation within `0..4095`
+  - [x] bracket segments that PHP would coerce to integer keys MUST be accepted only as canonical non-negative decimal indexes within `0..4095`; reject negative or out-of-range integer-coercible segments
+  - [x] top-level decoded field names that PHP would coerce to integer array keys MUST follow the same canonical non-negative decimal representation and `0..4095` bounds; reject negative or out-of-range integer-coercible top-level names
+  - [x] terminal `[]` appends at the next PHP auto-index for that specific parent array, starting at `0` when no integer keys exist; reject when the next index exceeds `4095`
+  - [x] reject malformed or unsupported non-terminal anonymous append syntax
+  - [x] reject duplicate scalar fields and duplicate explicit scalar assignments
+  - [x] reject scalar/container conflicts in either insertion order
+  - [x] reject mixed or ambiguous paths that would overwrite previously admitted data
+  - [x] never silently discard, overwrite, or truncate submitted field values
+  - [x] malformed, ambiguous, duplicate, or resource-limit-exceeding input throws exactly `BadFormException::invalid()`
+  - [x] MUST NOT repeat configuration validation owned by FormBodyParserMiddleware
+  - [x] MUST NOT inspect Content-Type, read PSR-7 streams, reconstruct request bodies, or mutate PSR-7 requests
+  - [x] MUST NOT depend on PSR-7, PSR-17, middleware, handlers, ConfigRepository, or observability ports
+  - [x] MUST NOT be registered as a container service or introduced as a public decoder interface
+  - [x] no generic BodyParserMiddleware, parser registry, strategy dispatcher, or shared mutable decoding state
+
+- [x] `packages/platform/http/src/Middleware/FormBodyParserMiddleware.php`
+  - [x] final readonly class
+  - [x] implements `Psr\Http\Server\MiddlewareInterface`
+  - [x] documented `@internal`
+  - [x] constructor receives exactly:
+    - [x] `StreamFactoryInterface $streams`
+    - [x] `bool $enabled`
+    - [x] `int $maxFields`
+    - [x] `int $maxDepth`
+    - [x] `int $maxBodyBytes`
+  - [x] configuration inputs:
+    - [x] `http.request.form.enabled`
+    - [x] `http.request.form.max_fields`
+    - [x] `http.request.form.max_depth`
+    - [x] existing `http.request.max_body_bytes`
+  - [x] constructor validation applies independently of enablement
+  - [x] valid configuration bounds:
+    - [x] `maxFields`: integer `1..4096`
+    - [x] `maxDepth`: integer `1..32`
+    - [x] `maxBodyBytes`: integer `1..16777216`
+  - [x] invalid configuration throws `InvalidArgumentException('http-request-form-config-invalid')`
+  - [x] disabled policy:
+    - [x] immediately delegates the unchanged request exactly once
+    - [x] does not inspect Content-Type, body stream, or existing parsed-body data
+    - [x] remains a complete no-op when manually appended
+  - [x] Content-Type admission:
+    - [x] require exactly one Content-Type field value when present; reject empty or multiple values
+    - [x] reject Content-Type values longer than 512 bytes before parsing
+    - [x] validate media-type token syntax and compare media type case-insensitively
+    - [x] reject malformed media-type syntax
+    - [x] absent Content-Type and syntactically valid unrelated media types delegate unchanged without reading the body
+    - [x] unrelated media types do not receive form-specific parameter validation
+    - [x] supports exactly `application/x-www-form-urlencoded`
+    - [x] eligible form media type accepts no parameters or exactly one `charset` parameter with token or quoted UTF-8 value, case-insensitively
+    - [x] rejects duplicate charset, unsupported charset, unknown, empty, or malformed form-specific parameters
+    - [x] preserves the existing JsonBodyParserMiddleware generic Content-Type validation behavior
+    - [x] In the canonical pipeline, when JsonBodyParserMiddleware is enabled, generic Content-Type envelope failures it already rejects (present-but-empty, multiple values, values longer than 512 bytes, or malformed media-type syntax) retain the existing BadJsonException::invalid() classification; FormBodyParserMiddleware MUST NOT reclassify them or change JSON admission semantics
+    - [x] Content-Type admission failures owned by FormBodyParserMiddleware MUST throw BadFormException::invalid(); when JsonBodyParserMiddleware is disabled this includes generic envelope failures, while malformed, duplicate, unsupported, empty, or unknown form-specific parameters always use BadFormException::invalid()
+    - [x] does not introduce competing media-type dispatch or modify existing JSON admission semantics
+  - [x] request-body admission:
+    - [x] executes after RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware at priority `800`
+    - [x] independently enforces the configured byte budget for standalone and manually appended usage
+    - [x] uses the existing BoundedRequestBodyReader::readPreserving()
+    - [x] does not trust Content-Length as evidence of the actual readable byte count
+    - [x] preserves accepted seekable-stream identity and original cursor position
+    - [x] preserves complete byte-equivalent non-seekable bodies through the selected PSR-17 stream factory
+    - [x] exceeding the byte budget throws the existing BodyTooLargeException
+    - [x] stream and factory failures remain infrastructure failures
+  - [x] URL-encoded decoding:
+    - [x] delegate the complete bounded body string to `UrlEncodedFormDecoder::decode($body, $this->maxFields, $this->maxDepth)`
+    - [x] use the decoder's returned array as the sole parsed-body value
+    - [x] propagate `BadFormException` unchanged
+    - [x] do not duplicate URL-encoded pair parsing, percent decoding, field-name parsing, nested insertion, duplicate/conflict detection, or field/depth/index limit enforcement in the middleware
+    - [x] do not publish partially decoded data
+  - [x] parsing independence:
+    - [x] URL-encoded decoding MUST be performed exclusively by UrlEncodedFormDecoder
+    - [x] FormBodyParserMiddleware and UrlEncodedFormDecoder MUST NOT call `parse_str()` or `request_parse_body()`
+    - [x] FormBodyParserMiddleware and UrlEncodedFormDecoder MUST NOT read `$_POST`, `$_FILES`, `$_REQUEST`, or `php://input`
+    - [x] MUST NOT depend on `max_input_vars`, `max_input_nesting_level`, `arg_separator.input`, or `enable_post_data_reading`
+    - [x] MUST NOT mutate PHP INI settings or install a process-global parser error handler
+  - [x] successful parsing:
+    - [x] publishes the accepted array through immutable PSR-7 `withParsedBody()`
+    - [x] the admitted form representation is authoritative for the eligible request
+    - [x] delegates the returned immutable request exactly once
+    - [x] preserves request method, URI, query params, cookies, attributes, headers, and uploaded files
+    - [x] preserves raw request-body availability
+  - [x] invalid eligible form payload:
+    - [x] throws BadFormException::invalid()
+    - [x] does not delegate or publish partially parsed data
+    - [x] does not construct an HTTP error response or ErrorDescriptor
+    - [x] uses the existing canonical HTTP error normalization path
+  - [x] CORS interaction:
+    - [x] does not inspect or modify Origin or CORS request state
+    - [x] admitted CORS preflight short-circuits before form parsing
+    - [x] admitted non-preflight requests continue through normal body admission and form parsing
+    - [x] canonical form-validation error responses remain eligible for an already completed allowed CORS decision
+  - [x] Observability:
+    - [x] no new parser-specific span, metric, log event, or observability port dependency
+    - [x] existing HttpKernel and canonical ErrorHandler retain request-completion and error-reporting ownership
+    - [x] no raw field names, values, body bytes, percent escapes, hashes, lengths, or decoder diagnostics in errors or observability
+  - [x] Context & reset:
+    - [x] no ContextStore reads/writes or new ContextKeys
+    - [x] no UnitOfWork lifecycle ownership
+    - [x] all parsing state remains invocation-local
+    - [x] no retained request, stream, parsed body, or raw body
+    - [x] no ResetInterface, kernel.stateful, or kernel.reset contribution
+    - [x] existing Kernel reset orchestration remains authoritative
+
+- [x] `packages/platform/http/src/Exception/BadFormException.php`
+  - [x] final class
+  - [x] extends RuntimeException
+  - [x] follows the existing BadJsonException construction pattern
+  - [x] public typed constants:
+    - [x] `public const string ERROR_CODE = 'CORETSIA_HTTP_BAD_FORM'`
+    - [x] `public const string REASON_BAD_FORM = 'http-bad-form'`
+  - [x] private constructor without arguments
+  - [x] exact fixed exception message `CORETSIA_HTTP_BAD_FORM: http-bad-form`
+  - [x] exact named constructor `public static function invalid(): self`
+  - [x] exact accessors:
+    - [x] `public function errorCode(): string`
+    - [x] `public function reason(): string`
+  - [x] no caller-controlled messages, reason values, error codes, or previous Throwables
+  - [x] no raw form field names, field values, rejected payloads, hashes, or lengths in custom exception state
+  - [x] MUST NOT implement ExceptionMapperInterface
+  - [x] MUST NOT construct ErrorDescriptor
+  - [x] MUST NOT be registered as a separate container service or error.mapper contribution
+  - [x] mapping belongs exclusively to the existing HttpExceptionMapper
+
+- [x] `packages/platform/http/src/Exception/CorsBlockedException.php`
+  - [x] final class
+  - [x] extends `RuntimeException`
+  - [x] follows existing `TrustedHostRejectedException` construction pattern
+  - [x] error code `CORETSIA_HTTP_CORS_BLOCKED`
+  - [x] fixed reason `http-cors-blocked`
+  - [x] private constructor without arguments
+  - [x] named static constructor `blocked(): self`
+  - [x] exact fixed exception message `CORETSIA_HTTP_CORS_BLOCKED: http-cors-blocked`
+  - [x] exact accessors `errorCode(): string` and `reason(): string`
+  - [x] no caller-controlled message, error code, reason or previous Throwable
+  - [x] no raw Origin, header names, header values, hashes, lengths or request metadata in custom exception state
+  - [x] MUST NOT implement `ExceptionMapperInterface`
+  - [x] MUST NOT construct ErrorDescriptor
+  - [x] MUST NOT be registered under `error.mapper`
+  - [x] mapping belongs exclusively to existing HttpExceptionMapper
+
+Docs:
+- [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] records CORS ownership within the existing `platform/http` package
+  - [x] records canonical middleware placement under `http.middleware.system_pre` at priority `850`
+  - [x] records exact-origin admission and the supported wildcard/credentials policy
+  - [x] records reuse of the existing `TrustedHostPolicy` authority validation
+  - [x] records separation of structural configuration validation and HTTP-owned semantic policy validation
+  - [x] records immutable CorsPolicy and invocation-local CorsRequestState ownership
+  - [x] records why original-request re-evaluation during finalization cannot establish completed CORS admission
+  - [x] records reuse of the existing `HttpResponseFinalizer` after the outermost error boundary
+  - [x] records maintenance, trusted-host, and HTTPS redirect precedence over CORS admission
+  - [x] records canonical response-header ownership, deterministic mutation order, and Vary merge semantics
+  - [x] records reuse of the existing `HttpExceptionMapper` and `ReservedTags::ERROR_MAPPER`
+  - [x] records optional canonical HTTP error rendering without a new runtime dependency
+  - [x] records independent CORS decision observability and existing HTTP request completion ownership
+  - [x] records invocation isolation and unchanged Kernel-owned reset discipline
+  - [x] rejects:
+    - [x] a second exception mapper for CORS
+    - [x] a package-local mirror of `error.mapper`
+    - [x] a second middleware pipeline or response-finalization service
+    - [x] a shared mutable request-decision registry
+    - [x] ContextStore-based transport-header handoff
+    - [x] independent policy re-evaluation during finalization
+    - [x] a second hostname or authority validator
+    - [x] treating CORS as authentication, authorization, or CSRF protection
+  - [x] include canonical Related SSoT and Related ADRs sections
+  - [x] reference docs/ssot/http-middleware-catalog.md
+  - [x] reference docs/ssot/http-middleware-wiring.md
+  - [x] reference docs/ssot/middleware-context-keys-map.md
+  - [x] reference docs/ssot/observability.md
+  - [x] reference ADR-0041-platform-http-runtime-pipeline-wiring.md
+  - [x] preserve the distinction between architectural decisions in ADR and normative implementation contracts in SSoT
+
+- [x] `docs/guides/cors.md`
+  - [x] documents the existing `http.cors.*` effective configuration keys and exact defaults
+  - [x] documents default-disabled behavior without skeleton configuration
+  - [x] includes exact HTTP(S) origin allowlist examples using synthetic origins
+  - [x] documents canonical origin syntax and default-port omission
+  - [x] documents explicit opaque `null` origin admission and its security implications
+  - [x] documents wildcard and credentials restrictions
+  - [x] documents allowed methods, requested preflight header names, and exposed response header names
+  - [x] documents that every requested preflight header name requires explicit allowed_headers membership; no Fetch-safelisted header is implicitly exempted
+  - [x] includes examples explicitly allowing `Content-Type` and `Authorization` for applicable preflight requests
+  - [x] documents why allowing Authorization as a CORS request header does not authenticate a request
+  - [x] documents how custom correlation-id and request-id response header names affect exposed-header configuration
+  - [x] documents allowed preflight 204 responses and ordinary OPTIONS behavior
+  - [x] documents allowed non-preflight requests and blocked admission through canonical error handling
+  - [x] documents admitted cross-origin application/x-www-form-urlencoded requests
+  - [x] documents that CORS admission and form-parser enablement are independent
+  - [x] documents form-validation canonical error responses after successful CORS admission
+  - [x] documents that admitted CORS preflight does not execute JSON or form parsers
+  - [x] references the HTTP package request-body parsing contract
+  - [x] documents Vary merge semantics and cache correctness
+  - [x] documents canonical error responses returned after completed CORS admission
+  - [x] documents higher-priority short-circuit responses for which CORS admission has not executed
+  - [x] documents that blocked or bypassed admission does not grant Access-Control response headers
+  - [x] documents configuration validation boundaries and fixed semantic failure reasons
+  - [x] documents that CORS is not a replacement for authentication, authorization, CSRF protection, or transport security
+  - [x] no real origins, credentials, cookies, tokens, or private request-header examples
 
 Tests:
-- [ ] `packages/platform/http/tests/Contract/CorsHeadersDeterministicOrderContractTest.php`
-- [ ] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
-- [ ] `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
+- [x] `packages/platform/http/tests/Unit/BoundedRequestBodyReaderTest.php`
+  - [x] verify complete bounded stream reading
+  - [x] verify accepted body size exactly at the configured limit
+  - [x] verify overflow detection using at most limit plus one byte
+  - [x] verify seekable-stream identity and original cursor restoration
+  - [x] verify byte-equivalent reconstruction of complete unread non-seekable streams
+  - [x] verify detectably consumed non-seekable streams throw BodyTooLargeException before any body read or stream reconstruction
+  - [x] verify non-seekable `tell()` failures in `read()` and `readPreserving()` throw `RuntimeException('http-request-body-stream-invalid')` without retaining the original Throwable
+  - [x] verify non-seekable cursor lookup failure occurs before any body read
+  - [x] verify `readPreserving()` does not invoke `StreamFactoryInterface::createStream()` or `ServerRequestInterface::withBody()` after a `tell()` failure
+  - [x] verify unexpected empty reads, oversized chunks, unreadable streams, and throwing stream operations fail deterministically
+  - [x] verify stream-factory and immutable request mutation failures use the fixed infrastructure failure contract
+  - [x] verify primary failure precedence when cursor restoration also fails
+  - [x] verify no retained invocation-local request or stream state
+
+- [x] `packages/platform/http/tests/Unit/UrlEncodedFormDecoderTest.php`
+  - [x] exercise UrlEncodedFormDecoder directly using bounded body strings and valid parser limits
+  - [x] verify empty body produces an empty array
+  - [x] verify ampersand-separated field pairs and splitting at the first equals separator
+  - [x] verify plus-to-space and percent decoding
+  - [x] verify percent escapes are decoded exactly once
+  - [x] verify encoded ampersands and equals characters remain inside their field values
+  - [x] verify empty string values and fields without an equals separator
+  - [x] verify all leaf values remain strings without scalar coercion
+  - [x] verify UTF-8 field names and values
+  - [x] verify dots, spaces, and hyphens in decoded field names remain unchanged
+  - [x] verify named nested maps, explicit numeric indexes, and terminal array append syntax
+  - [x] verify deterministic field insertion order
+  - [x] verify malformed percent escapes, invalid UTF-8, decoded NUL bytes, empty field names, malformed brackets, and empty intermediate pairs are rejected
+  - [x] verify unsupported non-terminal anonymous append syntax is rejected
+  - [x] verify duplicate scalar fields and duplicate explicit assignments are rejected
+  - [x] verify scalar/container collisions in both insertion orders are rejected
+  - [x] verify exact maxFields, maxDepth, decoded field-name, and numeric-index boundaries
+  - [x] verify parsing remains independent of PHP max_input_vars, max_input_nesting_level, and arg_separator.input
+  - [x] verify malformed and ambiguous input throws exactly BadFormException::invalid()
+  - [x] verify rejected field names, values, and payload fragments are not retained in exception state
+  - [x] verify leading, consecutive, and trailing empty pairs are rejected
+  - [x] verify percent-encoded brackets are decoded before bracket parsing
+  - [x] verify encoded delimiters are not interpreted as pair separators
+  - [x] verify duplicate field paths are detected after decoding equivalent field names
+  - [x] verify negative and out-of-range integer-coercible bracket segments are rejected
+  - [x] verify top-level numeric field names follow the same PHP integer-key canonicalization and `0..4095` bounds
+  - [x] verify append ordering after sparse explicit numeric indexes
+  - [x] verify field-count overflow is rejected incrementally without materializing an unbounded pair collection
+  - [x] no PSR-7 request, stream, Content-Type, DI, or middleware dependencies
+
+- [x] `packages/platform/http/tests/Integration/FormBodyParserPsr7ParsedBodyTest.php`
+  - [x] exercise the production FormBodyParserMiddleware and existing PSR-7/17 contracts
+  - [x] verify default-disabled and manually appended disabled behavior
+  - [x] verify disabled and unrelated content-type requests delegate unchanged without reading the body
+  - [x] verify independent form and JSON parser enablement
+  - [x] verify application/x-www-form-urlencoded matching independently of media-type casing
+  - [x] verify accepted UTF-8 charset and rejected unsupported or duplicate charset parameters
+  - [x] verify malformed form-specific Content-Type parameters fail closed
+  - [x] verify FormBodyParserMiddleware-owned generic Content-Type envelope failures throw BadFormException::invalid() when JsonBodyParserMiddleware is disabled
+  - [x] verify malformed, duplicate, unsupported, empty, and unknown form-specific parameters throw BadFormException::invalid() when JsonBodyParserMiddleware is enabled
+  - [x] verify a valid URL-encoded form is decoded and published through immutable withParsedBody()
+  - [x] verify nested decoded values reach the parsed body without normalization
+  - [x] verify invalid decoder input throws BadFormException without delegation or partial parsed-body publication
+  - [x] verify invalid configuration is rejected independently of enablement
+  - [x] verify standalone body-byte budget enforcement
+  - [x] verify oversized bodies throw the existing BodyTooLargeException
+  - [x] verify seekable and non-seekable raw-body preservation
+  - [x] verify immutable withParsedBody() behavior
+  - [x] verify accepted requests delegate exactly once
+  - [x] verify unrelated request headers, attributes, cookies, query parameters, and uploaded files remain unchanged
+  - [x] verify JSON and multipart payloads are not decoded by FormBodyParserMiddleware
+  - [x] verify unexpected stream/factory failures remain infrastructure failures
+  - [x] verify non-seekable `tell()` failures remain infrastructure failures and are not reclassified as `BadFormException`
+  - [x] verify downstream Throwables propagate unchanged
+  - [x] verify repeated requests on the same middleware instance do not retain parsed data
+  - [x] verify no additional ContextStore writes, reset calls, spans, metrics, or logs
+  - [x] verify generic Content-Type envelope failures retain existing BadJsonException classification when JsonBodyParserMiddleware is enabled
+
+- [x] `packages/platform/http/tests/Integration/BadFormTriggersCanonicalErrorFlowTest.php`
+  - [x] exercise the production FormBodyParserMiddleware inside the existing canonical HTTP pipeline
+  - [x] reuse the existing real Errors and Problem Details runtime composition
+  - [x] exercise source and compiled container modes
+  - [x] verify malformed, ambiguous, duplicate, and resource-limit-exceeding form structures throw BadFormException
+  - [x] verify FormBodyParserMiddleware-owned Content-Type admission failures use the existing HttpExceptionMapper and canonical HTTP 400 response
+  - [x] verify the existing HttpExceptionMapper is discovered at priority `100` with metadata `[]`
+  - [x] verify exact ErrorDescriptor values:
+    - [x] code `CORETSIA_HTTP_BAD_FORM`
+    - [x] message `http-bad-form`
+    - [x] severity `ErrorSeverity::Error`
+    - [x] HTTP hint `400`
+    - [x] extensions `[]`
+  - [x] verify canonical Problem Details HTTP 400 response
+  - [x] verify without the selected compatible HTTP error boundary the original BadFormException propagates unchanged through the existing fatal HTTP completion path
+  - [x] verify no independent form mapper or ad-hoc form error response
+  - [x] verify oversized request bodies retain the existing canonical HTTP 413 classification
+  - [x] verify stream and factory infrastructure failures are not reclassified as HTTP 400 form-validation errors
+  - [x] verify admitted CORS non-preflight requests retain their applicable CORS headers on canonical form-validation error responses
+  - [x] verify admitted CORS preflight requests never execute the form parser
+  - [x] verify rejected field names, values, payload fragments, hashes, lengths, and decoder diagnostics do not reach the descriptor, public response, or reporter
+  - [x] verify existing HTTP request completion and handled_error UnitOfWork semantics
+  - [x] verify exactly one matching Kernel afterUnitOfWork attempt
+  - [x] verify unchanged reset discipline
+
+- [x] `packages/platform/http/tests/Unit/CorsPolicyValidationTest.php`
+  - [x] verify immutable policy construction with all canonical defaults
+  - [x] verify semantic configuration validation independently of `enabled`
+  - [x] verify exact origin admission for HTTP and HTTPS origins, IPv4, bracketed IPv6, and non-default ports
+  - [x] verify rejection of malformed origins, userinfo, paths, query strings, fragments, whitespace, control bytes, noncanonical authorities, and explicit default ports
+  - [x] verify reuse of the existing TrustedHostPolicy authority-validation semantics
+  - [x] verify explicit `null` origin admission and rejection when not configured
+  - [x] verify wildcard-only configuration and wildcard rejection with credentials
+  - [x] verify wildcard policy does not authorize `null`
+  - [x] verify empty allowed-origin and allowed-method lists deny applicable requests
+  - [x] verify exact canonical method admission and rejection of unsupported or differently cased methods
+  - [x] verify case-insensitive header-name admission and deterministic lowercase header output
+  - [x] verify configured duplicate rejection and requested-header deduplication
+  - [x] verify rejection of wildcard allowed/exposed header names and forbidden exposed cookie headers
+  - [x] verify all configured cardinality and byte-length boundaries
+  - [x] verify `maxAge` accepts `0` and `86400` and rejects values outside the range
+  - [x] verify exact fixed configuration failure messages without rejected values
+  - [x] verify missing Origin, ordinary OPTIONS, and preflight operation classification
+  - [x] verify malformed and multiple Origin values fail closed
+  - [x] verify multiple or malformed Access-Control-Request-Method values fail closed
+  - [x] verify Access-Control-Request-Headers parsing across multiple field values
+  - [x] verify empty list-item rejection, requested-header count and aggregate-byte limits
+  - [x] verify disallowed requested methods and headers produce blocked decisions
+  - [x] verify Fetch-safelisted header names are blocked unless explicitly present in the configured allowed headers
+  - [x] verify actual request headers are not incorrectly validated against the preflight header-name allowlist
+  - [x] verify exact preflight and non-preflight response-header maps
+  - [x] verify equivalent allowlists with different insertion orders produce equivalent deterministic decisions
+  - [x] verify unexpected PSR-7 Throwables propagate unchanged
+  - [x] verify CorsPolicy does not mutate or retain requests
+
+- [x] `packages/platform/http/tests/Unit/CorsRequestStateTest.php`
+  - [x] verify the exact reserved PSR-7 request attribute identifier
+  - [x] verify initial undecided state and immutable OPTIONS classification
+  - [x] verify completed allowed non-preflight and preflight decisions
+  - [x] verify completed blocked decision with `headers=null`
+  - [x] verify undecided and completed blocked states remain distinguishable
+  - [x] verify duplicate completion fails with the exact fixed reason
+  - [x] verify invalid operation fails with the exact fixed reason
+  - [x] verify independent instances do not share decision state
+  - [x] verify no retained request, response, stream, Throwable, or observability handle
+  - [x] verify the state object does not implement ResetInterface
+
+- [x] `packages/platform/http/tests/Contract/CorsHeadersDeterministicOrderContractTest.php`
+  - [x] exercise the existing HttpResponseFinalizer rather than a test-owned CORS header writer
+  - [x] verify exact response-header removal and mutation order
+  - [x] verify CORS header removal order and correlation-header collision protection both consume `CorsPolicy::RESPONSE_HEADER_NAMES`
+  - [x] verify correlation and request-id finalization precede CORS mutations
+  - [x] verify CORS mutations precede configured security-header mutations
+  - [x] verify exact preflight response-header order
+  - [x] verify exact non-preflight response-header order
+  - [x] verify inapplicable CORS response headers are omitted
+  - [x] verify existing owned CORS headers cannot override the admitted policy
+  - [x] verify conflicting downstream headers are removed case-insensitively
+  - [x] verify every mutation consumes the response returned by the previous immutable mutation
+  - [x] verify Vary merging preserves existing valid tokens and first-occurrence order
+  - [x] verify case-insensitive Vary deduplication
+  - [x] verify `Vary: *` remains authoritative
+  - [x] verify malformed existing Vary values use the fixed fail-safe `Vary: *` representation
+  - [x] verify completed preflight decisions vary on Origin, Access-Control-Request-Method, and Access-Control-Request-Headers
+  - [x] verify completed simple decisions, including ordinary OPTIONS with Origin but without Access-Control-Request-Method, vary only on Origin
+  - [x] verify enabled undecided OPTIONS requests use the conservative preflight Vary profile without CORS grant headers
+  - [x] verify enabled undecided non-OPTIONS requests use the simple Vary profile without CORS grant headers
+  - [x] verify enabled undecided and blocked states remove owned CORS grant headers
+  - [x] verify disabled CORS performs no CORS header or Vary mutations
+  - [x] verify failed identity-header finalization prevents subsequent CORS mutations
+  - [x] verify failed CORS mutation prevents subsequent security-header mutations
+  - [x] verify mutation failures propagate through the existing finalization boundary
+  - [x] verify deterministic PSR-7 mutation order, not transport-specific wire-header ordering
+
+- [x] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
+  - [x] exercise the canonical HttpKernel and PSR-15 pipeline
+  - [x] verify enabled CORS participates at priority `850`
+  - [x] verify admitted preflight creates exactly one 204 response through the selected PSR-17 factories
+  - [x] verify the response contains an empty body
+  - [x] verify exact admitted CORS response-header names and values
+  - [x] verify preflight-specific Vary values
+  - [x] verify no Content-Length, Transfer-Encoding, Content-Type, or response payload is introduced by CorsMiddleware
+  - [x] verify downstream body-size, JSON parsing, application routing, and terminal handling are not invoked
+  - [x] verify applicable outer response decorators retain their existing execution behavior
+  - [x] verify enabled correlation, request-id, and security-header finalization remain applicable
+  - [x] verify successful preflight produces the canonical request completion status `204` and UoW outcome `success`
+  - [x] verify ordinary OPTIONS without Access-Control-Request-Method delegates normally
+  - [x] verify higher-priority maintenance, trusted-host, and HTTPS redirect short-circuits retain their precedence
+  - [x] verify an earlier middleware-generated 204 does not establish successful preflight admission
+  - [x] verify an outer decorator replacing an admitted preflight status with a non-204 response does not retain preflight grant headers
+  - [x] verify response-factory and stream-factory failures do not become blocked CORS decisions
+  - [x] verify repeated preflight requests do not retain request-local state
+  - [x] verify higher-priority maintenance short-circuit retains its canonical response status
+  - [x] verify HTTPS redirect with OPTIONS explicitly enabled preempts CorsMiddleware
+  - [x] verify preempted requests remain undecided and never receive owned Access-Control grant headers
+  - [x] verify preempted requests produce no CORS-specific metrics, spans or logs
+
+- [x] `packages/platform/http/tests/Integration/CorsSimpleRequestAddsDeterministicHeadersTest.php`
+  - [x] exercise allowed non-preflight requests through the existing HttpKernel
+  - [x] verify downstream handler invocation occurs exactly once
+  - [x] verify the internal CORS handoff attribute is absent from downstream application processing
+  - [x] verify the original transport request is not mutated
+  - [x] verify exact-origin and wildcard response behavior
+  - [x] verify credentials and exposed-header policy
+  - [x] verify no preflight-only response headers are emitted for non-preflight requests
+  - [x] verify an Origin-less request retains normal downstream behavior
+  - [x] verify an enabled Origin-less response receives cache-correct Vary treatment without CORS grant headers
+  - [x] verify a disabled policy is a complete CORS no-op
+  - [x] verify a disabled manually appended CorsMiddleware remains a complete CORS no-op
+  - [x] verify existing downstream Vary values remain applicable
+  - [x] verify downstream CORS grant headers cannot bypass the canonical enabled CORS policy
+  - [x] verify response status, body, cookies, Location, Allow, and unrelated headers remain unchanged
+  - [x] verify missing invocation-local state fails as an infrastructure/composition failure
+  - [x] verify alternating allowed, blocked, preflight, and Origin-less requests on the same runtime do not leak decisions or response headers
+  - [x] verify no additional ContextStore writes or reset invocations
+
+- [x] `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
+  - [x] verify exact CORS metric names, counter deltas, label keys, label types, and bounded values
+  - [x] verify allowed preflight emits one `http.cors.preflight_total` increment with `outcome=ok`
+  - [x] verify blocked preflight emits exactly one increment for each CORS counter
+  - [x] verify blocked non-preflight emits only `http.cors.blocked_total`
+  - [x] verify allowed non-preflight emits no CORS counter
+  - [x] verify disabled and bypassed middleware emit no CORS-specific observations
+  - [x] verify Origin-less requests emit no CORS-specific observations
+  - [x] verify the exact `http.cors` span name and operation/outcome vocabulary
+  - [x] verify span completion occurs before downstream execution or blocked exception propagation
+  - [x] verify independent tracing, metrics, and logging toggles
+  - [x] verify Foundation noop tracer, meter, and logger remain valid bindings
+  - [x] verify throwing span start, attribute update, span end, meter increment, and logger operations cannot replace the primary response or Throwable
+  - [x] verify failure of the preflight counter cannot suppress the blocked counter or warning attempt
+  - [x] verify a started span receives one end attempt even when attribute update fails
+  - [x] verify unexpected policy and preflight construction failures do not emit completed-decision counters or blocked warnings
+  - [x] verify exact PSR-3 warning event and producer context
+  - [x] verify raw origins, requested header names and values, hashes, lengths, request identifiers, and Throwable data never reach CORS observability sinks
+  - [x] verify CORS-specific observations do not duplicate canonical HTTP request completion observations
+
+- [x] `packages/platform/http/tests/Integration/CorsBlockedOriginTriggersCanonicalErrorFlowTest.php`
+  - [x] explicitly compose the existing HTTP, Errors, Redaction, and Problem Details runtime providers through the canonical test harness
+  - [x] exercise source and compiled container modes
+  - [x] verify blocked origins, requested methods, and requested header names throw the same deterministic CorsBlockedException
+  - [x] verify the existing HttpExceptionMapper is discovered through `ReservedTags::ERROR_MAPPER`
+  - [x] verify exact mapper priority `100` and metadata `[]`
+  - [x] verify no CORS-specific mapper is registered
+  - [x] verify real ErrorHandler normalization produces the canonical ErrorDescriptor
+  - [x] verify exact error code `CORETSIA_HTTP_CORS_BLOCKED`
+  - [x] verify exact fixed descriptor message `http-cors-blocked`
+  - [x] verify severity `ErrorSeverity::Error`, HTTP hint `403`, and extensions `[]`
+  - [x] verify existing Problem Details adaptation returns the canonical 403 response
+  - [x] verify blocked admission does not grant CORS response headers
+  - [x] verify canonical response finalization remains applicable
+  - [x] verify no rejected origin, header name, header value, hash, or length reaches the descriptor, rendered problem response, or reporter
+  - [x] verify successfully finalized 403 responses produce UoW outcome `handled_error`
+  - [x] verify canonical normalization and reporting are not duplicated
+  - [x] verify without the selected compatible HTTP error boundary the original CorsBlockedException propagates through the existing fatal HTTP completion path
+  - [x] verify exactly one matching Kernel afterUnitOfWork attempt and unchanged reset discipline
+
+- [x] `packages/platform/http/tests/Integration/CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest.php`
+  - [x] exercise source and compiled container modes with the real canonical HTTP error boundary
+  - [x] verify an admitted non-preflight request followed by a downstream Throwable returns the existing canonical Problem Details response
+  - [x] verify the completed allowed decision survives unwinding to the outermost error boundary
+  - [x] verify the existing HttpResponseFinalizer applies admitted CORS headers to that response
+  - [x] verify no independent request-policy evaluation occurs during finalization
+  - [x] verify canonical problem status, Content-Type, body, and unrelated headers remain unchanged
+  - [x] verify a pre-admission Throwable handled by the same error boundary does not establish CORS admission
+  - [x] verify an earlier middleware short-circuit does not establish CORS admission
+  - [x] verify a blocked request never receives a CORS grant based only on its Origin or returned status
+  - [x] verify final-response metrics, spans, access logs, and UoW outcomes retain their existing semantics
+  - [x] verify the following request starts with an independent undecided CORS state
 
 #### Modifies
 
-- [ ] `packages/platform/http/config/http.php` — add `http.cors.*` keys + defaults
-- [ ] `packages/platform/http/config/rules.php` — enforce shape for `http.cors.*`
-- [ ] `packages/platform/http/src/Provider/HttpServiceProvider.php` — registers + tags CORS middleware (system_pre 840)
-- [ ] `packages/platform/http/README.md` — “CorsMiddleware” section (slot/priority/override recipe)
-- [ ] `docs/ssot/http-middleware-catalog.md` — add/update row for `CorsMiddleware` (priority 840)
-- [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — extend shared catalog lock for `CorsMiddleware` (`http.middleware.system_pre` priority `840`)
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-cors-middleware.md`
+- [x] `packages/platform/http/src/Middleware/RequestBodySizeLimitMiddleware.php`
+  - [x] update the class documentation to describe bounded request-body verification before JSON and URL-encoded form parsing
+  - [x] replace the existing private bounded stream-reading and body-preservation implementation with BoundedRequestBodyReader::readPreserving()
+  - [x] preserve the existing constructor and mandatory dependencies
+  - [x] preserve exact Content-Length and Transfer-Encoding admission semantics
+  - [x] preserve the existing byte-budget configuration and unconditional metadata `[]` at priority `840`
+  - [x] preserve existing BodyTooLargeException classification and fixed infrastructure failure reasons
+  - [x] preserve seekable-stream identity and cursor restoration
+  - [x] preserve byte-equivalent non-seekable stream reconstruction
+  - [x] preserve primary failure precedence
+  - [x] delegate exactly once after successful body admission
+  - [x] do not parse, decode, or populate parsed-body data
+  - [x] no additional observability, ContextStore, UnitOfWork, or reset ownership
 
-#### Package skeleton (if type=package)
+- [x] `packages/platform/http/src/Middleware/JsonBodyParserMiddleware.php`
+  - [x] replace the existing duplicated bounded stream-reading and preservation implementation with BoundedRequestBodyReader::readPreserving()
+  - [x] preserve the existing constructor dependencies and argument order
+  - [x] preserve `http.request.json.enabled`, `http.request.json.max_depth`, and `http.request.max_body_bytes` semantics
+  - [x] preserve the existing toggle metadata at the reallocated priority `810`
+  - [x] preserve existing JSON media-type and parameter admission behavior
+  - [x] preserve existing UTF-8 JSON decoding and object/array root requirements
+  - [x] translate `BoundedRequestBodyReader::readPreserving()` failures, including parser-local `BodyTooLargeException` and stream/factory failures, into existing `BadJsonException::invalid()`; keep this normalization limited to the reader call
+  - [x] do not catch or reclassify downstream Throwables
+  - [x] preserve byte-equivalent raw body and immutable withParsedBody() behavior
+  - [x] valid URL-encoded and multipart content types MUST remain outside JSON decoding ownership
+  - [x] no form-specific decoding implementation
+  - [x] no new span, metric, log event, ContextKey, or reset contribution
 
-N/A (package `platform/http` already exists; this epic adds CORS slice only)
+- [x] `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - [x] import the HTTP-owned CorsBlockedException
+  - [x] extend the existing `map()` exception selection with CorsBlockedException and BadFormException
+  - [x] map CorsBlockedException to the existing ErrorDescriptor construction path with:
+    - [x] `code = CORETSIA_HTTP_CORS_BLOCKED`
+    - [x] `message = http-cors-blocked`
+    - [x] `severity = ErrorSeverity::Error`
+    - [x] `httpStatus = 403`
+    - [x] `extensions = []`
+  - [x] map BadFormException to the existing ErrorDescriptor construction path with:
+    - [x] `code = CORETSIA_HTTP_BAD_FORM`
+    - [x] `message = http-bad-form`
+    - [x] `severity = ErrorSeverity::Error`
+    - [x] `httpStatus = 400`
+    - [x] `extensions = []`
+  - [x] reuse the existing exception `errorCode()` and `reason()` accessors
+  - [x] preserve all five existing HTTP exception mappings:
+    - [x] BadJsonException
+    - [x] BodyTooLargeException
+    - [x] TrustedHostRejectedException
+    - [x] IntentionalErrorException
+    - [x] DebugForbiddenException
+  - [x] preserve `null` for unrelated Throwables
+  - [x] no raw Throwable-message, previous-Throwable, or stack-trace inspection
+  - [x] no new observability, reporting, redaction, rendering, or reset dependency
+  - [x] preserve the existing single mapper registration through `ReservedTags::ERROR_MAPPER`
+
+- [x] `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - [x] extend the existing `BOOLEAN_TOGGLES` allowlist with:
+    - [x] `'http.cors.enabled' => true`
+    - [x] `'http.request.form.enabled' => true`
+  - [x] reuse the existing exact `toggle` metadata validation and effective boolean resolution
+  - [x] preserve deterministic ordering through the canonical TagRegistry
+  - [x] preserve same-slot deduplication and cross-slot participation validation
+  - [x] preserve manual append semantics
+  - [x] tagged CORS participation is suppressed when `http.cors.enabled=false`
+  - [x] tagged form-parser participation is suppressed when `http.request.form.enabled=false`
+  - [x] form-parser participation remains independent of CORS and JSON parser enablement
+  - [x] malformed CORS toggle values fail through the existing `http-middleware-toggle-invalid` path
+  - [x] preserve reserved outermost error-boundary and HttpApp dispatch-role enforcement
+  - [x] no CORS-specific sorting algorithm, activation registry, or secondary middleware stack
+
+- [x] `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - [x] add `public static function corsPolicy(ConfigRepositoryInterface $config): CorsPolicy`
+  - [x] read the effective `http` configuration subtree through `$config->get('http')`
+  - [x] reuse the existing `section()` helper for `cors`
+  - [x] reuse the existing `boolean()`, `list()`, and `integer()` helpers
+  - [x] construct CorsPolicy from exactly:
+    - [x] `http.cors.enabled`
+    - [x] `http.cors.allowed_origins`
+    - [x] `http.cors.allowed_methods`
+    - [x] `http.cors.allowed_headers`
+    - [x] `http.cors.exposed_headers`
+    - [x] `http.cors.allow_credentials`
+    - [x] `http.cors.max_age`
+  - [x] preserve the constructor argument order defined for CorsPolicy
+  - [x] structural construction failures use the existing `http-config-invalid` failure contract
+  - [x] semantic validation remains exclusively owned by CorsPolicy
+  - [x] do not duplicate origin, method, header-name, credentials, or resource-limit validation
+  - [x] do not introduce config defaults, fallback policy instances, service-locator resolution, or request-state storage
+  - [x] preserve the existing `pipeline()` implementation and continuation policies
+
+- [x] `packages/platform/http/src/HttpKernel.php`
+  - [x] append mandatory `CorsPolicy` constructor dependency after the existing dependencies without changing their relative order
+  - [x] preserve the existing Kernel UnitOfWork and request-completion lifecycle
+  - [x] initialize invocation-local `$corsState = null` for each handle() invocation
+  - [x] when CorsPolicy is enabled:
+    - [x] create exactly one `CorsRequestState($request->getMethod() === 'OPTIONS')`
+    - [x] attach it through `withAttribute(CorsRequestState::ATTRIBUTE, $corsState)`
+    - [x] pass the attributed immutable request to Pipeline
+    - [x] preserve the original incoming request object unchanged
+    - [x] retain the same CorsRequestState object identity in a local variable for finalization
+  - [x] when CORS is disabled, pass the original request unchanged and keep CORS state null
+  - [x] after the entire PSR-15 pipeline returns, call `finalize($response, $requestId, $corsState)`
+  - [x] do not independently evaluate CORS admission
+  - [x] do not retain invocation-local CORS state as a service property
+  - [x] update the existing class documentation to describe invocation-local CORS handoff
+  - [x] preserve primary Throwable identity and exactly-once UoW completion
+
+- [x] `packages/platform/http/src/Response/HttpResponseFinalizer.php`
+  - [x] preserve existing constructor dependencies unchanged
+  - [x] extend `finalize()` with optional `?CorsRequestState $corsState = null` after `$selectedRequestId`
+  - [x] null CORS state preserves existing non-CORS finalization without CORS header or Vary mutations
+  - [x] consume the same invocation-local CorsRequestState object created by HttpKernel
+  - [x] MUST NOT create or retain invocation-local state
+  - [x] MUST NOT receive or independently re-evaluate the original ServerRequestInterface
+  - [x] MUST NOT call CorsPolicy::operation() or CorsPolicy::evaluate()
+  - [x] exact finalization order:
+    - [x] correlation header
+    - [x] request-id header
+    - [x] CORS-owned header removal
+    - [x] admitted CORS response headers
+    - [x] Vary merge
+    - [x] security headers
+  - [x] when CORS state is present, iterate `CorsPolicy::RESPONSE_HEADER_NAMES` in declared order
+  - [x] remove each header case-insensitively only when present
+  - [x] use `CorsPolicy::RESPONSE_HEADER_NAMES` as the single source of truth for CORS-owned header removal and correlation-header collision protection
+  - [x] the six CORS entries MUST NOT remain duplicated in the local `PROTECTED_HEADERS` list
+  - [x] apply admitted header maps through immutable withHeader() operations in canonical order
+  - [x] null decision or blocked decision MUST NOT introduce CORS grant headers
+  - [x] undecided and blocked states MUST remove application-supplied CORS grant headers
+  - [x] admitted preflight grant headers are applied only when the final response status is exactly 204
+  - [x] admitted non-preflight headers remain applicable to canonical Problem Details responses regardless of their final status
+  - [x] earlier middleware short-circuits MUST NOT receive CORS grants, even when their Origin would have been allowed if CorsMiddleware had executed
+  - [x] determine Vary operation from the completed decision when available
+  - [x] when no decision completed, use the original optionsRequest classification to select the conservative Vary profile: preflight for OPTIONS, simple otherwise
+  - [x] fallback Vary selection MUST NOT establish or imply CORS admission
+  - [x] use the pure static CorsPolicy::varyHeaders() mapping for required Vary dimensions
+  - [x] preserve existing valid Vary tokens and first-occurrence order
+  - [x] deduplicate Vary tokens case-insensitively
+  - [x] preserve existing Vary: *
+  - [x] malformed existing Vary MUST fail safe to Vary: *
+  - [x] append missing Vary tokens in policy-defined order
+  - [x] blocked, undecided, and Origin-less enabled requests retain the required cache-correct Vary dimensions
+  - [x] CORS-disabled finalization performs no CORS-specific Vary mutations
+  - [x] PSR-7 mutation failures propagate through existing HttpKernel finalization failure handling
+  - [x] CORS finalization failure prevents subsequent security-header mutations
+  - [x] update existing class and method documentation to describe CORS state consumption
+  - [x] no CORS observability, error normalization, ContextStore, UnitOfWork or reset ownership
+
+- [x] `packages/platform/http/config/http.php`
+  - [x] update the request subtree documentation to include both JSON and URL-encoded form parsing
+  - [x] add `cors` as a package-owned subtree immediately after `https_redirect` and before `request`
+  - [x] define keys in exact order:
+    - [x] `enabled = false`
+    - [x] `allowed_origins = []`
+    - [x] `allowed_methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']`
+    - [x] `allowed_headers = []`
+    - [x] `exposed_headers = ['X-Correlation-Id', 'X-Request-Id']`
+    - [x] `allow_credentials = false`
+    - [x] `max_age = 600`
+  - [x] extend the existing `request` subtree with `form` immediately after `json`
+  - [x] define the `form` keys in exact order:
+    - [x] `enabled = false`
+    - [x] `max_fields = 1024`
+    - [x] `max_depth = 16`
+  - [x] reuse `http.request.max_body_bytes` for both JSON and URL-encoded form parsing
+  - [x] no independent form-specific body-byte budget
+  - [x] document independent JSON and URL-encoded form parser activation
+  - [x] document raw PSR-7 body preservation and parsed-body publication
+  - [x] document that multipart parsing and uploaded-file normalization are not implemented
+  - [x] preserve the existing subtree-only return shape without a repeated `http` wrapper
+  - [x] preserve all existing configuration defaults and nine manual middleware lists
+  - [x] remove CORS from the existing comment describing configuration not yet declared
+  - [x] document CORS decision observability ownership and invocation-local response-finalization handoff
+  - [x] update the existing tracing documentation comment to include the CORS admission-decision span under `http.tracing.enabled`
+  - [x] update the existing metrics documentation comment to include CORS admission-decision metrics and change `all five metric boundaries` to `all six metric boundaries`
+  - [x] update the existing access-log documentation comment to include the CORS blocked-admission warning and change `all four logging boundaries` to `all five logging boundaries`
+  - [x] update the top-level response-finalization documentation comment to place CORS response headers and Vary after identity-header finalization and before security-header application
+  - [x] update the security-header documentation comment to state that security headers are applied after CORS finalization
+  - [x] no middleware class strings, environment-specific origin assumptions, or skeleton-specific defaults in the package configuration
+  - [x] package defaults remain authoritative; the Skeleton Web target explicitly enables the form parser through its existing target-local override
+  - [x] no new config root, configuration directive, or global middleware activation switch
+
+- [x] `packages/platform/http/config/rules.php`
+  - [x] extend the existing strict `schemaVersion=1`, `configRoot='http'` ruleset
+  - [x] update the existing file-level documentation comment to include CORS among the HTTP settings whose toggles must be actual booleans
+  - [x] declare `cors` as a required map with `additionalKeys=false`
+  - [x] require all seven declared CORS keys
+  - [x] validate `enabled` and `allow_credentials` as strict booleans
+  - [x] validate `allowed_origins`, `allowed_headers`, and `exposed_headers` as lists with `non-empty-string-no-ws` items
+  - [x] validate `allowed_methods` as a list with string items and exact allowedValues:
+    - [x] `GET`
+    - [x] `HEAD`
+    - [x] `POST`
+    - [x] `PUT`
+    - [x] `PATCH`
+    - [x] `DELETE`
+    - [x] `OPTIONS`
+  - [x] validate `max_age` as an integer with `min=0` and `max=86400`
+  - [x] extend the existing strict `request` map with the required `form` subtree immediately after `json`
+  - [x] declare `form` as a map with `required=true` and `additionalKeys=false`
+  - [x] require exactly:
+    - [x] `enabled` — type `bool`
+    - [x] `max_fields` — type `int`, `min=1`, `max=4096`
+    - [x] `max_depth` — type `int`, `min=1`, `max=32`
+  - [x] preserve the existing `http.request.max_body_bytes` and JSON configuration rules
+  - [x] form configuration validation applies independently of form-parser enablement
+  - [x] reject unknown form keys and malformed types without scalar coercion
+  - [x] no additional configuration-validation DSL or PHP INI-backed form limits
+  - [x] reject missing keys, malformed maps/lists, unsupported methods, scalar coercion, unknown keys, and reserved directives
+  - [x] structural validation applies independently of `http.cors.enabled`
+  - [x] origin syntax, canonical authority validation, header-token grammar, duplicate rejection, wildcard/credentials invariants, and collection cardinality remain exclusively owned by CorsPolicy
+  - [x] MUST NOT introduce unsupported ConfigValidator rule fields such as `pattern`, `uniqueItems`, `maxItems`, `maxLength`, or cross-field callbacks
+  - [x] MUST NOT modify the existing Kernel ConfigValidator or introduce a second rules DSL
+
+- [x] `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - [x] preserve the existing dual-interface declarative provider and single `define()` wiring source
+  - [x] reassign the existing `http.middleware.system_pre` tag priorities in the same provider update:
+    - [x] `TraceContextMiddleware`: `940`
+    - [x] `MaintenanceMiddleware`: `910`
+    - [x] `TrustedProxyMiddleware`: `890`
+    - [x] `RequestContextMiddleware`: `880`
+    - [x] `TrustedHostMiddleware`: `870`
+    - [x] `HttpsRedirectMiddleware`: `860`
+    - [x] `RequestBodySizeLimitMiddleware`: `840`
+    - [x] `JsonBodyParserMiddleware`: `810`
+  - [x] register CorsPolicy through a shared declarative class-method factory:
+    - [x] service id: `CorsPolicy::class`
+    - [x] factory class: `HttpServiceFactory::class`
+    - [x] factory method: `corsPolicy`
+    - [x] arguments: existing service reference to `ConfigRepositoryInterface::class`
+  - [x] register CorsMiddleware as a shared class service with exact constructor argument order:
+    - [x] service reference to `CorsPolicy::class`
+    - [x] service reference to `ResponseFactoryInterface::class`
+    - [x] service reference to `StreamFactoryInterface::class`
+    - [x] service reference to `TracerPortInterface::class`
+    - [x] service reference to `MeterPortInterface::class`
+    - [x] service reference to `LoggerInterface::class`
+    - [x] effective `http.tracing.enabled`
+    - [x] effective `http.metrics.enabled`
+    - [x] effective `http.access_log.enabled`
+  - [x] register CorsMiddleware under:
+    - [x] tag: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+    - [x] priority: `850`
+    - [x] metadata: `['toggle' => 'http.cors.enabled']`
+  - [x] resolve the effective `http.request.form` subtree through the existing HttpServiceFactory::section() helper
+  - [x] resolve form configuration through the existing boolean() and integer() helpers
+  - [x] register FormBodyParserMiddleware as a shared class service with exact constructor argument order:
+    - [x] service reference to `StreamFactoryInterface::class`
+    - [x] effective `http.request.form.enabled`
+    - [x] effective `http.request.form.max_fields`
+    - [x] effective `http.request.form.max_depth`
+    - [x] existing effective `http.request.max_body_bytes`
+  - [x] register FormBodyParserMiddleware under:
+    - [x] tag: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+    - [x] priority: `800`
+    - [x] metadata: `['toggle' => 'http.request.form.enabled']`
+  - [x] register the form-parser service and tag independently of feature enablement
+  - [x] preserve existing RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware constructor definitions
+  - [x] do not register BoundedRequestBodyReader or UrlEncodedFormDecoder as container services
+  - [x] do not register a separate form exception mapper
+  - [x] preserve existing service-reference construction through `ContainerValueReference::service()` and the provider's existing reference helper
+  - [x] append the shared CorsPolicy reference to the existing HttpKernel constructor arguments
+  - [x] preserve HttpResponseFinalizer constructor definition unchanged
+  - [x] preserve the existing HttpKernelInterface alias
+  - [x] preserve the existing HttpExceptionMapper class-service registration and exact tag:
+    - [x] `ReservedTags::ERROR_MAPPER`
+    - [x] priority `100`
+    - [x] metadata `[]`
+  - [x] no CorsExceptionMapper definition or registration
+  - [x] no CorsRequestState container definition
+  - [x] no package-local mirror tag constant or raw reserved-tag literal
+  - [x] no conditional provider registration, secondary activation registry, runtime objects, closures, or new service-locator dependency
+  - [x] no new `kernel.stateful` or `kernel.reset` contributions
+
+- [x] `packages/applications/skeleton/bootstrap/SapiTransport.php`
+  - [x] preserve the existing constructor and selected PSR-17 factory dependencies
+  - [x] replace the current exact `['', '0']` readiness check with explicit fail-closed boolean INI normalization
+  - [x] add package-internal pure readiness normalization through:
+    - [x] `public static function isPostDataReadingDisabled(string|false $value): bool`
+  - [x] accept only the explicit disabled representations:
+    - [x] `''`
+    - [x] `'0'`
+    - [x] `'off'`
+    - [x] `'false'`
+    - [x] `'no'`
+  - [x] textual boolean values are compared using ASCII case-insensitive matching
+  - [x] reject `false` returned by ini_get(), enabled representations, and unrecognized values
+  - [x] do not treat an unavailable INI directive as disabled
+  - [x] do not use unchecked boolean casting or FILTER_VALIDATE_BOOL without distinguishing unknown input
+  - [x] createRequest() evaluates the actual effective `ini_get('enable_post_data_reading')` value
+  - [x] failed readiness throws the existing SapiTransportException::notReady()
+  - [x] readiness evaluation remains before native input-stream acquisition and request construction
+  - [x] preserve the existing `http-transport-not-ready` startup failure with HTTP status `503`
+  - [x] MUST NOT attempt to change `enable_post_data_reading` through ini_set()
+  - [x] MUST NOT parse URL-encoded or multipart request bodies
+  - [x] MUST NOT call request_parse_body() or populate parsed-body data from superglobals
+  - [x] preserve transfer of the complete unread native input stream through the selected StreamFactoryInterface
+  - [x] preserve existing resource ownership, failure classification, and response-emission semantics
+  - [x] preserve infrastructure failures originating from PSR factories as HTTP `500`, even when they throw SapiTransportException::notReady()
+  - [x] no new transport exception, startup responder, error mapper, or request lifecycle
+  - [x] no raw INI values, request bodies, or request headers in readiness diagnostics
+
+- [x] `packages/applications/skeleton/apps/web/config/http.php`
+  - [x] preserve the existing target-local `factory = nyholm` selection
+  - [x] add the exact target-local override:
+    - [x] `request.form.enabled = true`
+    - [x] inside the returned http configuration subtree
+  - [x] preserve package ownership of form max_fields, max_depth, and max_body_bytes defaults
+  - [x] preserve package ownership of JSON parser defaults
+  - [x] do not enable CORS implicitly
+  - [x] no middleware class strings or manual middleware registration
+  - [x] no duplicate package configuration subtree
+  - [x] do not introduce global Skeleton `config/http.php`
+  - [x] preserve independent Web/API effective configuration and prepared artifacts
+
+- [x] `packages/applications/skeleton/apps/web/public/.htaccess`
+  - [x] add the following PHP 8 mod_php-scoped directive block after `AddDefaultCharset utf-8` and before `RewriteEngine On`: `<IfModule php_module>php_flag enable_post_data_reading Off</IfModule>` - in three rows
+  - [x] preserve the existing DirectoryIndex, AddDefaultCharset, and front-controller rewrite rules
+  - [x] MUST NOT place php_flag outside the conditional module block
+  - [x] MUST NOT use php_value for boolean PHP directives
+  - [x] MUST NOT introduce FastCGI-specific environment injection or application-owned PHP INI parsing
+  - [x] preserve existing public-document-root isolation
+  - [x] Apache CGI/FastCGI/PHP-FPM deployments configure the effective PHP directive independently of this block
+
+- [x] `packages/applications/skeleton/apps/api/public/.htaccess`
+  - [x] add the identical PHP 8 mod_php-scoped directive block after `AddDefaultCharset utf-8` and before `RewriteEngine On`: `<IfModule php_module>php_flag enable_post_data_reading Off</IfModule>` - in three rows
+  - [x] preserve the existing DirectoryIndex, AddDefaultCharset, and API front-controller rewrite rules
+  - [x] MUST NOT place php_flag outside the conditional module block
+  - [x] MUST NOT use php_value for boolean PHP directives
+  - [x] preserve Apache FastCGI compatibility when the PHP module is not loaded
+  - [x] preserve existing public-document-root isolation
+  - [x] Apache CGI/FastCGI/PHP-FPM deployments configure the effective PHP directive independently of this block
+
+- [x] `tools/gates/observability_span_naming_gate.php`
+  - [x] recognize `cors` as a canonical protocol acronym rather than a plural operation in the singular-operation heuristic
+  - [x] preserve existing plural-operation rejection behavior for all other operation names
+
+Tests:
+- [x] `packages/platform/http/tests/Contract/HttpConfigSubtreeShapeContractTest.php`
+  - [x] extend the exact HTTP root-key ordering assertion with `cors` between `https_redirect` and `request`
+  - [x] verify all seven CORS defaults and their exact key order
+  - [x] extend the exact `http.request` subtree assertion with `form` immediately after `json`
+  - [x] verify exact form defaults and key order:
+    - [x] `enabled = false`
+    - [x] `max_fields = 1024`
+    - [x] `max_depth = 16`
+  - [x] verify strict form map and required keys
+  - [x] verify boolean enablement and exact integer bounds for max_fields and max_depth
+  - [x] verify missing keys, unknown keys, malformed maps, reserved directives, and scalar coercion are rejected
+  - [x] verify malformed form configuration fails even when disabled
+  - [x] preserve existing JSON parser configuration and request-body byte-budget assertions
+  - [x] verify defaults pass the existing canonical ConfigValidator
+  - [x] verify the CORS map and all declared keys are required
+  - [x] verify strict map/list shape, boolean types, supported method values, and max-age boundaries
+  - [x] verify unknown keys and reserved directives are rejected
+  - [x] verify invalid structural values fail even when CORS is disabled
+  - [x] verify semantic origin, header-token, duplicate, cardinality, and wildcard/credentials validation remains owned by CorsPolicy
+  - [x] distinguish structurally valid but semantically invalid CORS configuration from ConfigValidator failure
+  - [x] preserve all existing HTTP configuration assertions
+
+- [x] `packages/platform/http/tests/Contract/HttpMiddlewareTagMetadataContractTest.php`
+  - [x] add `http.cors.enabled` and `http.request.form.enabled` to `canonicalToggles()`
+  - [x] verify malformed, missing, and non-boolean effective form toggles fail through the existing contracts
+  - [x] verify `http.request.form.max_fields` and `http.request.form.max_depth` are not valid middleware participation toggles
+  - [x] verify enabled and disabled tagged participation
+  - [x] verify malformed, missing, and non-boolean effective CORS toggle values fail through the existing contracts
+  - [x] verify other `http.cors.*` keys are not valid middleware participation toggles
+  - [x] preserve existing unsupported metadata and reserved directive checks
+
+- [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - [x] add CorsMiddleware and FormBodyParserMiddleware to the existing exact BASELINE map
+  - [x] verify the exact ten-entry BASELINE map matches the canonical priority allocation defined under Entry points
+  - [x] verify no duplicate priorities exist among the implemented platform/http system_pre registrations
+  - [x] assert FormBodyParserMiddleware priority `800` and exact metadata `['toggle' => 'http.request.form.enabled']`
+  - [x] verify FormBodyParserMiddleware is registered only under `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - [x] verify placement after JsonBodyParserMiddleware at priority `810`
+  - [x] preserve the existing EarlyRateLimitMiddleware reservation at priority `790`
+  - [x] assert priority `850` and exact metadata `['toggle' => 'http.cors.enabled']`
+  - [x] rename the eight-registration baseline test to reflect exactly ten registrations
+  - [x] replace the expected HTTP-owned middleware registration count `8` with `10`
+  - [x] verify CorsMiddleware is registered only under `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - [x] verify placement after HttpsRedirectMiddleware and before RequestBodySizeLimitMiddleware
+  - [x] verify no additional middleware service or CORS finalization middleware exists
+  - [x] preserve all existing reserved outermost error-boundary and HttpApp dispatch-role assertions
+  - [x] distinguish registered baseline middleware count from effective enabled stack size
+  - [x] explicitly set `$http['cors']['enabled'] = true` and `$http['request']['form']['enabled'] = true` in `testTagRegistryPriorityAndServiceIdentityRemainTheOnlyOrderingAuthority()` and `testExternallySelectedProblemDetailsHasExclusiveOutermostPriority()` before building the effective stack, so both full-baseline assertions include all ten middleware registrations
+  - [x] verify independent disabled CORS and form-parser participation
+  - [x] preserve all existing relative middleware ordering assertions while updating numeric priority expectations to the canonical allocation defined under Entry points
+
+- [x] `packages/platform/http/tests/Unit/HttpExceptionMapperTest.php`
+  - [x] extend the existing `httpExceptions()` data provider with CorsBlockedException::blocked() and BadFormException::invalid()
+  - [x] rename `testExactlyFiveHttpOwnedExceptionsMapToFixedSafeDescriptors()` to reflect exactly seven HTTP-owned mappings
+  - [x] verify BadFormException maps to `CORETSIA_HTTP_BAD_FORM`, fixed reason `http-bad-form`, severity ErrorSeverity::Error, HTTP hint `400`, and extensions `[]`
+  - [x] verify BadFormException contains the exact fixed exception message and no previous Throwable
+  - [x] verify exact code, reason, severity, HTTP hint `403`, and empty extensions
+  - [x] verify fixed exception message and absent previous Throwable
+  - [x] preserve all five existing mapping cases
+  - [x] preserve unrelated Throwable null-result behavior
+  - [x] preserve existing mapper statelessness and forbidden-dependency assertions
+
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] extend exact service-definition assertions with shared CorsPolicy, CorsMiddleware, and FormBodyParserMiddleware
+  - [x] update the exact HTTP service-definition count from `26` to `29`
+  - [x] verify exact FormBodyParserMiddleware constructor dependencies and effective configuration arguments
+  - [x] verify FormBodyParserMiddleware is a final readonly class
+  - [x] verify all introduced constructor arguments are mandatory
+  - [x] verify BoundedRequestBodyReader and BadFormException are not registered as container services
+  - [x] verify existing RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware constructor definitions remain unchanged
+  - [x] verify the exact CorsPolicy class-method factory definition and ConfigRepositoryInterface reference
+  - [x] verify exact CorsMiddleware constructor references and effective observability booleans
+  - [x] extend the existing HttpKernel constructor-definition assertion with the shared CorsPolicy reference
+  - [x] preserve the existing HttpResponseFinalizer constructor-definition assertion unchanged
+  - [x] extend the exact HTTP middleware registration count from eight to ten
+  - [x] verify exact FormBodyParserMiddleware tag metadata and priority `800`
+  - [x] verify disabled form parser remains defined and tagged but absent from the effective tagged pipeline
+  - [x] verify enabled form parser participates after JsonBodyParserMiddleware
+  - [x] verify independent CORS, JSON, and form-parser activation in source and compiled container modes
+  - [x] verify effective target-local form-parser configuration is consumed instead of package defaults
+  - [x] verify exact CorsMiddleware tag metadata and priority
+  - [x] verify source and compiled containers resolve equivalent immutable CORS policy configuration
+  - [x] verify within each container HttpKernel and CorsMiddleware consume the same CorsPolicy instance
+  - [x] verify CorsPolicy and CorsMiddleware are final readonly classes
+  - [x] verify their constructor dependencies remain mandatory
+  - [x] verify the additional HttpKernel property is only the immutable CorsPolicy dependency
+  - [x] verify neither HttpKernel nor HttpResponseFinalizer retains CorsRequestState as a service property
+  - [x] verify no CorsRequestState or CorsExceptionMapper service definition exists
+  - [x] verify disabled CORS remains defined and tagged but absent from the effective tagged pipeline
+  - [x] verify enabled CORS participates at the canonical position
+  - [x] verify invalid semantic CORS configuration fails during policy resolution in both source and compiled modes
+  - [x] verify effective target-local CORS configuration is consumed instead of package defaults
+  - [x] preserve existing compiled-config, container-graph, request-id, security-header, maintenance, HTTPS redirect, and HttpApp assertions
+  - [x] update all eight existing platform/http system_pre tag priority expectations to the canonical allocation defined under Entry points
+  - [x] include CorsMiddleware at priority `850` and FormBodyParserMiddleware at priority `800` in the exact source/compiled tag map
+
+- [x] `packages/platform/http/tests/Integration/ProblemDetailsOutermostPipelineIntegrationTest.php`
+  - [x] update the exact baseline registration count from `8` to `10`
+  - [x] update the count including the explicitly selected Problem Details boundary from `9` to `11`
+  - [x] explicitly keep form parsing disabled in existing non-form scenarios
+  - [x] verify enabled FormBodyParserMiddleware participates inside the selected canonical error boundary at priority `800`
+  - [x] explicitly keep CORS disabled in existing fixture configurations
+  - [x] preserve the existing effective pipeline expectations when CORS is disabled
+  - [x] verify selected Problem Details retains exclusive outermost priority `1000` when CORS is enabled
+  - [x] verify CorsMiddleware appears inside the selected error boundary at priority `850`
+  - [x] preserve existing source/compiled tag-graph parity and error-flow assertions
+
+- [x] `packages/platform/http/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve the existing HttpResponseFinalizer constructor
+  - [x] preserve existing noop runtime and completion assertions
+
+- [x] `packages/platform/http/tests/Contract/NoopTracingAndMetricsNeverThrowInHttpEnvelopeContractTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve existing tracing, metrics, response-finalization, and failure-isolation expectations
+  - [x] preserve the existing HttpResponseFinalizer constructor
+
+- [x] `packages/platform/http/tests/Integration/AccessLogDoesNotLeakHeadersCookiesOrBodyTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the existing HttpKernel fixture
+  - [x] preserve all existing access-log payload and redaction assertions
+  - [x] do not introduce CORS-specific logging into existing non-CORS scenarios
+
+- [x] `packages/platform/http/tests/Integration/AliveEndpointBypassesMaintenanceTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the existing HttpKernel fixture
+  - [x] preserve maintenance bypass, liveness response, response-finalization, and UoW assertions
+  - [x] update the manually registered MaintenanceMiddleware fixture priority from `900` to `910`
+
+- [x] `packages/platform/http/tests/Integration/BadJsonTriggersCanonicalErrorFlowTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the existing HttpKernel fixture
+  - [x] preserve the existing BadJsonException normalization and Problem Details response assertions
+
+- [x] `packages/platform/http/tests/Integration/CorrelationHeaderAlwaysPresentTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve existing direct HttpResponseFinalizer construction and calls without CORS state
+  - [x] preserve correlation response-header and identity ownership assertions
+
+- [x] `packages/platform/http/tests/Integration/DebugEndpointObservabilityTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve debug-decision observability and finalization-failure assertions
+  - [x] do not introduce CORS-specific observations into existing debug scenarios
+
+- [x] `packages/platform/http/tests/Integration/HttpKernelFinalResponseObservabilityTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to existing manually constructed HttpKernel fixtures
+  - [x] extend exact HttpKernel declarative constructor arguments with the shared CorsPolicy reference
+  - [x] update the HTTP middleware registration count from `8` to `10`
+  - [x] update the TraceContextMiddleware provider priority assertion from `930` to `940`
+  - [x] verify form parsing introduces no additional HTTP completion service or parser-specific observability boundary
+  - [x] preserve canonical request-completion observations for successfully finalized form-validation HTTP 400 responses
+  - [x] preserve the exact existing four HTTP completion service identities
+  - [x] preserve the existing HttpResponseFinalizer constructor-definition assertion
+  - [x] verify CorsRequestState is not a container service or additional completion service
+  - [x] verify disabled CORS introduces no additional header mutation or observability call
+  - [x] preserve final-response status, completion ordering, primary Throwable precedence, and exactly-once UoW completion assertions
+
+- [x] `packages/platform/http/tests/Integration/HttpKernelInvokesKernelRuntimeUowHooksTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve every existing before/after hook invocation and failure-precedence assertion
+  - [x] preserve existing Kernel-owned reset expectations
+
+- [x] `packages/platform/http/tests/Integration/JsonBodyParserPsr7ParsedBodyTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the existing HttpKernel fixture
+  - [x] preserve every existing JSON decoding, stream preservation, response-status, and failure-classification assertion after BoundedRequestBodyReader extraction
+  - [x] verify JSON parser behavior remains independent of FormBodyParserMiddleware
+  - [x] verify URL-encoded form payloads remain outside JSON parser ownership
+  - [x] verify multipart payloads remain outside JSON parser ownership
+  - [x] verify parser-local stream failures retain existing BadJsonException classification
+  - [x] verify non-seekable `tell()` failures retain the parser-local `BadJsonException::invalid()` classification
+  - [x] verify downstream Throwables are not reclassified
+  - [x] preserve existing raw-body and parsed-body semantics
+
+- [x] `packages/platform/http/tests/Integration/BodySizeLimitStreamParityTest.php`
+  - [x] preserve all existing bounded stream-reading assertions after BoundedRequestBodyReader extraction
+  - [x] preserve exact limit-plus-one overflow detection
+  - [x] preserve complete seekable-body verification and original cursor restoration
+  - [x] preserve existing BodyTooLargeException classification for detectably consumed non-seekable bodies
+  - [x] verify non-seekable `tell()` failures propagate the fixed infrastructure failure before body reads, stream reconstruction, or downstream delegation
+  - [x] preserve malformed Content-Length and conflicting Transfer-Encoding rejection before body reading
+  - [x] verify shared reader extraction does not introduce an additional unbounded read or stream copy
+  - [x] verify primary Throwable precedence when cursor restoration fails
+
+- [x] `packages/platform/http/tests/Integration/BodySizeLimitReturns413Test.php`
+  - [x] preserve existing canonical safe HTTP 413 assertions
+  - [x] verify oversized URL-encoded requests are rejected by RequestBodySizeLimitMiddleware before FormBodyParserMiddleware executes
+  - [x] verify the form parser cannot override existing body-size admission
+  - [x] verify no duplicate error normalization or request-completion observations
+
+- [x] `packages/platform/http/tests/Integration/MaintenanceEnabledReturns503ForNonBypassedRoutesTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve maintenance response construction, Retry-After, liveness bypass, observability, and failure-precedence assertions
+  - [x] explicitly enable form parsing in downstream-preemption coverage
+  - [x] include FormBodyParserMiddleware in the existing downstream middleware probe list
+  - [x] verify active maintenance short-circuits before URL-encoded form parsing
+  - [x] verify the existing maintenance bypass preserves normal downstream form-parser participation
+
+- [x] `packages/platform/http/tests/Integration/RequestContextMiddlewareContextKeysTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to existing HttpKernel fixtures
+  - [x] preserve existing canonical ContextKeys ownership and reset assertions
+  - [x] do not introduce a CORS ContextStore key
+
+- [x] `packages/platform/http/tests/Integration/RequestIdLifecycleIntegrationTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to existing HttpKernel fixtures
+  - [x] preserve request-id initialization, identity verification, response-header application, and repeated-request isolation assertions
+
+- [x] `packages/platform/http/tests/Integration/SecurityHeadersAppliedToAllResponsesTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to existing HttpKernel fixtures
+  - [x] preserve the existing HttpResponseFinalizer constructor
+  - [x] preserve existing security-header policy coverage and final-response mutation expectations
+  - [x] update the manually registered HttpsRedirectMiddleware fixture priority from `850` to `860`
+
+- [x] `packages/platform/http/tests/Integration/SystemEndpointObservabilityTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to manually constructed HttpKernel instances
+  - [x] preserve existing system-endpoint decision metrics and independent request-completion observations
+  - [x] preserve existing response mutation and failure-isolation assertions
+
+- [x] `packages/platform/http/tests/Unit/HttpResponseFinalizerTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the existing HttpKernel construction helper
+  - [x] preserve direct HttpResponseFinalizer constructor calls unchanged
+  - [x] preserve existing `finalize()` calls that omit CORS state
+  - [x] preserve identity-header verification, security-header ordering, repeated-request behavior, and mutation-failure assertions
+  - [x] verify the optional absent CORS state preserves backward-compatible non-CORS finalization behavior
+
+- [x] `packages/platform/http-app/tests/Integration/HttpAppRepeatedRequestsIsolationTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the manually constructed HttpKernel
+  - [x] preserve existing routing, dispatch, context, UnitOfWork, and repeated-request isolation assertions
+  - [x] no HttpApp production source changes
+
+- [x] `packages/platform/http-app/tests/Integration/MatchedRouteMiddlewareAndActionDispatchTest.php`
+  - [x] supply an explicit disabled immutable CorsPolicy to the manually constructed HttpKernel
+  - [x] preserve the existing HttpResponseFinalizer constructor and matched-route dispatch assertions
+  - [x] no HttpApp production source changes
+
+- [x] `packages/platform/http/tests/Integration/HttpsRedirectRespectsProxySchemeTest.php`
+  - [x] update expected MaintenanceMiddleware priority from `900` to `910`
+  - [x] update expected HttpsRedirectMiddleware priority from `850` to `860`
+  - [x] preserve the existing effective middleware order with CORS and form parsing disabled
+
+- [x] `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+  - [x] reuse the existing canonical source/compiled container fixture for CORS integration coverage
+  - [x] preserve existing provider composition and optional Errors/Problem Details selection
+  - [x] extend fixture CORS configuration overrides so configured list values replace their corresponding default lists completely
+  - [x] explicit empty CORS list overrides MUST NOT retain default entries through `array_replace_recursive()`
+  - [x] preserve existing non-CORS fixture override behavior
+  - [x] extend the existing SystemEndpointPsrFactories response double with case-insensitive immutable `withoutHeader()` behavior
+  - [x] preserve response status, stream identity, and unrelated headers during header removal
+  - [x] record header-removal mutations separately from existing header-application and body mutations
+  - [x] preserve the existing PSR-7 request attribute access and immutable withAttribute/withoutAttribute behavior
+  - [x] extend the existing PSR-7 request fixture with invocation-local raw body and parsed-body support
+  - [x] preserve supplied body-stream identity across immutable request mutations
+  - [x] implement immutable withBody() and withParsedBody() fixture behavior
+  - [x] expose accepted parsed-body data through getParsedBody()
+  - [x] preserve body, parsed body, attributes, headers, URI, and request method across withAttribute(), withoutAttribute(), withBody(), and withParsedBody()
+  - [x] retain existing default empty-body fixture behavior
+  - [x] reuse the existing stream factory and recording facilities
+  - [x] no test-owned URL-encoded decoder or replacement production body reader
+  - [x] reuse existing recording meter, logger, reporter, runtime, and factory-failure controls
+  - [x] do not introduce a test-owned CORS policy, error handler, mapper registry, or response finalizer
+  - [x] preserve existing system-endpoint and debug test behavior
+
+- [x] `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - [x] preserve the existing installed-consumer Composer and preparation harness
+  - [x] extend the existing private request() helper with an explicit test-selectable enable_post_data_reading value
+  - [x] preserve the default test-server setting `enable_post_data_reading=0`
+  - [x] pass the selected value through the actual PHP CLI server `-d` arguments before process startup
+  - [x] do not emulate transport readiness by changing application PHP state or throwing a synthetic factory exception
+  - [x] add `testEnabledNativePostDataReadingProducesCanonicalTransportReadiness503()`:
+    - [x] prepare both Web and API targets normally
+    - [x] start the real PHP HTTP server with `-d enable_post_data_reading=1`
+    - [x] exercise both Web and API front controllers
+    - [x] verify actual HTTP `503`
+    - [x] verify exactly one response status line
+    - [x] verify `Cache-Control: no-store`
+    - [x] verify API JSON reason `http-transport-not-ready`
+    - [x] verify API heading `HTTP transport not ready`
+    - [x] verify the fixed guidance `Configure the PHP HTTP entrypoint with enable_post_data_reading=0 before accepting requests.`
+    - [x] verify Web HTML contains the equivalent fixed heading and guidance
+    - [x] verify HEAD requests preserve HTTP 503 and emit no body
+    - [x] verify no canonical application action is dispatched
+    - [x] verify no HTTP UnitOfWork is started before successful transport readiness
+    - [x] verify no parser-specific or CORS-specific middleware executes
+    - [x] verify readiness failure does not expose raw INI values, native diagnostics, request headers, or submitted form values
+    - [x] verify the same prepared consumer succeeds when restarted with `enable_post_data_reading=0`
+    - [x] verify the same prepared consumer succeeds with PHP-normalized disabled textual representations
+    - [x] verify no configuration, Composer manifest, lock file, or prepared-artifact mutation occurs
+  - [x] preserve `testExternalFactoryConstructionAndStreamFailuresRemainInfrastructureFailures()`:
+    - [x] factory-originated SapiTransportException::notReady() remains an infrastructure failure with HTTP `500`
+    - [x] distinguish real SAPI readiness failure from vendor/factory failure
+  - [x] extend `installTransportProbe()` with an explicit test-selectable target:
+    - [x] preserve the existing API-only probe default
+    - [x] allow test-local Web probe registration without changing shipped application routes
+    - [x] preserve existing API-only routing isolation assertions
+    - [x] use the existing PSR-7 request observation and raw-body base64 representation
+    - [x] do not implement a test-owned form parser
+  - [x] extend `testTargetLocalHttpConfigurationAndRequestBodyPoliciesRemainIsolated()`:
+    - [x] verify effective Web configuration enables `http.request.form.enabled`
+    - [x] verify effective API configuration inherits `http.request.form.enabled=false`
+    - [x] verify form max_fields and max_depth remain package-owned defaults
+    - [x] preserve the existing API URL-encoded raw-body assertion with `parsed_body=null`
+    - [x] preserve existing multipart raw-body assertions with `parsed_body=null`
+    - [x] preserve existing JSON parser and body-limit assertions
+    - [x] preserve independent Web/API prepared configuration and artifact identities
+  - [x] add `testWebUrlEncodedFormParsingUsesCanonicalHttpMiddleware()`:
+    - [x] install and prepare the isolated Skeleton consumer
+    - [x] register the existing transport probe for Web through the application-owned declarative provider extension
+    - [x] send an actual POST request with `Content-Type: application/x-www-form-urlencoded`
+    - [x] use `enable_post_data_reading=0`
+    - [x] verify HTTP `200` and accepted getParsedBody() values
+    - [x] verify `name=Coretsia+Framework&path=%2Fapi%2Fv1&empty=` produces the exact decoded associative array
+    - [x] verify nested fields and repeated terminal array append notation
+    - [x] verify submitted numeric and boolean-looking values remain strings
+    - [x] verify the raw PSR-7 body remains byte-equivalent to the submitted request body
+    - [x] verify malformed percent escapes and ambiguous field structures produce canonical Problem Details HTTP `400`
+    - [x] verify oversized form payload produces canonical HTTP `413`
+    - [x] verify malformed form values do not appear in response diagnostics
+    - [x] verify valid JSON parsing remains unchanged
+    - [x] verify multipart payload remains raw and unparsed
+    - [x] verify repeated requests do not retain preceding parsed bodies
+    - [x] verify explicit target-local form disablement leaves URL-encoded parsed body null
+    - [x] verify no automatic DependencySync, preparation, Composer, or artifact mutation occurs during request execution
+  - [x] extend existing supported PSR implementation coverage with an actual form-parsing scenario for each supported implementation
+  - [x] preserve existing transport emission, bodyless response, canonical error-flow, and source-read prevention assertions
+  - [x] no additional production PSR implementation dependency or alternative transport harness
+
+- [x] `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+  - [x] update the exact Web target-local HTTP configuration assertion to:
+    - [x] `factory = nyholm`
+    - [x] `request.form.enabled = true`
+  - [x] preserve the existing exact API target-local HTTP configuration assertion with only `factory = nyholm`
+  - [x] verify platform/http owns all form-parser limits and defaults
+  - [x] verify no global Skeleton config/http.php is introduced
+  - [x] verify both shipped public .htaccess files contain exactly one conditional PHP 8 mod_php readiness block
+  - [x] verify the opening `<IfModule php_module>`, inner `php_flag enable_post_data_reading Off`, and closing `</IfModule>` occupy separate lines in that order
+  - [x] verify no inline `<IfModule ...>directive</IfModule>` form is emitted
+  - [x] verify no unconditional php_flag directive or boolean php_value directive exists
+  - [x] verify existing DirectoryIndex, AddDefaultCharset, and rewrite rules remain unchanged
+  - [x] verify the Skeleton README documents the required Apache override permissions and FastCGI/PHP-FPM configuration alternatives
+  - [x] verify SapiTransport readiness normalization directly through its production pure normalization method:
+    - [x] accept `''`, `'0'`, `'off'`, `'false'`, and `'no'`
+    - [x] accept supported case-insensitive textual variants
+    - [x] reject boolean false returned for an unavailable directive
+    - [x] reject `'1'`, `'on'`, `'true'`, `'yes'`, arbitrary nonzero values, and unknown strings
+  - [x] verify SapiTransport does not attempt runtime modification of enable_post_data_reading
+  - [x] verify SapiTransport does not decode form or multipart payloads or populate parsed-body data from PHP superglobals
+  - [x] preserve existing public entrypoint, application dependency, runtime composition, and transport ownership assertions
+
+- [x] `tools/tests/Contract/ObservabilitySpanNamingGateTest.php`
+  - [x] verify that the canonical `http.cors` span name is accepted
+  - [x] preserve rejection of genuinely plural span operation names
+
+Docs:
+- [x] `packages/platform/http/README.md`
+  - [x] document `FormBodyParserMiddleware` immediately alongside the existing `JsonBodyParserMiddleware` description as the next sequential request-body parser sharing the existing byte budget
+  - [x] update the implemented system_pre baseline middleware count from eight to ten
+  - [x] update the HTTP-owned exception mapping count from five to seven
+  - [x] add CorsMiddleware to the existing canonical middleware list at priority `850`
+  - [x] add FormBodyParserMiddleware to the existing canonical middleware list at priority `800`
+  - [x] update all existing implemented system_pre priority references to the canonical priority allocation defined under Entry points
+  - [x] update the MaintenanceMiddleware descriptive priority from `900` to `910`
+  - [x] update the HttpsRedirectMiddleware descriptive priority from `850` to `860`
+  - [x] document exact tag metadata `['toggle' => 'http.request.form.enabled']`
+  - [x] document the shared BoundedRequestBodyReader and existing body-size admission ownership
+  - [x] document fail-closed non-seekable cursor admission: `tell()` must report offset `0` before body reading, and unavailable cursor information is a fixed infrastructure failure
+  - [x] document `http.request.form.enabled=false`, `max_fields=1024`, and `max_depth=16`
+  - [x] document reuse of `http.request.max_body_bytes`
+  - [x] document independent JSON and URL-encoded form-parser activation
+  - [x] document supported form field syntax and deterministic duplicate/conflict rejection
+  - [x] document UTF-8 and percent-decoding requirements
+  - [x] document parsed-body publication through PSR-7 getParsedBody()
+  - [x] document raw-body preservation
+  - [x] document BadFormException mapping to HTTP 400 and existing oversized-body mapping to HTTP 413
+  - [x] document that multipart parsing and uploaded-file normalization remain out of scope
+  - [x] document that form parsing does not depend on PHP SAPI or native PHP input parsing
+  - [x] document no new parser-specific observability, ContextStore, or reset ownership
+  - [x] document exact tag metadata `['toggle' => 'http.cors.enabled']`
+  - [x] document all seven CORS configuration keys and defaults
+  - [x] document default-disabled behavior and existing manual append semantics
+  - [x] document that disabled manually appended CorsMiddleware remains a no-op
+  - [x] document structural ConfigValidator validation and semantic CorsPolicy validation
+  - [x] document exact-origin, wildcard, credentials, method, and requested-header admission
+  - [x] document deterministic preflight 204 behavior
+  - [x] document existing higher-priority maintenance, trusted-host, and HTTPS redirect precedence
+  - [x] document invocation-local CorsRequestState handoff and existing HttpResponseFinalizer ownership
+  - [x] update the response-finalization sequence to correlation, request-id, CORS, and security headers
+  - [x] document canonical error handling through the existing HttpExceptionMapper
+  - [x] extend the existing `## Observability`, `## Errors`, and `## Security / Redaction` sections
+  - [x] document CORS decision metrics, span, warning event, enablement, and failure isolation
+  - [x] document unchanged Kernel-owned Context, UnitOfWork, and reset discipline
+  - [x] remove CORS from the package non-goals
+  - [x] preserve the existing unrelated non-goals
+  - [x] update the existing raw-body preservation description to cover both JSON and URL-encoded form parsing
+  - [x] reference `docs/guides/cors.md` and the canonical HTTP wiring SSoT
+
+- [x] `packages/applications/skeleton/README.md`
+  - [x] update the existing `### Apache` section:
+    - [x] preserve the existing public-document-root and front-controller requirements
+    - [x] document the shipped conditional PHP 8 mod_php readiness block in both .htaccess files
+    - [x] document that mod_php requires `AllowOverride FileInfo Indexes Options` or an equivalent applicable AllowOverrideList configuration permitting the shipped directives
+    - [x] preserve `AllowOverride FileInfo Indexes` for Apache deployments where the PHP module is not loaded and the conditional php_flag block is not processed
+    - [x] explain that the conditional block detects module availability, not the selected PHP handler for an individual virtual host
+    - [x] document that loaded mod_php with insufficient override permissions can cause Apache HTTP 500 before PHP request execution
+    - [x] document preference for appropriately scoped virtual-host or directory configuration when the deployment administrator controls Apache
+    - [x] include the actual supported mod_php example: `<IfModule php_module>php_flag enable_post_data_reading Off</IfModule>` - in three rows
+    - [x] prohibit unconditional php_flag directives under CGI/FastCGI/PHP-FPM
+    - [x] recommend php_flag rather than php_value for boolean PHP directives
+  - [x] update the existing `### Nginx` section:
+    - [x] preserve separate Web/API document roots
+    - [x] document PHP-FPM pool configuration as the preferred server-controlled readiness mechanism
+    - [x] include an alternative location-scoped FastCGI parameter example: `fastcgi_param PHP_VALUE "enable_post_data_reading=0";`
+    - [x] explain that the parameter belongs to trusted server configuration and must never be derived from incoming request headers or client-controlled values
+    - [x] preserve existing FastCGI parameters and effective pool-level administrative restrictions
+  - [x] replace the existing `### Classic SAPI request transport` section with the current canonical transport contract:
+    - [x] document that enable_post_data_reading is a PHP INI_PERDIR directive
+    - [x] explicitly state that ini_set() cannot change this directive during application execution
+    - [x] explain why the setting must be effective before PHP request execution
+    - [x] document the complete unread php://input stream and PSR-17 transport contract
+    - [x] document PHP INI configuration: `enable_post_data_reading = Off`
+    - [x] document `.user.ini` configuration for supported CGI/FastCGI/PHP-FPM deployments: `enable_post_data_reading = Off`
+    - [x] explain applicable document-root placement, PHP user_ini settings, and configuration cache/reload behavior
+    - [x] require denial of direct HTTP access to deployed .user.ini files
+    - [x] document PHP-FPM pool configuration: `php_admin_flag[enable_post_data_reading] = off`
+    - [x] document required PHP-FPM reload or restart after pool configuration changes
+    - [x] document PHP CLI development-server configuration: `php -d enable_post_data_reading=0 -S 127.0.0.1:8080 -t apps/web/public`
+    - [x] document the equivalent API document-root selection
+    - [x] reference the existing canonical Skeleton development-server command
+    - [x] document fail-closed readiness behavior when the effective directive remains enabled or unavailable
+    - [x] document fixed HTTP 503 transport-readiness behavior and remediation guidance
+    - [x] distinguish pre-runtime HTTP 503 readiness failure from HTTP 500 PSR factory infrastructure failure
+    - [x] preserve existing trusted-proxy and transport-framing ownership descriptions
+  - [x] add a `### Request body parsing` section immediately after the classic SAPI transport section:
+    - [x] document that native PHP POST parsing is intentionally disabled
+    - [x] document that application actions consume parsed data through PSR-7 getParsedBody()
+    - [x] document the existing JSON parser
+    - [x] document the canonical URL-encoded FormBodyParserMiddleware
+    - [x] document that the shipped Web target enables form parsing through its target-local HTTP configuration
+    - [x] document that the shipped API target retains the package-default disabled form parser
+    - [x] include an exact target-local form-parser activation example
+    - [x] include a standard HTML POST form example using application/x-www-form-urlencoded
+    - [x] include an action-level getParsedBody() usage example
+    - [x] document nested fields and terminal array append notation
+    - [x] document rejection of duplicate scalar fields, malformed encodings, unsupported nesting, and ambiguous field paths
+    - [x] document shared request-body byte limits and form-specific field-count/depth limits
+    - [x] document canonical HTTP 400 and HTTP 413 behavior
+    - [x] document that raw PSR-7 body data remains available after successful parsing
+    - [x] explicitly state that multipart/form-data is not automatically parsed
+    - [x] explicitly state that uploaded files require a separate bounded multipart implementation
+    - [x] prohibit enabling native PHP POST parsing as a workaround for missing multipart support
+    - [x] explain that form parsing does not replace validation, authentication, authorization, or CSRF protection
+  - [x] add an `### HTTP transport readiness failures` subsection under the existing `## Troubleshooting` section:
+    - [x] document `http-transport-not-ready` and HTTP status `503`
+    - [x] explain verification of the effective PHP setting under the actual HTTP SAPI rather than CLI alone
+    - [x] document checking the selected Apache module, PHP-FPM pool, or effective FastCGI configuration
+    - [x] distinguish Apache configuration HTTP 500 from the canonical Skeleton HTTP 503 readiness response
+    - [x] prohibit public phpinfo() or arbitrary runtime-configuration diagnostic endpoints
+    - [x] reference the canonical classic SAPI request transport section
+  - [x] preserve existing unrelated installation, preparation, DependencySync, factory-selection, and deployment requirements
+
+- [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] update the existing implemented baseline middleware count from eight to ten
+  - [x] add CorsMiddleware and FormBodyParserMiddleware to the existing implemented baseline summary
+  - [x] add exactly one FormBodyParserMiddleware catalog row:
+    - [x] owner `platform/http`
+    - [x] slot `http.middleware.system_pre`
+    - [x] priority `800`
+    - [x] class `\Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware::class`
+    - [x] metadata `['toggle' => 'http.request.form.enabled']`
+  - [x] place the FormBodyParserMiddleware row immediately after JsonBodyParserMiddleware at priority `810` and before the EarlyRateLimitMiddleware reservation at priority `790`
+  - [x] document shared body-size admission before both parsers
+  - [x] document independent conditional JSON and form parsing
+  - [x] document that admitted CORS preflight responses short-circuit before both body parsers
+  - [x] update the existing priority `840` reservation for `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`
+  - [x] replace `future-only; not registered` with implemented conditional registration under `http.cors.enabled`
+  - [x] preserve the existing owner `platform/http` and slot `http.middleware.system_pre`
+  - [x] reassign all existing implemented and future-only system_pre catalog rows according to the canonical priority allocation defined under Entry points
+  - [x] preserve EarlyRateLimitMiddleware reservation priority `790` and DebugEndpointsMiddleware reservation priority `580`
+  - [x] preserve optional-package priorities, the system_post catalog, and all other middleware slots unchanged
+  - [x] preserve HttpsRedirectMiddleware priority `860` and RequestBodySizeLimitMiddleware priority `840`
+  - [x] update the existing HTTP final-response completion summary to include CORS between request-id and security-header application
+  - [x] preserve exactly four dedicated HTTP completion services
+  - [x] document that CorsMiddleware performs admission and preflight short-circuiting, not final-response mutation
+  - [x] document that higher-priority middleware may return or fail before CORS admission
+  - [x] document that only a completed allowed CORS decision grants owned Access-Control response headers
+  - [x] reference the exact CORS policy and Vary semantics in `docs/ssot/http-middleware-wiring.md`
+  - [x] under the existing ## Observability policy, add a CORS decision-observability entry owned by CorsMiddleware:
+    - [x] distinguish CORS decision observability from finalized HTTP request observability
+    - [x] reference docs/ssot/observability.md as the authoritative source for exact span, metrics, warning event, labels, enablement, completed-decision semantics, and failure isolation
+  - [x] update the canonical HTTP invocation sequence with invocation-local CORS state preparation and finalization
+  - [x] preserve the outermost Problem Details boundary, post-decorator traversal, and Kernel-owned reset lifecycle
+  - [x] no duplicate CORS or form-parser catalog row, new tag, new slot, or additional completion service
+  - [x] update the MaintenanceMiddleware descriptive priority in the canonical invocation sequence from `900` to `910`
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] add `http.cors.enabled` and `http.request.form.enabled` to the exact supported middleware toggle vocabulary
+  - [x] add CorsMiddleware priority `850` and exact toggle metadata to the implemented provider contributions
+  - [x] add FormBodyParserMiddleware priority `800` and exact toggle metadata to the implemented provider contributions
+  - [x] update all existing platform/http baseline provider contributions to the canonical priority allocation defined under Entry points
+  - [x] update the normative MaintenanceMiddleware priority from `900` to `910`
+  - [x] document mandatory source/compiled FormBodyParserMiddleware constructor arguments
+  - [x] document independent JSON and form-parser activation
+  - [x] document shared bounded request-body reading and existing byte-budget ownership
+  - [x] document CORS manual append and disabled-policy no-op behavior
+  - [x] extend source/compiled DI requirements with mandatory shared CorsPolicy consumption by HttpKernel and CorsMiddleware
+  - [x] preserve HttpResponseFinalizer constructor dependencies
+  - [x] add a normative CORS policy section defining:
+    - [x] all seven exact CORS keys and defaults
+    - [x] structural versus semantic configuration validation ownership
+    - [x] canonical origin syntax and TrustedHostPolicy reuse
+    - [x] exact supported method vocabulary
+    - [x] configured and requested header-name normalization
+    - [x] exact resource limits
+    - [x] wildcard, explicit `null`, and credentials invariants
+    - [x] missing-Origin and ordinary OPTIONS behavior
+    - [x] preflight and non-preflight admission semantics
+    - [x] exact deterministic configuration and request failure contracts
+    - [x] CORS admission and preflight classification MUST use the original transport request method before the future MethodOverrideMiddleware
+    - [x] preceding middleware and response decorators MUST preserve the original request method until CORS admission completes
+    - [x] subsequent method rewriting MUST NOT retroactively change a completed CORS admission decision or preflight classification
+  - [x] define the reserved PSR-7 request attribute `coretsia.http.cors_state`
+  - [x] define HttpKernel as the exclusive owner of invocation-local CORS state creation
+  - [x] define CorsMiddleware as the exclusive owner of completed CORS admission recording
+  - [x] define HttpResponseFinalizer as the exclusive consumer of completed CORS admission for response-header application
+  - [x] document one-shot decision completion and removal of the internal handoff attribute before downstream application processing
+  - [x] document that trusted middleware and decorators MUST NOT replace, complete, or retain the reserved CORS handoff object
+  - [x] document that enabled CorsMiddleware requires the canonical HttpKernel handoff
+  - [x] document that the handoff is not a ContextStore entry, DI service, or additional routing handoff
+  - [x] document that Pipeline continuation guarding remains unchanged and the CORS attribute does not activate routing-input protection
+  - [x] document allowed preflight response construction through existing PSR-17 factories
+  - [x] document that applicable outer response decorators MUST preserve bodyless 204 semantics unless replacing the response status
+  - [x] define exact CORS response-header ownership, removal order, mutation order, and Vary merge behavior
+  - [x] distinguish undecided, blocked, allowed non-preflight, and successfully constructed allowed preflight decisions
+  - [x] document that an earlier 204 response does not establish preflight admission
+  - [x] document that canonical error responses returned after successful non-preflight admission remain eligible for admitted CORS headers
+  - [x] document that pre-admission and blocked responses receive no owned CORS grants
+  - [x] update the existing finalization sequence:
+    - [x] correlation header
+    - [x] request-id header
+    - [x] CORS response headers and Vary
+    - [x] security headers
+  - [x] update the existing ## Authority and source-of-truth boundaries (MUST) section to explicitly include:
+    - [x] CORS admission, invocation-local decision handoff, and CORS response finalization
+    - [x] shared bounded PSR-7 request-body reading and URL-encoded form parsing policy
+    - [x] canonical HTTP request-body admission and parser integration semantics
+    - [x] preserve consumer ownership of classic SAPI readiness implementation, request construction, PHP INI configuration, and native response emission
+    - [x] clarify that this SSoT defines the normative consumer-to-HTTP transport integration contract, while Skeleton owns its concrete transport implementation and deployment configuration
+  - [x] update the existing ## Dedicated HTTP completion services (MUST) description of HttpResponseFinalizer:
+    - [x] include consumption of the completed invocation-local CorsRequestState
+    - [x] include admitted CORS response-header application and Vary merging
+    - [x] define the exact order: correlation, request-id, CORS headers and Vary, security headers
+    - [x] preserve exactly four dedicated HTTP completion services
+    - [x] preserve existing HttpResponseFinalizer constructor dependencies and avoid introducing another finalization service
+  - [x] document CORS finalization failure propagation through the existing HttpKernel fatal completion path
+  - [x] preserve the existing HTTP error boundary, request-level completion observations, and Kernel reset discipline
+  - [x] update the existing `## Security and state invariants (MUST)` method-rewriting rule to distinguish admission based on original transport inputs from admission based on rewritten routing inputs
+  - [x] preserve the requirement that method or URI rewriting precedes canonical matching and applicable admission controls that depend on rewritten inputs
+  - [x] preserve CORS admission as an original-transport-method decision that MUST NOT be bypassed or retroactively changed by method rewriting
+  - [x] add a normative URL-encoded form-parser policy section defining:
+    - [x] exact form configuration keys, defaults, and bounds
+    - [x] canonical system_pre priority `800`
+    - [x] supported Content-Type and UTF-8 semantics
+    - [x] Content-Type admission failures owned by FormBodyParserMiddleware use BadFormException::invalid(), preserving BadJsonException::invalid() for generic envelope failures already rejected by enabled JsonBodyParserMiddleware
+    - [x] bounded PSR-7 body reading and preservation
+    - [x] define non-seekable request-body cursor admission: `tell()` MUST succeed and report offset `0` before body reading; a non-zero cursor retains `BodyTooLargeException`; a `tell()` failure throws `RuntimeException('http-request-body-stream-invalid')` before body reading or stream reconstruction
+    - [x] define caller-specific classification of cursor lookup failures: RequestBodySizeLimitMiddleware and FormBodyParserMiddleware preserve the infrastructure failure, while JsonBodyParserMiddleware retains its existing `BadJsonException::invalid()` normalization
+    - [x] deterministic URL decoding and supported nested field syntax
+    - [x] duplicate scalar, conflicting path, malformed encoding, and resource-limit rejection
+    - [x] immutable parsed-body publication
+    - [x] canonical BadFormException mapping
+    - [x] existing BodyTooLargeException ownership
+    - [x] independent JSON and form-parser enablement
+    - [x] CORS preflight precedence
+    - [x] prohibition of native SAPI body parsing and PHP superglobal dependencies
+    - [x] no parser-specific ContextStore, observability, or reset ownership
+    - [x] multipart parsing and uploaded-file normalization remain unimplemented
+  - [x] add a normative `## HTTP-owned exception mapping (MUST)` section defining:
+    - [x] exact package-owned `HttpExceptionMapper` ErrorDescriptor mappings:
+      - [x] `CorsBlockedException`: code `CORETSIA_HTTP_CORS_BLOCKED`, message `http-cors-blocked`, severity `ErrorSeverity::Error`, HTTP hint `403`, extensions `[]`
+      - [x] `BadFormException`: code `CORETSIA_HTTP_BAD_FORM`, message `http-bad-form`, severity `ErrorSeverity::Error`, HTTP hint `400`, extensions `[]`
+    - [x] preserve the existing `BodyTooLargeException` HTTP `413` mapping
+    - [x] reference `docs/ssot/error-descriptor.md` for the canonical ErrorDescriptor shape without redefining its schema
+    - [x] preserve `platform/errors` canonical normalization and reporting ownership
+    - [x] preserve `platform/problem-details` canonical HTTP adaptation and rendering ownership
+    - [x] preserve the existing single package-owned `HttpExceptionMapper` and `ReservedTags::ERROR_MAPPER` registration
+  - [x] update the existing classic SAPI request transport section:
+    - [x] define fail-closed effective enable_post_data_reading readiness normalization
+    - [x] preserve host ownership of PHP INI configuration
+    - [x] prohibit runtime ini_set() modification of enable_post_data_reading
+    - [x] preserve complete unread PSR-7 body construction without native parsing
+    - [x] distinguish native transport readiness HTTP 503 from factory infrastructure HTTP 500
+    - [x] document that body-format parsing belongs exclusively to HTTP runtime middleware
+    - [x] document Web target-local form-parser activation without changing package defaults
+  - [x] extend consumer classic SAPI verification requirements with real HTTP readiness failure and Web URL-encoded form-parsing E2E evidence
+  - [x] no transport-specific wire-header ordering guarantee, second middleware pipeline, or response finalizer
+
+- [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] update the existing CorsMiddleware row
+  - [x] add exactly one FormBodyParserMiddleware row:
+    - [x] owner `platform/http`
+    - [x] slot `http.middleware.system_pre`
+    - [x] canonical ContextKeys reads: none
+    - [x] canonical ContextKeys writes: none
+    - [x] parsed form fields and raw payloads MUST NOT be written into ContextStore
+  - [x] preserve the existing JsonBodyParserMiddleware row
+  - [x] preserve slot `http.middleware.system_pre` and owner `platform/http`
+  - [x] preserve no canonical ContextKeys reads or writes
+  - [x] document invocation-local CORS decision handoff through `coretsia.http.cors_state`
+  - [x] distinguish the PSR-7 request attribute from ContextStore
+  - [x] preserve the prohibition against storing raw Origin and request-header values in ContextStore
+  - [x] reference the exact handoff contract in `docs/ssot/http-middleware-wiring.md`
+  - [x] no duplicate middleware rows, new ContextKey, context owner, or reset contract
+
+- [x] `docs/ssot/observability.md`
+  - [x] add `http.cors` to the canonical span vocabulary and explicitly document `cors` as a protocol acronym under the existing ## Naming Rules (MUST) / ### Spans rules, clarifying that it is not a plural operation and does not weaken the singular-operation naming requirement
+  - [x] add canonical metric catalog rows:
+    - [x] `http.cors.preflight_total` — owner `platform/http`, type `counter`, exact labels `outcome`
+    - [x] `http.cors.blocked_total` — owner `platform/http`, type `counter`, exact labels `status`, `outcome`
+  - [x] define a CORS decision observability policy owned by CorsMiddleware
+  - [x] define exact span attributes:
+    - [x] `operation=preflight|simple`
+    - [x] `outcome=allowed|blocked|failed`
+  - [x] define exact span start, completion, and end-attempt behavior
+  - [x] define exact metric label values:
+    - [x] preflight counter: `outcome=ok|blocked`
+    - [x] blocked counter: integer `status=403`, `outcome=blocked`
+  - [x] define completed-decision counting semantics
+  - [x] distinguish blocked-policy HTTP hint `403` from finalized HTTP response status
+  - [x] define the fixed PSR-3 event `http.cors.blocked` at warning level
+  - [x] define exact bounded warning producer context:
+    - [x] `operation=preflight|simple`
+    - [x] `outcome=blocked`
+    - [x] integer `status=403`
+  - [x] define independent `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` suppression
+  - [x] define independent observability failure isolation
+  - [x] define no CORS-specific observations for disabled, bypassed, or Origin-less requests
+  - [x] define no completed-decision metric or warning for unexpected infrastructure failures
+  - [x] preserve existing HTTP request completion and UnitOfWork observability ownership
+  - [x] prohibit raw origins, request-header names and values, hashes, lengths, request identifiers, and Throwable data in CORS observations
+  - [x] preserve the existing global metric label-key allowlist unchanged
+  - [x] no additional CORS metric, duration metric, span event, or observer registry
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] update the existing response-finalization description to include CORS finalization between request-id and security headers
+  - [x] update MaintenanceMiddleware priority from `900` to `910`
+  - [x] update HttpsRedirectMiddleware priority from `850` to `860`
+  - [x] update execution-order descriptions to include CORS admission after HTTPS redirect and before request-body processing
+  - [x] replace the existing generic absence-of-request-attribute-handoff description with an explicit absence of HTTP-owned application routing and route-template handoff
+  - [x] distinguish the invocation-local CORS decision handoff from application routing metadata and route-template ownership
+  - [x] reference ADR-0044-cors-middleware.md for the CORS architectural decision and docs/ssot/http-middleware-wiring.md for the normative handoff contract
+  - [x] extend the existing classic SAPI transport decision with host-owned `enable_post_data_reading=Off` readiness requirements
+  - [x] record fail-closed readiness validation before native input-stream acquisition, existing HTTP 503 behavior, and the distinction from PSR factory infrastructure HTTP 500
+  - [x] record that SapiTransport transfers the complete unread request body while body admission and format parsing belong to `platform/http`
+  - [x] record extraction of shared bounded PSR-7 body reading into BoundedRequestBodyReader
+  - [x] record the fail-closed non-seekable cursor contract: `tell()` must succeed with offset `0` before reading; a non-zero cursor remains `BodyTooLargeException`, while an unavailable cursor is `RuntimeException('http-request-body-stream-invalid')` before reading or reconstruction
+  - [x] record independent sequential JSON and URL-encoded form parsing through JsonBodyParserMiddleware and FormBodyParserMiddleware
+  - [x] record deterministic URL-encoded decoding through the internal UrlEncodedFormDecoder
+  - [x] record raw body preservation and immutable PSR-7 parsed-body publication
+  - [x] record reuse of the existing HttpExceptionMapper for BadFormException and existing BodyTooLargeException ownership
+  - [x] record the prohibition of native PHP POST parsing, parse_str(), request_parse_body(), $_POST, and $_FILES as canonical HTTP parsing mechanisms
+  - [x] preserve multipart parsing and uploaded-file normalization as non-goals
+  - [x] remove CORS from the existing Non-goals list while preserving uploads and rate limiting
+  - [x] add ADR-0044-cors-middleware.md to the existing ## Related ADRs list
+  - [x] preserve deterministic ADR ordering and existing entries
+
+- [x] `docs/adr/INDEX.md`
+  - [x] register `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] preserve existing ADR index ordering and document format
+  - [x] no modification or renumbering of existing ADRs
 
 #### Configuration (keys + defaults)
 
-- [ ] Files:
-  - [ ] `packages/platform/http/config/http.php`
-- [ ] Keys (dot):
-  - [ ] `http.cors.enabled` = false
-  - [ ] `http.cors.allowed_origins` = []
-  - [ ] `http.cors.allowed_methods` = ['GET','POST','PUT','PATCH','DELETE','OPTIONS']
-  - [ ] `http.cors.allowed_headers` = []
-  - [ ] `http.cors.exposed_headers` = ['X-Correlation-Id','X-Request-Id']
-  - [ ] `http.cors.allow_credentials` = false
-  - [ ] `http.cors.max_age` = 600
-- [ ] Rules:
-  - [ ] `packages/platform/http/config/rules.php` enforces shape
+- [x] Files:
+  - [x] `packages/platform/http/config/http.php`
+  - [x] `packages/platform/http/config/rules.php` enforces shape
+- [x] Keys (dot):
+  - [x] `http.cors.enabled` = false
+  - [x] `http.cors.allowed_origins` = []
+  - [x] `http.cors.allowed_methods` = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  - [x] `http.cors.allowed_headers` = []
+  - [x] `http.cors.exposed_headers` = ['X-Correlation-Id','X-Request-Id']
+  - [x] `http.cors.allow_credentials` = false
+  - [x] `http.cors.max_age` = 600
+  - [x] `http.request.form.enabled` = false
+  - [x] `http.request.form.max_fields` = 1024
+  - [x] `http.request.form.max_depth` = 16
+  - [x] reuse existing `http.request.max_body_bytes` = 1048576
+- [x] Consumer overrides:
+  - [x] `packages/applications/skeleton/apps/web/config/http.php` explicitly sets `http.request.form.enabled=true`
+  - [x] the Skeleton API target inherits the package-default disabled form parser
+  - [x] no Skeleton-owned parser limits or duplicate package defaults
+- [x] Host-owned PHP readiness:
+  - [x] `enable_post_data_reading=0` before classic SAPI request execution
+  - [x] the PHP directive is not a Coretsia config key
+  - [x] no ConfigRepository, environment-directive, or runtime ini_set() ownership
+- [x] Rules:
+  - [x] `packages/platform/http/config/rules.php` owns structural validation through the existing canonical ConfigValidator
+  - [x] all seven keys are required under a strict CORS map with `additionalKeys=false`
+  - [x] structural validation covers booleans, list shape, string items, exact supported method values, and integer max-age bounds
+  - [x] `CorsPolicy` owns semantic origin and authority validation, header-token validation, duplicate rejection, collection cardinality, individual byte bounds, and wildcard/credentials invariants
+  - [x] both validation stages apply independently of feature enablement
+  - [x] structural validation failures remain canonical configuration-validation failures
+  - [x] semantic failures occur during CorsPolicy construction through the canonical HTTP container
+  - [x] invalid semantic configuration MUST prevent successful HttpKernel resolution before the first HTTP UnitOfWork
+  - [x] the existing `http.request` map contains a required strict `form` subtree
+  - [x] form enablement uses a strict boolean
+  - [x] form max_fields uses an integer range `1..4096`
+  - [x] form max_depth uses an integer range `1..32`
+  - [x] form configuration validation applies independently of enablement
+  - [x] both body parsers reuse the existing canonical request-body byte budget
+  - [x] no unsupported rule fields, executable validation callbacks, secondary rules DSL, or Core ConfigValidator extension
 
 #### Wiring / DI tags (when applicable)
 
-- Tags introduced (this epic is the OWNER):
+- Tags introduced:
   - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Http\Middleware\CorsMiddleware`
-  - [ ] adds tag: `http.middleware.system_pre` priority `840` meta `{toggle:'http.cors.enabled'}`
-  - [ ] registers: `Coretsia\Http\Error\CorsExceptionMapper`
-  - [ ] adds tag: `error.mapper` using a package-local internal mirror constant
-    - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
+- [x] ServiceProvider wiring evidence:
+  - [x] shared CorsPolicy service is registered through `HttpServiceFactory::corsPolicy()`
+  - [x] shared CorsMiddleware class service is registered
+  - [x] CorsMiddleware uses the existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - [x] priority `850`
+  - [x] exact metadata `['toggle' => 'http.cors.enabled']`
+  - [x] registration remains deterministic independently of feature enablement
+  - [x] effective tagged participation is resolved exclusively by HttpMiddlewareStackBuilder
+  - [x] disabled manually appended CorsMiddleware remains a no-op
+  - [x] shared FormBodyParserMiddleware class service is registered
+  - [x] FormBodyParserMiddleware uses the existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - [x] priority `800`
+  - [x] exact metadata `['toggle' => 'http.request.form.enabled']`
+  - [x] effective form-parser participation is resolved exclusively by HttpMiddlewareStackBuilder
+  - [x] disabled manually appended FormBodyParserMiddleware remains a no-op
+  - [x] preserve existing JsonBodyParserMiddleware and RequestBodySizeLimitMiddleware service identities
+  - [x] BoundedRequestBodyReader is a stateless package-internal implementation primitive, not a container service
+  - [x] BadFormException is mapped by the existing HTTP mapper registration
+  - [x] no new middleware slot, reserved tag, parser registry, or shared mutable service
+  - [x] HttpKernel and CorsMiddleware consume the same shared CorsPolicy instance
+  - [x] CorsRequestState remains invocation-local and is not registered in DI
+  - [x] HttpResponseFinalizer retains its existing constructor dependencies
+  - [x] existing HttpExceptionMapper registration remains unchanged:
+    - [x] tag `ReservedTags::ERROR_MAPPER`
+    - [x] priority `100`
+    - [x] metadata `[]`
+  - [x] no new exception mapper, mapper registration, package-local tag mirror, or reserved-tag literal
+  - [x] source and compiled container graphs remain equivalent
 
 #### Artifacts / outputs (if applicable)
 
@@ -24839,95 +26837,412 @@ N/A
 
 #### Context & UoW
 
-N/A
+- Context reads:
+  - N/A — no CORS-specific ContextStore reads
+- Context writes:
+  - N/A — no CORS-specific ContextStore writes
+- [x] Invocation-local request handoff:
+  - [x] `coretsia.http.cors_state` is a PSR-7 request attribute, not a ContextKey
+  - [x] HttpKernel creates the state only for enabled CORS
+  - [x] CorsMiddleware completes the decision at most once
+  - [x] HttpResponseFinalizer consumes the same invocation-owned state
+  - [x] the handoff attribute is removed before downstream application processing
+  - [x] no raw rejected Origin, request headers, or request metadata is written into ContextStore
+  - [x] no additional ContextKey, context owner, correlation identifier, or request-id ownership is introduced
+- [x] UnitOfWork discipline:
+  - [x] preserve the existing HttpKernel and KernelRuntimeInterface lifecycle
+  - [x] no additional UnitOfWork is created by CorsMiddleware, CorsPolicy, CorsRequestState, or HttpResponseFinalizer
+  - [x] successful preflight completion preserves canonical `success` outcome
+  - [x] a successfully finalized blocked-policy 403 response preserves canonical `handled_error` outcome
+  - [x] an uncaught failure without a completed response preserves canonical `fatal_error` outcome
+  - [x] successful Kernel begin receives exactly one matching afterUnitOfWork attempt
+  - [x] preserve original primary Throwable precedence when completion or reset also fails
+- [x] Reset discipline:
+  - [x] CorsPolicy is immutable
+  - [x] CorsMiddleware remains stateless across requests
+  - [x] FormBodyParserMiddleware remains stateless across requests
+  - [x] BoundedRequestBodyReader retains no invocation-local state
+  - [x] RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware retain their existing stateless contracts
+  - [x] parsed form fields remain exclusively on the invocation-local PSR-7 request
+  - [x] no raw form payload or parsed form field is written to ContextStore
+  - [x] no parser-specific ContextKey or reset contribution
+  - [x] HttpExceptionMapper remains stateless
+  - [x] HttpKernel and HttpResponseFinalizer retain no invocation-local CORS state as service properties
+  - [x] CorsRequestState is created per invocation and is not a shared service
+  - [x] admitted header maps and observability handles remain invocation-local
+  - [x] no new ResetInterface implementation
+  - [x] no `kernel.reset` or `kernel.stateful` registration
+  - [x] no direct ResetOrchestrator invocation
+  - [x] existing Foundation and Kernel reset orchestration remains authoritative
 
 #### Observability (policy-compliant)
 
-- [ ] Spans:
-  - [ ] `http.cors` (attrs: `operation=preflight|simple`, `outcome`)
-- [ ] Metrics:
-  - [ ] `http.cors.preflight_total` (labels: `outcome=ok|blocked`)
-  - [ ] `http.cors.blocked_total` (labels: `status`, `outcome=blocked`)
-- [ ] Logs:
-  - [ ] blocked origin → warn (no header dump; only `hash(origin)` if needed)
+- [x] Ownership:
+  - [x] CorsMiddleware exclusively owns CORS admission-decision observability
+  - [x] CorsPolicy and CorsRequestState emit no observability
+  - [x] HttpResponseFinalizer emits no CORS-specific observability
+  - [x] HttpExceptionMapper does not emit mapper-local observability
+  - [x] existing ErrorHandler retains canonical error normalization/reporting observations
+  - [x] existing HttpKernel and HTTP completion services retain finalized request observability
+  - [x] FormBodyParserMiddleware and BoundedRequestBodyReader emit no parser-specific observability
+  - [x] RequestBodySizeLimitMiddleware and JsonBodyParserMiddleware preserve their existing observability contracts
+  - [x] form-validation failures use the existing canonical ErrorHandler reporting path
+  - [x] existing finalized HTTP status metrics and request spans observe form-validation HTTP 400 and oversized-body HTTP 413 responses
+  - [x] SAPI readiness failures remain pre-runtime consumer-host failures and MUST NOT introduce synthetic HTTP UnitOfWork observations
+  - [x] no new form-parser span, metric name, label key, or log event
+- [x] Spans:
+  - [x] canonical name: `http.cors`
+  - [x] port: `TracerPortInterface` and `SpanInterface`
+  - [x] exact operation vocabulary: `preflight|simple`
+  - [x] exact outcome vocabulary: `allowed|blocked|failed`
+  - [x] span covers CORS admission and applicable preflight response construction only
+  - [x] span completion occurs before downstream execution or primary Throwable propagation
+  - [x] `http.tracing.enabled=false` suppresses the CORS span
+  - [x] start, attribute-update, and end failures are isolated
+  - [x] successfully started span receives exactly one end attempt
+  - [x] no Throwable recording or additional attributes
+- [x] Metrics:
+  - [x] canonical registration of both CORS metric names in `docs/ssot/observability.md`
+  - [x] port: existing MeterPortInterface
+  - [x] `http.cors.preflight_total` — counter with exact label `outcome=ok|blocked`
+  - [x] `http.cors.blocked_total` — counter with exact labels `status=403`, `outcome=blocked`
+  - [x] blocked-policy status is the canonical HTTP hint, not observed final-response status
+  - [x] allowed preflight increments only the preflight counter with `outcome=ok`
+  - [x] blocked preflight increments both counters exactly once
+  - [x] blocked non-preflight increments only the blocked counter
+  - [x] allowed non-preflight emits neither CORS counter
+  - [x] unexpected infrastructure failures do not emit completed-decision counters
+  - [x] `http.metrics.enabled=false` suppresses both counters
+  - [x] each increment failure is independently isolated
+  - [x] no additional metric label keys, duration metric, aggregator, or registry
+- [x] Logs:
+  - [x] existing PSR-3 LoggerInterface, including Foundation noop binding
+  - [x] fixed event `http.cors.blocked`
+  - [x] level `warning`
+  - [x] exact producer context:
+    - [x] `operation=preflight|simple`
+    - [x] `outcome=blocked`
+    - [x] integer `status=403`
+  - [x] one warning attempt per completed blocked admission
+  - [x] `http.access_log.enabled=false` suppresses the warning
+  - [x] logger failures cannot replace a blocked exception or completed response
+  - [x] canonical Logging retains sink admission, enrichment, and redaction ownership
+- [x] Common emission policy:
+  - [x] disabled, bypassed, and Origin-less requests emit no CORS-specific observations
+  - [x] all optional observability failures preserve the primary response or Throwable
+  - [x] no raw Origin, header names or values, hashes, lengths, request identifiers, or arbitrary metadata
+  - [x] completed CORS decisions remain independent of subsequent downstream, canonical error rendering, response-finalization, and Kernel completion results
+  - [x] canonical HTTP request observations are not duplicated or replaced
 
 #### Errors
 
-- [ ] Exceptions introduced:
-  - [ ] `Coretsia\Http\Exception\CorsBlockedException` — errorCode `CORETSIA_HTTP_CORS_BLOCKED`
-- [ ] Mapping:
-  - [ ] blocked CORS decisions MUST throw deterministic `CorsBlockedException`
-  - [ ] mapping MUST go through `error.mapper` → `ErrorDescriptor`
-  - [ ] middleware MUST NOT craft ad-hoc blocked error responses
+- [x] Exceptions introduced:
+  - [x] `Coretsia\Platform\Http\Exception\CorsBlockedException`
+  - [x] error code: `CORETSIA_HTTP_CORS_BLOCKED`
+  - [x] fixed reason: `http-cors-blocked`
+  - [x] fixed message: `CORETSIA_HTTP_CORS_BLOCKED: http-cors-blocked`
+  - [x] created exclusively through `CorsBlockedException::blocked()`
+  - [x] `Coretsia\Platform\Http\Exception\BadFormException`
+    - [x] error code: `CORETSIA_HTTP_BAD_FORM`
+    - [x] fixed reason: `http-bad-form`
+    - [x] fixed message: `CORETSIA_HTTP_BAD_FORM: http-bad-form`
+    - [x] created exclusively through `BadFormException::invalid()`
+- [x] Mapping:
+  - [x] existing `Coretsia\Platform\Http\Error\HttpExceptionMapper` owns the new mapping
+  - [x] preserve existing `ReservedTags::ERROR_MAPPER` registration at priority `100` with metadata `[]`
+  - [x] exact descriptor code: `CORETSIA_HTTP_CORS_BLOCKED`
+  - [x] exact descriptor message: `http-cors-blocked`
+  - [x] severity: `ErrorSeverity::Error`
+  - [x] HTTP hint: `403`
+  - [x] extensions: `[]`
+  - [x] BadFormException uses the same existing HttpExceptionMapper with:
+    - [x] descriptor code `CORETSIA_HTTP_BAD_FORM`
+    - [x] descriptor message `http-bad-form`
+    - [x] severity `ErrorSeverity::Error`
+    - [x] HTTP hint `400`
+    - [x] extensions `[]`
+  - [x] existing BodyTooLargeException mapping to HTTP 413 remains authoritative
+  - [x] no second form exception mapper or HTTP error renderer
+  - [x] preserve all five existing HTTP exception mappings
+  - [x] unrelated Throwables continue returning `null`
+  - [x] platform/errors retains canonical normalization and reporting ownership
+  - [x] platform/problem-details retains canonical HTTP adaptation and rendering ownership
+  - [x] without an explicitly selected compatible HTTP error boundary, CorsBlockedException propagates unchanged
+  - [x] no independent error renderer, response adapter, mapper registry, or CORS-specific mapper
+- [x] Failure classification:
+  - [x] invalid or disallowed client CORS input is a blocked admission decision
+  - [x] malformed or ambiguous eligible URL-encoded input throws BadFormException
+  - [x] verify without the selected compatible HTTP error boundary the original BadFormException propagates unchanged through the existing fatal HTTP completion path
+  - [x] form field-count, nesting-depth, field-name, and array-index violations throw BadFormException
+  - [x] RequestBodySizeLimitMiddleware and FormBodyParserMiddleware preserve BodyTooLargeException for their own byte-budget violations
+  - [x] JsonBodyParserMiddleware preserves the existing BadJsonException classification for parser-local byte-budget and stream-reading failures; the canonical pipeline still returns HTTP 413 because RequestBodySizeLimitMiddleware rejects oversized requests before JSON parsing
+  - [x] unexpected form-parser stream, factory, and immutable request mutation failures remain infrastructure failures
+  - [x] existing JSON parser-local error classification remains unchanged
+  - [x] real classic SAPI readiness failure remains the existing pre-runtime HTTP 503 `http-transport-not-ready`
+  - [x] PSR factory-originated failures remain infrastructure HTTP 500
+  - [x] no new readiness exception or startup failure responder
+  - [x] invalid effective semantic configuration fails during CorsPolicy construction
+  - [x] invalid invocation-local handoff is an infrastructure/composition failure
+  - [x] unexpected PSR-7/17, policy execution, or response mutation failures are not blocked CORS decisions
+  - [x] unexpected Throwables propagate through the existing runtime failure boundaries
+  - [x] CorsMiddleware MUST NOT catch arbitrary Throwables and replace them with CorsBlockedException
+  - [x] CorsMiddleware MUST NOT construct ad-hoc blocked-policy responses
 
 #### Security / Redaction
 
-- [ ] MUST NOT leak:
-  - [ ] raw Origin / raw request headers in logs
-- [ ] Allowed:
-  - [ ] `hash(origin)` / `len(origin)` only
+- [x] MUST NOT leak:
+  - [x] raw rejected Origin values
+  - [x] request-header names or values
+  - [x] Access-Control-Request-Method values
+  - [x] Access-Control-Request-Headers values
+  - [x] raw request bodies, cookies, credentials, authorization values, or tokens
+  - [x] raw or decoded form field names and values
+  - [x] partially decoded form payloads
+  - [x] rejected percent escapes and bracket paths
+  - [x] form-parser diagnostics and rejected input fragments
+  - [x] effective raw PHP INI readiness values
+  - [x] hashes or lengths derived from rejected request values
+  - [x] raw configuration values in semantic configuration failure messages
+  - [x] raw Throwable messages, stack traces, or previous Throwables
+  - [x] invocation-local CORS decision contents in diagnostic sinks
+- [x] Protocol boundary:
+  - [x] admitted canonical origins may appear only in applicable Access-Control-Allow-Origin response headers
+  - [x] admitted method and header names may appear only in the applicable CORS protocol response headers
+  - [x] protocol-header admission does not authorize diagnostic disclosure
+  - [x] request origins are never reflected before syntax validation and policy admission
+  - [x] wildcard credentials combination is forbidden
+  - [x] blocked or undecided admission cannot grant owned Access-Control response headers
+  - [x] enabled CORS policy is authoritative over downstream values of the six owned Access-Control response headers
+  - [x] preserve cache correctness through deterministic Vary merging
+- [x] Diagnostic policy:
+  - [x] omission-first and safe-by-construction producer shapes
+  - [x] use only fixed error codes, reason tokens, event identifiers, and bounded operational categories
+  - [x] no Origin hashing or length disclosure
+  - [x] no direct SensitiveDataRedactorInterface dependency
+  - [x] no package-local generic redaction engine
+  - [x] canonical Logging and Errors retain their existing redaction responsibilities
+- [x] Security boundary:
+  - [x] CORS does not establish authentication or authorization
+  - [x] CORS is not a CSRF protection mechanism
+  - [x] successful form parsing does not establish trusted, validated, authenticated, or authorized application input
+  - [x] URL-encoded form parsing does not replace CSRF protection
+  - [x] form parsing MUST NOT silently truncate or overwrite submitted values
+  - [x] host-owned PHP/FastCGI configuration MUST NOT be derived from client-controlled request values
+  - [x] deployment readiness configuration MUST NOT introduce publicly accessible diagnostic endpoints or configuration files
+  - [x] absence of Origin is not proof of a trusted client
+  - [x] CORS does not establish transport security or trusted-proxy provenance
+  - [x] application and security middleware retain their existing responsibilities
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `N/A`
-- [ ] If `kernel.reset` used → `N/A`
-- [ ] If metrics/spans/logs exist → `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
-- [ ] If redaction exists → `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
+- Context writes:
+  - N/A — no new ContextStore writes
+- [x] Invocation-local handoff and repeated-request isolation:
+  - [x] `packages/platform/http/tests/Unit/CorsRequestStateTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsSimpleRequestAddsDeterministicHeadersTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+- Kernel reset registration:
+  - N/A — no new shared stateful service or kernel.reset contribution
+- [x] Existing UnitOfWork and reset preservation:
+  - [x] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsBlockedOriginTriggersCanonicalErrorFlowTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpKernelInvokesKernelRuntimeUowHooksTest.php`
+- [x] Observability and noop safety:
+  - [x] `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpKernelFinalResponseObservabilityTest.php`
+- [x] Safe-by-construction diagnostics:
+  - [x] `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsBlockedOriginTriggersCanonicalErrorFlowTest.php`
+  - [x] `packages/platform/http/tests/Unit/HttpExceptionMapperTest.php`
+- [x] Deterministic response mutation and cache correctness:
+  - [x] `packages/platform/http/tests/Contract/CorsHeadersDeterministicOrderContractTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsSimpleRequestAddsDeterministicHeadersTest.php`
+- [x] Canonical configuration and container parity:
+  - [x] `packages/platform/http/tests/Contract/HttpConfigSubtreeShapeContractTest.php`
+  - [x] `packages/platform/http/tests/Unit/CorsPolicyValidationTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+- [x] Canonical middleware placement:
+  - [x] `packages/platform/http/tests/Contract/HttpMiddlewareTagMetadataContractTest.php`
+  - [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - [x] `packages/platform/http/tests/Integration/ProblemDetailsOutermostPipelineIntegrationTest.php`
+- [x] Bounded request-body reading and preservation:
+  - [x] `packages/platform/http/tests/Unit/BoundedRequestBodyReaderTest.php`
+  - [x] `packages/platform/http/tests/Integration/BodySizeLimitStreamParityTest.php`
+  - [x] `packages/platform/http/tests/Integration/BodySizeLimitReturns413Test.php`
+  - [x] `packages/platform/http/tests/Integration/JsonBodyParserPsr7ParsedBodyTest.php`
+  - [x] `packages/platform/http/tests/Integration/FormBodyParserPsr7ParsedBodyTest.php`
+- [x] Deterministic URL-encoded parsing and safe error normalization:
+  - [x] `packages/platform/http/tests/Unit/UrlEncodedFormDecoderTest.php`
+  - [x] `packages/platform/http/tests/Integration/FormBodyParserPsr7ParsedBodyTest.php`
+  - [x] `packages/platform/http/tests/Integration/BadFormTriggersCanonicalErrorFlowTest.php`
+  - [x] `packages/platform/http/tests/Unit/HttpExceptionMapperTest.php`
+- [x] Classic SAPI readiness and real installed-consumer evidence:
+  - [x] `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - [x] `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+- [x] Web/API target-local form-parser configuration isolation:
+  - [x] `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - [x] `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/http/tests/Contract/CorsHeadersDeterministicOrderContractTest.php`
-  - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-- Integration:
-  - [ ] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
-  - [ ] `packages/platform/http/tests/Integration/CorsBlockedOriginIncrementsMetricNoopSafeTest.php`
-  - [ ] `packages/platform/http/tests/Integration/CorsBlockedOriginTriggersCanonicalErrorFlowTest.php`
-- Gates/Arch:
-  - [ ] deptrac green
+- [x] reuse the existing `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php` source/compiled container harness
+- [x] reuse the existing canonical Foundation, Kernel, HTTP, Errors, Redaction, and Problem Details provider composition
+- [x] reuse existing PSR-7/17 fixture construction, recording observability ports, reporter, and Kernel runtime evidence
+- [x] use test-local observability and failure-injection doubles only where required by the tested boundary
+- [x] CORS configuration overrides replace list values completely rather than recursively merging list indexes
+- [x] all CORS canonical integration tests use the production CorsPolicy, CorsMiddleware, CorsRequestState, HttpExceptionMapper, and HttpResponseFinalizer
+- [x] CORS integration tests MUST NOT inject a replacement CORS middleware, policy implementation, mapper, error renderer, or response finalizer
+- [x] preserve existing fixture behavior for non-CORS integration scenarios
+- [x] reuse the existing installed-consumer SkeletonHttpTransportE2ETest and SkeletonHttpConsumerFixture
+- [x] exercise real PHP server readiness configuration through process startup arguments
+- [x] use production FormBodyParserMiddleware and BoundedRequestBodyReader in all canonical form integration scenarios
+- [x] use test-local application-owned provider and route extensions for Web/API parsed-body observation
+- [x] preserve actual prepared consumer execution without automatic preparation or dependency synchronization
+- [x] no test-owned URL-encoded decoder, synthetic readiness shortcut, or replacement transport implementation
+- [x] no new reusable CORS-specific or form-specific runtime harness or second provider-composition framework
 
 ### DoD (MUST)
 
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Middleware priority/slot matches SSoT table (system_pre 840)
-- [ ] Deterministic headers order
-- [ ] No secret/PII leakage
-- [ ] Docs updated:
-  - [ ] `packages/platform/http/README.md`
-  - [ ] `docs/ssot/http-middleware-catalog.md`
-  - [ ] `docs/guides/cors.md`
-- [ ] Shared catalog lock contract + SSoT catalog updated in the same PR as middleware code
-- [ ] Slot/priority locked by contract test
-- [ ] What problem this epic solves:
-  - [ ] Централізований CORS з deterministic поведінкою (preflight 204, headers order stable).
-  - [ ] Працює **до** negotiation/routing/auth/csrf і не вимагає skeleton defaults.
-- [ ] Non-goals / out of scope:
-  - [ ] Не логить raw Origin/headers; лише safe summary.
-  - [ ] Не вводить нові label keys (лише allowlist).
-- [ ] Cutline impact: blocks Phase 3 cutline
-- [ ] Canonical catalog lock (MUST):
-  - [ ] Any middleware added/changed MUST update:
-    - [ ] `docs/ssot/http-middleware-catalog.md`
-    - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-  - [ ] Wiring MUST match priority table:
-    - [ ] CORS: `system_pre` prio 840
-- [ ] Canonical blocked-policy is single-choice (MUST)
-  - [ ] allowed preflight requests return deterministic `204`
-  - [ ] blocked requests MUST throw deterministic `CorsBlockedException`
-  - [ ] blocked requests MUST go through canonical error flow:
-    - [ ] `error.mapper` → `ErrorDescriptor` → renderer/adapter
-  - [ ] middleware MUST NOT craft ad-hoc blocked error bodies
+- [x] Gates/Arch green
+- [x] deptrac green
+- [x] Deliverables complete (creates+modifies), paths exact
+- [x] Preconditions satisfied (no forward references)
+- [x] deps/forbidden respected (deptrac; no cycles)
+- [x] Verification tests present where applicable
+- [x] Middleware priorities and slots match the canonical priority allocation defined under Entry points
+- [x] all ten implemented platform/http system_pre registrations use the exact canonical priorities
+- [x] all future-only system_pre reservations use their exact canonical priorities
+- [x] no duplicate priorities are introduced among implemented platform/http system_pre registrations
+- [x] Problem Details, optional-package registrations, system_post, and other middleware slots retain their existing priorities
+- [x] Deterministic CORS response mutation:
+  - [x] exact canonical owned-header removal and application order
+  - [x] deterministic method/header-name serialization
+  - [x] case-insensitive Vary deduplication and wildcard preservation
+  - [x] cache-correct Vary behavior for allowed, blocked, undecided, and Origin-less responses
+  - [x] immutable PSR-7 mutation chaining
+  - [x] no transport-specific wire-header ordering guarantee
+- [x] No secret/PII leakage
+- [x] Docs updated:
+  - [x] `packages/platform/http/README.md`
+  - [x] `packages/applications/skeleton/README.md`
+  - [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] `docs/ssot/observability.md`
+  - [x] `docs/guides/cors.md`
+  - [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] `docs/adr/INDEX.md`
+- [x] Shared catalog lock contract + SSoT catalog updated in the same PR as middleware code
+- [x] Slot/priority locked by contract test
+- [x] What problem this epic solves:
+  - [x] centralized deterministic CORS admission and preflight 204 handling
+  - [x] canonical CORS placement before negotiation/routing/auth/csrf
+  - [x] deterministic response-header application after the complete HTTP pipeline
+  - [x] preservation of admitted CORS decisions through canonical downstream error handling
+  - [x] cache-correct Vary behavior without skeleton defaults
+  - [x] bounded deterministic URL-encoded form parsing without native PHP POST parsing
+  - [x] byte-equivalent PSR-7 body preservation across body-size admission and both body parsers
+  - [x] Web target-local form-parser activation without changing API defaults
+  - [x] fail-closed classic SAPI readiness normalization
+  - [x] executable Apache mod_php readiness configuration for both Skeleton HTTP targets
+  - [x] real installed-consumer HTTP 503 transport-readiness verification
+  - [x] reuse of existing HTTP configuration, middleware, error-normalization, response-finalization, observability, and Kernel lifecycle mechanisms
+- [x] Non-goals / out of scope:
+  - [x] no second exception mapper, error registry, error renderer, or response finalizer
+  - [x] no second middleware pipeline or activation registry
+  - [x] no duplicate hostname or authority validation implementation
+  - [x] no new config root, reserved tag, ContextKey, or metric label key
+  - [x] no shared mutable request-decision registry or additional reset cycle
+  - [x] no raw Origin/header diagnostics, hashes, or length disclosure
+  - [x] no wildcard subdomain patterns, dynamic origin callbacks, or private-network access policy
+  - [x] no authentication, authorization, CSRF protection, or TLS enforcement
+  - [x] no transport-specific wire-header ordering guarantee
+  - [x] no multipart/form-data parser or uploaded-file normalization
+  - [x] no native PHP POST parsing or superglobal-based form decoding
+  - [x] no request_parse_body() or parse_str()-based HTTP runtime parser
+  - [x] no PHP INI-backed parser limits or runtime enable_post_data_reading mutation
+  - [x] no Skeleton-owned body parser
+  - [x] no separate form-parser registry, error mapper, lifecycle, or reset mechanism
+  - [x] no additional parser-specific observability instruments
+- [x] Cutline impact: blocks Phase 3 cutline
+- [x] Canonical catalog lock (MUST):
+  - [x] Any middleware added/changed MUST update:
+    - [x] `docs/ssot/http-middleware-catalog.md`
+    - [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - [x] Wiring MUST match the canonical priority allocation defined under Entry points
+  - [x] CORS: `system_pre` priority `850`
+  - [x] FormBodyParser: `system_pre` priority `800`
+  - [x] exact implemented HTTP-owned system_pre registration count is ten
+  - [x] registered middleware counts remain distinct from effective enabled middleware counts
+- [x] Canonical blocked-policy is single-choice (MUST):
+  - [x] admitted preflight requests return deterministic bodyless `204` responses
+  - [x] admitted non-preflight requests delegate exactly once
+  - [x] blocked CORS decisions throw deterministic `CorsBlockedException`
+  - [x] blocked decisions never construct ad-hoc HTTP error responses
+  - [x] the existing HttpExceptionMapper maps CorsBlockedException to the canonical ErrorDescriptor with HTTP hint `403`
+  - [x] when the compatible HTTP error boundary is selected, blocked requests follow:
+    - [x] `ReservedTags::ERROR_MAPPER` → existing HttpExceptionMapper → ErrorDescriptor → canonical HTTP adapter/renderer
+  - [x] without the selected compatible error boundary, the original exception propagates unchanged
+  - [x] blocked and undecided requests cannot receive owned Access-Control grant headers
+  - [x] infrastructure failures are not reclassified as blocked CORS decisions
+- [x] Canonical finalization boundary (MUST):
+  - [x] HttpKernel creates one invocation-local CORS handoff only when enabled
+  - [x] CorsMiddleware completes admission at most once
+  - [x] HttpResponseFinalizer consumes the completed decision without re-evaluating the request
+  - [x] admitted non-preflight decisions remain applicable to canonical downstream error responses
+  - [x] bypassed middleware and earlier short-circuits do not establish admission
+  - [x] an earlier 204 response does not establish preflight admission
+  - [x] only a completed admitted preflight with a final status of `204` receives preflight grant headers
+  - [x] preserve correlation, request-id, CORS, and security-header finalization order
+  - [x] preserve final-response observability and exactly-once Kernel UnitOfWork completion
+- [x] Configuration and container parity (MUST):
+  - [x] structural validation reuses ConfigValidator
+  - [x] semantic validation remains owned by CorsPolicy
+  - [x] invalid semantic configuration prevents successful HttpKernel resolution before the first HTTP UnitOfWork
+  - [x] source and compiled containers resolve equivalent CORS policy configuration
+  - [x] shared CorsPolicy identity is preserved within each container
+  - [x] no CorsRequestState container registration
+  - [x] no additional Composer dependency, module dependency, or Deptrac permission
+- [x] Canonical request-body parsing (MUST):
+  - [x] RequestBodySizeLimitMiddleware remains the canonical inbound byte-budget admission boundary
+  - [x] RequestBodySizeLimitMiddleware, JsonBodyParserMiddleware, and FormBodyParserMiddleware reuse the shared bounded body-reading implementation
+  - [x] existing JSON parsing semantics remain unchanged
+  - [x] form parsing supports deterministic application/x-www-form-urlencoded decoding
+  - [x] form parsing preserves complete raw PSR-7 body availability
+  - [x] parsed form values are published exclusively through immutable withParsedBody()
+  - [x] malformed and ambiguous form input produces canonical HTTP 400
+  - [x] oversized request bodies retain canonical HTTP 413
+  - [x] infrastructure failures remain distinct from malformed client payloads
+  - [x] multipart payloads remain outside implemented parsing ownership
+  - [x] no partially parsed form publication, silent truncation, or duplicate-field overwrite
+- [x] Classic SAPI readiness (MUST):
+  - [x] enable_post_data_reading is configured before request execution
+  - [x] SapiTransport accepts only explicit disabled directive representations
+  - [x] enabled, unavailable, or unrecognized effective directive values fail closed
+  - [x] both Skeleton HTTP targets ship conditional mod_php readiness configuration
+  - [x] Apache/FastCGI/PHP-FPM/Nginx deployment requirements are documented with executable configuration examples
+  - [x] no runtime ini_set() readiness workaround
+  - [x] actual PHP HTTP server startup with enable_post_data_reading=1 produces the existing canonical HTTP 503 readiness response
+  - [x] HEAD readiness failures remain bodyless
+  - [x] vendor/factory-originated notReady() failures remain HTTP 500 infrastructure failures
+  - [x] transport readiness failure does not start an HTTP UnitOfWork or dispatch application middleware
+  - [x] existing StartupFailureResponder remains authoritative
+- [x] Skeleton Web form support (MUST):
+  - [x] package-level form parser remains disabled by default
+  - [x] shipped Web target explicitly enables the canonical form parser
+  - [x] shipped API target inherits the package-default disabled form parser
+  - [x] actual installed-consumer Web form submission produces the expected PSR-7 parsed-body array
+  - [x] actual installed-consumer Web form submission preserves byte-equivalent raw body
+  - [x] malformed and oversized form submissions follow the existing canonical error boundary
+  - [x] existing API raw-body and JSON parsing behavior remains unchanged
+  - [x] Web/API effective configuration and prepared artifacts remain independently scoped
+  - [x] no additional Composer dependencies, provider-composition layer, or application-owned parser
 
 ---
 
@@ -24963,6 +27278,25 @@ ssot_refs:
 ---
 
 - [ ] update `3.160.0 Method override middleware` to register `MethodOverrideExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata and let `platform/problem-details` render the normalized failure without a local mirror of the Foundation tag constant.
+
+- [ ] Pre-stable versioning discipline (MUST):
+  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [ ] update existing versioned baselines in place without appending new version snapshots
+  - [ ] preserve synthetic version-transition fixtures where applicable
+  - [ ] MUST NOT document this internal implementation constraint in project documentation
+- [ ] Constructor dependency discipline (MUST):
+  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [ ] update all affected production DI definitions and existing test construction sites
+  - [ ] preserve existing constructor dependency contracts unrelated to this epic
+- [ ] Pre-stable documentation discipline (MUST):
+  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [ ] preserve unrelated valid requirements and normative references
+  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
@@ -25255,6 +27589,25 @@ ssot_refs:
 ---
 
 - [ ] update `3.170.0 Content negotiation middleware` to register `NegotiationExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata for deterministic 406 descriptors, without local HTTP error rendering or a local mirror of the Foundation tag constant.
+
+- [ ] Pre-stable versioning discipline (MUST):
+  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [ ] update existing versioned baselines in place without appending new version snapshots
+  - [ ] preserve synthetic version-transition fixtures where applicable
+  - [ ] MUST NOT document this internal implementation constraint in project documentation
+- [ ] Constructor dependency discipline (MUST):
+  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [ ] update all affected production DI definitions and existing test construction sites
+  - [ ] preserve existing constructor dependency contracts unrelated to this epic
+- [ ] Pre-stable documentation discipline (MUST):
+  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [ ] preserve unrelated valid requirements and normative references
+  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
@@ -25557,6 +27910,25 @@ ssot_refs: []
 
 - [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to consume `SensitiveDataRedactorInterface` for rendered diagnostics and local debug pages.
 - [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to reuse the `ErrorDescriptor` already returned by the canonical `ErrorHandlerInterface` in the existing HTTP error middleware, without another mapping pass when selecting HTML.
+
+- [ ] Pre-stable versioning discipline (MUST):
+  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [ ] update existing versioned baselines in place without appending new version snapshots
+  - [ ] preserve synthetic version-transition fixtures where applicable
+  - [ ] MUST NOT document this internal implementation constraint in project documentation
+- [ ] Constructor dependency discipline (MUST):
+  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [ ] update all affected production DI definitions and existing test construction sites
+  - [ ] preserve existing constructor dependency contracts unrelated to this epic
+- [ ] Pre-stable documentation discipline (MUST):
+  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [ ] preserve unrelated valid requirements and normative references
+  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 

@@ -37,16 +37,63 @@ final class PcntlWorkerContainerIsolationContractTest extends PackageTestCase
             self::assertStringContainsString($required, $guardian);
         }
 
+        $blockSignalsMatches = [];
+        \preg_match(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_BLOCK,\s*\$forkSignals,\s*\$previousSignalMask,?\s*\)/',
+            $guardian,
+            $blockSignalsMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $blockSignals = $blockSignalsMatches[0][1] ?? false;
+        $fork = \strpos($guardian, '@\\pcntl_fork()');
+        $parentRestoreMatches = [];
+        \preg_match_all(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_SETMASK,\s*\$previousSignalMask,?\s*\)/',
+            $guardian,
+            $parentRestoreMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $parentRestoreOffsets = $parentRestoreMatches[0] ?? [];
+        $parentRestore = $parentRestoreOffsets === []
+            ? false
+            : $parentRestoreOffsets[\array_key_last($parentRestoreOffsets)][1];
+        $pidReturn = \strpos($guardian, 'return [\'pid-\' . $pid, $pid];');
+
+        foreach ([$blockSignals, $fork, $parentRestore, $pidReturn] as $offset) {
+            self::assertNotFalse($offset);
+        }
+
+        self::assertTrue($blockSignals < $fork);
+        self::assertTrue($fork < $parentRestore);
+        self::assertTrue($parentRestore < $pidReturn);
+
         $childBranch = \strstr($guardian, 'if ($pid === 0)');
         self::assertIsString($childBranch);
+
         $close = \strpos($childBranch, '@\\fclose($this->connection)');
         $detach = \strpos($childBranch, 'detachInForkedChild()');
         $reset = \strpos($childBranch, 'resetForkedChildSignals()');
+        $unblockMatches = [];
+        \preg_match(
+            '/@\\\\pcntl_sigprocmask\(\s*\\\\SIG_UNBLOCK,\s*\$forkSignals,?\s*\)/',
+            $childBranch,
+            $unblockMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        $unblock = $unblockMatches[0][1] ?? false;
         $chdir = \strpos($childBranch, '@\\chdir($workingDirectory)');
         $exec = \strpos($childBranch, '@\\pcntl_exec(');
-        foreach ([$close, $detach, $reset, $chdir, $exec] as $offset) {
+
+        foreach ([$close, $detach, $reset, $unblock, $chdir, $exec] as $offset) {
             self::assertNotFalse($offset);
         }
-        self::assertTrue($close < $detach && $detach < $reset && $reset < $chdir && $chdir < $exec);
+
+        self::assertTrue(
+            $close < $detach
+            && $detach < $reset
+            && $reset < $unblock
+            && $unblock < $chdir
+            && $chdir < $exec,
+        );
     }
 }

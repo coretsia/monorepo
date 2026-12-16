@@ -23,8 +23,10 @@ use Coretsia\Contracts\Observability\Errors\ErrorHandlingContext;
 use Coretsia\Contracts\Observability\Errors\ErrorSeverity;
 use Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
+use Coretsia\Platform\Http\Exception\BadFormException;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
+use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
@@ -34,7 +36,7 @@ use PHPUnit\Framework\TestCase;
 final class HttpExceptionMapperTest extends TestCase
 {
     #[DataProvider('httpExceptions')]
-    public function testExactlyFiveHttpOwnedExceptionsMapToFixedSafeDescriptors(
+    public function testExactlySevenHttpOwnedExceptionsMapToFixedSafeDescriptors(
         \Throwable $failure,
         string $code,
         string $reason,
@@ -55,6 +57,7 @@ final class HttpExceptionMapperTest extends TestCase
         ], $descriptor->toArray());
         self::assertSame($code, $failure->errorCode());
         self::assertSame($reason, $failure->reason());
+        self::assertSame($code . ': ' . $reason, $failure->getMessage());
         self::assertNull($failure->getPrevious());
     }
 
@@ -90,6 +93,18 @@ final class HttpExceptionMapperTest extends TestCase
             'CORETSIA_HTTP_DEBUG_FORBIDDEN',
             'http-debug-forbidden',
             403,
+        ];
+        yield 'cors-blocked' => [
+            CorsBlockedException::blocked(),
+            'CORETSIA_HTTP_CORS_BLOCKED',
+            'http-cors-blocked',
+            403,
+        ];
+        yield 'bad-form' => [
+            BadFormException::invalid(),
+            'CORETSIA_HTTP_BAD_FORM',
+            'http-bad-form',
+            400,
         ];
     }
 

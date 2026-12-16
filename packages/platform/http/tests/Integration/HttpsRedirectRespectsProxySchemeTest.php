@@ -354,6 +354,8 @@ final class HttpsRedirectRespectsProxySchemeTest extends TestCase
         $http['https_redirect']['enabled'] = true;
         $http['https_redirect']['target_authority'] = 'secure.example';
         $http['request']['json']['enabled'] = false;
+        $http['cors']['enabled'] = false;
+        $http['request']['form']['enabled'] = false;
         $definitions = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext(['http' => $http]);
         new RedactionServiceProvider()->define($definitions, $context);
@@ -371,7 +373,7 @@ final class HttpsRedirectRespectsProxySchemeTest extends TestCase
             ),
         );
         self::assertCount(1, $maintenanceEntries);
-        self::assertSame(900, $maintenanceEntries[0]->priority());
+        self::assertSame(910, $maintenanceEntries[0]->priority());
         self::assertSame(['toggle' => 'http.maintenance.enabled'], $maintenanceEntries[0]->meta());
         $entries = \array_values(
             \array_filter(
@@ -380,7 +382,7 @@ final class HttpsRedirectRespectsProxySchemeTest extends TestCase
             ),
         );
         self::assertCount(1, $entries);
-        self::assertSame(850, $entries[0]->priority());
+        self::assertSame(860, $entries[0]->priority());
         self::assertSame(['toggle' => 'http.https_redirect.enabled'], $entries[0]->meta());
         $stack = new HttpMiddlewareStackBuilder($tags);
         self::assertSame([

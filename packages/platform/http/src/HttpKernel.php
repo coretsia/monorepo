@@ -20,6 +20,8 @@ namespace Coretsia\Platform\Http;
 
 use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
+use Coretsia\Platform\Http\Cors\CorsRequestState;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Observability\HttpAccessLogWriter;
 use Coretsia\Platform\Http\Observability\HttpRequestMetricsRecorder;
@@ -35,11 +37,14 @@ use Psr\Http\Message\ServerRequestInterface;
  * KernelRuntime owns UnitOfWork begin, after hooks, and reset. HTTP-owned
  * request identity is selected after successful begin and before the PSR-15
  * pipeline. The selected identity is passed to response finalization for
- * exact context verification.
+ * exact context verification. When CORS is enabled, the adapter creates an
+ * invocation-local decision handoff, attaches it to the immutable pipeline
+ * request, and supplies the same state to response finalization without
+ * re-evaluating admission.
  *
- * This adapter retains all request identity, response, timing, span, outcome,
- * and Throwable state only inside handle(). Observability always consumes
- * the finalized HTTP result.
+ * This adapter retains all request identity, CORS decision, response, timing,
+ * span, outcome, and Throwable state only inside handle(). Observability
+ * always consumes the finalized HTTP result.
  *
  * @internal
  */
@@ -69,6 +74,7 @@ final readonly class HttpKernel implements HttpKernelInterface
         private HttpAccessLogWriter $accessLog,
         private HttpRequestSpanRecorder $spans,
         private RequestIdPolicy $requestIds,
+        private CorsPolicy $corsPolicy,
     ) {
     }
 
@@ -83,6 +89,7 @@ final readonly class HttpKernel implements HttpKernelInterface
         $startedAt = null;
         $span = null;
         $response = null;
+        $corsState = null;
         $primary = null;
 
         try {
@@ -104,8 +111,15 @@ final readonly class HttpKernel implements HttpKernelInterface
             }
 
             $requestId = $this->requestIds->initialize($request);
-            $response = $this->pipeline->handle($request);
-            $response = $this->finalizer->finalize($response, $requestId);
+            $pipelineRequest = $request;
+
+            if ($this->corsPolicy->enabled()) {
+                $corsState = new CorsRequestState($request->getMethod() === 'OPTIONS');
+                $pipelineRequest = $request->withAttribute(CorsRequestState::ATTRIBUTE, $corsState);
+            }
+
+            $response = $this->pipeline->handle($pipelineRequest);
+            $response = $this->finalizer->finalize($response, $requestId, $corsState);
             $status = $response->getStatusCode();
             if ($status < 100 || $status > 599) {
                 throw new \RuntimeException('http-final-response-status-invalid');

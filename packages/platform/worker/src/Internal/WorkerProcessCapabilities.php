@@ -72,6 +72,12 @@ final class WorkerProcessCapabilities
             && \function_exists('pcntl_wtermsig')
             && \function_exists('pcntl_signal')
             && \function_exists('pcntl_async_signals')
+            && \function_exists('pcntl_sigprocmask')
+            && \defined('SIG_BLOCK')
+            && \defined('SIG_UNBLOCK')
+            && \defined('SIG_SETMASK')
+            && \defined('SIGTERM')
+            && \defined('SIGINT')
             && \function_exists('posix_kill');
     }
 

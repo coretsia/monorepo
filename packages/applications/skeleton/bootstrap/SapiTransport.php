@@ -61,10 +61,26 @@ final readonly class SapiTransport
     ) {
     }
 
+    /**
+     * Checks the effective PHP INI value without changing transport settings.
+     *
+     * An unavailable directive or an unrecognized value fails closed.
+     *
+     * @internal
+     */
+    public static function isPostDataReadingDisabled(string|false $value): bool
+    {
+        if ($value === false) {
+            return false;
+        }
+
+        return \in_array(\strtolower($value), ['', '0', 'off', 'false', 'no'], true);
+    }
+
     public function createRequest(): ServerRequestInterface
     {
         // Do not permit PHP to consume or parse the body before transport owns it.
-        if (!\in_array(\ini_get('enable_post_data_reading'), ['', '0'], true)) {
+        if (!self::isPostDataReadingDisabled(\ini_get('enable_post_data_reading'))) {
             throw SapiTransportException::notReady();
         }
 
@@ -289,10 +305,12 @@ final readonly class SapiTransport
     {
         // Origin-form permits encoded pchar, slash, and query delimiters only.
         // No decoding or normalization is performed, including dot segments.
-        if (\preg_match(
-            '#\A/(?:[A-Za-z0-9._~!$&\'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*(?:\?(?:[A-Za-z0-9._~!$&\'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?\z#D',
-            $target,
-        ) !== 1) {
+        if (
+            \preg_match(
+                '#\A/(?:[A-Za-z0-9._~!$&\'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*(?:\?(?:[A-Za-z0-9._~!$&\'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?\z#D',
+                $target,
+            ) !== 1
+        ) {
             throw SapiTransportException::invalidRequest();
         }
 
@@ -398,11 +416,13 @@ final readonly class SapiTransport
 
         $host = $parts[1];
 
-        if (\str_starts_with($host, '[') && \filter_var(
-            \substr($host, 1, -1),
-            \FILTER_VALIDATE_IP,
-            \FILTER_FLAG_IPV6,
-        ) === false) {
+        if (
+            \str_starts_with($host, '[') && \filter_var(
+                \substr($host, 1, -1),
+                \FILTER_VALIDATE_IP,
+                \FILTER_FLAG_IPV6,
+            ) === false
+        ) {
             throw SapiTransportException::invalidRequest();
         }
 

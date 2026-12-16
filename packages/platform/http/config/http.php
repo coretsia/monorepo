@@ -57,15 +57,22 @@ declare(strict_types=1);
  *   compiled configuration and generated artifacts;
  * - request-id preparation and identity-header finalization are governed by
  *   the HTTP-owned identity policy, independently of middleware configuration;
+ * - CORS admission-decision observability is owned by CorsMiddleware and
+ *   remains independent of finalized HTTP request observability;
+ * - HttpKernel hands invocation-local CORS decision state to the existing
+ *   HttpResponseFinalizer, which applies admitted CORS response headers and
+ *   merges required Vary dimensions after identity-header finalization and
+ *   before security-header application;
  * - security-header application is governed by an independent HTTP-owned
- *   policy within HttpResponseFinalizer, after identity-header finalization;
+ *   policy within HttpResponseFinalizer, after identity-header and CORS
+ *   finalization;
  * - security-header and HTTPS redirect enablement are independent;
  * - upstream request-id acceptance requires an explicitly trusted ingress;
  * - development diagnostics are disabled by default and governed by the
  *   HTTP-owned DebugGuard using authoritative Kernel runtime input;
  * - debug-decision observability is owned by DebugRouter and remains
  *   independent of system-endpoint and finalized request observability;
- * - no general application routing, transport, CORS, rate-limit, or upload
+ * - no general application routing, transport, rate-limit, or upload
  *   configuration is declared;
  * - keys beginning with `@` are reserved and rejected by config rules.
  */
@@ -181,47 +188,52 @@ return [
     ],
 
     /*
-     * Inbound W3C trace context and request-span participation.
+     * Inbound W3C trace context, request-span, and CORS admission-decision
+     * span participation.
      *
      * TraceContextMiddleware uses the existing propagation port when enabled;
-     * the HTTP request span uses the existing tracing port. No tracing provider,
-     * parent-context registry, exporter, or reset lifecycle is selected here.
+     * the HTTP request span uses the existing tracing port. CorsMiddleware
+     * records the `http.cors` admission-decision span through the same tracing
+     * port when enabled. No tracing provider, parent-context registry, exporter,
+     * or reset lifecycle is selected here.
      */
     'tracing' => [
         'enabled' => true,
     ],
 
     /*
-     * HTTP request-level, HTTPS redirect-decision, maintenance-decision,
-     * terminal system-endpoint, and debug-decision metric recording.
+     * HTTP request-level, CORS admission-decision, HTTPS redirect-decision,
+     * maintenance-decision, terminal system-endpoint, and debug-decision
+     * metric recording.
      *
      * HttpKernel coordinates request-level metrics using the finalized
      * request outcome through the existing MeterPortInterface, outside
      * the PSR-15 middleware pipeline.
-     * HTTPS redirect and maintenance middleware record their respective
-     * completed decisions independently through the same metrics port.
+     * CorsMiddleware, HTTPS redirect, and maintenance middleware record
+     * their respective completed decisions independently through the same
+     * metrics port.
      * FallbackRouter records completed system-endpoint dispatch decisions
      * independently of finalized request outcomes.
      * DebugRouter records authorized and blocked development diagnostics
      * decisions independently of system-endpoint decisions.
      *
-     * This toggle governs all five metric boundaries.
+     * This toggle governs all six metric boundaries.
      */
     'metrics' => [
         'enabled' => true,
     ],
 
     /*
-     * HTTP request completion, HTTPS redirect-decision, maintenance,
-     * and blocked debug-access logging.
+     * HTTP request completion, CORS blocked-admission warnings,
+     * HTTPS redirect-decision, maintenance, and blocked debug-access logging.
      *
-     * Request completion, redirect-decision, maintenance, and blocked
-     * debug-access records are produced at independent HTTP-owned
-     * observability boundaries.
+     * Request completion, CORS blocked-admission warning records,
+     * redirect-decision, maintenance, and blocked debug-access records are
+     * produced at independent HTTP-owned observability boundaries.
      *
      * All use the existing PSR-3 logger and shared redaction boundary;
      * this does not select or require an optional Logging module.
-     * This toggle governs all four logging boundaries, including safe
+     * This toggle governs all five logging boundaries, including safe
      * maintenance state failure diagnostics.
      */
     'access_log' => [
@@ -331,7 +343,7 @@ return [
      * Canonical response security-header policy.
      *
      * When enabled, HttpResponseFinalizer applies configured non-empty
-     * security headers after successful identity-header finalization.
+     * security headers after successful identity-header and CORS finalization.
      * Application is independent of middleware participation, request
      * identity enablement, and HTTPS redirect enablement.
      *
@@ -379,22 +391,61 @@ return [
     ],
 
     /*
-     * Inbound request body safety and JSON parsing.
+     * CORS admission policy.
      *
-     * `max_body_bytes` is a positive, bounded byte budget enforced by the
-     * HTTP body-size middleware before parsing. The middleware verifies actual
-     * request-stream bytes and preserves accepted downstream body contents.
+     * CORS is disabled by default. CorsPolicy owns semantic validation of
+     * configured origins, methods, and header names independently of feature
+     * enablement. CorsMiddleware owns admission decisions and their
+     * decision-level observability under the existing HTTP toggles.
      *
-     * JSON parsing is limited to eligible JSON content types, uses PHP's
+     * HttpKernel supplies invocation-local CORS decision state to the
+     * existing HttpResponseFinalizer. After the PSR-15 pipeline returns,
+     * the finalizer applies admitted CORS response headers and merges the
+     * required Vary dimensions after identity-header finalization and before
+     * security-header application.
+     */
+    'cors' => [
+        'enabled' => false,
+        'allowed_origins' => [],
+        'allowed_methods' => ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        'allowed_headers' => [],
+        'exposed_headers' => ['X-Correlation-Id', 'X-Request-Id'],
+        'allow_credentials' => false,
+        'max_age' => 600,
+    ],
+
+    /*
+     * Inbound request body safety, JSON parsing, and URL-encoded form parsing.
+     *
+     * `max_body_bytes` is a positive, bounded byte budget shared by JSON and
+     * URL-encoded form parsing. Each parser enforces the configured request-
+     * body limit independently; no parser-specific byte budget is introduced.
+     * The middleware verifies actual request-stream bytes and preserves
+     * accepted downstream body contents.
+     *
+     * JSON and URL-encoded form parsing have independent enablement. JSON
+     * parsing is limited to eligible JSON content types, uses PHP's
      * json_decode() with the configured positive bounded `max_depth`, and
      * publishes accepted object/array roots through PSR-7 parsed-body data.
-     * The raw body is not copied into shared context or diagnostics.
+     * URL-encoded form parsing publishes accepted decoded fields through
+     * PSR-7 parsed-body data.
+     *
+     * Both parsers preserve the raw PSR-7 request body while publishing
+     * parsed data through the PSR-7 parsed-body API. The raw body is not
+     * copied into shared context or diagnostics.
+     *
+     * Multipart parsing and uploaded-file normalization are not implemented.
      */
     'request' => [
         'max_body_bytes' => 1048576,
         'json' => [
             'enabled' => true,
             'max_depth' => 32,
+        ],
+        'form' => [
+            'enabled' => false,
+            'max_fields' => 1024,
+            'max_depth' => 16,
         ],
     ],
 ];

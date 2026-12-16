@@ -34,7 +34,11 @@ The runtime needs effective PSR-17 response and stream factories for canonical r
 
 When enabled, HTTP request identity must be established after successful Kernel UnitOfWork begin and before the entire PSR-15 chain executes.
 
-The independently enabled correlation, request-id, and security-header policies must be applied after the entire PSR-15 chain returns, including an error response returned by an outermost boundary. Request-level metrics, access logging, and span completion must consume the successfully finalized response or the canonical fatal completion result. Canonical terminal system-endpoint matching and dispatch are independent of general application routing and do not establish a route-template handoff contract. Endpoint decisions require separate bounded observability without changing final-response measurement semantics. The Logging sink already defines a producer-neutral PSR-3 admission, redaction, and serialization boundary, and must not be recreated by an HTTP logging implementation.
+The independently enabled correlation, request-id, CORS, and security-header policies must be applied after the entire PSR-15 chain returns, including an error response returned by an outermost boundary. Request-level metrics, access logging, and span completion must consume the successfully finalized response or the canonical fatal completion result. Canonical terminal system-endpoint matching and dispatch are independent of general application routing and do not establish a route-template handoff contract. Endpoint decisions require separate bounded observability without changing final-response measurement semantics. The Logging sink already defines a producer-neutral PSR-3 admission, redaction, and serialization boundary, and must not be recreated by an HTTP logging implementation.
+
+CORS admission must occur before request-body processing and application matching, using the original transport request method. Final-response CORS application requires the actual completed invocation-local admission decision rather than independent evaluation of the original request.
+
+Request-body size admission, JSON parsing, and URL-encoded form parsing require shared bounded PSR-7 stream-reading semantics while retaining independent format admission and failure classification. A consumer-owned classic SAPI host must transfer a complete unread request body without delegating parsing ownership to native PHP POST handling.
 
 The HTTP runtime also needs application-root-local maintenance activation that can change independently of compiled configuration and process lifetime. Static middleware participation belongs to effective target-local configuration; mutable maintenance state belongs to the HTTP runtime and must be shared by cooperating HTTP and CLI processes without introducing another filesystem-locking or serialization mechanism.
 
@@ -101,11 +105,21 @@ Middleware-producing packages contribute their own MiddlewareInterface implement
 
 PSR-15 execution, HTTP-specific metadata admission, feature-toggle evaluation, effective slot composition, and continuation enforcement remain owned by `platform/http`. Foundation does not introduce PSR-7, PSR-15, or PSR-17 production dependencies, a middleware-specific registration SPI, or a middleware execution engine to support contribution reuse.
 
-`MaintenanceMiddleware` participates in `http.middleware.system_pre` at priority `900` with metadata `['toggle' => 'http.maintenance.enabled']`. It executes after `TraceContextMiddleware` and before trusted-proxy interpretation, request-context enrichment, trusted-host validation, HTTPS redirect decisions, and request-body processing.
+`MaintenanceMiddleware` participates in `http.middleware.system_pre` at priority `910` with metadata `['toggle' => 'http.maintenance.enabled']`. It executes after `TraceContextMiddleware` and before trusted-proxy interpretation, request-context enrichment, trusted-host validation, HTTPS redirect decisions, CORS admission, and request-body processing.
 
 Active maintenance short-circuits downstream request processing with an HTTP `503` response, except for the exact case-sensitive URI path `/_alive`, which delegates to the downstream handler. Maintenance does not implement the liveness endpoint or determine its response status.
 
-`HttpsRedirectMiddleware` participates in `http.middleware.system_pre` at priority `850` with metadata `['toggle' => 'http.https_redirect.enabled']`. It consumes the canonical trusted-proxy request-local scheme metadata when enabled and available, otherwise the direct request URI scheme. Redirect destinations use an explicitly configured, validated target authority rather than request-derived authority values. Redirect eligibility, Location construction, and decision observability are governed by `docs/ssot/http-middleware-wiring.md` and `docs/ssot/observability.md`.
+`HttpsRedirectMiddleware` participates in `http.middleware.system_pre` at priority `860` with metadata `['toggle' => 'http.https_redirect.enabled']`, before CORS admission and request-body processing. It consumes the canonical trusted-proxy request-local scheme metadata when enabled and available, otherwise the direct request URI scheme. Redirect destinations use an explicitly configured, validated target authority rather than request-derived authority values. Redirect eligibility, Location construction, and decision observability are governed by `docs/ssot/http-middleware-wiring.md` and `docs/ssot/observability.md`.
+
+`CorsMiddleware` participates in `http.middleware.system_pre` at priority `850` with metadata `['toggle' => 'http.cors.enabled']`. It executes after maintenance, trusted-proxy, request-context, trusted-host, and HTTPS redirect processing and before request-body size admission.
+
+Higher-priority middleware retain ordinary PSR-15 short-circuit and Throwable precedence. An admitted CORS preflight constructs a bodyless HTTP `204` response without executing downstream request processing. Applicable outer response decorators retain ordinary response-unwind semantics.
+
+CORS admission and preflight classification use the original transport request method. Preceding middleware and response decorators must preserve that method until admission completes. Subsequent method rewriting must not retroactively change the recorded decision.
+
+`RequestBodySizeLimitMiddleware` participates unconditionally at priority `840`. `JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate independently at priorities `810` and `800`, controlled by their respective `http.request.json.enabled` and `http.request.form.enabled` settings.
+
+The architectural CORS admission and final-response decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md). Exact middleware priorities, admission semantics, body-processing contracts, and invocation-local CORS handoff ownership remain governed by `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md`.
 
 ### Decision 2: Reserve the selected error boundary outside every decorator
 
@@ -151,8 +165,9 @@ The fixed completion order when request preparation, pipeline execution, and res
 KernelRuntimeInterface::beginUnitOfWork('http')
   -> request-local Stopwatch start and optional http.request span start
   -> RequestIdPolicy::initialize() and invocation-local identity selection
+  -> enabled CORS: prepare invocation-local CorsRequestState
   -> complete PSR-15 Pipeline::handle()
-  -> HttpResponseFinalizer::finalize() with the selected request identifier
+  -> HttpResponseFinalizer::finalize() with the selected request identifier and CORS state
   -> derive final HTTP status and outcome
   -> request-local Stopwatch stop when a valid token exists
   -> HttpRequestMetricsRecorder::record()
@@ -162,7 +177,7 @@ KernelRuntimeInterface::beginUnitOfWork('http')
   -> return the finalized ResponseInterface or rethrow the primary Throwable
 ```
 
-An uncaught failure before request identity preparation prevents both identity preparation and pipeline execution. Failed identity preparation prevents pipeline execution, and an uncaught pipeline failure prevents response finalization.
+An uncaught failure before request identity preparation prevents both identity preparation and pipeline execution. Failed identity preparation or invocation-local CORS state preparation prevents pipeline execution, and an uncaught pipeline failure prevents response finalization.
 
 These failures follow the canonical fatal completion path and do not bypass eligible Kernel completion or reset responsibility.
 
@@ -180,13 +195,29 @@ Before applying the request-id header, the finalizer verifies exact equality bet
 
 Missing, invalid, or substituted enabled request identity causes deterministic fatal completion without regenerating or repairing context.
 
-After successful identity-header finalization, the finalizer applies the independently enabled security-header policy in its fixed canonical mutation order. Disabled identity-header application must not bypass security-header application.
+After successful identity-header finalization, the finalizer consumes the invocation-local `CorsRequestState` supplied by `HttpKernel`, removes owned CORS response headers, applies eligible admitted headers, and merges Vary when CORS is enabled.
+
+The exact response-finalization sequence is correlation-header application, request-id verification and application, CORS response-header application and Vary merging, and configured security-header application.
+
+Each stage consumes the response returned by the preceding successful immutable mutation. Disabled identity-header application must not bypass applicable CORS or security-header finalization.
+
+A failure during identity-header finalization prevents subsequent CORS and security-header mutations. CORS finalization failure prevents subsequent security-header mutations and propagates through the canonical HttpKernel fatal completion path.
+
+CORS finalization consumes the completed admission decision without independently re-evaluating the original request or inferring admission from an HTTP response status.
 
 `SecurityHeadersPolicy` is an immutable shared configuration dependency registered through canonical Foundation declarative DI independently of feature enablement. It owns validated security-header values and their application order; response mutation belongs exclusively to `HttpResponseFinalizer`.
 
-All enabled response-header policies apply to normally returned responses, request-phase and post-decorator short-circuit responses, HTTPS redirects, returned maintenance responses, mapped Problem Details responses, and emergency responses returned by the selected outermost error boundary.
+Enabled response-header finalization policies apply according to their respective eligibility requirements to normally returned responses, request-phase and post-decorator short-circuit responses, HTTPS redirects, returned maintenance responses, admitted CORS preflight responses, mapped Problem Details responses, and emergency responses returned by the selected outermost error boundary.
 
-Security-header application follows outermost error conversion because ordinary post decorators cannot decorate a response constructed after their downstream Throwable has unwound the middleware chain.
+When CORS is enabled, only a completed allowed admission decision grants owned CORS response headers. Allowed non-preflight admission remains applicable to canonical error responses returned after admission. An admitted preflight grants its headers only when the returned response retains status `204`.
+
+Blocked and undecided admission cannot grant CORS response headers. Disabled CORS leaves existing downstream CORS headers and Vary unaffected.
+
+CORS and security-header finalization follow outermost error conversion because ordinary post decorators cannot decorate a response constructed after their downstream Throwable has unwound the middleware chain.
+
+The existing finalizer retains its constructor dependencies. `CorsPolicy` is a mandatory shared immutable dependency of `HttpKernel` and `CorsMiddleware`; `CorsRequestState` is supplied to the existing finalizer as invocation-local state.
+
+The CORS admission and response-finalization architecture is governed by [ADR-0044](./ADR-0044-cors-middleware.md), with normative execution and mutation requirements in `docs/ssot/http-middleware-wiring.md`.
 
 The finalizer uses immutable PSR-7 response mutation, consuming the preceding successful response mutation result. Configured non-empty security headers replace matching response headers case-insensitively. Empty optional settings leave application-provided headers unchanged.
 
@@ -194,7 +225,7 @@ The finalizer does not generate identities or modify the response body, status, 
 
 `HttpRequestMetricsRecorder` consumes the existing `MeterPortInterface` and emits only the canonical `http.request_total` and `http.request_duration_ms` measurements with approved bounded dimensions. `HttpAccessLogWriter` consumes the existing `Psr\Log\LoggerInterface`, and `HttpRequestSpanRecorder` consumes the existing `TracerPortInterface` and an invocation-local `SpanInterface` handle. Optional unselected observability modules retain Foundation noop bindings; the four HTTP services do not introduce backend implementations or source dependencies on optional platform observability packages.
 
-Only a successfully finalized response provides the canonical final HTTP status. A final status below `400` maps to `success`; `400..599` maps to `handled_error`. An uncaught request identity preparation, pipeline, or finalization Throwable maps to `fatal_error` and fixed observability status `unknown`, even if an intermediate response existed. `HttpKernel` supplies one bounded method, status, outcome, and non-negative duration to all request-level recorders; metrics and logging must not infer them from a middleware-local result.
+Only a successfully finalized response provides the canonical final HTTP status. A final status below `400` maps to `success`; `400..599` maps to `handled_error`. An uncaught request identity preparation, CORS state preparation, pipeline, or finalization Throwable maps to `fatal_error` and fixed observability status `unknown`, even if an intermediate response existed. `HttpKernel` supplies one bounded method, status, outcome, and non-negative duration to all request-level recorders; metrics and logging must not infer them from a middleware-local result.
 
 ### Decision 5: Keep timing and tracing handles request-local
 
@@ -206,13 +237,31 @@ Inbound `TraceContextMiddleware` reuses `ContextPropagationInterface` to extract
 
 `HttpAccessLogWriter` is the producer of the static `http.request.completed` event through the canonical PSR-3 `LoggerInterface`. It receives only the bounded completion method, status, outcome, integer-millisecond duration, and optional Kernel-owned correlation id from `HttpKernel`. It emits at most one safe completion record for an enabled request, with `route_template='unknown'` fixed independently of terminal system-endpoint dispatch.
 
-There is no general application route matching, route metadata extraction, inferred path template, request-attribute handoff, or route-template registry in `platform/http`. Canonical system-endpoint dispatch does not supply route-template metadata to the access-log writer. The writer never reconstructs a route from a raw URI, path, query, handler result, `ContextStore`, or an original immutable request. It does not log request/response headers, cookies, credentials, bodies, raw exception messages, or arbitrary request context.
+`platform/http` does not own general application route matching, application routing metadata extraction, application routing handoff creation, inferred path templates, or a route-template registry.
+
+Canonical system-endpoint dispatch does not supply route-template metadata to the access-log writer. The writer never reconstructs a route from a raw URI, path, query, handler result, `ContextStore`, or an original immutable request. It does not log request/response headers, cookies, credentials, bodies, raw exception messages, or arbitrary request context.
+
+The HTTP-owned `coretsia.http.cors_state` request attribute is a separate invocation-local CORS decision handoff. It contains original OPTIONS classification and the recorded admission decision, not application routing metadata or a route template.
+
+`HttpKernel` creates and retains the state within the invocation. `CorsMiddleware` completes the admission decision and removes the internal attribute before downstream application processing. `HttpResponseFinalizer` consumes the original state object after the pipeline returns.
+
+The CORS handoff does not authorize ContextStore access, route-template inference, diagnostic export, shared state registration, or additional reset handling. It does not alter the existing protected application routing attribute or activate routing-input protection.
+
+The architectural handoff decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md); its normative contract is defined by `docs/ssot/http-middleware-wiring.md`.
 
 `docs/ssot/logging-policy.md` remains authoritative for the producer-neutral sink contract: accepted context shapes, canonical admission, redaction, formatting, and failure behavior. The HTTP producer must supply safe values; the sink does not derive or reinterpret HTTP status/outcome relationships. `HttpAccessLogWriter` does not import concrete `platform/logging` classes, create another logging pipeline or redaction owner, or bypass the Foundation noop logger when Logging is unselected.
 
 `HttpsRedirectMiddleware` owns redirect-decision observations independently of final HTTP request completion. It uses the existing meter and PSR-3 logger through the respective `http.metrics.enabled` and `http.access_log.enabled` settings. Redirect decisions do not establish the final HTTP request outcome or introduce another completion observer. Canonical metric names, bounded event fields, enablement, failure isolation, and redaction requirements remain defined by `docs/ssot/observability.md`.
 
 `MaintenanceMiddleware` owns maintenance-decision observations independently of redirect decisions and final HTTP request completion. It uses the existing meter and PSR-3 logger through `http.metrics.enabled` and `http.access_log.enabled`. Completed maintenance decisions and safe state-failure warnings follow `docs/ssot/observability.md` without introducing additional spans, completion observers, or lifecycle hooks.
+
+`CorsMiddleware` owns CORS admission-decision observability independently of maintenance, redirect, terminal endpoint, debug, and finalized HTTP request observations.
+
+It uses the existing tracer, meter, and PSR-3 logger through the independently validated `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` settings.
+
+CORS observations describe completed admission decisions or admission-processing failures, not finalized HTTP response status or Kernel UnitOfWork outcomes. They introduce no additional request-completion observer, shared request-state registry, ContextStore ownership, or reset contribution.
+
+Exact CORS span, metric, warning event, enablement, completed-decision semantics, disclosure requirements, and isolated failure behavior remain governed by `docs/ssot/observability.md`.
 
 `FallbackRouter` owns terminal system-endpoint decision observability through `MeterPortInterface`. The validated `http.metrics.enabled` setting controls the canonical `http.system_endpoint_total` counter with exactly the `operation`, `status`, and `outcome` labels.
 
@@ -437,7 +486,63 @@ A consuming application or distribution owns any classic SAPI host it supplies. 
 
 Before constructing the SAPI request or resolving `HttpKernelInterface`, the Skeleton host invokes both HTTP readiness boundaries: `assertEntrypointAllowed()` for HTTP module, Kernel driver, response/stream factory, and selected Routing readiness; and `assertServerRequestFactoriesAllowed()` for request-construction factories. The standalone SAPI host additionally requires the effective `kernel.runtime.http_driver` to be `http.classic`. That host-specific restriction does not extend or duplicate the Kernel driver matrix. Alternative HTTP adapters own their own transport and transport-specific readiness; an adapter that receives an already constructed PSR-7 request does not require the classic SAPI request-construction path.
 
+The classic SAPI host must establish the following effective PHP configuration before request execution:
+
+```ini
+enable_post_data_reading = Off
+```
+
+`enable_post_data_reading` is a host-owned PHP `INI_PERDIR` directive. Neither the consumer transport nor `platform/http` may attempt to change it during application execution through `ini_set()`.
+
+`SapiTransport` validates the effective directive before native input-stream acquisition or PSR-7 request construction. Enabled, unavailable, or unrecognized effective values fail closed.
+
+Native transport readiness failure follows the consumer-owned fixed HTTP `503` response with reason `http-transport-not-ready`, before canonical HttpKernel execution or HTTP UnitOfWork begin.
+
+Unexpected PSR factory, stream-construction, and incompatible request-mutation failures remain infrastructure failures and follow the consumer-owned fixed HTTP `500` response. They must not be classified as native transport readiness failure or invalid client input.
+
+After successful readiness and native request-input admission, `SapiTransport` transfers the complete unread `php://input` stream to the selected PSR-17 stream factory and the constructed immutable PSR-7 request.
+
+The transport owns native stream acquisition and request construction, not request-body buffering, size admission, body-format decoding, or parsed-body publication.
+
+The consuming application owns the concrete host configuration, readiness implementation, and deployment mechanism. The normative consumer-to-HTTP transport integration contract is governed by `docs/ssot/http-middleware-wiring.md`.
+
 The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::handle()` exactly once, and passes the returned finalized response to `SapiTransport::emit()` exactly once. Kernel and `HttpKernel` retain UnitOfWork and reset ownership. The consumer transport does not add a second request lifecycle, middleware pipeline, response finalizer, error-normalization path, or Problem Details renderer. Fixed emergency presentation when no usable canonical runtime response is available remains consumer-owned and does not replace canonical runtime error handling.
+
+### Decision 15: Share bounded request-body reading and keep format parsing in HTTP middleware
+
+`platform/http` owns canonical request-body size admission and body-format parsing independently of the consuming transport implementation.
+
+`RequestBodySizeLimitMiddleware` owns unconditional request-body size admission before either body parser. The effective `http.request.max_body_bytes` setting is the single shared inbound request-body byte budget.
+
+The package-internal stateless `BoundedRequestBodyReader` centralizes bounded PSR-7 stream reading and preservation for `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, and `FormBodyParserMiddleware`.
+
+Seekable bodies retain their original stream identity and cursor position. Complete unread non-seekable bodies are reconstructed through the selected PSR-17 stream factory and published through immutable PSR-7 request mutation.
+
+Non-seekable cursor admission fails closed. `tell()` must succeed and report offset `0` before reading. A detectable non-zero cursor retains `BodyTooLargeException`; unavailable cursor information throws `RuntimeException('http-request-body-stream-invalid')` before reading or stream reconstruction.
+
+The shared reader owns stream mechanics and byte-budget enforcement, not Content-Length admission policy, media-type selection, body-format decoding, ContextStore access, observability, or request lifecycle.
+
+`RequestBodySizeLimitMiddleware` and `FormBodyParserMiddleware` preserve stream and factory infrastructure failures. `JsonBodyParserMiddleware` retains its `BadJsonException::invalid()` normalization for failures originating within its bounded reader call.
+
+`JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate sequentially and independently at priorities `810` and `800`.
+
+The form parser consumes the same bounded request-body byte budget as the JSON parser and delegates deterministic URL-encoded decoding to the package-internal stateless `UrlEncodedFormDecoder`.
+
+Each parser owns its eligible Content-Type and format-specific admission policy. Neither parser requires the other parser or CORS to be enabled.
+
+Accepted parsed data is published exclusively through immutable PSR-7 `withParsedBody()` and remains accessible through `getParsedBody()`. Accepted raw request-body availability is preserved for downstream processing.
+
+Invalid URL-encoded form input throws `BadFormException` without downstream delegation or partial parsed-body publication. Its canonical HTTP `400` descriptor is contributed through the existing package-owned `HttpExceptionMapper` and `ReservedTags::ERROR_MAPPER`. The existing `BodyTooLargeException` retains canonical HTTP `413` ownership.
+
+The Errors and Problem Details runtime packages retain canonical exception normalization, reporting, HTTP adaptation, and rendering ownership. HTTP does not introduce another mapper or local error renderer for form parsing.
+
+Native PHP POST parsing, `parse_str()`, `request_parse_body()`, `$_POST`, and `$_FILES` are not canonical HTTP body-parsing mechanisms. HTTP parsing remains independent of PHP SAPI and native PHP input-variable limits.
+
+Multipart parsing and uploaded-file normalization remain outside this decision.
+
+Neither the shared reader nor the form parser introduces another body-parser registry, shared mutable request cache, parser-specific observability pipeline, ContextStore ownership, UnitOfWork lifecycle, or reset contribution.
+
+Exact bounded reading, failure classification, media-type admission, URL-encoded field syntax, configuration limits, and immutable parsed-body publication are governed by `docs/ssot/http-middleware-wiring.md`.
 
 ## Consequences
 
@@ -454,6 +559,7 @@ The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::hand
 - When enabled, HTTP request identity is available before middleware execution and remains independent of middleware ordering, Kernel correlation identity, and correlation response-header enablement.
 - Exact invocation-local identity verification prevents substituted context identifiers from being emitted as finalized request-id response headers.
 - Independently enabled security headers apply to every successfully returned pipeline response, including mapped and emergency responses produced by the selected outermost error boundary.
+- Invocation-local CORS admission survives downstream error conversion and enables deterministic response-header application without independent request-policy re-evaluation or another finalization service.
 - HTTPS redirects use validated explicit destination authorities and canonical proxy scheme metadata without introducing another proxy trust or request context policy.
 - Application-local maintenance activation and public message updates take effect without rebuilding compiled configuration, reconstructing the HTTP pipeline, or restarting application processes.
 - Maintenance short-circuits downstream request processing while preserving request identity preparation, the selected outermost error boundary, applicable response decorators, final-response hardening, and Kernel-owned completion.
@@ -464,6 +570,8 @@ The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::hand
 - Response/stream readiness remains mandatory for executable HTTP runtime construction, while server-request/URI readiness is required only from an entrypoint that constructs a PSR-7 server request.
 - Entry-point readiness rejects missing or mismatched selected implementations before request construction or executable HTTP runtime construction without modifying Kernel driver resolution.
 - Consumer-owned classic SAPI transport keeps SAPI globals and native response emission outside `platform/http` while reusing the canonical HTTP runtime and finalized response.
+- Fail-closed native post-data-reading readiness preserves the consumer-to-HTTP complete-unread-body contract before request construction.
+- Shared bounded PSR-7 reading provides consistent byte-budget enforcement and raw-body preservation across request admission and independently enabled JSON and URL-encoded form parsing.
 - HTTP access-log events reuse the producer-neutral logging sink and its redaction policy without importing concrete Logging implementations.
 
 ### Trade-offs
@@ -472,12 +580,15 @@ The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::hand
 - A built-in selection whose vendor classes are not autoloadable can be represented declaratively but cannot pass HTTP executable readiness.
 - Middleware that short-circuits within a post slot can prevent inner middleware from running, as required by standard PSR-15 semantics.
 - Effective HttpApp participation requires the canonical matching and final dispatch pair, mandatory outermost Problem Details participation, and guarded continuation execution.
-- Middleware participating in guarded application composition must not retry or retain downstream continuations. Routing-input rewriting must occur before matching and before every applicable admission decision that depends on those inputs.
+- Middleware participating in guarded application composition must not retry or retain downstream continuations. Admission decisions based on original transport inputs, including CORS, must execute before applicable rewriting. Routing-input rewriting must occur before matching and before every applicable admission decision that depends on the rewritten inputs. Subsequent rewriting must not retroactively change completed CORS admission or preflight classification.
 - Guarded continuation failures do not imply rollback of action side effects or application-level idempotency.
 - Inbound traceparent extraction cannot automatically establish a request span's parent without a future change to the tracing port contract.
 - Terminal system-endpoint dispatch does not establish application route-template metadata; the canonical access-log value remains `route_template='unknown'`.
 - Participating HTTP and CLI processes require compatible filesystem access to the application-local maintenance directory and shared lock anchor. Scoped lock operations may block while another cooperating operation holds an incompatible lock.
 - Maintenance state is local to cooperating processes using the same application root and filesystem; it does not provide distributed synchronization or crash-transactional durability.
+- Classic SAPI deployments must establish native post-data-reading readiness through effective host configuration before PHP request execution. Application code cannot repair an incompatible `INI_PERDIR` setting during the request.
+- URL-encoded form parsing rejects ambiguous, conflicting, malformed, and resource-limit-exceeding fields rather than silently normalizing, overwriting, or truncating them.
+- Multipart parsing and uploaded-file normalization require separate bounded implementation and admission contracts.
 
 ## Rejected alternatives
 
@@ -559,9 +670,21 @@ The effective target-local configuration controls middleware participation and t
 
 Rejected because the canonical HTTP runtime accepts an already constructed `ServerRequestInterface` and returns a finalized `ResponseInterface`. Reading SAPI globals and publishing native headers/body bytes are consumer-host responsibilities. A framework-owned SAPI adapter would couple the HTTP runtime to one hosting model and duplicate transport ownership for alternative adapters.
 
+### Use native PHP POST parsing or consumer-specific body-format decoding
+
+Rejected because native PHP parsing can consume the request body before canonical HTTP admission, introduces SAPI-specific parsing behavior, and cannot establish the shared bounded PSR-7 body-reading and deterministic decoding contracts.
+
+Classic SAPI configuration must preserve the complete unread body. The consumer transport transfers that body, while the existing HTTP middleware pipeline owns bounded request-body admission and independently enabled format parsing.
+
+### Introduce separate body-reader implementations or a generic parser registry
+
+Rejected because request-body size admission and both body parsers require the same bounded PSR-7 stream-reading and preservation semantics. The shared internal reader provides that mechanism without another service registry, public parser strategy interface, or mutable body cache.
+
+JSON and URL-encoded form parsing retain independent media-type admission and format-specific failure contracts through their canonical middleware contributions.
+
 ## Non-goals
 
-This decision does not implement concrete application route matching algorithms, route artifact ownership, application route admission or authorization, route-specific middleware selection policy, or action resolution or invocation. It does not implement consumer-owned request-from-globals transport adapters or native SAPI response emission; those remain outside `platform/http`. It does not perform application/distribution Composer package installation or introduce a new driver matrix, HTTP capability registry, alternate DI container, PSR request/response implementation, provider-discovery mechanism, runtime factory fallback, or additional middleware tags. It does not define a second error normalization, Problem Details renderer, redaction owner, logging backend, metrics collector, span-parent linkage mechanism, observer registry, UnitOfWork lifecycle, or reset implementation. It does not infer route templates or implement CORS, uploads, or rate limiting. It does not implement HSTS, CSP nonce generation, request-dependent security headers, TLS termination, or transport-level HTTPS enforcement.
+This decision does not implement concrete application route matching algorithms, route artifact ownership, application route admission or authorization, route-specific middleware selection policy, or action resolution or invocation. It does not implement consumer-owned request-from-globals transport adapters or native SAPI response emission; those remain outside `platform/http`. It does not perform application/distribution Composer package installation or introduce a new driver matrix, HTTP capability registry, alternate DI container, PSR request/response implementation, provider-discovery mechanism, runtime factory fallback, or additional middleware tags. It does not define a second error normalization, Problem Details renderer, redaction owner, logging backend, metrics collector, span-parent linkage mechanism, observer registry, UnitOfWork lifecycle, or reset implementation. It does not infer route templates or implement multipart parsing, uploads, uploaded-file normalization, or rate limiting. It does not implement HSTS, CSP nonce generation, request-dependent security headers, TLS termination, or transport-level HTTPS enforcement.
 
 Maintenance does not implement system endpoints, distributed maintenance-state synchronization, crash-transactional filesystem updates, target-specific activation, CLI or Worker suspension, or another generated-artifact lifecycle.
 
@@ -586,6 +709,14 @@ Response hardening verification must cover independent security-header enablemen
 Integration verification must cover security headers on normal, request-phase and post-decorator short-circuit, redirect, returned maintenance, mapped Problem Details, and emergency responses, including independence from correlation and request-id enablement.
 
 HTTPS redirect verification must cover canonical priority and conditional participation, same-slot deduplication, trusted and untrusted proxy handoff, independence from ContextStore enrichment, explicit target authority validation, method and status policy, encoded Location safety, downstream execution semantics, bounded redirect-decision observability, and independent observability failure isolation.
+
+CORS integration verification must cover canonical priority and conditional participation, original-method admission, deterministic preflight construction, higher-priority short-circuit precedence, invocation-local decision handoff isolation, canonical error responses after completed allowed admission, exact immutable response-finalization ordering, and independently isolated decision observability.
+
+Shared request-body verification must cover byte-budget enforcement, bounded stream reads, seekable cursor restoration, complete unread non-seekable body admission, fail-closed cursor lookup, byte-equivalent stream reconstruction, and caller-specific infrastructure failure classification.
+
+Form-parser verification must cover independent JSON and URL-encoded form participation, deterministic Content-Type admission, bounded nested decoding, duplicate and conflicting field rejection, immutable parsed-body publication, raw-body preservation, canonical HTTP `400` and `413` mappings, and unchanged request-completion and reset ownership.
+
+Classic SAPI transport verification must cover effective native post-data-reading readiness, failure before native input-stream acquisition and HttpKernel execution, canonical HTTP `503` readiness responses, distinct HTTP `500` factory infrastructure failures, and installed-consumer HTTP execution with the shipped Web target's URL-encoded form-parser activation.
 
 Maintenance verification must cover exact priority and toggle metadata, static participation and dynamic activation independence, same-slot deduplication, application-root resolution, shared declarative state-store wiring, source/compiled container parity, strict version-1 message validation, safe filesystem operations, idempotent mutations, retained-message handling, and runtime-state visibility without rebuilding services.
 
@@ -637,3 +768,4 @@ Sequential HTTP isolation verification follows the requirements defined by `docs
 - [ADR-0038: Platform tracing W3C traceparent propagation](./ADR-0038-platform-tracing-w3c-propagation.md)
 - [ADR-0040: Platform Problem Details HTTP adaptation](./ADR-0040-platform-problem-details-http-adaptation.md)
 - [ADR-0043: Platform HTTP App router middleware and action invoker](./ADR-0043-platform-http-app-router-middleware-action-invoker.md)
+- [ADR-0044: CORS middleware](./ADR-0044-cors-middleware.md)

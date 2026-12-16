@@ -24,6 +24,7 @@ use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugCacheHandler;
 use Coretsia\Platform\Http\Debug\DebugConfigHandler;
 use Coretsia\Platform\Http\Debug\DebugGuard;
@@ -360,6 +361,7 @@ final class DebugEndpointObservabilityTest extends TestCase
                     $fixture->container->get(HttpAccessLogWriter::class),
                     $this->spanRecorder($attributes),
                     $fixture->container->get(RequestIdPolicy::class),
+                    new CorsPolicy(false, [], [], [], [], false, 0),
                 );
                 try {
                     $response = $kernel->handle($this->request($fixture, 'cache', $allowed));

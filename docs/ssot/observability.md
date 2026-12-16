@@ -99,6 +99,7 @@ Rules:
 
 - `domain` MUST be stable and technology-neutral at the observability boundary.
 - `singular_operation` MUST be singular and describe the operation kind, not raw request data.
+- The canonical `http.cors` span uses `cors` as the lowercase protocol acronym for Cross-Origin Resource Sharing. This acronym is not a plural operation and does not weaken the singular-operation naming requirement.
 - Span names emitted through `TracerPortInterface::startSpan(...)` or `TracerPortInterface::inSpan(...)` MUST follow this shape.
 - Canonical span names are listed in [Baseline Canonical Events](#baseline-canonical-events-must).
 - Reset span exception-recording safety is governed by `docs/ssot/observability-and-errors.md`.
@@ -125,6 +126,7 @@ Rules:
 - `domain` MUST be stable and technology-neutral at the observability boundary.
 - `singular_operation` MUST be singular and describe the operation kind, not raw request data.
 - `measure` MUST encode the metric family or unit, for example `total` or `duration_ms`.
+- CORS decision metrics use the fixed qualified domain `http.cors`, with `preflight` and `blocked` as their canonical singular operation segments and `total` as the counter measure.
 - Metric names MUST be stable and low-cardinality.
 - Metric names MUST NOT encode request-specific values, identifiers, or raw payload fragments.
 - Runtime metric names emitted through `MeterPortInterface` MUST be registered in the canonical metrics catalog in this document.
@@ -186,6 +188,8 @@ The method/type mapping is canonical:
 | http.action_duration_ms                  | `platform/http-app` | observe | `method`, `status`, `outcome`    |
 | http.https_redirect_total                | `platform/http`     | counter | `outcome`                        |
 | http.maintenance_total                   | `platform/http`     | counter | `outcome`                        |
+| http.cors.preflight_total                | `platform/http`     | counter | `outcome`                        |
+| http.cors.blocked_total                  | `platform/http`     | counter | `status`, `outcome`              |
 | http.system_endpoint_total               | `platform/http`     | counter | `operation`, `status`, `outcome` |
 | http.debug_total                         | `platform/http`     | counter | `operation`, `outcome`           |
 | routing.match_total                      | `platform/routing`  | counter | `method`, `outcome`              |
@@ -642,6 +646,220 @@ Maintenance-decision metrics and logs MUST NOT contain:
 - Throwable messages, previous Throwable messages, or stack traces.
 
 Maintenance middleware MUST NOT emit an additional span, duration metric, request completion event, or Kernel lifecycle signal. Maintenance commands retain canonical CLI command observability without emitting HTTP maintenance-decision signals.
+
+### HTTP CORS observability policy
+
+CORS decision observability is owned by `platform/http` through `CorsMiddleware`.
+
+`CorsPolicy` owns pure admission evaluation, `CorsRequestState` owns invocation-local decision storage, and `HttpResponseFinalizer` owns final-response CORS header application. None of these dependencies owns CORS decision observability.
+
+The canonical CORS admission and invocation-local decision handoff contracts are governed by `docs/ssot/http-middleware-wiring.md`.
+
+#### CORS span lifecycle
+
+The canonical CORS decision span is:
+
+```text
+http.cors
+```
+
+When `http.tracing.enabled` is `true`, `CorsMiddleware` MUST attempt exactly one span start per Origin-bearing request that reaches enabled CORS admission and receives a valid operation classification.
+
+The span MUST start before policy evaluation with exactly the following attribute:
+
+```text
+operation
+```
+
+Allowed string values are exactly:
+
+```text
+preflight
+simple
+```
+
+`simple` denotes every non-preflight CORS admission operation, not an assertion of Fetch CORS-safelisted request classification.
+
+A successfully started span MUST receive exactly one completion attribute update:
+
+```text
+outcome
+```
+
+Allowed string values are exactly:
+
+```text
+allowed
+blocked
+failed
+```
+
+The completion outcome semantics are:
+
+- `allowed`: successful non-preflight admission with the completed decision recorded and the internal handoff attribute removed before delegation, or successful preflight admission with the bodyless HTTP `204` response constructed and the completed decision recorded;
+- `blocked`: the selected admission operation has completed with a blocked decision recorded in the invocation-local state;
+- `failed`: an unexpected policy, preflight-response construction, or admission-processing Throwable occurs after successful span start, before normal admission completion.
+
+Failures occurring before operation classification or successful span start MUST NOT cause a synthetic span or a replacement span to be created.
+
+The span MUST be completed before downstream handler invocation, successful preflight response return, or propagation of the primary Throwable.
+
+Span start, completion attribute update, and span end MUST be isolated independently.
+
+A successfully started span MUST receive exactly one `end()` attempt, including when the completion attribute update fails.
+
+A failed span-start attempt MUST NOT prevent policy evaluation, completed-decision metrics, blocked-decision logging, downstream delegation, preflight response return, or propagation of the primary Throwable.
+
+Downstream execution and subsequent response decoration, canonical error rendering, and final-response finalization MUST NOT extend the CORS span lifetime or retroactively modify its completed outcome.
+
+No additional span attributes, span events, or Throwable recording are permitted.
+
+#### CORS decision metrics
+
+The canonical preflight-decision metric is:
+
+```text
+http.cors.preflight_total
+```
+
+This metric is a `counter` and MUST use exactly the following label:
+
+```text
+outcome
+```
+
+Allowed string values are exactly:
+
+```text
+ok
+blocked
+```
+
+The canonical blocked-decision metric is:
+
+```text
+http.cors.blocked_total
+```
+
+This metric is a `counter` and MUST use exactly the following labels:
+
+```text
+status
+outcome
+```
+
+Allowed label values are exactly:
+
+- `status`: integer `403`;
+- `outcome`: string `blocked`.
+
+The integer `status = 403` denotes the canonical blocked-policy HTTP hint, not an observed finalized HTTP response status.
+
+When `http.metrics.enabled` is `true`, each applicable counter MUST receive exactly one increment attempt with value `1` per completed decision.
+
+The exact completed-decision metric combinations are:
+
+| Completed decision    | `http.cors.preflight_total` | `http.cors.blocked_total`         |
+|-----------------------|-----------------------------|-----------------------------------|
+| Allowed preflight     | `outcome = ok`              | —                                 |
+| Blocked preflight     | `outcome = blocked`         | `status = 403, outcome = blocked` |
+| Blocked non-preflight | —                           | `status = 403, outcome = blocked` |
+| Allowed non-preflight | —                           | —                                 |
+
+`outcome = ok` for the preflight counter requires successful construction of the bodyless HTTP `204` response and successful completion of the allowed preflight decision.
+
+Blocked-decision counters require a completed blocked admission decision. A rejected request that has not completed admission MUST NOT be counted merely because its eventual response has status `403`.
+
+A completed blocked preflight MUST attempt the preflight counter increment before independently attempting the blocked counter increment.
+
+Unexpected policy or preflight-response construction failures MUST NOT produce completed-decision counter increments.
+
+Completed-decision metrics MUST NOT be reclassified, duplicated, or retried because of subsequent downstream execution, response decoration, canonical error rendering, or final-response completion failure.
+
+No CORS duration metric or additional CORS metric label is permitted.
+
+#### CORS blocked-decision logging
+
+When `http.access_log.enabled` is `true`, `CorsMiddleware` MUST attempt exactly one PSR-3 `warning` log per completed blocked decision using the fixed event identifier:
+
+```text
+http.cors.blocked
+```
+
+The producer-supplied log context MUST contain exactly:
+
+- `operation`: string `preflight` or `simple`;
+- `outcome`: string `blocked`;
+- `status`: integer `403`.
+
+The `status` field denotes the blocked-policy HTTP hint and MUST NOT be interpreted as a finalized response status.
+
+Allowed decisions, incomplete admission, and unexpected policy or preflight-response construction failures MUST NOT produce blocked-decision warnings.
+
+The producer MUST NOT supply arbitrary diagnostic context, additional event fields, request identifiers, or Throwable data.
+
+The warning attempt MUST NOT replace or prevent propagation of the canonical `CorsBlockedException`.
+
+PSR-3 sink admission, normalization, and enrichment remain governed by `docs/ssot/logging-policy.md`.
+
+#### Independent enablement and failure isolation
+
+CORS observability MUST use the existing injected observability ports and MUST remain compatible with their canonical Noop bindings.
+
+The effective HTTP observability configuration controls each signal independently:
+
+- `http.tracing.enabled = false` suppresses the CORS span and all associated span operations;
+- `http.metrics.enabled = false` suppresses both CORS counters;
+- `http.access_log.enabled = false` suppresses the CORS blocked-decision warning.
+
+Disabling one signal MUST NOT suppress another independently enabled signal.
+
+Disabled CORS, including disabled middleware explicitly included through a manual middleware append list, bypassed CORS admission, and Origin-less requests MUST NOT produce CORS-specific spans, metrics, or logs.
+
+Higher-priority middleware short-circuits and pre-admission failures MUST NOT establish completed CORS decisions or cause CORS decision observations to be emitted.
+
+Each span operation, metric increment, and log emission MUST be independently isolated and MUST NOT be retried.
+
+Failure of the preflight counter MUST NOT suppress the blocked counter or an independently enabled blocked-decision warning.
+
+Failure of a span operation, counter increment, or warning emission MUST NOT replace the primary response or Throwable, modify the completed admission decision, suppress downstream handler execution, or interfere with canonical HTTP request completion.
+
+Observability failures MUST NOT be recursively reported through CORS observability sinks.
+
+#### Relationship to finalized HTTP request observations
+
+CORS decision observations describe admission outcomes, not final HTTP response outcomes.
+
+The canonical request metrics `http.request_total` and `http.request_duration_ms`, the `http.request` span, and the `http.request.completed` log event remain coordinated by `HttpKernel` and retain their finalized request outcome semantics.
+
+A completed allowed preflight decision does not establish the final HTTP status or UnitOfWork outcome. Subsequent response decoration or finalization may change the resulting HTTP execution outcome.
+
+A completed blocked decision does not establish that a canonical HTTP `403` response has been rendered or successfully finalized.
+
+A successfully finalized HTTP `403` response has outcome `handled_error`. An uncaught blocked-admission exception without a selected compatible error boundary, or a subsequent fatal response-finalization failure, retains the canonical `fatal_error` semantics.
+
+CORS decision observability MUST NOT duplicate request-level spans, counters, duration measurements, completion logs, error normalization, or UnitOfWork observations.
+
+The existing HTTP request completion, canonical error reporting, Kernel lifecycle, and reset ownership remain unchanged.
+
+#### CORS disclosure policy
+
+CORS decision observations MUST use only the exact bounded span attributes, metric labels, and producer-supplied warning context defined above.
+
+CORS spans, metrics, and warning context MUST NOT contain:
+
+- raw Origin values, whether admitted or rejected;
+- requested header names, request-header values, or raw header collections;
+- raw request methods outside the fixed operation vocabulary, request paths, queries, cookies, tokens, or body contents;
+- hashes or lengths derived from request data;
+- request, correlation, UnitOfWork, actor, tenant, or other request-specific identifiers;
+- Throwable objects, messages, previous Throwable messages, stack traces, or arbitrary failure diagnostics.
+
+Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen these exact CORS sink schemas. In particular, hashing, length-only summaries, and safe identifiers MUST NOT be used to introduce additional CORS diagnostic attributes, labels, or producer context.
+
+All CORS decision observations and span handles MUST remain invocation-local.
+
+No additional CORS metric, duration metric, span event, observer registry, shared mutable request state, ContextStore ownership, or lifecycle/reset contribution is permitted.
 
 ### HTTP system endpoint observability policy
 
@@ -1437,6 +1655,7 @@ The following patterns are allowed when a raw value would otherwise be unsafe:
 
 - `http.request`
 - `http.action`
+- `http.cors`
 - `routing.match`
 - `cli.command`
 - `error.map`
@@ -1503,6 +1722,7 @@ This document does not add reset logging payload fields beyond the reset summary
 
 - [SSoT Index](./INDEX.md)
 - [HTTP System Endpoints SSoT](./http-system-endpoints.md) — terminal system-endpoint behavior and endpoint-decision measurement boundary.
+- [HTTP Middleware Wiring SSoT](./http-middleware-wiring.md) — CORS admission, invocation-local decision handoff, and canonical final-response application.
 - [Observability and errors](./observability-and-errors.md) — reset observability safety policy, sanitized reset exception recording, and summary-only reset logs/metrics/spans.
 - [Routing Artifact SSoT](./routing-artifact.md) — canonical matching and owner-artifact lifecycle.
 - [Logging Policy SSoT](./logging-policy.md) — PSR-3 sink admission and enrichment.

@@ -22,8 +22,10 @@ use Coretsia\Contracts\Observability\Errors\ErrorDescriptor;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlingContext;
 use Coretsia\Contracts\Observability\Errors\ErrorSeverity;
 use Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface;
+use Coretsia\Platform\Http\Exception\BadFormException;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
+use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
@@ -45,8 +47,12 @@ final class HttpExceptionMapper implements ExceptionMapperInterface
     {
         if ($throwable instanceof BadJsonException) {
             $status = 400;
+        } elseif ($throwable instanceof BadFormException) {
+            $status = 400;
         } elseif ($throwable instanceof BodyTooLargeException) {
             $status = 413;
+        } elseif ($throwable instanceof CorsBlockedException) {
+            $status = 403;
         } elseif ($throwable instanceof TrustedHostRejectedException) {
             $status = 400;
         } elseif ($throwable instanceof IntentionalErrorException) {

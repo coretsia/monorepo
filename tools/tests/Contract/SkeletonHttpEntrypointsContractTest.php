@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Tools\Tests\Contract;
 
+use App\Bootstrap\SapiTransport;
 use App\Home\Http\Action\HomeAction;
 use App\Home\Provider\HomeServiceProvider;
 use App\Home\Routing\HomeRouteProvider;
@@ -203,7 +204,14 @@ final class SkeletonHttpEntrypointsContractTest extends ToolContractTestCase
         self::assertFileDoesNotExist($this->skeletonPath('config/http.php'));
         $httpDefaults = require $this->repoRoot() . '/packages/platform/http/config/http.php';
         self::assertSame('external', $httpDefaults['factory']);
-        self::assertSame(['factory' => 'nyholm'], require $this->skeletonPath('apps/web/config/http.php'));
+        self::assertSame([
+            'factory' => 'nyholm',
+            'request' => [
+                'form' => [
+                    'enabled' => true,
+                ],
+            ],
+        ], require $this->skeletonPath('apps/web/config/http.php'));
         self::assertSame(['factory' => 'nyholm'], require $this->skeletonPath('apps/api/config/http.php'));
         self::assertSame(
             'f3e9047c3cd37c41526efa7713a917326562cb64de790468ee950e34b211bcfe',
@@ -407,7 +415,7 @@ final class SkeletonHttpEntrypointsContractTest extends ToolContractTestCase
             );
             self::assertSame(
                 [[], [], [], []],
-                array_map(static fn ($step): array => $step->arguments(), $workflow->steps())
+                array_map(static fn ($step): array => $step->arguments(), $workflow->steps()),
             );
             self::assertSame(
                 [
@@ -507,6 +515,178 @@ final class SkeletonHttpEntrypointsContractTest extends ToolContractTestCase
         );
         sort($binFiles, SORT_STRING);
         self::assertSame(['dependency-sync.php', 'serve.php', 'smoke-http.php'], $binFiles);
+    }
+
+    public function testHttpPackageOwnsFormParserDefaultsAndLimits(): void
+    {
+        $defaults = require $this->repoRoot() . '/packages/platform/http/config/http.php';
+        $rules = require $this->repoRoot() . '/packages/platform/http/config/rules.php';
+
+        self::assertSame('http', $rules['configRoot']);
+        self::assertSame(1048576, $defaults['request']['max_body_bytes']);
+        self::assertSame([
+            'enabled' => false,
+            'max_fields' => 1024,
+            'max_depth' => 16,
+        ], $defaults['request']['form']);
+
+        $requestRules = $rules['keys']['request']['keys'];
+        self::assertSame([
+            'required' => true,
+            'type' => 'int',
+            'min' => 1,
+            'max' => 16777216,
+        ], $requestRules['max_body_bytes']);
+        self::assertSame([
+            'required' => true,
+            'type' => 'map',
+            'additionalKeys' => false,
+            'keys' => [
+                'enabled' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'max_fields' => [
+                    'required' => true,
+                    'type' => 'int',
+                    'min' => 1,
+                    'max' => 4096,
+                ],
+                'max_depth' => [
+                    'required' => true,
+                    'type' => 'int',
+                    'min' => 1,
+                    'max' => 32,
+                ],
+            ],
+        ], $requestRules['form']);
+
+        self::assertFileDoesNotExist($this->skeletonPath('config/http.php'));
+    }
+
+    public function testPublicHtaccessFilesPreserveCanonicalRewriteAndConditionalPhpReadiness(): void
+    {
+        $expected = <<<'HTACCESS'
+        DirectoryIndex index.php
+
+        AddDefaultCharset utf-8
+
+        <IfModule php_module>
+            php_flag enable_post_data_reading Off
+        </IfModule>
+
+        RewriteEngine On
+
+        RewriteCond %{REQUEST_FILENAME} !-f
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteRule ^ index.php [L]
+        HTACCESS;
+
+        foreach (['web', 'api'] as $target) {
+            $source = $this->read($this->skeletonPath('apps/' . $target . '/public/.htaccess'));
+
+            self::assertSame($expected, rtrim($source, "\n"), $target);
+            self::assertSame(1, substr_count($source, '<IfModule php_module>'), $target);
+            self::assertSame(1, substr_count($source, 'php_flag enable_post_data_reading Off'), $target);
+            self::assertSame(1, substr_count($source, '</IfModule>'), $target);
+            self::assertDoesNotMatchRegularExpression('/<IfModule[^\n]*>.*<\/IfModule>/', $source);
+            self::assertDoesNotMatchRegularExpression('/^[ \t]*php_value\b/m', $source);
+        }
+    }
+
+    public function testReadmeDocumentsApacheAndFastCgiTransportReadinessConfiguration(): void
+    {
+        $readme = $this->read($this->skeletonPath('README.md'));
+
+        self::assertStringContainsString('AllowOverride FileInfo Indexes Options', $readme);
+        self::assertMatchesRegularExpression(
+            '/\bAllowOverride FileInfo Indexes(?![ \t]+Options)\b/',
+            $readme,
+        );
+        self::assertStringContainsString('AllowOverrideList', $readme);
+        self::assertStringContainsString('<IfModule php_module>', $readme);
+        self::assertStringContainsString('php_flag enable_post_data_reading Off', $readme);
+        self::assertStringContainsString('FastCGI', $readme);
+        self::assertStringContainsString('PHP-FPM', $readme);
+        self::assertStringContainsString('.user.ini', $readme);
+        self::assertStringContainsString('enable_post_data_reading = Off', $readme);
+        self::assertStringContainsString('php_admin_flag[enable_post_data_reading] = off', $readme);
+        self::assertStringContainsString(
+            'fastcgi_param PHP_VALUE "enable_post_data_reading=0";',
+            $readme,
+        );
+    }
+
+    public function testSapiTransportPostDataReadingReadinessNormalizationFailsClosed(): void
+    {
+        require_once $this->skeletonPath('bootstrap/SapiTransport.php');
+
+        foreach (['', '0', 'off', 'false', 'no', 'OFF', 'Off', 'FALSE', 'FaLsE', 'NO', 'No'] as $value) {
+            self::assertTrue(SapiTransport::isPostDataReadingDisabled($value), var_export($value, true));
+        }
+
+        foreach (
+            [
+                false,
+                '1',
+                'on',
+                'true',
+                'yes',
+                'ON',
+                'TRUE',
+                'YES',
+                '2',
+                '-1',
+                '42',
+                'unknown',
+                'disabled',
+                ' off ',
+            ] as $value
+        ) {
+            self::assertFalse(SapiTransport::isPostDataReadingDisabled($value), var_export($value, true));
+        }
+    }
+
+    public function testSapiTransportDoesNotModifyReadinessOrPerformApplicationBodyParsing(): void
+    {
+        $source = $this->read($this->skeletonPath('bootstrap/SapiTransport.php'));
+
+        self::assertStringContainsString(
+            "self::isPostDataReadingDisabled(\\ini_get('enable_post_data_reading'))",
+            $source,
+        );
+        self::assertStringContainsString('SapiTransportException::notReady()', $source);
+
+        $readiness = strpos($source, "ini_get('enable_post_data_reading')");
+        $input = strpos($source, "fopen('php://input', 'rb')");
+
+        self::assertIsInt($readiness);
+        self::assertIsInt($input);
+        self::assertTrue($readiness < $input);
+
+        self::assertDoesNotMatchRegularExpression(
+            '/\b(?:ini_set|ini_alter|ini_restore)\s*\(\s*[\'"]enable_post_data_reading[\'"]/i',
+            $source,
+        );
+
+        foreach (
+            [
+                '$_POST',
+                '$_FILES',
+                '$_REQUEST',
+                'withParsedBody(',
+                'withUploadedFiles(',
+                'parse_str(',
+                'request_parse_body(',
+                'urldecode(',
+                'rawurldecode(',
+            ] as $forbidden
+        ) {
+            self::assertStringNotContainsString($forbidden, $source, $forbidden);
+        }
+
+        self::assertStringContainsString('createStreamFromResource($resource)', $source);
+        self::assertStringContainsString('withBody($stream)', $source);
     }
 
     public function testCanonicalApplicationAndHttpPackageBaselinesRemainUnchanged(): void

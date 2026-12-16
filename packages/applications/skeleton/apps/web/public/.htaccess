@@ -2,6 +2,10 @@ DirectoryIndex index.php
 
 AddDefaultCharset utf-8
 
+<IfModule php_module>
+    php_flag enable_post_data_reading Off
+</IfModule>
+
 RewriteEngine On
 
 RewriteCond %{REQUEST_FILENAME} !-f

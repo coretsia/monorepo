@@ -306,7 +306,11 @@ kernel.reset
 
 Default HTTP middleware wiring is via tags.
 
-No application config is required for baseline middleware participation.
+No application-specific middleware registration is required for the HTTP-owned baseline.
+
+Baseline registration remains independent of feature enablement. Effective middleware participation is determined by the validated configuration defaults, applicable target-local overrides, and canonical conditional-participation rules.
+
+The implemented baseline registration count MUST NOT be interpreted as the effective enabled middleware count.
 
 Canonical tag-based registration and discovery remain the source of truth for middleware participation.
 
@@ -328,7 +332,7 @@ Canonical outermost error-boundary placement and final action dispatch placement
 
 ## HTTP-owned middleware execution and final-response completion
 
-The implemented `platform/http` baseline consists of eight `http.middleware.system_pre` middleware registrations: `TraceContextMiddleware`, `MaintenanceMiddleware`, `TrustedProxyMiddleware`, `RequestContextMiddleware`, `TrustedHostMiddleware`, `HttpsRedirectMiddleware`, `RequestBodySizeLimitMiddleware`, and `JsonBodyParserMiddleware`. All other `platform/http` middleware catalog entries are future-only reservations, not executable registrations or configuration defaults.
+The implemented `platform/http` baseline consists of ten `http.middleware.system_pre` middleware registrations: `TraceContextMiddleware`, `MaintenanceMiddleware`, `TrustedProxyMiddleware`, `RequestContextMiddleware`, `TrustedHostMiddleware`, `HttpsRedirectMiddleware`, `CorsMiddleware`, `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, and `FormBodyParserMiddleware`. All other `platform/http` middleware catalog entries are future-only reservations, not executable registrations or configuration defaults.
 
 The canonical PSR-15 chain places the selected priority-`1000` Problem Details error boundary outermost, followed by `system_post`, `app_post`, and `route_post` response decorators, then request-phase slots `system_pre`, `system`, `app_pre`, `app`, `route_pre`, `route`, and the terminal handler.
 
@@ -352,7 +356,7 @@ Terminal system-endpoint behavior, reserved endpoint fallback responses, and dev
 
 `Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware` owns application-local HTTP maintenance short-circuiting.
 
-It participates in `http.middleware.system_pre` at priority `900`, after `TraceContextMiddleware` and before trusted-proxy, request-context, trusted-host, HTTPS redirect, and request-body processing.
+It participates in `http.middleware.system_pre` at priority `910`, after `TraceContextMiddleware` and before trusted-proxy, request-context, trusted-host, HTTPS redirect, CORS admission, and request-body processing.
 
 Static participation is controlled by the validated target-local `http.maintenance.enabled` configuration. Runtime activation is independently determined through the application-local maintenance state store on each participating request.
 
@@ -362,6 +366,30 @@ The liveness bypass delegates to the downstream handler without implementing a s
 
 Maintenance responses remain subject to applicable response decorators and canonical `HttpKernel` final-response completion. Exact execution, state access, response construction, and failure semantics are governed by `docs/ssot/http-middleware-wiring.md`.
 
+`Coretsia\Platform\Http\Middleware\CorsMiddleware` owns CORS admission and admitted preflight short-circuiting through the shared immutable `CorsPolicy`.
+
+It participates in `http.middleware.system_pre` at priority `850`, conditionally on `http.cors.enabled`, after maintenance, trusted-proxy, request-context, trusted-host, and HTTPS redirect processing, and before request-body admission and parsing.
+
+Higher-priority middleware and applicable outer response decorators MAY return a response or propagate a Throwable before CORS admission executes. Such execution paths MUST NOT establish successful CORS admission.
+
+`HttpKernel` exclusively prepares invocation-local `CorsRequestState` when CORS is enabled, before entering the entire PSR-15 pipeline. `CorsMiddleware` exclusively records completed admission decisions. Final-response application of owned CORS headers and Vary remains exclusively owned by `HttpResponseFinalizer`.
+
+An admitted preflight MUST return a bodyless HTTP `204` response without executing downstream request middleware, including request-body size admission, JSON parsing, URL-encoded form parsing, application matching, and terminal handling. Applicable outer response decorators retain their ordinary execution semantics.
+
+When CORS is enabled, only a completed allowed CORS decision permits application of owned Access-Control response headers. Completed allowed preflight decisions permit those headers only when the returned response retains status `204`. Undecided and blocked admission MUST NOT grant CORS response headers.
+
+When CORS is disabled, the canonical HTTP CORS policy MUST perform no CORS-owned response-header removal, application, or Vary mutation. Existing downstream response headers remain unaffected by CORS finalization.
+
+Exact CORS configuration, original-method admission, invocation-local decision handoff, response-header ownership, deterministic mutation order, and Vary merge semantics are governed by `docs/ssot/http-middleware-wiring.md`.
+
+`RequestBodySizeLimitMiddleware` owns unconditional request-body size admission at priority `840`, using the effective `http.request.max_body_bytes` byte budget.
+
+`JsonBodyParserMiddleware` and `FormBodyParserMiddleware` own independent conditional parsing at priorities `810` and `800`, respectively. Both parsers execute after shared request-body size admission, use the same bounded PSR-7 body-reading mechanics and byte budget, and preserve accepted raw request-body availability.
+
+JSON parsing is controlled by `http.request.json.enabled`; URL-encoded form parsing is controlled by `http.request.form.enabled`. Neither parser requires the other parser or CORS to be enabled.
+
+Exact request-body admission, parser configuration, immutable parsed-body publication, and failure classification are governed by `docs/ssot/http-middleware-wiring.md`.
+
 Optional HTTP request identity preparation is owned by `Coretsia\Platform\Http\RequestId\RequestIdPolicy`.
 
 `HttpKernel` invokes the policy after successful Kernel UnitOfWork begin and before entering the entire PSR-15 pipeline, including the selected outermost error boundary and response decorators.
@@ -370,11 +398,11 @@ Optional HTTP request identity preparation is owned by `Coretsia\Platform\Http\R
 
 It does not implement PSR-15 middleware and MUST NOT participate in any of the nine middleware slots. No middleware priority, tag metadata, or catalog entry is reserved for request identity preparation.
 
-`HttpKernel` coordinates the HTTP UnitOfWork and final-response completion after the full PSR-15 pipeline. Four dedicated, stateless HTTP-owned services operate outside all nine middleware slots: `HttpResponseFinalizer` applies the independently enabled Kernel-owned correlation, HTTP-owned request-id, and security-header policies in that order, including exact request identity verification; `HttpRequestMetricsRecorder` records final-result metrics; `HttpAccessLogWriter` emits the bounded completion log through PSR-3; and `HttpRequestSpanRecorder` completes the request-local span. Metrics, logging, and span outcome attributes consume the finalized response status or fixed fatal outcome, never an intermediate middleware result. These services are not PSR-15 middleware or a second observer pipeline. Exact wiring, execution, and error-boundary semantics remain specified by `docs/ssot/http-middleware-wiring.md`.
+`HttpKernel` coordinates the HTTP UnitOfWork and final-response completion after the full PSR-15 pipeline. Four dedicated, stateless HTTP-owned services operate outside all nine middleware slots: `HttpResponseFinalizer` applies the independently enabled Kernel-owned correlation response header, HTTP-owned request-id response header, CORS response headers and Vary, and configured security headers in that order, including exact request identity verification and consumption of the invocation-local `CorsRequestState`; `HttpRequestMetricsRecorder` records final-result metrics; `HttpAccessLogWriter` emits the bounded completion log through PSR-3; and `HttpRequestSpanRecorder` completes the request-local span. Metrics, logging, and span outcome attributes consume the finalized response status or fixed fatal outcome, never an intermediate middleware result or CORS admission outcome. These services are not PSR-15 middleware or a second observer pipeline. Exact wiring, execution, and error-boundary semantics remain specified by `docs/ssot/http-middleware-wiring.md`.
 
 `SecurityHeadersPolicy` is a mandatory shared configuration dependency of `HttpResponseFinalizer`. Security-header application MUST operate outside all nine middleware slots and MUST NOT reserve a middleware priority, tag registration, or manual append-list entry.
 
-When enabled, configured security headers MUST apply to every successfully returned pipeline response, including responses produced by the selected outermost error boundary. Security-header application MUST follow successful identity-header finalization and precede final-response observability.
+When enabled, configured security headers MUST apply to every successfully returned pipeline response, including responses produced by the selected outermost error boundary. Security-header application MUST follow successful identity-header finalization and applicable CORS response-header application and Vary merging, and MUST precede final-response observability.
 
 ## Platform HTTP defaults policy
 
@@ -628,6 +656,27 @@ It MUST be a counter with exactly the `outcome` label and allowed values `served
 Maintenance-decision metrics and logs MUST remain independent of HTTPS redirect decisions and final HTTP request completion.
 
 Completed-decision semantics, fixed log event identifiers, bounded producer-supplied fields, independent observability enablement, failure isolation, and redaction requirements are governed by `docs/ssot/observability.md`.
+
+CORS decision observability is separately owned by `platform/http` through `CorsMiddleware`.
+
+The canonical CORS decision span is:
+
+```text
+http.cors
+```
+
+The canonical CORS decision metrics are:
+
+```text
+http.cors.preflight_total
+http.cors.blocked_total
+```
+
+The canonical blocked-decision warning event is `http.cors.blocked`.
+
+CORS decision observations MUST remain independent of finalized HTTP request observability. A completed CORS admission decision MUST NOT establish the final HTTP response status or UnitOfWork outcome, duplicate canonical HTTP request observations, or introduce an additional request-completion lifecycle.
+
+Exact span attributes and outcome vocabulary, metric types, counter deltas, labels, warning event and producer context, independent enablement, completed-decision semantics, failure isolation, and disclosure requirements are governed by `docs/ssot/observability.md`.
 
 System-endpoint decision observability is separately owned by `platform/http` through `FallbackRouter` at the canonical terminal dispatch boundary.
 
@@ -901,17 +950,18 @@ System-pre middleware runs before the main system, application, and route middle
 
 | priority | owner package_id | middleware class                                                           | registration / metadata                       |
 |----------|------------------|----------------------------------------------------------------------------|-----------------------------------------------|
-| `930`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TraceContextMiddleware::class`         | `['toggle' => 'http.tracing.enabled']`        |
-| `900`    | `platform/http`  | `\Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware::class`         | `['toggle' => 'http.maintenance.enabled']`    |
-| `880`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TrustedProxyMiddleware::class`         | `['toggle' => 'http.proxy.enabled']`          |
-| `870`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\RequestContextMiddleware::class`       | `['toggle' => 'http.context.enrich.enabled']` |
-| `860`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TrustedHostMiddleware::class`          | `['toggle' => 'http.hosts.enabled']`          |
-| `850`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware::class`        | `['toggle' => 'http.https_redirect.enabled']` |
-| `840`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`                 | future-only; not registered                   |
-| `830`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware::class` | `[]`                                          |
-| `820`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`       | future-only; not registered                   |
-| `810`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware::class`   | future-only; not registered                   |
-| `800`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware::class`       | `['toggle' => 'http.request.json.enabled']`   |
+| `940`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TraceContextMiddleware::class`         | `['toggle' => 'http.tracing.enabled']`        |
+| `910`    | `platform/http`  | `\Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware::class`         | `['toggle' => 'http.maintenance.enabled']`    |
+| `890`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TrustedProxyMiddleware::class`         | `['toggle' => 'http.proxy.enabled']`          |
+| `880`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\RequestContextMiddleware::class`       | `['toggle' => 'http.context.enrich.enabled']` |
+| `870`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\TrustedHostMiddleware::class`          | `['toggle' => 'http.hosts.enabled']`          |
+| `860`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware::class`        | `['toggle' => 'http.https_redirect.enabled']` |
+| `850`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`                 | `['toggle' => 'http.cors.enabled']`           |
+| `840`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware::class` | `[]`                                          |
+| `830`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`       | future-only; not registered                   |
+| `820`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware::class`   | future-only; not registered                   |
+| `810`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware::class`       | `['toggle' => 'http.request.json.enabled']`   |
+| `800`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware::class`       | `['toggle' => 'http.request.form.enabled']`   |
 | `790`    | `platform/http`  | `\Coretsia\Platform\Http\Middleware\EarlyRateLimitMiddleware::class`       | future-only; not registered                   |
 | `580`    | `platform/http`  | `\Coretsia\Platform\Http\Debug\DebugEndpointsMiddleware::class`            | future-only; not registered                   |
 
@@ -1217,20 +1267,20 @@ They MUST be owned and maintained by their respective packages.
 When a target with `platform.http` explicitly selected successfully completes an HTTP invocation through `HttpKernel`, including successful canonical reset:
 
 1. Kernel runtime successfully begins the HTTP UnitOfWork and establishes its base context;
-2. `HttpKernel` invokes its mandatory shared `RequestIdPolicy`, which establishes HTTP request identity when enabled, before the entire PSR-15 pipeline and independently of middleware participation;
+2. `HttpKernel` invokes its mandatory shared `RequestIdPolicy`, which establishes HTTP request identity when enabled, independently of middleware participation; when the mandatory shared `CorsPolicy` is enabled, `HttpKernel` also creates a fresh invocation-local `CorsRequestState` using the original transport method and attaches it to the immutable pipeline request before entering the entire PSR-15 pipeline;
 3. the selected priority-`1000` error boundary, mandatory when HttpApp is enabled and otherwise optional, wraps the response decorators and request-phase chain;
 4. `system_post`, `app_post`, and `route_post` decorators remain effective for ordinary returned short-circuit responses;
-5. implemented `system_pre` middleware participates according to its canonical tag metadata and validated feature toggles; `MaintenanceMiddleware` evaluates application-local runtime state before trusted-proxy, request-context, trusted-host, HTTPS redirect, and request-body processing, short-circuiting active or unavailable maintenance state with an HTTP `503` response except for the exact `/_alive` downstream bypass; when request processing reaches enabled and eligible `HttpsRedirectMiddleware`, it may short-circuit with a response constructed through the canonical PSR-17 response factory; maintenance and redirect decisions are observed independently of final HTTP request completion;
-6. `HttpResponseFinalizer` applies the enabled Kernel-owned correlation response-header policy before the independently enabled HTTP-owned request-id response-header policy, followed by independently enabled security-header application after the complete pipeline;
+5. implemented `system_pre` middleware participates according to its canonical tag metadata and validated feature toggles; `MaintenanceMiddleware` at priority `910` evaluates application-local runtime state before trusted-proxy, request-context, trusted-host, HTTPS redirect, CORS admission, and request-body processing, short-circuiting active or unavailable maintenance state with an HTTP `503` response except for the exact `/_alive` downstream bypass; when request processing reaches enabled and eligible `HttpsRedirectMiddleware`, it may short-circuit with a response constructed through the canonical PSR-17 response factory; enabled `CorsMiddleware` performs admission before request-body processing, returns a bodyless HTTP `204` for an admitted preflight, delegates admitted non-preflight and Origin-less requests, or propagates the canonical blocked-admission exception; requests that continue to body processing receive unconditional size admission followed by independently enabled JSON and URL-encoded form parsing; maintenance, redirect, and CORS decisions are observed independently of final HTTP request completion;
+6. `HttpResponseFinalizer` applies the enabled Kernel-owned correlation response-header policy before the independently enabled HTTP-owned request-id response-header policy, consumes the same invocation-local `CorsRequestState` to remove owned CORS headers, apply eligible admitted headers, and merge Vary when CORS is enabled, and then applies independently enabled security headers after the complete pipeline;
 7. request-id response-header application requires exact equality between the initially selected identifier and the current owner-local context identity;
 8. `HttpRequestMetricsRecorder`, `HttpAccessLogWriter`, and `HttpRequestSpanRecorder` consume the completed HTTP result through the existing noop-safe ports;
-9. disabled optional request identity, security-header, maintenance, HTTPS redirect, and observability policies do not change their declarative service registrations or introduce additional middleware;
+9. disabled optional request identity, security-header, maintenance, HTTPS redirect, CORS, JSON parsing, URL-encoded form parsing, and observability policies do not change their declarative service registrations or introduce additional middleware;
 10. future-only rate limiting and other middleware reservations remain unregistered until their owning implementations exist;
 11. raw path, raw query, headers, cookies, body, auth/session ids, tokens, raw SQL, secrets, and PII are not logged or exported;
 12. selected request identifiers and rejected upstream values are not exported through HTTP completion observability;
 13. Kernel runtime executes eligible after-UoW lifecycle handling and canonical Foundation reset;
 14. successful reset clears all UnitOfWork-local context, including the optional `request_id`;
-15. context and UnitOfWork-local state do not leak across the verified repeated runtime boundaries;
+15. context, UnitOfWork-local state, and invocation-local CORS decisions do not leak across the verified repeated runtime boundaries;
 16. concrete proof is provided by the owning runtime packages.
 
 When `platform.http-app` is selected, the same canonical HTTP invocation MUST additionally preserve the following composition invariants:

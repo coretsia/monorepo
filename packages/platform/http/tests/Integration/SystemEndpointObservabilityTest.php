@@ -25,6 +25,7 @@ use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugRouter;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -567,6 +568,7 @@ final class SystemEndpointObservabilityTest extends TestCase
             $fixture->container->get(HttpAccessLogWriter::class),
             $spans ?? $fixture->container->get(HttpRequestSpanRecorder::class),
             $fixture->container->get(RequestIdPolicy::class),
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 

@@ -47,7 +47,10 @@ use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
+use Coretsia\Platform\Http\Middleware\CorsMiddleware;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
+use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
 use Coretsia\Platform\Http\Provider\HttpServiceFactory;
@@ -109,7 +112,7 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $ordered,
         );
         self::assertCount(
-            $selected ? 9 : 8,
+            $selected ? 11 : 10,
             \array_filter(
                 $operations,
                 static fn (array $op): bool => ($op['kind'] ?? null) === 'tag'
@@ -123,6 +126,77 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
     {
         yield 'explicitly-selected' => [true];
         yield 'not-selected' => [false];
+    }
+
+    public function testEnabledFormParserParticipatesInsideSelectedProblemDetailsBoundary(): void
+    {
+        [$set, $http] = self::definitions(true, formEnabled: true, jsonEnabled: true);
+
+        $tags = new TagRegistry();
+        foreach ($set->toDescriptorStream() as $operation) {
+            if (($operation['kind'] ?? null) !== 'tag') {
+                continue;
+            }
+
+            $tags->add($operation['tag'], $operation['serviceId'], $operation['priority'], $operation['meta']);
+        }
+
+        $formEntries = \array_values(
+            \array_filter(
+                $tags->all(ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE),
+                static fn ($entry): bool => $entry->id() === FormBodyParserMiddleware::class,
+            ),
+        );
+
+        self::assertCount(1, $formEntries);
+        self::assertSame(800, $formEntries[0]->priority());
+        self::assertSame(['toggle' => 'http.request.form.enabled'], $formEntries[0]->meta());
+        self::assertSame([
+            HttpErrorHandlingMiddleware::class,
+            RequestBodySizeLimitMiddleware::class,
+            JsonBodyParserMiddleware::class,
+            FormBodyParserMiddleware::class,
+        ], new HttpMiddlewareStackBuilder($tags)->build($http));
+    }
+
+    public function testEnabledCorsRemainsInsideSelectedProblemDetailsBoundary(): void
+    {
+        [$set, $http] = self::definitions(true, corsEnabled: true);
+
+        $tags = new TagRegistry();
+        foreach ($set->toDescriptorStream() as $operation) {
+            if (($operation['kind'] ?? null) !== 'tag') {
+                continue;
+            }
+
+            $tags->add($operation['tag'], $operation['serviceId'], $operation['priority'], $operation['meta']);
+        }
+
+        $entries = $tags->all(ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE);
+        $boundaryEntries = \array_values(
+            \array_filter(
+                $entries,
+                static fn ($entry): bool => $entry->id() === HttpErrorHandlingMiddleware::class,
+            ),
+        );
+        $corsEntries = \array_values(
+            \array_filter(
+                $entries,
+                static fn ($entry): bool => $entry->id() === CorsMiddleware::class,
+            ),
+        );
+
+        self::assertCount(1, $boundaryEntries);
+        self::assertSame(1000, $boundaryEntries[0]->priority());
+        self::assertSame([], $boundaryEntries[0]->meta());
+        self::assertCount(1, $corsEntries);
+        self::assertSame(850, $corsEntries[0]->priority());
+        self::assertSame(['toggle' => 'http.cors.enabled'], $corsEntries[0]->meta());
+        self::assertSame([
+            HttpErrorHandlingMiddleware::class,
+            CorsMiddleware::class,
+            RequestBodySizeLimitMiddleware::class,
+        ], new HttpMiddlewareStackBuilder($tags)->build($http));
     }
 
     public function testSelectedProblemBoundaryResolvesThroughCanonicalSourceAndCompiledContainers(): void
@@ -379,16 +453,22 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
     }
 
     /** @return array{\Coretsia\Foundation\Container\Definition\ContainerDefinitionSet, array<string, mixed>} */
-    private static function definitions(bool $selected): array
-    {
+    private static function definitions(
+        bool $selected,
+        bool $corsEnabled = false,
+        bool $formEnabled = false,
+        bool $jsonEnabled = false,
+    ): array {
         $http = require __DIR__ . '/../../config/http.php';
+        $http['cors']['enabled'] = $corsEnabled;
+        $http['request']['form']['enabled'] = $formEnabled;
         $http['tracing']['enabled'] = false;
         $http['maintenance']['enabled'] = false;
         $http['proxy']['enabled'] = false;
         $http['context']['enrich']['enabled'] = false;
         $http['hosts']['enabled'] = false;
         $http['https_redirect']['enabled'] = false;
-        $http['request']['json']['enabled'] = false;
+        $http['request']['json']['enabled'] = $jsonEnabled;
         $config = [
             'foundation' => require \dirname(__DIR__, 4) . '/core/foundation/config/foundation.php',
             'http' => $http,

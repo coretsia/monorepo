@@ -31,6 +31,11 @@ require_once __DIR__ . '/../support/RepositoryContext.php';
 final class BuildIconsTool
 {
     private const string BRANDING_DIR = 'docs/assets/branding/favicon';
+    private const string SYMBOL_DIR = 'docs/assets/branding/symbol';
+    private const string SYMBOL_MASTER = 'coretsia-symbol-master-red.svg';
+    private const string COMPOSED_BACKGROUND = '#F8F8F8';
+    private const string APPLE_TOUCH_SCALE = '0.84';
+    private const string MASKABLE_SCALE = '0.70';
 
     public static function main(array $argv): int
     {
@@ -40,65 +45,37 @@ final class BuildIconsTool
         $apply = self::argFlag($argv, '--apply') || !$check;
 
         $brandingDir = $repository->resolveExistingDirectory(self::BRANDING_DIR);
-        $faviconSvg = $repository->resolveExistingFile($brandingDir . '/favicon.svg');
-        $appleTouchSvg = $brandingDir . '/apple-touch-icon.svg';
-        $microFaviconSvg = $brandingDir . '/coretsia-favicon-micro.svg';
+        $symbolDir = $repository->resolveExistingDirectory(self::SYMBOL_DIR);
+        $masterSvg = $repository->resolveExistingFile($symbolDir . '/' . self::SYMBOL_MASTER);
 
-        $microSourceSvg = is_file($microFaviconSvg)
-            ? $repository->resolveExistingFile($microFaviconSvg)
-            : $faviconSvg;
-
-        $appleSourceSvg = is_file($appleTouchSvg)
-            ? $repository->resolveExistingFile($appleTouchSvg)
-            : $faviconSvg;
+        $masterBytes = DeterministicFile::readBytesExact($masterSvg);
+        $appleTouchBytes = self::buildComposedSymbolSvg(
+            $masterBytes,
+            self::APPLE_TOUCH_SCALE,
+            'The canonical Coretsia brand symbol composed for the Apple touch icon.',
+        );
+        $maskableBytes = self::buildComposedSymbolSvg(
+            $masterBytes,
+            self::MASKABLE_SCALE,
+            'The canonical Coretsia brand symbol composed for the Android maskable icon.',
+        );
 
         $pngJobs = [
-            [
-                'target' => 'favicon-16x16.png',
-                'source' => $microSourceSvg,
-                'width' => 16,
-                'height' => 16,
-            ],
-            [
-                'target' => 'favicon-32x32.png',
-                'source' => $microSourceSvg,
-                'width' => 32,
-                'height' => 32,
-            ],
-            [
-                'target' => 'favicon-48x48.png',
-                'source' => $microSourceSvg,
-                'width' => 48,
-                'height' => 48,
-            ],
-            [
-                'target' => 'favicon-64x64.png',
-                'source' => $microSourceSvg,
-                'width' => 64,
-                'height' => 64,
-            ],
-            [
-                'target' => 'apple-touch-icon.png',
-                'source' => $appleSourceSvg,
-                'width' => 180,
-                'height' => 180,
-            ],
-            [
-                'target' => 'android-chrome-192x192.png',
-                'source' => $faviconSvg,
-                'width' => 192,
-                'height' => 192,
-            ],
-            [
-                'target' => 'android-chrome-512x512.png',
-                'source' => $faviconSvg,
-                'width' => 512,
-                'height' => 512,
-            ],
+            ['target' => 'favicon-16x16.png', 'source' => $masterBytes, 'width' => 16],
+            ['target' => 'favicon-32x32.png', 'source' => $masterBytes, 'width' => 32],
+            ['target' => 'favicon-48x48.png', 'source' => $masterBytes, 'width' => 48],
+            ['target' => 'favicon-64x64.png', 'source' => $masterBytes, 'width' => 64],
+            ['target' => 'apple-touch-icon.png', 'source' => $appleTouchBytes, 'width' => 180],
+            ['target' => 'android-chrome-192x192.png', 'source' => $masterBytes, 'width' => 192],
+            ['target' => 'android-chrome-512x512.png', 'source' => $masterBytes, 'width' => 512],
+            ['target' => 'android-chrome-maskable-512x512.png', 'source' => $maskableBytes, 'width' => 512],
         ];
 
         /** @var array<string,string> $desiredFiles */
-        $desiredFiles = [];
+        $desiredFiles = [
+            $brandingDir . '/favicon.svg' => $masterBytes,
+            $brandingDir . '/apple-touch-icon.svg' => $appleTouchBytes,
+        ];
 
         /** @var array<string,string> $pngBytesByName */
         $pngBytesByName = [];
@@ -107,9 +84,8 @@ final class BuildIconsTool
             $targetName = (string) $job['target'];
             $source = (string) $job['source'];
             $width = (int) $job['width'];
-            $height = (int) $job['height'];
 
-            $pngBytes = self::renderSvgToPngBytes($source, $width, $height);
+            $pngBytes = self::renderSvgToPngBytes($source, $width, $width);
 
             $targetPath = $brandingDir . '/' . $targetName;
             $desiredFiles[$targetPath] = $pngBytes;
@@ -162,16 +138,59 @@ final class BuildIconsTool
         return 0;
     }
 
-    private static function renderSvgToPngBytes(string $svgPath, int $width, int $height): string
+    /**
+     * Composes a derived icon source: the canonical symbol path, unchanged,
+     * uniformly scaled around the artboard center on an opaque approved background.
+     */
+    private static function buildComposedSymbolSvg(string $masterSvg, string $scale, string $description): string
     {
-        $imagickBytes = self::renderViaImagick($svgPath, $width, $height);
+        if (preg_match_all('~<path\b[^>]*/>~s', $masterSvg, $matches) !== 1) {
+            throw new RuntimeException('Symbol master must contain exactly one path');
+        }
+
+        $path = (string) preg_replace('~\s+~', ' ', $matches[0][0]);
+        $background = self::COMPOSED_BACKGROUND;
+
+        return <<<SVG
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Coretsia Framework (Monorepo)
+
+  Project: Coretsia Framework (Monorepo)
+  Authors: Vladyslav Mudrichenko and contributors
+  Copyright (c) 2026 Vladyslav Mudrichenko
+
+  SPDX-FileCopyrightText: 2026 Vladyslav Mudrichenko
+  SPDX-License-Identifier: Apache-2.0
+
+  For contributors list, see git history.
+  See LICENSE and NOTICE in the project root for full license information.
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 960 960"
+     role="img"
+     aria-labelledby="coretsia-title coretsia-desc">
+  <title id="coretsia-title">Coretsia</title>
+  <desc id="coretsia-desc">{$description}</desc>
+  <rect width="960" height="960" fill="{$background}"/>
+  <g transform="translate(480 480) scale({$scale}) translate(-480 -480)">
+    {$path}
+  </g>
+</svg>
+
+SVG;
+    }
+
+    private static function renderSvgToPngBytes(string $svgBytes, int $width, int $height): string
+    {
+        $imagickBytes = self::renderViaImagick($svgBytes, $width, $height);
         if ($imagickBytes !== null) {
             return $imagickBytes;
         }
 
         $rsvg = self::findExecutable('rsvg-convert');
         if ($rsvg !== null) {
-            $bytes = self::renderViaRsvgConvert($rsvg, $svgPath, $width, $height);
+            $bytes = self::renderViaRsvgConvert($rsvg, $svgBytes, $width, $height);
             if ($bytes !== '') {
                 return $bytes;
             }
@@ -180,7 +199,7 @@ final class BuildIconsTool
         throw new RuntimeException('Cannot render PNG: install Imagick or rsvg-convert');
     }
 
-    private static function renderViaImagick(string $svgPath, int $width, int $height): ?string
+    private static function renderViaImagick(string $svgBytes, int $width, int $height): ?string
     {
         if (!class_exists(\Imagick::class)) {
             return null;
@@ -191,7 +210,7 @@ final class BuildIconsTool
         try {
             $imagick = new \Imagick();
             $imagick->setBackgroundColor(new \ImagickPixel('transparent'));
-            $imagick->readImage($svgPath);
+            $imagick->readImageBlob($svgBytes);
 
             // Canonical single-image output for each target artifact.
             if ($imagick->getNumberImages() > 1) {
@@ -199,7 +218,8 @@ final class BuildIconsTool
             }
 
             $imagick->setImageFormat('png32');
-            $imagick->resizeImage($width, $height, \Imagick::FILTER_LANCZOS, 1, true);
+            // Box filter keeps edge coverage exact and avoids Lanczos ringing in the outer pixel ring.
+            $imagick->resizeImage($width, $height, \Imagick::FILTER_BOX, 1, true);
 
             // Determinize PNG metadata/chunks.
             $imagick->stripImage();
@@ -224,7 +244,7 @@ final class BuildIconsTool
 
     private static function renderViaRsvgConvert(
         string $rsvgConvert,
-        string $svgPath,
+        string $svgBytes,
         int $width,
         int $height,
     ): string {
@@ -232,9 +252,7 @@ final class BuildIconsTool
             . ' -w '
             . (string) $width
             . ' -h '
-            . (string) $height
-            . ' '
-            . escapeshellarg($svgPath);
+            . (string) $height;
 
         $descriptorSpec = [
             0 => ['pipe', 'rb'],
@@ -248,6 +266,7 @@ final class BuildIconsTool
             throw new RuntimeException('Failed to start rsvg-convert');
         }
 
+        fwrite($pipes[0], $svgBytes);
         fclose($pipes[0]);
 
         $stdout = stream_get_contents($pipes[1]);

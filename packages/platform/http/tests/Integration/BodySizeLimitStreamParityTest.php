@@ -199,6 +199,120 @@ final class BodySizeLimitStreamParityTest extends TestCase
         }
     }
 
+    public function testNonSeekableCursorFailurePrecedesReadingReconstructionAndDelegation(): void
+    {
+        $body = $this->createMock(StreamInterface::class);
+        $body->expects(self::once())->method('isSeekable')->willReturn(false);
+        $body->expects(self::once())->method('tell')
+            ->willThrowException(new \RuntimeException('private-cursor-failure'));
+        $body->expects(self::never())->method('isReadable');
+        $body->expects(self::never())->method('rewind');
+        $body->expects(self::never())->method('seek');
+        $body->expects(self::never())->method('eof');
+        $body->expects(self::never())->method('read');
+        $body->expects(self::never())->method('getContents');
+        $request = $this->request($body, [], false);
+        $request->expects(self::never())->method('withBody');
+        $streams = $this->createMock(StreamFactoryInterface::class);
+        $streams->expects(self::never())->method('createStream');
+        $handler = $this->createMock(RequestHandlerInterface::class);
+        $handler->expects(self::never())->method('handle');
+
+        try {
+            new RequestBodySizeLimitMiddleware($streams, 5)->process($request, $handler);
+            self::fail('An unavailable non-seekable cursor must fail closed.');
+        } catch (\RuntimeException $failure) {
+            self::assertSame(\RuntimeException::class, $failure::class);
+            self::assertSame('http-request-body-stream-invalid', $failure->getMessage());
+            self::assertNull($failure->getPrevious());
+            self::assertStringNotContainsString('private-cursor-failure', $failure->getMessage());
+        }
+    }
+
+    public function testSeekableBodyVerificationUsesOnlyBoundedChunksWithoutReconstruction(): void
+    {
+        $chunk = \str_repeat('x', 8192);
+        $position = 37;
+        $body = $this->createMock(StreamInterface::class);
+        $body->expects(self::once())->method('isSeekable')->willReturn(true);
+        $body->expects(self::once())->method('isReadable')->willReturn(true);
+        $body->expects(self::once())->method('tell')->willReturn($position);
+        $body->expects(self::once())->method('rewind');
+        $body->expects(self::once())->method('seek')->with($position);
+        $body->expects(self::exactly(3))->method('eof')
+            ->willReturnOnConsecutiveCalls(false, false, true);
+        $body->expects(self::exactly(2))->method('read')->with(8192)->willReturn($chunk);
+        $body->expects(self::never())->method('getContents');
+        $body->expects(self::never())->method('__toString');
+
+        $request = $this->request($body, ['16384'], true);
+        $request->expects(self::never())->method('withBody');
+        $streams = $this->createMock(StreamFactoryInterface::class);
+        $streams->expects(self::never())->method('createStream');
+        $response = $this->createStub(ResponseInterface::class);
+        $handler = $this->createMock(RequestHandlerInterface::class);
+        $handler->expects(self::once())->method('handle')->with(self::identicalTo($request))
+            ->willReturn($response);
+
+        self::assertSame(
+            $response,
+            new RequestBodySizeLimitMiddleware($streams, 16_384)->process($request, $handler),
+        );
+    }
+
+    #[DataProvider('cursorRestorationFailures')]
+    public function testPrimaryFailureRetainsPrecedenceWhenCursorRestorationFails(bool $overflow): void
+    {
+        $position = 3;
+        $body = $this->createMock(StreamInterface::class);
+        $body->expects(self::once())->method('isSeekable')->willReturn(true);
+        $body->expects(self::once())->method('isReadable')->willReturn(true);
+        $body->expects(self::once())->method('tell')->willReturn($position);
+        $body->expects(self::once())->method('rewind');
+        $body->expects(self::once())->method('seek')->with($position)
+            ->willThrowException(new \RuntimeException('private-restoration-failure'));
+        $body->expects(self::once())->method('eof')->willReturn(false);
+        $read = $body->expects(self::once())->method('read')->with(6);
+
+        if ($overflow) {
+            $read->willReturn('abcdef');
+        } else {
+            $read->willThrowException(new \RuntimeException('private-read-failure'));
+        }
+
+        $body->expects(self::never())->method('getContents');
+        $request = $this->request($body, [], false);
+        $request->expects(self::never())->method('withBody');
+        $streams = $this->createMock(StreamFactoryInterface::class);
+        $streams->expects(self::never())->method('createStream');
+        $handler = $this->createMock(RequestHandlerInterface::class);
+        $handler->expects(self::never())->method('handle');
+
+        try {
+            new RequestBodySizeLimitMiddleware($streams, 5)->process($request, $handler);
+            self::fail('The primary body verification failure must propagate.');
+        } catch (\RuntimeException $failure) {
+            if ($overflow) {
+                self::assertInstanceOf(BodyTooLargeException::class, $failure);
+                self::assertSame(BodyTooLargeException::ERROR_CODE, $failure->errorCode());
+                self::assertSame(BodyTooLargeException::REASON_PAYLOAD_TOO_LARGE, $failure->reason());
+            } else {
+                self::assertSame(\RuntimeException::class, $failure::class);
+                self::assertSame('http-request-body-stream-invalid', $failure->getMessage());
+            }
+
+            self::assertNull($failure->getPrevious());
+            self::assertStringNotContainsString('private', $failure->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function cursorRestorationFailures(): iterable
+    {
+        yield 'overflow-remains-primary' => [true];
+        yield 'read-failure-remains-primary' => [false];
+    }
+
     #[DataProvider('invalidLengthHeaders')]
     public function testMalformedConflictingOrAmbiguousContentLengthIsRejectedBeforeBodyRead(
         array $header,
@@ -266,6 +380,7 @@ final class BodySizeLimitStreamParityTest extends TestCase
     {
         $body = $this->createStub(StreamInterface::class);
         $body->method('isSeekable')->willReturn($seekable);
+        $body->method('isReadable')->willReturn(true);
         $body->method('tell')->willReturnCallback(static function () use (&$cursor): int {
             return $cursor;
         });

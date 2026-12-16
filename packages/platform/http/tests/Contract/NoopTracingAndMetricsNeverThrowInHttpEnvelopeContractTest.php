@@ -38,6 +38,7 @@ use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
@@ -162,6 +163,7 @@ final class NoopTracingAndMetricsNeverThrowInHttpEnvelopeContractTest extends Te
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder($tracer, true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         self::assertSame($response, $kernel->handle($request));
@@ -445,6 +447,7 @@ final class NoopTracingAndMetricsNeverThrowInHttpEnvelopeContractTest extends Te
             $reference(HttpAccessLogWriter::class),
             $reference(HttpRequestSpanRecorder::class),
             $reference(RequestIdPolicy::class),
+            $reference(CorsPolicy::class),
         ], $kernelArguments);
 
         self::assertSame([
@@ -514,6 +517,7 @@ final class NoopTracingAndMetricsNeverThrowInHttpEnvelopeContractTest extends Te
                 ],
                 HttpKernel::class => [
                     'accessLog',
+                    'corsPolicy',
                     'finalizer',
                     'metrics',
                     'pipeline',
@@ -655,6 +659,7 @@ final class NoopTracingAndMetricsNeverThrowInHttpEnvelopeContractTest extends Te
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder($tracer, true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 }

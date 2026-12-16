@@ -18,20 +18,22 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Http\Middleware;
 
+use Coretsia\Platform\Http\Body\BoundedRequestBodyReader;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamFactoryInterface;
-use Psr\Http\Message\StreamInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 /**
- * Strict bounded request-body verification before any request JSON parsing.
+ * Strict bounded request-body verification before JSON and URL-encoded form
+ * parsing.
  *
- * Complete seekable streams are verified from offset zero and the original
- * position is restored. Complete unread non-seekable streams are reconstructed
- * through the configured PSR-17 factory, never through a local stream class.
+ * The shared reader verifies complete seekable streams from offset zero and
+ * restores their original position. Complete unread non-seekable streams are
+ * reconstructed through the configured PSR-17 factory, preserving raw body
+ * bytes for subsequent parsers.
  *
  * @internal
  */
@@ -48,8 +50,10 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
         }
     }
 
-    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
-    {
+    public function process(
+        ServerRequestInterface $request,
+        RequestHandlerInterface $handler,
+    ): ResponseInterface {
         $contentLength = $request->getHeader('Content-Length');
         if (
             $request->hasHeader('Content-Length')
@@ -59,50 +63,11 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
         }
 
         self::assertContentLength($contentLength, $this->maxBodyBytes);
-        $body = $request->getBody();
-
-        if ($body->isSeekable()) {
-            try {
-                $position = $body->tell();
-                $body->rewind();
-            } catch (\Throwable) {
-                throw new \RuntimeException('http-request-body-stream-invalid');
-            }
-
-            $primary = null;
-            try {
-                self::readBounded($body, $this->maxBodyBytes);
-            } catch (\Throwable $throwable) {
-                $primary = $throwable;
-                throw $throwable;
-            } finally {
-                try {
-                    $body->seek($position);
-                } catch (\Throwable) {
-                    if ($primary === null) {
-                        throw new \RuntimeException('http-request-body-stream-invalid');
-                    }
-                }
-            }
-        } else {
-            try {
-                $position = $body->tell();
-                if ($position !== 0) {
-                    throw BodyTooLargeException::tooLarge();
-                }
-            } catch (BodyTooLargeException $exception) {
-                throw $exception;
-            } catch (\Throwable) {
-                // Some PSR-7 non-seekable streams cannot report a position.
-            }
-
-            $buffer = self::readBounded($body, $this->maxBodyBytes);
-            try {
-                $request = $request->withBody($this->streams->createStream($buffer));
-            } catch (\Throwable) {
-                throw new \RuntimeException('http-request-body-stream-invalid');
-            }
-        }
+        ['request' => $request] = BoundedRequestBodyReader::readPreserving(
+            $request,
+            $this->streams,
+            $this->maxBodyBytes,
+        );
 
         return $handler->handle($request);
     }
@@ -137,44 +102,5 @@ final readonly class RequestBodySizeLimitMiddleware implements MiddlewareInterfa
         ) {
             throw BodyTooLargeException::tooLarge();
         }
-    }
-
-    private static function readBounded(StreamInterface $body, int $limit): string
-    {
-        $buffer = '';
-        $emptyRead = false;
-        while (\strlen($buffer) <= $limit) {
-            try {
-                if ($body->eof()) {
-                    return $buffer;
-                }
-
-                if ($emptyRead) {
-                    throw new \RuntimeException('http-request-body-stream-invalid');
-                }
-
-                $remaining = $limit + 1 - \strlen($buffer);
-                $chunk = $body->read(\min(8192, $remaining));
-
-                if ($chunk === '') {
-                    $emptyRead = true;
-                    continue;
-                }
-            } catch (\Throwable) {
-                throw new \RuntimeException('http-request-body-stream-invalid');
-            }
-
-            if (\strlen($chunk) > $remaining) {
-                throw new \RuntimeException('http-request-body-stream-invalid');
-            }
-
-            $buffer .= $chunk;
-
-            if (\strlen($buffer) > $limit) {
-                throw BodyTooLargeException::tooLarge();
-            }
-        }
-
-        throw BodyTooLargeException::tooLarge();
     }
 }

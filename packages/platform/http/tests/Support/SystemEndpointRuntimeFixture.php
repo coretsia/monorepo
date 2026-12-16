@@ -120,10 +120,14 @@ final readonly class SystemEndpointRuntimeFixture
             $http['security_headers']['enabled'] = true;
             $overrides = $options['http'] ?? [];
             $debug = $http['debug'];
+            $cors = $http['cors'];
             $http = \array_replace_recursive($http, $overrides);
 
             if (\array_key_exists('debug', $overrides)) {
                 $http['debug'] = self::replaceDebugConfiguration($debug, $overrides['debug']);
+            }
+            if (\array_key_exists('cors', $overrides)) {
+                $http['cors'] = self::replaceCorsConfiguration($cors, $overrides['cors']);
             }
             if ($options['earlier'] ?? false) {
                 $http['middleware']['app_pre'][] = SystemEndpointEarlierMiddleware::class;
@@ -364,6 +368,9 @@ final readonly class SystemEndpointRuntimeFixture
      * @param array<string, list<string>> $headers
      * @param array<string, mixed> $serverParams
      * @param array<string, mixed> $attributes
+     * @param StreamInterface|null $body
+     * @param mixed $parsedBody
+     * @param UriInterface|null $requestUri
      */
     public function request(
         string $method,
@@ -374,19 +381,29 @@ final readonly class SystemEndpointRuntimeFixture
         ?\Throwable $pathFailure = null,
         array $serverParams = [],
         array $attributes = [],
+        ?StreamInterface $body = null,
+        mixed $parsedBody = null,
+        ?UriInterface $requestUri = null,
     ): ServerRequestInterface {
-        $uri = ($this->stub)(UriInterface::class);
-        $uri->method('getPath')->willReturnCallback(static function () use ($path, $pathFailure): string {
-            if ($pathFailure !== null) {
-                throw $pathFailure;
-            }
+        $uriStub = $requestUri === null ? ($this->stub)(UriInterface::class) : null;
 
-            return $path;
-        });
-        $uri->method('getQuery')->willReturn($query);
-        $uri->method('getScheme')->willReturn('http');
-        $uri->method('getHost')->willReturn('example.test');
-        $uri->method('getAuthority')->willReturn('example.test');
+        /** @var UriInterface $uri */
+        $uri = $requestUri ?? $uriStub;
+        $body ??= $this->factories()->stream('');
+
+        if ($uriStub !== null) {
+            $uriStub->method('getPath')->willReturnCallback(static function () use ($path, $pathFailure): string {
+                if ($pathFailure !== null) {
+                    throw $pathFailure;
+                }
+
+                return $path;
+            });
+            $uriStub->method('getQuery')->willReturn($query);
+            $uriStub->method('getScheme')->willReturn('http');
+            $uriStub->method('getHost')->willReturn('example.test');
+            $uriStub->method('getAuthority')->willReturn('example.test');
+        }
 
         $request = ($this->stub)(ServerRequestInterface::class);
         $request->method('getMethod')->willReturn($method);
@@ -407,6 +424,9 @@ final readonly class SystemEndpointRuntimeFixture
                 $pathFailure,
                 $serverParams,
                 \array_replace($attributes, [$name => $value]),
+                $body,
+                $parsedBody,
+                $uri,
             ),
         );
         $request->method('withoutAttribute')->willReturnCallback(
@@ -419,6 +439,9 @@ final readonly class SystemEndpointRuntimeFixture
                 $pathFailure,
                 $serverParams,
                 \array_diff_key($attributes, [$name => true]),
+                $body,
+                $parsedBody,
+                $uri,
             ),
         );
         $request->method('getUri')->willReturnCallback(static function () use ($uri, $uriFailure): UriInterface {
@@ -428,7 +451,38 @@ final readonly class SystemEndpointRuntimeFixture
 
             return $uri;
         });
-        $request->method('getBody')->willReturn($this->factories()->stream(''));
+        $request->method('getBody')->willReturn($body);
+        $request->method('getParsedBody')->willReturn($parsedBody);
+        $request->method('withBody')->willReturnCallback(
+            fn (StreamInterface $nextBody): ServerRequestInterface => $this->request(
+                $method,
+                $path,
+                $query,
+                $headers,
+                $uriFailure,
+                $pathFailure,
+                $serverParams,
+                $attributes,
+                $nextBody,
+                $parsedBody,
+                $uri,
+            ),
+        );
+        $request->method('withParsedBody')->willReturnCallback(
+            fn (mixed $nextParsedBody): ServerRequestInterface => $this->request(
+                $method,
+                $path,
+                $query,
+                $headers,
+                $uriFailure,
+                $pathFailure,
+                $serverParams,
+                $attributes,
+                $body,
+                $nextParsedBody,
+                $uri,
+            ),
+        );
         SystemEndpointPsrFactories::configureHeaders($request, $headers);
 
         return $request;
@@ -437,6 +491,37 @@ final readonly class SystemEndpointRuntimeFixture
     public function close(): void
     {
         self::removeTree($this->root);
+    }
+
+    /**
+     * @param array<string, mixed> $defaults
+     */
+    private static function replaceCorsConfiguration(array $defaults, mixed $overrides): mixed
+    {
+        if (!\is_array($overrides) || \array_is_list($overrides)) {
+            return $overrides;
+        }
+
+        foreach ($overrides as $key => $value) {
+            if (
+                \in_array(
+                    $key,
+                    ['allowed_origins', 'allowed_methods', 'allowed_headers', 'exposed_headers'],
+                    true,
+                )
+            ) {
+                $defaults[$key] = $value;
+
+                continue;
+            }
+
+            $current = $defaults[$key] ?? null;
+            $defaults[$key] = \is_array($current) && !\array_is_list($current)
+                ? self::replaceCorsConfiguration($current, $value)
+                : $value;
+        }
+
+        return $defaults;
     }
 
     /**
@@ -486,6 +571,9 @@ final class SystemEndpointPsrFactories implements ResponseFactoryInterface, Stre
     /** @var list<array<mixed>> */
     public array $mutations = [];
 
+    /** @var list<string> */
+    public array $headerRemovals = [];
+
     public ?\Throwable $responseFailure = null;
 
     public ?\Throwable $streamFailure = null;
@@ -527,12 +615,58 @@ final class SystemEndpointPsrFactories implements ResponseFactoryInterface, Stre
     public function stream(string $content): StreamInterface
     {
         $stream = ($this->stub)(StreamInterface::class);
+        $position = 0;
         $stream->method('__toString')->willReturn($content);
-        $stream->method('getContents')->willReturn($content);
+        $stream->method('getContents')->willReturnCallback(
+            static function () use ($content, &$position): string {
+                $remaining = \substr($content, $position);
+                $position = \strlen($content);
+
+                return $remaining;
+            },
+        );
         $stream->method('getSize')->willReturn(\strlen($content));
+        $stream->method('isReadable')->willReturn(true);
         $stream->method('isSeekable')->willReturn(true);
-        $stream->method('tell')->willReturn(0);
-        $stream->method('eof')->willReturn($content === '');
+        $stream->method('tell')->willReturnCallback(
+            static function () use (&$position): int {
+                return $position;
+            },
+        );
+        $stream->method('eof')->willReturnCallback(
+            static function () use ($content, &$position): bool {
+                return $position >= \strlen($content);
+            },
+        );
+        $stream->method('read')->willReturnCallback(
+            static function (int $length) use ($content, &$position): string {
+                $chunk = \substr($content, $position, $length);
+                $position += \strlen($chunk);
+
+                return $chunk;
+            },
+        );
+        $stream->method('rewind')->willReturnCallback(
+            static function () use (&$position): void {
+                $position = 0;
+            },
+        );
+        $stream->method('seek')->willReturnCallback(
+            static function (int $offset, int $whence = SEEK_SET) use ($content, &$position): void {
+                $target = match ($whence) {
+                    SEEK_SET => $offset,
+                    SEEK_CUR => $position + $offset,
+                    SEEK_END => \strlen($content) + $offset,
+                    default => -1,
+                };
+
+                if ($target < 0 || $target > \strlen($content)) {
+                    throw new \RuntimeException('http-endpoint-fixture-stream-seek-invalid');
+                }
+
+                $position = $target;
+            },
+        );
 
         return $stream;
     }
@@ -554,6 +688,18 @@ final class SystemEndpointPsrFactories implements ResponseFactoryInterface, Stre
                     }
                 }
                 $headers[$name] = $values;
+
+                return $this->response($status, $headers, $stream);
+            },
+        );
+        $response->method('withoutHeader')->willReturnCallback(
+            function (string $name) use ($status, $headers, $stream): ResponseInterface {
+                $this->headerRemovals[] = $name;
+                foreach (\array_keys($headers) as $existing) {
+                    if (\strcasecmp($name, $existing) === 0) {
+                        unset($headers[$existing]);
+                    }
+                }
 
                 return $this->response($status, $headers, $stream);
             },

@@ -41,6 +41,7 @@ use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Observability\HttpAccessLogWriter;
@@ -244,6 +245,7 @@ final class HttpAppRepeatedRequestsIsolationTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), false),
             new HttpRequestSpanRecorder(new NoopTracer(), false),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
         // Snapshot all reusable HttpApp-owned fields, including policy arrays and dependency identity.
         // Only unregistered PHPUnit stubs are used for transport lifetime checks; no mock expectation owns them.

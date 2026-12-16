@@ -42,6 +42,7 @@ use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Module\ModulePlanEntry;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\Pipeline;
@@ -240,6 +241,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), false),
             new HttpRequestSpanRecorder(new NoopTracer(), false),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
         self::assertSame($finalized, $kernel->handle($this->request()));
         self::assertSame(

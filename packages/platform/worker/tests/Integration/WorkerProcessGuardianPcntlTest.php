@@ -53,12 +53,31 @@ final class WorkerProcessGuardianPcntlTest extends PackageTestCase
         $guardian->claim($spec, 'pcntl');
         self::assertTrue($probe->isHeld());
 
-        $child = $guardian->spawn([\PHP_BINARY, '-r', 'usleep(5000000);'], $root, 2_000);
+        $child = $guardian->spawn(
+            [\PHP_BINARY, '-r', 'while (true) { usleep(100_000); }'],
+            $root,
+            2_000,
+        );
         self::assertGreaterThan(0, $child->pid());
         self::assertNull($guardian->pollExit($child->id(), 1_000));
 
         $guardian->terminate($child->id(), 1_000);
-        self::waitUntil(static fn (): bool => $guardian->pollExit($child->id(), 1_000) !== null, 5_000);
+
+        $exit = null;
+
+        self::waitUntil(
+            static function () use ($guardian, $child, &$exit): bool {
+                $exit = $guardian->pollExit($child->id(), 1_000);
+
+                return $exit !== null;
+            },
+            5_000,
+        );
+
+        self::assertNotNull($exit);
+        self::assertTrue($exit->signaled());
+        self::assertSame(\SIGTERM, $exit->terminatingSignal());
+
         $guardian->close($child->id(), 1_000);
         self::assertTrue($probe->isHeld());
 

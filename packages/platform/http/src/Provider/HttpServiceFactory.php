@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Http\Provider;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugGuard;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
@@ -93,6 +94,27 @@ final class HttpServiceFactory
             $httpAppEnabled,
             $httpAppEnabled ? ['coretsia.http_app.route_dispatch'] : [],
             $httpAppEnabled,
+        );
+    }
+
+    public static function corsPolicy(
+        ConfigRepositoryInterface $config,
+    ): CorsPolicy {
+        $root = $config->get('http');
+        if (!\is_array($root)) {
+            throw new \InvalidArgumentException('http-config-invalid');
+        }
+
+        $values = self::section($root, 'cors');
+
+        return new CorsPolicy(
+            self::boolean($values, 'enabled'),
+            self::list($values, 'allowed_origins'),
+            self::list($values, 'allowed_methods'),
+            self::list($values, 'allowed_headers'),
+            self::list($values, 'exposed_headers'),
+            self::boolean($values, 'allow_credentials'),
+            self::integer($values, 'max_age'),
         );
     }
 

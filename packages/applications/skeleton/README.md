@@ -400,15 +400,9 @@ apps/web/config/http.php
 apps/api/config/http.php
 ```
 
-Both files explicitly select:
+Both files explicitly select `http.factory = nyholm`. The Web target additionally enables `http.request.form.enabled`, while the API target retains the package-default disabled form parser.
 
-```php
-return [
-    'factory' => 'nyholm',
-];
-```
-
-This is an application-owned configuration override. The HTTP package default remains `external`.
+These are application-owned target-local configuration overrides. The HTTP package default factory remains `external`. See [Target-local form-parser configuration](#target-local-form-parser-configuration) for the complete Web configuration.
 
 Framework and HTTP runtime packages depend on PSR interfaces rather than a concrete implementation. The Skeleton selects Nyholm by default; the alternatives below are consumer-selectable.
 
@@ -428,13 +422,30 @@ composer remove nyholm/psr7
 composer require guzzlehttp/psr7
 ```
 
-Configure every affected HTTP target consistently:
+Change the `factory` entry in every affected target-local `config/http.php` without removing its other configuration overrides.
+
+For the shipped Web target (`apps/web/config/http.php`):
+
+```php
+return [
+    'factory' => 'guzzlehttp',
+    'request' => [
+        'form' => [
+            'enabled' => true,
+        ],
+    ],
+];
+```
+
+For the shipped API target (`apps/api/config/http.php`):
 
 ```php
 return [
     'factory' => 'guzzlehttp',
 ];
 ```
+
+The factory selection remains independent of request-body parsing. Preserve all other application-owned overrides and run the applicable target preparation workflow after changing the effective configuration.
 
 The previous implementation may be removed only when no other application dependency requires it.
 
@@ -682,6 +693,8 @@ The accepted host values are normalized to `127.0.0.1`. The server is bound to t
 
 The script uses the selected target's public directory and corresponding `index.php` router script.
 
+The script explicitly starts PHP with `enable_post_data_reading=0` to preserve the complete unread request body for canonical HTTP middleware processing. This setting is applied before the development-server process starts, not during application execution.
+
 Composer's process timeout is disabled for the long-running server process.
 
 The command owns one directly started PHP development-server child process. It is not a production process supervisor or deployment server.
@@ -797,7 +810,26 @@ Apache deployment requires:
 
 - `mod_rewrite` enabled.
 - `.htaccess` processing enabled for the applicable document root.
-- `AllowOverride FileInfo Indexes`, or an equivalent applicable `AllowOverrideList` configuration.
+- `AllowOverride FileInfo Indexes Options` when the PHP 8 Apache module is loaded, or an equivalent applicable `AllowOverrideList` configuration permitting the shipped directives.
+- `AllowOverride FileInfo Indexes`, or an equivalent applicable `AllowOverrideList` configuration, when the PHP Apache module is not loaded and the conditional `php_flag` block is not processed.
+
+Both shipped `.htaccess` files contain the conditional PHP 8 mod_php readiness configuration:
+
+```apache
+<IfModule php_module>
+    php_flag enable_post_data_reading Off
+</IfModule>
+```
+
+This conditional block checks whether the PHP Apache module is loaded. It does not determine which PHP handler is selected for an individual virtual host or directory.
+
+When mod_php is loaded, insufficient override permissions for the conditional `php_flag` directive can cause Apache to return HTTP 500 before PHP or the Skeleton front controller executes. This is an Apache configuration failure, not the canonical Skeleton transport-readiness response.
+
+When the deployment administrator controls Apache configuration, prefer appropriately scoped virtual-host or `<Directory>` configuration over per-directory overrides. The same public-document-root, directory-index, rewrite, and PHP transport-readiness requirements remain applicable.
+
+For boolean PHP directives, use `php_flag` rather than `php_value` when configuring mod_php.
+
+Do not add unconditional `php_flag` directives to `.htaccess` files for CGI, FastCGI, or PHP-FPM deployments. Those handlers require their applicable PHP configuration mechanisms, as described in [Classic SAPI request transport](#classic-sapi-request-transport).
 
 Directory listing should remain disabled in the applicable Apache virtual host configuration.
 
@@ -810,6 +842,18 @@ Nginx requires its own server-level configuration for each application target.
 Configure the appropriate document root and forward requests that do not resolve to existing public files or directories to that target's `index.php`.
 
 Do not attempt to use Apache `.htaccess` files as Nginx configuration.
+
+For PHP-FPM deployments, configure `enable_post_data_reading` through the selected PHP-FPM pool whenever possible. Pool-level configuration is the preferred server-controlled mechanism; see [Classic SAPI request transport](#classic-sapi-request-transport).
+
+Where location-scoped FastCGI configuration is appropriate, the HTTP server may instead supply the following fixed parameter in the applicable PHP execution location:
+
+```nginx
+fastcgi_param PHP_VALUE "enable_post_data_reading=0";
+```
+
+This parameter must originate exclusively from trusted server configuration. Never derive `PHP_VALUE`, `PHP_ADMIN_VALUE`, or other PHP configuration parameters from incoming request headers, query parameters, or client-controlled values.
+
+Preserve the existing required FastCGI parameters, target-specific script filename resolution, and effective PHP-FPM pool-level administrative restrictions. A location-scoped `PHP_VALUE` setting must not be treated as a mechanism for overriding administrative PHP-FPM settings.
 
 The Nginx configuration must preserve the same public-directory boundary: shared bootstrap, application source, Composer dependencies, configuration, and runtime state must not be directly accessible over HTTP.
 
@@ -841,21 +885,285 @@ The virtual host must point to the corresponding target's public document root a
 
 ### Classic SAPI request transport
 
-The classic SAPI transport requires:
+The classic SAPI transport requires native PHP POST data reading to be disabled before PHP request execution:
 
-```text
-enable_post_data_reading=0
+```ini
+enable_post_data_reading = Off
 ```
 
-This setting must be effective in the deployed PHP SAPI configuration.
+`enable_post_data_reading` is a PHP `INI_PERDIR` directive, not a Coretsia configuration key. Application code cannot change this directive during request execution through `ini_set()`.
 
-It allows the transport to preserve the complete unread request body through `php://input` and the selected PSR-17 stream factory.
+The setting must already be effective when PHP begins processing the request. Otherwise PHP may consume or parse the native request body before the application-owned transport can acquire it.
 
-The transport does not buffer, decode, or reconstruct the complete request body and does not provide automatic multipart parsing or uploaded-file normalization.
+The Skeleton transport opens the complete unread `php://input` stream and transfers the resource through the selected PSR-17 `StreamFactoryInterface::createStreamFromResource()` implementation.
+
+The transport does not buffer, decode, or reconstruct the complete request body. Request-body size admission and body-format parsing belong exclusively to the canonical HTTP middleware pipeline.
+
+#### PHP configuration
+
+Configure the directive in the applicable PHP configuration for the selected HTTP SAPI:
+
+```ini
+enable_post_data_reading = Off
+```
+
+Changing a CLI-specific `php.ini` does not necessarily change the effective configuration used by Apache, CGI, FastCGI, or PHP-FPM.
+
+Reload or restart the applicable PHP host or worker processes when required by the deployment's configuration mechanism.
+
+#### Per-directory PHP configuration
+
+For supported CGI/FastCGI deployments, including PHP-FPM, the directive may be configured through `.user.ini`:
+
+```ini
+enable_post_data_reading = Off
+```
+
+Place the configuration in the applicable target document root or another permitted directory within the PHP per-directory configuration search boundary.
+
+For the shipped document-root layout, the target-local locations are:
+
+```text
+apps/web/public/.user.ini
+apps/api/public/.user.ini
+```
+
+PHP must have per-directory user configuration enabled. The effective `user_ini.filename` setting determines the recognized filename; an empty value disables this mechanism.
+
+Changes may remain subject to the configured `user_ini.cache_ttl` cache interval. Allow the cache to expire or reload the applicable PHP processes before verifying the effective readiness setting.
+
+Any deployed `.user.ini` file must be explicitly protected against direct HTTP access by the web server. The same restriction applies when the deployment uses a different configured user-INI filename.
+
+#### Apache mod_php
+
+The shipped Apache configuration includes:
+
+```apache
+<IfModule php_module>
+    php_flag enable_post_data_reading Off
+</IfModule>
+```
+
+The applicable Apache configuration must permit this directive when the PHP module is loaded.
+
+Prefer appropriately scoped administrator-controlled virtual-host or directory configuration when available.
+
+See [Apache](#apache) for override permissions and handler-specific restrictions.
+
+#### PHP-FPM
+
+The preferred server-controlled PHP-FPM configuration is an administrative setting in the applicable pool:
+
+```ini
+php_admin_flag[enable_post_data_reading] = off
+```
+
+Apply the setting to every PHP-FPM pool serving the affected Web or API target.
+
+Reload or restart PHP-FPM after changing its pool configuration.
+
+For an alternative trusted location-scoped FastCGI configuration, see [Nginx](#nginx).
+
+#### PHP development server
+
+Use the canonical Skeleton development-server command for the selected prepared target:
+
+```bash
+composer serve -- --target=web
+```
+
+Or:
+
+```bash
+composer serve -- --target=api
+```
+
+The development-server script explicitly applies `enable_post_data_reading=0` before starting the PHP process and supplies the selected public directory and front-controller router script.
+
+For direct PHP development-server invocation with the Web document root:
+
+```bash
+php -d enable_post_data_reading=0 -S 127.0.0.1:8080 -t apps/web/public
+```
+
+The equivalent API document-root selection is:
+
+```bash
+php -d enable_post_data_reading=0 -S 127.0.0.1:8080 -t apps/api/public
+```
+
+These direct commands demonstrate the required PHP directive and document-root selection. Prefer the canonical `composer serve` command for consistent front-controller routing and the shipped development-server process configuration.
+
+#### Transport readiness and failure classification
+
+Before native input-stream acquisition or PSR-7 request construction, `SapiTransport` validates the effective value returned by `ini_get('enable_post_data_reading')`.
+
+Only recognized disabled string values are accepted: the empty string, `0`, `off`, `false`, and `no`, compared case-insensitively without trimming.
+
+An unavailable directive, enabled value, or unrecognized value fails closed.
+
+A failed readiness check produces the fixed consumer startup response with HTTP `503` and reason `http-transport-not-ready`, before canonical `HttpKernel` execution and HTTP UnitOfWork begin.
+
+Correct the applicable PHP configuration, reload the affected host or worker processes when required, and verify the effective setting under the actual HTTP SAPI before retrying the request.
+
+Unexpected PSR factory, stream-construction, or incompatible request-mutation failures are infrastructure failures and produce the fixed consumer HTTP `500` response. They do not establish native transport readiness failure or invalid client input.
+
+See [HTTP transport readiness failures](#http-transport-readiness-failures) for troubleshooting.
 
 Forwarded proxy headers are not trusted automatically for scheme, authority, or client identity. Trusted-proxy interpretation remains owned by the existing HTTP runtime and its configured transport policy.
 
 The HTTP server and PHP SAPI own transport framing and server-level request handling.
+
+### Request body parsing
+
+Native PHP POST data reading is intentionally disabled so that the canonical HTTP middleware pipeline owns request-body admission and decoding.
+
+Application actions consume accepted parsed data through PSR-7 `ServerRequestInterface::getParsedBody()`, not through `$_POST` or native PHP request-body parsing functions.
+
+`RequestBodySizeLimitMiddleware` performs unconditional request-body size admission using the effective `http.request.max_body_bytes` setting.
+
+`JsonBodyParserMiddleware` independently handles eligible JSON media types. JSON parsing is enabled by default through the HTTP package configuration.
+
+`FormBodyParserMiddleware` independently handles `application/x-www-form-urlencoded` requests after JSON parsing. It accepts the media type case-insensitively, with no parameters or exactly one supported UTF-8 charset parameter.
+
+The HTTP package disables URL-encoded form parsing by default. The shipped Web target explicitly enables it, while the shipped API target retains the package-default disabled policy.
+
+#### Target-local form-parser configuration
+
+The shipped Web target configuration is:
+
+```text
+apps/web/config/http.php
+```
+
+Its effective target-local override is:
+
+```php
+return [
+    'factory' => 'nyholm',
+    'request' => [
+        'form' => [
+            'enabled' => true,
+        ],
+    ],
+];
+```
+
+This file returns the `http` subtree only.
+
+The Web target retains the existing explicit PSR-17 factory selection and enables only the form-parser feature. The shared request-body byte budget and form-parser field-count and depth defaults remain owned by the HTTP package.
+
+Form parsing may be enabled independently for another target through its own target-local HTTP configuration. Enabling form parsing does not require disabling JSON parsing or enabling CORS.
+
+After changing target-local configuration, run the applicable preparation workflow before executing the target.
+
+#### HTML form submission
+
+A standard HTML POST form can submit URL-encoded fields without native PHP POST parsing:
+
+```html
+<form method="post" action="/profile" enctype="application/x-www-form-urlencoded" accept-charset="UTF-8">
+    <label>
+        Display name
+        <input type="text" name="user[name]">
+    </label>
+
+    <label>
+        <input type="checkbox" name="tags[]" value="php">
+        PHP
+    </label>
+
+    <label>
+        <input type="checkbox" name="tags[]" value="http">
+        HTTP
+    </label>
+
+    <button type="submit">Submit</button>
+</form>
+```
+
+The example requires an application-owned route accepting `POST /profile` and an explicitly admitted action. It does not represent an additional route shipped by the Skeleton.
+
+#### Accessing parsed form data
+
+An application-owned action can receive the current PSR-7 request through the canonical HttpApp argument resolver when request argument injection is enabled:
+
+```php
+use Psr\Http\Message\ServerRequestInterface;
+
+final class ProfileAction
+{
+    public function __invoke(ServerRequestInterface $request): array
+    {
+        $body = $request->getParsedBody();
+
+        return [
+            'received' => \is_array($body),
+        ];
+    }
+}
+```
+
+Request injection uses the exact `ServerRequestInterface` parameter type and the effective `http_app.arguments.allow_request` setting.
+
+The action must be registered through the canonical application action-service admission mechanism.
+
+For an accepted request body such as:
+
+```text
+user[name]=Coretsia&tags[]=php&tags[]=http
+```
+
+The parsed representation is:
+
+```php
+[
+    'user' => [
+        'name' => 'Coretsia',
+    ],
+    'tags' => ['php', 'http'],
+]
+```
+
+Named nested fields, explicit numeric indexes, and terminal anonymous append notation are supported. Anonymous append notation is not supported in non-terminal bracket positions.
+
+Decoded field values remain strings. Percent escapes are validated and decoded exactly once; names and values must contain valid UTF-8 without NUL bytes.
+
+Duplicate scalar fields, duplicate explicit assignments, malformed encodings, unsupported nesting, and ambiguous or conflicting field paths are rejected rather than silently overwritten or truncated.
+
+#### Request-body limits and errors
+
+The applicable HTTP package defaults are:
+
+| Configuration key              | Default   | Allowed range |
+|--------------------------------|-----------|---------------|
+| `http.request.max_body_bytes`  | `1048576` | `1..16777216` |
+| `http.request.form.max_fields` | `1024`    | `1..4096`     |
+| `http.request.form.max_depth`  | `16`      | `1..32`       |
+
+The shared byte budget applies to request-body admission and both body parsers.
+
+The form field-count limit counts submitted field pairs before insertion. The form depth limit counts bracket segments after the top-level field name.
+
+Decoded field names are limited to 256 bytes. Explicit numeric indexes and terminal automatic indexes are limited to `0..4095`.
+
+Invalid URL-encoded form data uses the canonical HTTP `400` error mapping through `BadFormException`. Oversized request bodies use the existing HTTP `413` mapping through `BodyTooLargeException`.
+
+The shipped Errors and Problem Details integration owns canonical normalization and HTTP error rendering. The parsers do not construct local error responses.
+
+Accepted raw PSR-7 body data remains available after successful JSON or URL-encoded form parsing through `ServerRequestInterface::getBody()`.
+
+#### Multipart and application security
+
+`multipart/form-data` is not automatically parsed.
+
+Uploaded files require a separate bounded multipart implementation and explicit uploaded-file normalization policy.
+
+Do not enable native PHP POST data reading as a workaround for missing multipart support. Doing so violates classic SAPI transport readiness and prevents canonical request execution.
+
+Body parsing establishes only an accepted decoded representation. It does not replace application-level validation, authentication, authorization, or CSRF protection.
+
+The canonical body-admission and parsing contracts are defined in the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md).
 
 ## Troubleshooting
 
@@ -955,6 +1263,27 @@ Application errors are handled by the existing Errors and Problem Details runtim
 When Composer autoloading, runtime artifacts, or PSR-17 factories are unavailable, the shared bootstrap cannot rely on the normal HTTP runtime error pipeline. The application therefore retains its fixed native SAPI emergency response mechanism.
 
 A correctly prepared shipped application must execute its application-owned home route and return HTTP 200.
+
+### HTTP transport readiness failures
+
+A fixed Skeleton startup response with reason `http-transport-not-ready` and HTTP status `503` indicates that classic SAPI request-body readiness has not been established.
+
+Verify the effective `enable_post_data_reading` setting under the actual HTTP SAPI serving the affected target. A successful CLI configuration check alone does not establish Apache, CGI, FastCGI, or PHP-FPM readiness.
+
+Check the applicable deployment configuration:
+
+- Apache mod_php module availability, selected PHP handler, and effective virtual-host or directory configuration.
+- The PHP-FPM pool actually serving the affected Web or API target and its administrative PHP settings.
+- Effective FastCGI parameters and applicable per-directory PHP configuration.
+- Required configuration cache expiration, PHP-FPM reload, or HTTP host restart.
+
+An Apache-generated HTTP `500` caused by insufficient override permissions or an unsupported PHP configuration directive occurs before the Skeleton front controller executes. It is distinct from the canonical Skeleton HTTP `503` transport-readiness response.
+
+Unexpected PSR factory and request-construction infrastructure failures retain the separate consumer HTTP `500` classification.
+
+Use administrator-controlled diagnostics and protected server-side configuration inspection. Do not expose public `phpinfo()` pages, arbitrary runtime-configuration inspection endpoints, or unredacted startup diagnostics.
+
+Apply the configuration mechanism appropriate to the deployed PHP handler, as described in [Classic SAPI request transport](#classic-sapi-request-transport).
 
 ### DependencySync recovery
 

@@ -116,6 +116,166 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         $this->assertNoRecoveryResidue($root);
     }
 
+    public function testEnabledNativePostDataReadingProducesCanonicalTransportReadiness503(): void
+    {
+        $root = $this->createConsumer();
+        $this->assertInitialDependencySync($root);
+        $this->installTransportProbe($root, 'web', true);
+        $this->installTransportProbe($root, 'api', true);
+
+        foreach (['web', 'api'] as $target) {
+            $path = $root . '/apps/' . $target . '/config/http.php';
+            $configuration = SkeletonHttpConsumerFixture::readPhpArray($path);
+            $configuration['cors'] = [
+                'enabled' => true,
+                'allowed_origins' => ['http://example.test'],
+            ];
+            $configuration['request']['form']['enabled'] = true;
+            SkeletonHttpConsumerFixture::writePhpArray($path, $configuration);
+        }
+
+        $this->prepare($root, 'web', 3);
+        $this->prepare($root, 'api', 3);
+
+        $manifest = file_get_contents($root . '/composer.json');
+        $lock = file_get_contents($root . '/composer.lock');
+        self::assertIsString($manifest);
+        self::assertIsString($lock);
+        $webArtifacts = $this->artifactSnapshot($root, 'web');
+        $apiArtifacts = $this->artifactSnapshot($root, 'api');
+        $webConfiguration = file_get_contents($root . '/apps/web/config/http.php');
+        $apiConfiguration = file_get_contents($root . '/apps/api/config/http.php');
+        $providerDeclaration = file_get_contents($root . '/apps/providers.php');
+        $dispatchMarker = $root . '/var/http-application-action-dispatched.marker';
+        $unitOfWorkMarker = $root . '/var/http-unit-of-work-started.marker';
+        $privateFormValue = 'private-readiness-form-value';
+
+        foreach (['web', 'api'] as $target) {
+            self::assertFileDoesNotExist($unitOfWorkMarker);
+            $response = $this->request(
+                $root,
+                $target,
+                '/transport/probe',
+                'POST',
+                [
+                    'Origin' => 'http://example.test',
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Content-Length' => (string) strlen('value=%GG' . $privateFormValue),
+                    'X-Coretsia-Test-Dispatch-Marker' => $dispatchMarker,
+                    'X-Private-Readiness-Header' => 'private-readiness-header-value',
+                ],
+                'value=%GG' . $privateFormValue,
+                null,
+                '1',
+            );
+
+            self::assertSame(503, $response['status']);
+            self::assertSame(1, $response['status_line_count']);
+            self::assertSame('no-store', $response['headers']['cache-control'] ?? null);
+            self::assertArrayNotHasKey('access-control-allow-origin', $response['headers']);
+            self::assertArrayNotHasKey('x-correlation-id', $response['headers']);
+            self::assertArrayNotHasKey('x-request-id', $response['headers']);
+
+            $responseHeaderValues = json_encode($response['header_values'], JSON_THROW_ON_ERROR);
+
+            foreach (
+                [
+                    $privateFormValue,
+                    'private-readiness-header-value',
+                    'http://example.test',
+                    $dispatchMarker,
+                    'enable_post_data_reading=1',
+                ] as $privateValue
+            ) {
+                self::assertStringNotContainsString($privateValue, $response['body']);
+                self::assertStringNotContainsString($privateValue, $responseHeaderValues);
+            }
+
+            self::assertNoRuntimeDiagnostics($response);
+            self::assertFileDoesNotExist($unitOfWorkMarker);
+
+            if ($target === 'api') {
+                self::assertSame('application/json', $response['headers']['content-type'] ?? null);
+                $payload = json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame('http-transport-not-ready', $payload['reason'] ?? null);
+                self::assertSame('HTTP transport not ready', $payload['heading'] ?? null);
+                self::assertContains(
+                    'Configure the PHP HTTP entrypoint with enable_post_data_reading=0 before accepting requests.',
+                    $payload['guidance'] ?? [],
+                );
+            } else {
+                self::assertSame('text/html; charset=utf-8', $response['headers']['content-type'] ?? null);
+                self::assertStringContainsString('<h1>HTTP transport not ready</h1>', $response['body']);
+                self::assertStringContainsString(
+                    'Configure the PHP HTTP entrypoint with enable_post_data_reading=0 before accepting requests.',
+                    $response['body'],
+                );
+            }
+
+            $head = $this->request(
+                $root,
+                $target,
+                '/transport/probe',
+                'HEAD',
+                ['Origin' => 'http://example.test'],
+                '',
+                null,
+                '1',
+            );
+            self::assertSame(503, $head['status']);
+            self::assertSame(1, $head['status_line_count']);
+            self::assertSame('', $head['body']);
+            self::assertSame('no-store', $head['headers']['cache-control'] ?? null);
+            self::assertNoRuntimeDiagnostics($head);
+            self::assertFileDoesNotExist($unitOfWorkMarker);
+
+            $readyBody = 'value=ready';
+            $ready = $this->request(
+                $root,
+                $target,
+                '/transport/probe',
+                'POST',
+                [
+                    'Origin' => 'http://example.test',
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Content-Length' => (string) strlen($readyBody),
+                ],
+                $readyBody,
+                null,
+                '0',
+            );
+            $this->assertTransportBodyResponse($ready, $readyBody, ['value' => 'ready']);
+            self::assertSame(
+                'http://example.test',
+                $ready['headers']['access-control-allow-origin'] ?? null,
+            );
+            self::assertFileExists($unitOfWorkMarker);
+            self::assertTrue(unlink($unitOfWorkMarker));
+
+            foreach (['off', 'FALSE', 'No'] as $disabledValue) {
+                $normalized = $this->request($root, $target, '/', 'GET', [], '', null, $disabledValue);
+                self::assertSame(
+                    200,
+                    $normalized['status'],
+                    $target . ':' . $disabledValue . ': ' . $normalized['body'],
+                );
+                self::assertFileExists($unitOfWorkMarker);
+                self::assertTrue(unlink($unitOfWorkMarker));
+                self::assertNoRuntimeDiagnostics($normalized);
+            }
+        }
+
+        self::assertFileDoesNotExist($dispatchMarker);
+        self::assertSame($manifest, file_get_contents($root . '/composer.json'));
+        self::assertSame($lock, file_get_contents($root . '/composer.lock'));
+        self::assertSame($webConfiguration, file_get_contents($root . '/apps/web/config/http.php'));
+        self::assertSame($apiConfiguration, file_get_contents($root . '/apps/api/config/http.php'));
+        self::assertSame($providerDeclaration, file_get_contents($root . '/apps/providers.php'));
+        self::assertSame($webArtifacts, $this->artifactSnapshot($root, 'web'));
+        self::assertSame($apiArtifacts, $this->artifactSnapshot($root, 'api'));
+        $this->assertNoRecoveryResidue($root);
+    }
+
     public function testEverySupportedConcretePsrImplementationIsInstalledByComposerAndRunsTheShippedApplication(): void
     {
         $this->assertMonorepoProductionRequirementsRemainVendorIndependent();
@@ -130,6 +290,10 @@ final class SkeletonHttpTransportE2ETest extends TestCase
 
             $this->configureResponseFinalization($root);
             $this->installTransportProbe($root);
+            $apiHttpPath = $root . '/apps/api/config/http.php';
+            $apiHttpConfiguration = SkeletonHttpConsumerFixture::readPhpArray($apiHttpPath);
+            $apiHttpConfiguration['request']['form']['enabled'] = true;
+            SkeletonHttpConsumerFixture::writePhpArray($apiHttpPath, $apiHttpConfiguration);
             $this->assertLockedPackageVersion($root, $package, $version);
             $this->prepare($root, 'web');
             $this->prepare($root, 'api', 3);
@@ -188,6 +352,28 @@ final class SkeletonHttpTransportE2ETest extends TestCase
                 self::assertSame(200, $response['status'], $selection . ':' . $target);
                 self::assertStringContainsString('Hello Coretsia', $response['body']);
             }
+
+            $formBody = 'name=Coretsia+Framework&nested%5Bversion%5D=1&tags%5B%5D=php&tags%5B%5D=http';
+            $formResponse = $this->request(
+                $root,
+                'api',
+                '/transport/probe',
+                'POST',
+                [
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Content-Length' => (string) strlen($formBody),
+                ],
+                $formBody,
+            );
+            $this->assertTransportBodyResponse(
+                $formResponse,
+                $formBody,
+                [
+                    'name' => 'Coretsia Framework',
+                    'nested' => ['version' => '1'],
+                    'tags' => ['php', 'http'],
+                ],
+            );
 
             $this->assertTransportRequestCoverage($root, $selection);
             $this->assertTransportResponseCoverage($root, $selection);
@@ -1409,9 +1595,15 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         self::assertIsArray($apiHttp);
         self::assertSame(1_048_576, $webHttp['request']['max_body_bytes'] ?? null);
         self::assertSame(32, $webHttp['request']['json']['max_depth'] ?? null);
+        self::assertSame(true, $webHttp['request']['form']['enabled'] ?? null);
+        self::assertSame(1024, $webHttp['request']['form']['max_fields'] ?? null);
+        self::assertSame(16, $webHttp['request']['form']['max_depth'] ?? null);
         self::assertSame(256, $apiHttp['request']['max_body_bytes'] ?? null);
         self::assertSame(true, $apiHttp['request']['json']['enabled'] ?? null);
         self::assertSame(4, $apiHttp['request']['json']['max_depth'] ?? null);
+        self::assertSame(false, $apiHttp['request']['form']['enabled'] ?? null);
+        self::assertSame(1024, $apiHttp['request']['form']['max_fields'] ?? null);
+        self::assertSame(16, $apiHttp['request']['form']['max_depth'] ?? null);
 
         $webRoutesArtifact = SkeletonHttpConsumerFixture::readPhpArray(
             $root . '/var/cache/web/routes.php',
@@ -1575,6 +1767,214 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         self::assertSame($composerLock, file_get_contents($root . '/composer.lock'));
         self::assertSame($webArtifacts, $this->artifactSnapshot($root, 'web'));
         self::assertSame($apiArtifacts, $this->artifactSnapshot($root, 'api'));
+        self::assertFileDoesNotExist($sourceReadMarker);
+        self::assertFileDoesNotExist($dependencySyncMarker);
+        $this->assertNoRecoveryResidue($root);
+    }
+
+    public function testWebUrlEncodedFormParsingUsesCanonicalHttpMiddleware(): void
+    {
+        $root = $this->createConsumer();
+        $this->assertInitialDependencySync($root);
+        $this->installTransportProbe($root, 'web');
+        $this->prepare($root, 'web', 3);
+
+        $configuration = SkeletonHttpConsumerFixture::readPhpArray(
+            $root . '/apps/web/config/http.php',
+        );
+        self::assertSame(true, $configuration['request']['form']['enabled'] ?? null);
+
+        $manifest = file_get_contents($root . '/composer.json');
+        $lock = file_get_contents($root . '/composer.lock');
+        self::assertIsString($manifest);
+        self::assertIsString($lock);
+        $preparedArtifacts = $this->artifactSnapshot($root, 'web');
+        $httpConfigurationPath = $root . '/apps/web/config/http.php';
+        $providerDeclarationPath = $root . '/apps/providers.php';
+        $dependencySyncPath = $root . '/bin/dependency-sync.php';
+        $httpConfigurationSource = file_get_contents($httpConfigurationPath);
+        $providerDeclarationSource = file_get_contents($providerDeclarationPath);
+        $dependencySyncSource = file_get_contents($dependencySyncPath);
+        self::assertIsString($httpConfigurationSource);
+        self::assertIsString($providerDeclarationSource);
+        self::assertIsString($dependencySyncSource);
+
+        $sourceReadMarker = $root . '/var/web-http-source-read.marker';
+        $sourceReadProbe = "<?php\nfile_put_contents("
+            . var_export($sourceReadMarker, true)
+            . ", 'read');\nthrow new \\RuntimeException('skeleton-http-e2e-web-source-must-not-be-loaded');\n";
+        $dependencySyncMarker = $root . '/var/web-dependency-sync-invoked.marker';
+        $dependencySyncProbe = "<?php\nfile_put_contents("
+            . var_export($dependencySyncMarker, true)
+            . ", 'invoked');\nthrow new \\RuntimeException('skeleton-http-e2e-web-dependency-sync-must-not-run');\n";
+
+        self::write($httpConfigurationPath, $sourceReadProbe);
+        self::write($providerDeclarationPath, $sourceReadProbe);
+        self::write($dependencySyncPath, $dependencySyncProbe);
+        $body = 'name=Coretsia+Framework&path=%2Fapi%2Fv1&empty='
+            . '&user%5Bname%5D=Coretsia'
+            . '&tags%5B%5D=php&tags%5B%5D=http'
+            . '&numeric=123&enabled=true';
+        $plainBody = 'unparsed-body-after-form';
+        $response = $this->request(
+            $root,
+            'web',
+            '/transport/probe',
+            'POST',
+            [
+                'Content-Type' => 'application/x-www-form-urlencoded',
+                'Content-Length' => (string) strlen($body),
+            ],
+            $body,
+            null,
+            '0',
+            [
+                [
+                    'path' => '/transport/probe',
+                    'method' => 'POST',
+                    'headers' => [
+                        'Content-Type' => 'text/plain',
+                        'Content-Length' => (string) strlen($plainBody),
+                    ],
+                    'body' => $plainBody,
+                ],
+            ],
+        );
+        $this->assertTransportBodyResponse(
+            $response,
+            $body,
+            [
+                'empty' => '',
+                'enabled' => 'true',
+                'name' => 'Coretsia Framework',
+                'numeric' => '123',
+                'path' => '/api/v1',
+                'tags' => ['php', 'http'],
+                'user' => ['name' => 'Coretsia'],
+            ],
+        );
+
+        $followUpResponses = $response['follow_up_responses'] ?? null;
+        self::assertIsArray($followUpResponses);
+        self::assertCount(1, $followUpResponses);
+        $this->assertTransportBodyResponse($followUpResponses[0], $plainBody, null);
+
+        foreach (
+            [
+                'value=%GGprivate-malformed-form-value',
+                'user=scalar&user%5Bname%5D=ambiguous-private-value',
+            ] as $invalidBody
+        ) {
+            $invalid = $this->request(
+                $root,
+                'web',
+                '/transport/probe',
+                'POST',
+                [
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                    'Content-Length' => (string) strlen($invalidBody),
+                ],
+                $invalidBody,
+            );
+            $this->assertTransportProblemResponse(
+                $invalid,
+                400,
+                'Bad Request',
+                $invalidBody,
+            );
+        }
+
+        $oversizedBody = 'value=' . str_repeat('x', 1_048_571);
+        self::assertSame(1_048_577, strlen($oversizedBody));
+        $oversized = $this->request(
+            $root,
+            'web',
+            '/transport/probe',
+            'POST',
+            [
+                'Content-Type' => 'application/x-www-form-urlencoded',
+                'Content-Length' => (string) strlen($oversizedBody),
+            ],
+            $oversizedBody,
+        );
+        $this->assertTransportProblemResponse(
+            $oversized,
+            413,
+            'Content Too Large',
+            $oversizedBody,
+        );
+
+        $jsonBody = '{"name":"Coretsia","version":8}';
+        $json = $this->request(
+            $root,
+            'web',
+            '/transport/probe',
+            'POST',
+            [
+                'Content-Type' => 'application/json',
+                'Content-Length' => (string) strlen($jsonBody),
+            ],
+            $jsonBody,
+        );
+        $this->assertTransportBodyResponse(
+            $json,
+            $jsonBody,
+            ['name' => 'Coretsia', 'version' => 8],
+        );
+
+        $multipartBody = "--CoretsiaBoundary\r\n"
+            . "Content-Disposition: form-data; name=\"name\"\r\n\r\n"
+            . "Coretsia\r\n"
+            . "--CoretsiaBoundary--\r\n";
+        $multipart = $this->request(
+            $root,
+            'web',
+            '/transport/probe',
+            'POST',
+            [
+                'Content-Type' => 'multipart/form-data; boundary=CoretsiaBoundary',
+                'Content-Length' => (string) strlen($multipartBody),
+            ],
+            $multipartBody,
+        );
+        $this->assertTransportBodyResponse($multipart, $multipartBody, null);
+
+        self::assertSame($preparedArtifacts, $this->artifactSnapshot($root, 'web'));
+        self::assertFileDoesNotExist($sourceReadMarker);
+        self::assertFileDoesNotExist($dependencySyncMarker);
+
+        self::write($httpConfigurationPath, $httpConfigurationSource);
+        self::write($providerDeclarationPath, $providerDeclarationSource);
+        self::write($dependencySyncPath, $dependencySyncSource);
+
+        $configuration['request']['form']['enabled'] = false;
+        SkeletonHttpConsumerFixture::writePhpArray(
+            $root . '/apps/web/config/http.php',
+            $configuration,
+        );
+        $this->prepare($root, 'web', 3);
+
+        $disabledArtifacts = $this->artifactSnapshot($root, 'web');
+        self::write($httpConfigurationPath, $sourceReadProbe);
+        self::write($providerDeclarationPath, $sourceReadProbe);
+        self::write($dependencySyncPath, $dependencySyncProbe);
+
+        $disabled = $this->request(
+            $root,
+            'web',
+            '/transport/probe',
+            'POST',
+            [
+                'Content-Type' => 'application/x-www-form-urlencoded',
+                'Content-Length' => (string) strlen($body),
+            ],
+            $body,
+        );
+        $this->assertTransportBodyResponse($disabled, $body, null);
+        self::assertSame($disabledArtifacts, $this->artifactSnapshot($root, 'web'));
+
+        self::assertSame($manifest, file_get_contents($root . '/composer.json'));
+        self::assertSame($lock, file_get_contents($root . '/composer.lock'));
         self::assertFileDoesNotExist($sourceReadMarker);
         self::assertFileDoesNotExist($dependencySyncMarker);
         $this->assertNoRecoveryResidue($root);
@@ -2756,12 +3156,17 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         }
     }
 
-    private function installTransportProbe(string $root): void
-    {
+    private function installTransportProbe(
+        string $root,
+        string $target = 'api',
+        bool $observeUnitOfWork = false,
+    ): void {
         self::writeFixtureClasses(
             $root . '/src/Testing',
             [
                 'TransportProbeProvider',
+                'TransportUnitOfWorkProbeProvider',
+                'TransportUnitOfWorkProbe',
                 'TransportProbeAction',
                 'TransportResponseAction',
                 'NonSeekableResponseStream',
@@ -2777,6 +3182,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
 
             use Coretsia\Contracts\Routing\RouteDefinition;
             use Coretsia\Contracts\Routing\RouteProviderInterface;
+            use Coretsia\Contracts\Runtime\Hook\BeforeUowHookInterface;
             use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
             use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
             use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
@@ -2828,11 +3234,51 @@ final class SkeletonHttpTransportE2ETest extends TestCase
                 }
             }
 
+            final class TransportUnitOfWorkProbeProvider implements ContainerDefinitionProviderInterface
+            {
+                public function define(
+                    ContainerDefinitionBuilder $definitions,
+                    ContainerDefinitionContext $context,
+                ): void {
+                    $definitions
+                        ->classService(TransportUnitOfWorkProbe::class, TransportUnitOfWorkProbe::class)
+                        ->tag(
+                            ReservedTags::KERNEL_HOOK_BEFORE_UOW,
+                            TransportUnitOfWorkProbe::class,
+                            priority: 0,
+                            meta: [],
+                        );
+                }
+            }
+
+            final class TransportUnitOfWorkProbe implements BeforeUowHookInterface
+            {
+                /** @param array<string, mixed> $context */
+                public function beforeUow(array $context): void
+                {
+                    $root = getcwd();
+
+                    if (!is_string($root)) {
+                        throw new \RuntimeException('transport-unit-of-work-probe-root-invalid');
+                    }
+
+                    if (file_put_contents($root . '/var/http-unit-of-work-started.marker', 'started') === false) {
+                        throw new \RuntimeException('transport-unit-of-work-probe-write-failed');
+                    }
+                }
+            }
+
             final class TransportProbeAction
             {
                 /** @return array<string, mixed> */
                 public function __invoke(ServerRequestInterface $request, string $segment): array
                 {
+                    $dispatchMarker = $request->getHeaderLine('X-Coretsia-Test-Dispatch-Marker');
+
+                    if ($dispatchMarker !== '') {
+                        file_put_contents($dispatchMarker, 'dispatched');
+                    }
+
                     return [
                         'method' => $request->getMethod(),
                         'request_target' => $request->getRequestTarget(),
@@ -3153,17 +3599,29 @@ final class SkeletonHttpTransportE2ETest extends TestCase
             PHP,
         );
 
-        $providers = SkeletonHttpConsumerFixture::readPhpArray($root . '/apps/providers.php');
-        self::assertSame(
-            ['App\\Home\\Provider\\HomeServiceProvider'],
-            $providers['api'] ?? null,
-        );
-        self::assertSame(
-            ['App\\Home\\Provider\\HomeServiceProvider'],
-            $providers['web'] ?? null,
-        );
+        self::assertContains($target, ['web', 'api']);
 
-        $providers['api'][] = 'App\\Testing\\TransportProbeProvider';
+        $providers = SkeletonHttpConsumerFixture::readPhpArray($root . '/apps/providers.php');
+
+        foreach (['web', 'api'] as $applicationTarget) {
+            self::assertIsArray($providers[$applicationTarget] ?? null);
+            self::assertContains(
+                'App\\Home\\Provider\\HomeServiceProvider',
+                $providers[$applicationTarget],
+            );
+        }
+
+        if (!in_array('App\\Testing\\TransportProbeProvider', $providers[$target], true)) {
+            $providers[$target][] = 'App\\Testing\\TransportProbeProvider';
+        }
+
+        if (
+            $observeUnitOfWork
+            && !in_array('App\\Testing\\TransportUnitOfWorkProbeProvider', $providers[$target], true)
+        ) {
+            $providers[$target][] = 'App\\Testing\\TransportUnitOfWorkProbeProvider';
+        }
+
         SkeletonHttpConsumerFixture::writePhpArray($root . '/apps/providers.php', $providers);
     }
 
@@ -4105,6 +4563,12 @@ final class SkeletonHttpTransportE2ETest extends TestCase
 
     /**
      * @param array<string, string> $headers
+     * @param list<array{
+     *     path:string,
+     *     method:string,
+     *     headers:array<string,string>,
+     *     body:string,
+     * }> $followUpRequests
      * @return array{
      *     status:int,
      *     headers:array<string,string>,
@@ -4112,6 +4576,14 @@ final class SkeletonHttpTransportE2ETest extends TestCase
      *     body:string,
      *     status_line_count:int,
      *     diagnostics:string,
+     *     follow_up_responses?:list<array{
+     *         status:int,
+     *         headers:array<string,string>,
+     *         header_values:array<string,list<string>>,
+     *         body:string,
+     *         status_line_count:int,
+     *         diagnostics:string,
+     *     }>,
      * }
      */
     private function request(
@@ -4122,6 +4594,8 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         array $headers = [],
         string $body = '',
         ?string $autoPrependFile = null,
+        string $enablePostDataReading = '0',
+        array $followUpRequests = [],
     ): array {
         $port = self::freePort();
         $capture = $root . '/var/http-' . $target . '-' . bin2hex(random_bytes(4));
@@ -4130,7 +4604,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         $command = [
             PHP_BINARY,
             '-d',
-            'enable_post_data_reading=0',
+            'enable_post_data_reading=' . $enablePostDataReading,
             '-d',
             'expose_php=0',
             '-d',
@@ -4181,56 +4655,30 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         $response = [];
 
         try {
-            $socket = $this->connect($process, $port);
-            try {
-                $request = $method . ' ' . $path . " HTTP/1.1\r\n"
-                    . 'Host: 127.0.0.1:' . $port . "\r\n"
-                    . "Connection: close\r\n";
+            $response = $this->exchange($process, $port, $method, $path, $headers, $body);
+            $followUpResponses = [];
 
-                foreach ($headers as $name => $value) {
-                    $request .= $name . ': ' . $value . "\r\n";
-                }
-
-                $request .= "\r\n" . $body;
-                self::assertSame(strlen($request), fwrite($socket, $request));
-                $raw = stream_get_contents($socket);
-                $socketMetadata = stream_get_meta_data($socket);
-                self::assertIsString($raw);
-                self::assertFalse(
-                    $socketMetadata['timed_out'] ?? false,
-                    'The consumer HTTP response did not terminate within the bounded socket timeout.',
+            foreach ($followUpRequests as $followUpRequest) {
+                $followUpResponses[] = $this->exchange(
+                    $process,
+                    $port,
+                    $followUpRequest['method'],
+                    $followUpRequest['path'],
+                    $followUpRequest['headers'],
+                    $followUpRequest['body'],
                 );
-            } finally {
-                fclose($socket);
             }
 
-            $separator = strpos($raw, "\r\n\r\n");
-            self::assertNotFalse($separator);
-            $head = substr($raw, 0, $separator);
-            $body = substr($raw, $separator + 4);
-            self::assertMatchesRegularExpression('/\AHTTP\/1\.[01] ([0-9]{3}) /', $head);
-            preg_match('/\AHTTP\/1\.[01] ([0-9]{3}) /', $head, $status);
-            preg_match_all('/(?:\A|\r\n)HTTP\/1\.[01] [0-9]{3} /', $raw, $statusLines);
-            $headers = [];
-            $headerValues = [];
-            foreach (array_slice(explode("\r\n", $head), 1) as $line) {
-                if (str_contains($line, ':')) {
-                    [$name, $value] = explode(':', $line, 2);
-                    $name = strtolower($name);
-                    $value = trim($value);
-                    $headerValues[$name][] = $value;
-                    $headers[$name] = $value;
-                }
+            if ($followUpResponses !== []) {
+                $response['follow_up_responses'] = $followUpResponses;
             }
 
-            $response = [
-                'status' => (int) $status[1],
-                'headers' => $headers,
-                'header_values' => $headerValues,
-                'body' => $body,
-                'status_line_count' => count($statusLines[0]),
-                'diagnostics' => (string) @file_get_contents($capture . '/errors'),
-            ];
+            $diagnostics = (string) @file_get_contents($capture . '/errors');
+            $response['diagnostics'] = $diagnostics;
+
+            foreach ($response['follow_up_responses'] ?? [] as $index => $followUpResponse) {
+                $response['follow_up_responses'][$index]['diagnostics'] = $diagnostics;
+            }
         } finally {
             try {
                 if (is_resource($process)) {
@@ -4278,6 +4726,77 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         }
 
         return $response;
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @return array{
+     *     status:int,
+     *     headers:array<string,string>,
+     *     header_values:array<string,list<string>>,
+     *     body:string,
+     *     status_line_count:int,
+     * }
+     */
+    private function exchange(
+        mixed $process,
+        int $port,
+        string $method,
+        string $path,
+        array $headers,
+        string $body,
+    ): array {
+        $socket = $this->connect($process, $port);
+
+        try {
+            $request = $method . ' ' . $path . " HTTP/1.1\r\n"
+                . 'Host: 127.0.0.1:' . $port . "\r\n"
+                . "Connection: close\r\n";
+
+            foreach ($headers as $name => $value) {
+                $request .= $name . ': ' . $value . "\r\n";
+            }
+
+            $request .= "\r\n" . $body;
+            self::assertSame(strlen($request), fwrite($socket, $request));
+            $raw = stream_get_contents($socket);
+            $socketMetadata = stream_get_meta_data($socket);
+            self::assertIsString($raw);
+            self::assertFalse(
+                $socketMetadata['timed_out'] ?? false,
+                'The consumer HTTP response did not terminate within the bounded socket timeout.',
+            );
+        } finally {
+            fclose($socket);
+        }
+
+        $separator = strpos($raw, "\r\n\r\n");
+        self::assertNotFalse($separator);
+        $head = substr($raw, 0, $separator);
+        $responseBody = substr($raw, $separator + 4);
+        self::assertMatchesRegularExpression('/\AHTTP\/1\.[01] ([0-9]{3}) /', $head);
+        preg_match('/\AHTTP\/1\.[01] ([0-9]{3}) /', $head, $status);
+        preg_match_all('/(?:\A|\r\n)HTTP\/1\.[01] [0-9]{3} /', $raw, $statusLines);
+        $responseHeaders = [];
+        $headerValues = [];
+
+        foreach (array_slice(explode("\r\n", $head), 1) as $line) {
+            if (str_contains($line, ':')) {
+                [$name, $value] = explode(':', $line, 2);
+                $name = strtolower($name);
+                $value = trim($value);
+                $headerValues[$name][] = $value;
+                $responseHeaders[$name] = $value;
+            }
+        }
+
+        return [
+            'status' => (int) $status[1],
+            'headers' => $responseHeaders,
+            'header_values' => $headerValues,
+            'body' => $responseBody,
+            'status_line_count' => count($statusLines[0]),
+        ];
     }
 
     private function connect(mixed $process, int $port): mixed

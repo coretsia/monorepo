@@ -36,6 +36,7 @@ use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
@@ -315,6 +316,7 @@ final class AliveEndpointBypassesMaintenanceTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
         self::assertSame($response, $kernel->handle($this->request('/_alive')));
         self::assertSame(['post:enter', 'bypassed', 'downstream', 'post:leave'], $this->events);
@@ -434,7 +436,7 @@ final class AliveEndpointBypassesMaintenanceTest extends TestCase
         $tags->add(
             ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
             MaintenanceMiddleware::class,
-            900,
+            910,
             ['toggle' => 'http.maintenance.enabled'],
         );
         $services = [MaintenanceMiddleware::class => $middleware];

@@ -151,7 +151,7 @@
 ### 3.120.0 Platform routing (compiled routes artifact + runtime router) (MUST) [IMPL]
 ### 3.130.0 Platform http-app (RouterMiddleware + ActionInvoker) (MUST) [IMPL]
 ### 3.140.0 Consumer application bootstrap + working Web/API Skeleton (MUST) [CONTRACTS+IMPL+DOC]
-### 3.150.0 CORS middleware (inside platform/http) (MUST) [IMPL]
+### 3.150.0 CORS middleware, URL-encoded form parsing & classic SAPI transport hardening (inside platform/http) (MUST) [IMPL]
 ### 3.160.0 Method override middleware (inside platform/http) (SHOULD) [IMPL]
 ### 3.170.0 Content negotiation middleware (inside platform/http) (SHOULD) [IMPL]
 ### 3.180.0 ProblemDetails HTML renderer + error pages (SHOULD) [IMPL]

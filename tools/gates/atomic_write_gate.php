@@ -239,7 +239,15 @@ function coretsia_atomic_write_gate_scan_tokens(array $tokens): array
 
         $call = coretsia_atomic_write_gate_function_call_name($tokens, $i);
         if ($call !== null) {
-            if (\in_array($call, ['file_put_contents', 'fwrite', 'rename', 'copy'], true)) {
+            if (\in_array($call, ['file_put_contents', 'rename', 'copy'], true)) {
+                $lines[] = $line;
+                continue;
+            }
+
+            if (
+                $call === 'fwrite'
+                && !coretsia_atomic_write_gate_is_proc_open_stdin_pipe_write($tokens, $i)
+            ) {
                 $lines[] = $line;
                 continue;
             }
@@ -260,6 +268,174 @@ function coretsia_atomic_write_gate_scan_tokens(array $tokens): array
     \sort($lines, \SORT_NUMERIC);
 
     return $lines;
+}
+
+/**
+ * Exempts only a direct write to the stdin pipe returned by proc_open().
+ * Unknown stream targets remain violations because they may be file-backed.
+ *
+ * @param list<mixed> $tokens
+ */
+function coretsia_atomic_write_gate_is_proc_open_stdin_pipe_write(
+    array $tokens,
+    int $callIndex,
+): bool {
+    $open = PhpTokenStream::nextSignificantIndex($tokens, $callIndex + 1);
+
+    if ($open === null || coretsia_atomic_write_gate_token_text($tokens[$open]) !== '(') {
+        return false;
+    }
+
+    $stream = PhpTokenStream::nextSignificantIndex($tokens, $open + 1);
+    if (
+        $stream === null
+        || !\is_array($tokens[$stream])
+        || $tokens[$stream][0] !== T_VARIABLE
+        || $tokens[$stream][1] !== '$pipes'
+    ) {
+        return false;
+    }
+
+    $offsetOpen = PhpTokenStream::nextSignificantIndex($tokens, $stream + 1);
+    if ($offsetOpen === null || coretsia_atomic_write_gate_token_text($tokens[$offsetOpen]) !== '[') {
+        return false;
+    }
+
+    $offset = PhpTokenStream::nextSignificantIndex($tokens, $offsetOpen + 1);
+    if ($offset === null || coretsia_atomic_write_gate_token_text($tokens[$offset]) !== '0') {
+        return false;
+    }
+
+    $offsetClose = PhpTokenStream::nextSignificantIndex($tokens, $offset + 1);
+    if ($offsetClose === null || coretsia_atomic_write_gate_token_text($tokens[$offsetClose]) !== ']') {
+        return false;
+    }
+
+    $argumentSeparator = PhpTokenStream::nextSignificantIndex($tokens, $offsetClose + 1);
+    if (
+        $argumentSeparator === null
+        || coretsia_atomic_write_gate_token_text($tokens[$argumentSeparator]) !== ','
+    ) {
+        return false;
+    }
+
+    $functionStart = null;
+
+    for ($i = $callIndex - 1; $i >= 0; $i--) {
+        $token = $tokens[$i];
+
+        if (\is_array($token) && $token[0] === T_FUNCTION) {
+            $functionStart = $i;
+            break;
+        }
+    }
+
+    if ($functionStart === null) {
+        return false;
+    }
+
+    for ($i = $functionStart + 1; $i < $callIndex; $i++) {
+        if (coretsia_atomic_write_gate_function_call_name($tokens, $i) !== 'proc_open') {
+            continue;
+        }
+
+        $procOpen = PhpTokenStream::nextSignificantIndex($tokens, $i + 1);
+        if ($procOpen === null || coretsia_atomic_write_gate_token_text($tokens[$procOpen]) !== '(') {
+            continue;
+        }
+
+        $procOpenClose = coretsia_atomic_write_gate_proc_open_pipes_argument_close(
+            $tokens,
+            $procOpen,
+        );
+
+        if ($procOpenClose === null) {
+            continue;
+        }
+
+        for ($j = $procOpenClose + 1; $j < $callIndex; $j++) {
+            $token = $tokens[$j];
+
+            if (\is_array($token) && $token[0] === T_VARIABLE && $token[1] === '$pipes') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Returns the closing parenthesis when the third proc_open() argument is
+ * the $pipes output variable; otherwise returns null.
+ *
+ * @param list<mixed> $tokens
+ */
+function coretsia_atomic_write_gate_proc_open_pipes_argument_close(
+    array $tokens,
+    int $openIndex,
+): ?int {
+    $depth = 0;
+    $commas = 0;
+    $pipesArgument = false;
+    $count = \count($tokens);
+
+    for ($i = $openIndex; $i < $count; $i++) {
+        $text = coretsia_atomic_write_gate_token_text($tokens[$i]);
+
+        if ($text === '(' || $text === '[' || PhpTokenStream::isCurlyOpenToken($tokens[$i])) {
+            $depth++;
+            continue;
+        }
+
+        if ($text === ')' || $text === ']' || $text === '}') {
+            $depth--;
+
+            if ($depth <= 0) {
+                return $pipesArgument ? $i : null;
+            }
+
+            continue;
+        }
+
+        if ($text !== ',' || $depth !== 1) {
+            continue;
+        }
+
+        $commas++;
+
+        if ($commas !== 2) {
+            continue;
+        }
+
+        $argument = PhpTokenStream::nextSignificantIndex($tokens, $i + 1);
+        if (
+            $argument === null
+            || !\is_array($tokens[$argument])
+            || $tokens[$argument][0] !== T_VARIABLE
+            || $tokens[$argument][1] !== '$pipes'
+        ) {
+            return null;
+        }
+
+        $afterArgument = PhpTokenStream::nextSignificantIndex($tokens, $argument + 1);
+        if (
+            $afterArgument === null
+            || !\in_array(
+                coretsia_atomic_write_gate_token_text($tokens[$afterArgument]),
+                [',', ')'],
+                true,
+            )
+        ) {
+            return null;
+        }
+
+        $pipesArgument = true;
+    }
+
+    return null;
 }
 
 /**

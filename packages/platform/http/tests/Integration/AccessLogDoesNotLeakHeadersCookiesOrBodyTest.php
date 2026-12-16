@@ -28,6 +28,7 @@ use Coretsia\Foundation\Id\UlidGenerator;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
@@ -365,6 +366,7 @@ final class AccessLogDoesNotLeakHeadersCookiesOrBodyTest extends TestCase
             new HttpAccessLogWriter($logger, true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 }

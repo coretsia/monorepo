@@ -44,11 +44,13 @@ use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
@@ -138,13 +140,18 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
     ): void {
         $this->prepareState($state);
         $response = $this->response(503);
+        $request = $this->request($method, $method === 'POST');
+        if ($method === 'POST') {
+            self::assertSame(['application/x-www-form-urlencoded'], $request->getHeader('Content-Type'));
+        }
         $kernel = $this->kernel(
             $this->pipeline(
                 $this->middleware($this->factory($response)),
                 realRedirect: true,
+                formParsingEnabled: true,
             ),
         );
-        self::assertSame($response, $kernel->handle($this->request($method)));
+        self::assertSame($response, $kernel->handle($request));
         self::assertSame(503, $response->getStatusCode());
         self::assertSame([
             'Content-Type' => 'text/plain; charset=utf-8',
@@ -191,6 +198,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
             'after',
             'reset',
         ], $this->events);
+        self::assertNotContains('form-parser', $this->events);
         $this->assertCompletion('handled_error', 503);
     }
 
@@ -283,6 +291,31 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         );
         self::assertSame(['terminal', 'terminal'], $this->events);
         self::assertSame([], $this->counters);
+        self::assertSame([], $this->logs);
+    }
+
+    public function testAliveMaintenanceBypassPreservesUrlEncodedFormParserParticipation(): void
+    {
+        $this->allowDownstream = true;
+        $this->store->enable(null);
+        $response = $this->createStub(ResponseInterface::class);
+        $factory = $this->createMock(ResponseFactoryInterface::class);
+        $factory->expects(self::never())->method('createResponse');
+        $request = $this->request('POST', true, '/_alive');
+        self::assertSame(['application/x-www-form-urlencoded'], $request->getHeader('Content-Type'));
+
+        self::assertSame(
+            $response,
+            $this->pipeline(
+                $this->middleware($factory),
+                terminalResponse: $response,
+                decorate: false,
+                expectedRequest: $request,
+                formParsingEnabled: true,
+            )->handle($request),
+        );
+        self::assertSame(['bypassed', 'form-parser', 'terminal'], $this->events);
+        self::assertSame([['http.maintenance_total', 1, ['outcome' => 'bypassed']]], $this->counters);
         self::assertSame([], $this->logs);
     }
 
@@ -525,14 +558,24 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         }
     }
 
-    private function request(string $method): ServerRequestInterface
-    {
+    private function request(
+        string $method,
+        bool $urlEncoded = false,
+        string $path = '/orders',
+    ): ServerRequestInterface {
         $uri = $this->createStub(UriInterface::class);
-        $uri->method('getPath')->willReturn('/orders');
+        $uri->method('getPath')->willReturn($path);
         $uri->method('getScheme')->willReturn('http');
         $request = $this->createStub(ServerRequestInterface::class);
         $request->method('getMethod')->willReturn($method);
         $request->method('getUri')->willReturn($uri);
+        $request->method('getHeader')->willReturnCallback(
+            static fn (string $name): array => $urlEncoded && \strcasecmp($name, 'Content-Type') === 0
+                ? ['application/x-www-form-urlencoded'] : [],
+        );
+        $request->method('hasHeader')->willReturnCallback(
+            static fn (string $name): bool => $urlEncoded && \strcasecmp($name, 'Content-Type') === 0,
+        );
         return $request;
     }
 
@@ -658,6 +701,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         ?\Throwable $postFailure = null,
         ?ServerRequestInterface $expectedRequest = null,
         bool $realRedirect = false,
+        bool $formParsingEnabled = false,
     ): Pipeline {
         $http = require __DIR__ . '/../../config/http.php';
         $http['maintenance']['enabled'] = $enabled;
@@ -668,6 +712,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         $http['hosts']['enabled'] = true;
         $http['context']['enrich']['enabled'] = true;
         $http['request']['json']['enabled'] = true;
+        $http['request']['form']['enabled'] = $formParsingEnabled;
         $http['tracing']['enabled'] = true;
         $definitions = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext(['http' => $http]);
@@ -688,6 +733,9 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
             RequestBodySizeLimitMiddleware::class,
             JsonBodyParserMiddleware::class,
         ];
+        if ($formParsingEnabled) {
+            $downstream[] = FormBodyParserMiddleware::class;
+        }
         foreach ([TraceContextMiddleware::class, ...$downstream] as $id) {
             $probe = $this->createStub(MiddlewareInterface::class);
             $probe->method('process')->willReturnCallback(
@@ -704,6 +752,13 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
                                 'maintenance-context-changed',
                             );
                         }
+                    }
+
+                    if (
+                        $id === FormBodyParserMiddleware::class
+                        && $request->getHeader('Content-Type') === ['application/x-www-form-urlencoded']
+                    ) {
+                        $this->events[] = 'form-parser';
                     }
 
                     self::assertTrue(
@@ -885,6 +940,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
             new HttpAccessLogWriter($this->logger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 

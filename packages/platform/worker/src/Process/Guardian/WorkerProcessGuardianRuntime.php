@@ -56,6 +56,7 @@ final class WorkerProcessGuardianRuntime
     private bool $claimed = false;
     private bool $released = false;
     private bool $signalInterrupted = false;
+    private bool $fatalSignalMaskFailure = false;
 
     public function __construct(
         private readonly string $driverName,
@@ -110,7 +111,7 @@ final class WorkerProcessGuardianRuntime
                         $this->protocol->encodeErrorResponse(
                             $requestId,
                             WorkerProcessGuardianProtocol::ERROR_ALREADY_RUNNING,
-                        )
+                        ),
                     );
                     return 1;
                 } catch (WorkerProcessGuardianFailure $failure) {
@@ -118,14 +119,18 @@ final class WorkerProcessGuardianRuntime
                         $this->protocol->encodeErrorResponse(
                             $requestId,
                             $failure->safeReason(),
-                        )
+                        ),
                     );
+
+                    if ($this->fatalSignalMaskFailure) {
+                        return 1;
+                    }
                 } catch (\Throwable) {
                     $this->writeResponse(
                         $this->protocol->encodeErrorResponse(
                             $requestId,
                             WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED,
-                        )
+                        ),
                     );
                 }
             }
@@ -154,7 +159,10 @@ final class WorkerProcessGuardianRuntime
         }
     }
 
-    /** @param array<int|string, mixed> $payload @return array<int|string, mixed> */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array<int|string, mixed>
+     */
     private function handle(string $operation, array $payload): array
     {
         if ($operation === WorkerProcessGuardianProtocol::OPERATION_CLAIM) {
@@ -162,7 +170,9 @@ final class WorkerProcessGuardianRuntime
         }
 
         if (!$this->claimed || $this->released) {
-            throw new WorkerProcessGuardianFailure(WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED);
+            throw new WorkerProcessGuardianFailure(
+                WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED,
+            );
         }
 
         return match ($operation) {
@@ -178,7 +188,10 @@ final class WorkerProcessGuardianRuntime
         };
     }
 
-    /** @param array<int|string, mixed> $payload @return array{acknowledged: true} */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array{acknowledged: true}
+     */
     private function claim(array $payload): array
     {
         if ($this->claimed || $this->released) {
@@ -199,7 +212,10 @@ final class WorkerProcessGuardianRuntime
         return ['acknowledged' => true];
     }
 
-    /** @param array<int|string, mixed> $payload @return array{child_id: non-empty-string, pid: positive-int} */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array{child_id: non-empty-string, pid: positive-int}
+     */
     private function spawn(array $payload): array
     {
         if ($this->nextChildId > 2_147_483_647) {
@@ -261,15 +277,46 @@ final class WorkerProcessGuardianRuntime
             !\function_exists('pcntl_fork')
             || !\function_exists('pcntl_exec')
             || !\function_exists('pcntl_waitpid')
+            || !\function_exists('pcntl_sigprocmask')
             || !\function_exists('posix_kill')
+            || !\defined('SIG_BLOCK')
+            || !\defined('SIG_UNBLOCK')
+            || !\defined('SIG_SETMASK')
+            || !\defined('SIGTERM')
+            || !\defined('SIGINT')
         ) {
             throw new WorkerProcessGuardianFailure(
                 WorkerProcessGuardianProtocol::ERROR_CHILD_START_FAILED,
             );
         }
 
+        $forkSignals = [\SIGTERM, \SIGINT];
+        $previousSignalMask = [];
+
+        if (!@\pcntl_sigprocmask(
+            \SIG_BLOCK,
+            $forkSignals,
+            $previousSignalMask,
+        )) {
+            throw new WorkerProcessGuardianFailure(
+                WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED,
+            );
+        }
+
         $pid = @\pcntl_fork();
+
         if ($pid === -1) {
+            if (!@\pcntl_sigprocmask(
+                \SIG_SETMASK,
+                $previousSignalMask,
+            )) {
+                $this->fatalSignalMaskFailure = true;
+
+                throw new WorkerProcessGuardianFailure(
+                    WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED,
+                );
+            }
+
             throw new WorkerProcessGuardianFailure(
                 WorkerProcessGuardianProtocol::ERROR_FORK_FAILED,
             );
@@ -279,14 +326,24 @@ final class WorkerProcessGuardianRuntime
             if (\is_resource($this->connection)) {
                 @\fclose($this->connection);
             }
+
             $this->lifecycleLock?->detachInForkedChild();
+
             self::resetForkedChildSignals();
+
+            if (!@\pcntl_sigprocmask(
+                \SIG_UNBLOCK,
+                $forkSignals,
+            )) {
+                exit(1);
+            }
 
             if (!@\chdir($workingDirectory)) {
                 exit(1);
             }
 
             $binary = \array_shift($command);
+
             if (!\is_string($binary) || $binary === '') {
                 exit(1);
             }
@@ -295,11 +352,30 @@ final class WorkerProcessGuardianRuntime
             exit(1);
         }
 
+        if (!@\pcntl_sigprocmask(
+            \SIG_SETMASK,
+            $previousSignalMask,
+        )) {
+            @\posix_kill($pid, \SIGKILL);
+
+            $status = 0;
+            @\pcntl_waitpid($pid, $status);
+
+            $this->fatalSignalMaskFailure = true;
+
+            throw new WorkerProcessGuardianFailure(
+                WorkerProcessGuardianProtocol::ERROR_OPERATION_FAILED,
+            );
+        }
+
         /** @var positive-int $pid */
         return ['pid-' . $pid, $pid];
     }
 
-    /** @param array<int|string, mixed> $payload @return array<int|string, mixed> */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array<int|string, mixed>
+     */
     private function poll(array $payload): array
     {
         $childId = $this->childId($payload);
@@ -319,7 +395,10 @@ final class WorkerProcessGuardianRuntime
         ];
     }
 
-    /** @param array<int|string, mixed> $payload @return array{acknowledged: true} */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array{acknowledged: true}
+     */
     private function signal(array $payload, bool $force): array
     {
         $childId = $this->childId($payload);
@@ -359,7 +438,10 @@ final class WorkerProcessGuardianRuntime
         return ['acknowledged' => true];
     }
 
-    /** @param array<int|string, mixed> $payload @return array{acknowledged: true} */
+    /**
+     * @param array<int|string, mixed> $payload
+     * @return array{acknowledged: true}
+     */
     private function close(array $payload): array
     {
         $childId = $this->childId($payload);
@@ -679,7 +761,10 @@ final class WorkerProcessGuardianRuntime
             return;
         }
 
-        if (!\function_exists('pcntl_signal') || !\function_exists('pcntl_async_signals')) {
+        if (
+            !\function_exists('pcntl_signal')
+            || !\function_exists('pcntl_async_signals')
+        ) {
             return;
         }
 
@@ -736,7 +821,7 @@ final class WorkerProcessGuardianRuntime
         $remainingNs = \max(1, $deadlineNs - \hrtime(true));
         return [
             \intdiv($remainingNs, 1_000_000_000),
-            (int)\intdiv($remainingNs % 1_000_000_000, 1_000),
+            (int) \intdiv($remainingNs % 1_000_000_000, 1_000),
         ];
     }
 }

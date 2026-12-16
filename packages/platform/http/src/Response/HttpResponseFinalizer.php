@@ -19,22 +19,30 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\Response;
 
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
+use Coretsia\Platform\Http\Cors\CorsRequestState;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * Stateless identity-header and security-header finalization for completed PSR-7 responses.
+ * Stateless identity-header, CORS, and security-header finalization for
+ * completed PSR-7 responses.
  *
  * HttpKernel invokes this service after the entire PSR-15 pipeline, including
  * any explicitly selected Problem Details error boundary, has returned.
  * Kernel-owned correlation identity is applied before HTTP-owned request
  * identity. The selected request identifier must match the current context
- * value exactly before its response header can be applied. Configured security
- * headers are applied only after successful identity-header finalization.
+ * value exactly before its response header can be applied. When CORS is
+ * enabled, HttpKernel supplies the same invocation-local CorsRequestState
+ * used by CorsMiddleware. The finalizer consumes the completed decision
+ * without re-evaluating the request or CORS policy. CORS-owned headers are
+ * removed before admitted headers are applied; required Vary dimensions are
+ * merged before configured security headers are applied.
  *
- * This service neither reads request headers nor creates identities,
- * fallback responses, or completion hooks.
+ * This service does not create or retain invocation-local state, read the
+ * original request, create identities, or own fallback responses or
+ * completion hooks.
  */
 final readonly class HttpResponseFinalizer
 {
@@ -43,12 +51,6 @@ final readonly class HttpResponseFinalizer
     /** @var array<string, true> */
     private const array PROTECTED_HEADERS = [
         'accept-ranges' => true,
-        'access-control-allow-credentials' => true,
-        'access-control-allow-headers' => true,
-        'access-control-allow-methods' => true,
-        'access-control-allow-origin' => true,
-        'access-control-expose-headers' => true,
-        'access-control-max-age' => true,
         'age' => true,
         'allow' => true,
         'alt-svc' => true,
@@ -108,7 +110,7 @@ final readonly class HttpResponseFinalizer
         if (
             \strlen($this->headerName) > self::MAX_HEADER_NAME_BYTES
             || \preg_match('/\A[!#$%&\'\x2a+.^_`|~0-9A-Za-z-]+\z/D', $this->headerName) !== 1
-            || isset(self::PROTECTED_HEADERS[\strtolower($this->headerName)])
+            || self::isProtectedHeader($this->headerName)
             || \preg_match('/\A(?:[A-Za-z0-9]+-)*correlation-id\z/iD', $this->headerName) !== 1
         ) {
             throw new \InvalidArgumentException('http-correlation-header-invalid');
@@ -116,11 +118,16 @@ final readonly class HttpResponseFinalizer
     }
 
     /**
-     * Applies correlation, request identity, and security headers in deterministic order.
+     * Applies correlation, request identity, optional CORS, and security headers
+     * in deterministic order. Null CORS state preserves non-CORS finalization;
+     * supplied state is consumed without request or policy re-evaluation.
      * Identity verification and PSR-7 mutation failures propagate unchanged.
      */
-    public function finalize(ResponseInterface $response, ?string $selectedRequestId = null): ResponseInterface
-    {
+    public function finalize(
+        ResponseInterface $response,
+        ?string $selectedRequestId = null,
+        ?CorsRequestState $corsState = null,
+    ): ResponseInterface {
         $response = $this->finalizeCorrelation($response);
         $requestId = $this->requestIds->current();
 
@@ -137,6 +144,10 @@ final readonly class HttpResponseFinalizer
             $response = $finalized;
         }
 
+        if ($corsState !== null) {
+            $response = $this->finalizeCors($response, $corsState);
+        }
+
         foreach ($this->securityHeaders->headers() as $name => $value) {
             $finalized = $response->withHeader($name, $value);
             if (!$finalized instanceof ResponseInterface) {
@@ -147,6 +158,137 @@ final readonly class HttpResponseFinalizer
         }
 
         return $response;
+    }
+
+    private static function isProtectedHeader(string $headerName): bool
+    {
+        if (isset(self::PROTECTED_HEADERS[\strtolower($headerName)])) {
+            return true;
+        }
+
+        foreach (CorsPolicy::RESPONSE_HEADER_NAMES as $corsHeaderName) {
+            if (\strcasecmp($headerName, $corsHeaderName) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function finalizeCors(
+        ResponseInterface $response,
+        CorsRequestState $corsState,
+    ): ResponseInterface {
+        foreach (CorsPolicy::RESPONSE_HEADER_NAMES as $name) {
+            if (!$response->hasHeader($name)) {
+                continue;
+            }
+
+            $finalized = $response->withoutHeader($name);
+            if (!$finalized instanceof ResponseInterface) {
+                throw new \RuntimeException('http-cors-response-invalid');
+            }
+
+            $response = $finalized;
+        }
+
+        $decision = $corsState->decision();
+        $operation = $decision['operation']
+            ?? ($corsState->optionsRequest() ? 'preflight' : 'simple');
+
+        if (
+            $decision !== null
+            && $decision['headers'] !== null
+            && ($operation !== 'preflight' || $response->getStatusCode() === 204)
+        ) {
+            foreach (CorsPolicy::RESPONSE_HEADER_NAMES as $name) {
+                if (!\array_key_exists($name, $decision['headers'])) {
+                    continue;
+                }
+
+                $finalized = $response->withHeader($name, $decision['headers'][$name]);
+                if (!$finalized instanceof ResponseInterface) {
+                    throw new \RuntimeException('http-cors-response-invalid');
+                }
+
+                $response = $finalized;
+            }
+        }
+
+        return $this->finalizeVary($response, CorsPolicy::varyHeaders($operation));
+    }
+
+    /**
+     * @param list<string> $requiredHeaders
+     */
+    private function finalizeVary(
+        ResponseInterface $response,
+        array $requiredHeaders,
+    ): ResponseInterface {
+        $varyHeaders = [];
+        $seen = [];
+
+        if ($response->hasHeader('Vary')) {
+            $values = $response->getHeader('Vary');
+            if ($values === []) {
+                return $this->setWildcardVary($response);
+            }
+
+            foreach ($values as $value) {
+                if (!\is_string($value)) {
+                    return $this->setWildcardVary($response);
+                }
+
+                foreach (\explode(',', $value) as $item) {
+                    $name = \trim($item, " \t");
+                    if ($name === '*') {
+                        return $this->setWildcardVary($response);
+                    }
+
+                    if (
+                        $name === ''
+                        || \preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $name) !== 1
+                    ) {
+                        return $this->setWildcardVary($response);
+                    }
+
+                    $normalized = \strtolower($name);
+                    if (isset($seen[$normalized])) {
+                        continue;
+                    }
+
+                    $seen[$normalized] = true;
+                    $varyHeaders[] = $name;
+                }
+            }
+        }
+
+        foreach ($requiredHeaders as $name) {
+            $normalized = \strtolower($name);
+            if (isset($seen[$normalized])) {
+                continue;
+            }
+
+            $seen[$normalized] = true;
+            $varyHeaders[] = $name;
+        }
+
+        $finalized = $response->withHeader('Vary', \implode(', ', $varyHeaders));
+        if (!$finalized instanceof ResponseInterface) {
+            throw new \RuntimeException('http-cors-response-invalid');
+        }
+
+        return $finalized;
+    }
+
+    private function setWildcardVary(ResponseInterface $response): ResponseInterface
+    {
+        $finalized = $response->withHeader('Vary', '*');
+        if (!$finalized instanceof ResponseInterface) {
+            throw new \RuntimeException('http-cors-response-invalid');
+        }
+
+        return $finalized;
     }
 
     /**

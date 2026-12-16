@@ -29,6 +29,7 @@ use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\HttpKernel;
@@ -66,6 +67,7 @@ final class BadJsonTriggersCanonicalErrorFlowTest extends TestCase
         $position = 0;
         $body = $this->createStub(StreamInterface::class);
         $body->method('isSeekable')->willReturn(true);
+        $body->method('isReadable')->willReturn(true);
         $body->method('tell')->willReturnCallback(static function () use (&$position): int {
             return $position;
         });
@@ -192,6 +194,7 @@ final class BadJsonTriggersCanonicalErrorFlowTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), true),
             new HttpRequestSpanRecorder(new NoopTracer(), true),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
 
         self::assertSame($response, $kernel->handle($request));
@@ -224,6 +227,7 @@ final class BadJsonTriggersCanonicalErrorFlowTest extends TestCase
         $cursor = 0;
         $body = $this->createStub(StreamInterface::class);
         $body->method('isSeekable')->willReturn(true);
+        $body->method('isReadable')->willReturn(true);
         $body->method('tell')->willReturnCallback(static function () use (&$cursor): int {
             return $cursor;
         });

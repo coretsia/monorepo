@@ -23,6 +23,8 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
+use Coretsia\Platform\Http\Middleware\CorsMiddleware;
+use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
@@ -43,20 +45,23 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
     private const string PROBLEM_DETAILS = 'Coretsia\\Platform\\ProblemDetails\\Http\\Middleware\\HttpErrorHandlingMiddleware';
     private const string APP_ROUTER = 'Coretsia\\Platform\\HttpApp\\Middleware\\RouterMiddleware';
     private const string APP_DISPATCH = 'Coretsia\\Platform\\HttpApp\\Middleware\\ActionDispatchMiddleware';
+    private const string EARLY_RATE_LIMIT = 'Coretsia\\Platform\\Http\\Middleware\\EarlyRateLimitMiddleware';
 
     /** @var array<string, array{priority: int, meta: array<string, string>}> */
     private const array BASELINE = [
-        TraceContextMiddleware::class => ['priority' => 930, 'meta' => ['toggle' => 'http.tracing.enabled']],
-        MaintenanceMiddleware::class => ['priority' => 900, 'meta' => ['toggle' => 'http.maintenance.enabled']],
-        TrustedProxyMiddleware::class => ['priority' => 880, 'meta' => ['toggle' => 'http.proxy.enabled']],
-        RequestContextMiddleware::class => ['priority' => 870, 'meta' => ['toggle' => 'http.context.enrich.enabled']],
-        TrustedHostMiddleware::class => ['priority' => 860, 'meta' => ['toggle' => 'http.hosts.enabled']],
-        HttpsRedirectMiddleware::class => ['priority' => 850, 'meta' => ['toggle' => 'http.https_redirect.enabled']],
-        RequestBodySizeLimitMiddleware::class => ['priority' => 830, 'meta' => []],
-        JsonBodyParserMiddleware::class => ['priority' => 800, 'meta' => ['toggle' => 'http.request.json.enabled']],
+        TraceContextMiddleware::class => ['priority' => 940, 'meta' => ['toggle' => 'http.tracing.enabled']],
+        MaintenanceMiddleware::class => ['priority' => 910, 'meta' => ['toggle' => 'http.maintenance.enabled']],
+        TrustedProxyMiddleware::class => ['priority' => 890, 'meta' => ['toggle' => 'http.proxy.enabled']],
+        RequestContextMiddleware::class => ['priority' => 880, 'meta' => ['toggle' => 'http.context.enrich.enabled']],
+        TrustedHostMiddleware::class => ['priority' => 870, 'meta' => ['toggle' => 'http.hosts.enabled']],
+        HttpsRedirectMiddleware::class => ['priority' => 860, 'meta' => ['toggle' => 'http.https_redirect.enabled']],
+        CorsMiddleware::class => ['priority' => 850, 'meta' => ['toggle' => 'http.cors.enabled']],
+        RequestBodySizeLimitMiddleware::class => ['priority' => 840, 'meta' => []],
+        JsonBodyParserMiddleware::class => ['priority' => 810, 'meta' => ['toggle' => 'http.request.json.enabled']],
+        FormBodyParserMiddleware::class => ['priority' => 800, 'meta' => ['toggle' => 'http.request.form.enabled']],
     ];
 
-    public function testPackageContributesOnlyEightCurrentMiddlewareAtExactCanonicalPriorities(): void
+    public function testPackageContributesOnlyTenCurrentMiddlewareAtExactCanonicalPriorities(): void
     {
         $operations = self::definitions();
         $actual = [];
@@ -79,12 +84,46 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         \ksort($expected);
         \ksort($actual);
         self::assertSame($expected, $actual);
-        self::assertCount(8, $actual);
+        self::assertCount(10, $actual);
+
+        $priorities = \array_column($actual, 'priority');
+        self::assertCount(\count($priorities), \array_unique($priorities));
+
+        self::assertSame(
+            ['priority' => 800, 'meta' => ['toggle' => 'http.request.form.enabled']],
+            $actual[FormBodyParserMiddleware::class],
+        );
+        self::assertSame(
+            ['priority' => 850, 'meta' => ['toggle' => 'http.cors.enabled']],
+            $actual[CorsMiddleware::class],
+        );
         self::assertArrayNotHasKey(self::PROBLEM_DETAILS, $actual);
         self::assertArrayNotHasKey(
             'Coretsia\\Platform\\Http\\Middleware\\SecurityHeadersMiddleware',
             $actual,
         );
+
+        $defaultTags = new TagRegistry();
+        foreach ($operations as $operation) {
+            if (
+                ($operation['kind'] ?? null) === 'tag'
+                && $operation['tag'] === ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE
+            ) {
+                $defaultTags->add(
+                    $operation['tag'],
+                    $operation['serviceId'],
+                    $operation['priority'],
+                    $operation['meta'],
+                );
+            }
+        }
+
+        $defaultEffective = new HttpMiddlewareStackBuilder($defaultTags)->build(
+            require __DIR__ . '/../../config/http.php',
+        );
+        self::assertCount(5, $defaultEffective);
+        self::assertNotContains(CorsMiddleware::class, $defaultEffective);
+        self::assertNotContains(FormBodyParserMiddleware::class, $defaultEffective);
 
         $registered = [];
         foreach ($operations as $operation) {
@@ -116,6 +155,33 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
             Pipeline::class,
             ...\array_keys(self::BASELINE),
         ], $registered);
+
+        self::assertNotContains(self::EARLY_RATE_LIMIT, $registered);
+
+        $corsMiddlewareServices = [];
+        foreach ($operations as $operation) {
+            if (!\in_array($operation['kind'] ?? null, [
+                'service.class',
+                'service.factory.class-method',
+                'service.factory.service-method',
+            ], true)) {
+                continue;
+            }
+
+            $id = $operation['id'] ?? null;
+            if (
+                \is_string($id)
+                && \str_contains($id, 'Cors')
+                && (
+                    \str_contains($id, 'Middleware')
+                    || \str_contains($id, 'Finalizer')
+                )
+            ) {
+                $corsMiddlewareServices[] = $id;
+            }
+        }
+
+        self::assertSame([CorsMiddleware::class], $corsMiddlewareServices);
     }
 
     public function testTagRegistryPriorityAndServiceIdentityRemainTheOnlyOrderingAuthority(): void
@@ -127,6 +193,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         foreach (self::BASELINE as $id => $descriptor) {
             $tags->add($tag, $id, $descriptor['priority'], $descriptor['meta']);
         }
+        $tags->add($tag, self::EARLY_RATE_LIMIT, 790); // Future-only reservation.
         $tags->add($tag, TraceContextMiddleware::class, 999); // First tag registration wins.
 
         $ordered = \array_map(static fn ($entry): string => $entry->id(), $tags->all($tag));
@@ -137,8 +204,11 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
             RequestContextMiddleware::class,
             TrustedHostMiddleware::class,
             HttpsRedirectMiddleware::class,
+            CorsMiddleware::class,
             RequestBodySizeLimitMiddleware::class,
             JsonBodyParserMiddleware::class,
+            FormBodyParserMiddleware::class,
+            self::EARLY_RATE_LIMIT,
             'App\\Alpha',
             'App\\Zeta',
         ], $ordered);
@@ -149,6 +219,8 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['hosts']['enabled'] = true;
         $http['https_redirect']['enabled'] = true;
         $http['https_redirect']['target_authority'] = 'example.test';
+        $http['cors']['enabled'] = true;
+        $http['request']['form']['enabled'] = true;
 
         $stack = new HttpMiddlewareStackBuilder($tags);
         self::assertSame($ordered, $stack->build($http));
@@ -180,6 +252,36 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
             ),
             $stack->build($http),
         );
+
+        $http['https_redirect']['enabled'] = true;
+        $http['cors']['enabled'] = false;
+
+        self::assertSame(
+            \array_values(
+                \array_filter(
+                    $ordered,
+                    static fn (string $id): bool => $id !== CorsMiddleware::class,
+                ),
+            ),
+            $stack->build($http),
+        );
+
+        $http['cors']['enabled'] = true;
+        $http['request']['form']['enabled'] = false;
+
+        self::assertSame(
+            \array_values(
+                \array_filter(
+                    $ordered,
+                    static fn (string $id): bool => $id !== FormBodyParserMiddleware::class,
+                ),
+            ),
+            $stack->build($http),
+        );
+
+        $http['request']['form']['enabled'] = true;
+
+        self::assertSame($ordered, $stack->build($http));
     }
 
     public function testExternallySelectedProblemDetailsHasExclusiveOutermostPriority(): void
@@ -197,6 +299,8 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['hosts']['enabled'] = true;
         $http['https_redirect']['enabled'] = true;
         $http['https_redirect']['target_authority'] = 'example.test';
+        $http['cors']['enabled'] = true;
+        $http['request']['form']['enabled'] = true;
         $effective = new HttpMiddlewareStackBuilder($tags)->build($http);
 
         self::assertSame(self::PROBLEM_DETAILS, $effective[0]);

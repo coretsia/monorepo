@@ -28,6 +28,7 @@ use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Observability\HttpAccessLogWriter;
@@ -69,6 +70,8 @@ final class HttpResponseFinalizerTest extends TestCase
             'Content-Type' => 'application/problem+json',
             'Cache-Control' => 'no-store',
             'X-Application' => 'retained',
+            'Access-Control-Allow-Origin' => 'application-owned',
+            'Vary' => 'Accept-Encoding',
             default => '',
         });
         $input->expects(self::once())
@@ -81,6 +84,8 @@ final class HttpResponseFinalizerTest extends TestCase
             'Cache-Control' => 'no-store',
             'X-Application' => 'retained',
             'X-Correlation-Id' => self::CORRELATION,
+            'Access-Control-Allow-Origin' => 'application-owned',
+            'Vary' => 'Accept-Encoding',
             default => '',
         });
         $provider = $this->createMock(CorrelationIdProviderInterface::class);
@@ -97,7 +102,7 @@ final class HttpResponseFinalizerTest extends TestCase
         self::assertSame($output, $actual);
         self::assertSame($status, $actual->getStatusCode());
         self::assertSame($body, $actual->getBody());
-        foreach (['Content-Type', 'Cache-Control', 'X-Application'] as $name) {
+        foreach (['Content-Type', 'Cache-Control', 'X-Application', 'Access-Control-Allow-Origin', 'Vary'] as $name) {
             self::assertTrue(
                 $input->getHeaderLine($name) === $actual->getHeaderLine($name),
                 'unrelated-response-header-changed',
@@ -971,6 +976,7 @@ final class HttpResponseFinalizerTest extends TestCase
             new HttpAccessLogWriter(new NoopLogger(), false),
             new HttpRequestSpanRecorder(new NoopTracer(), false),
             $requestIds,
+            new CorsPolicy(false, [], [], [], [], false, 0),
         );
     }
 

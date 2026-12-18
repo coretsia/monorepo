@@ -127,6 +127,12 @@ Configured header names must be valid ASCII HTTP field-name tokens. The policy n
 
 Non-preflight admission checks the actual original request method, not the entire actual header collection against `allowed_headers`.
 
+HTTP method override is disabled by default. When enabled through `http.method_override.enabled`, it runs after CORS admission and request-body size admission, before body parsing and application matching. CORS still admits the original transport method; for an admitted Origin-bearing request, the normalized override target must also belong to `http.cors.allowed_methods`.
+
+For example, to allow a cross-origin `POST` to reach a `PATCH` route using the default `X-Http-Method-Override` header, merge `PATCH` into the effective method allowlist and `X-Http-Method-Override` into the requested-header allowlist. For the example above, use `['GET', 'POST', 'PATCH', 'OPTIONS']` and `['Content-Type', 'Authorization', 'X-Http-Method-Override']`, respectively. Enable method override for the intended target and prepare it again. A browser preflight still requests the actual transport method (`POST`) and the relevant header names; an admitted preflight does not execute method override or authorize the target action.
+
+A disallowed override target fails through `InvalidMethodOverrideException` with the canonical HTTP hint `400`, rather than a second CORS admission decision. A selected compatible Problem Details boundary can render the error while the finalizer retains the completed allowed CORS headers. Use the exact method override policy in `docs/ssot/http-middleware-wiring.md` for source selection and target validation.
+
 ### 2.4 Exposed response header names
 
 `exposed_headers` controls the admitted non-preflight Access-Control-Expose-Headers value. It does not cause the named response headers to be generated. The default list names the canonical correlation and request-id response headers; request-id finalization itself is disabled by default.
@@ -369,7 +375,7 @@ Preserve these dimensions in downstream caches and reverse proxies. They prevent
 ## 7) Security and observability
 
 - Use narrowly scoped origins, methods, and header names. CORS is not a replacement for authentication, authorization, CSRF protection, or transport security. In particular, a client can submit requests without Origin, and browsers can send some cross-origin requests without preflight.
-- Preserve the original transport method until CORS admission completes. Subsequent method rewriting must not retroactively change admission or preflight classification.
+- Preserve the original transport method until CORS admission completes. Subsequent method rewriting must not retroactively change admission or preflight classification. Method override is not a replacement for application authorization or CSRF protection; application security must account for the effective method.
 - Do not independently add CORS grant headers in application middleware or configure an intermediary to override the canonical final response. Keep the decision handoff invocation-local; it is not application routing metadata or ContextStore data.
 - `http.tracing.enabled` controls the `http.cors` span; `http.metrics.enabled` controls `http.cors.preflight_total` and `http.cors.blocked_total`; `http.access_log.enabled` controls the `http.cors.blocked` warning. These signals are independent of finalized HTTP request observations. Disabled, bypassed, and Origin-less admission emits no CORS-specific observations.
 - A blocked-policy HTTP hint `403` in CORS observations does not prove that a `403` response was rendered and finalized. Unexpected infrastructure failures do not produce completed-decision counters or blocked warnings. Sink failures cannot replace the primary response or Throwable.
@@ -403,11 +409,12 @@ Check the complete merged configuration, including disabled policies, for actual
 
 ## 9) Related documentation
 
-- `docs/ssot/http-middleware-wiring.md` — canonical CORS admission, response finalization, Vary, shared body admission, and parser contracts.
+- `docs/ssot/http-middleware-wiring.md` — canonical CORS admission, response finalization, Vary, shared body admission, method override, and parser contracts.
 - `docs/ssot/http-middleware-catalog.md` — middleware slot, priority, and conditional participation.
 - `docs/ssot/middleware-context-keys-map.md` — invocation-local handoff and ContextStore boundaries.
 - `docs/ssot/config-merge-order.md` — effective configuration merge and list semantics.
 - `docs/ssot/observability.md` — exact bounded CORS signal schemas and failure isolation.
 - `docs/ssot/error-descriptor.md` — canonical format-neutral error descriptors.
 - `docs/adr/ADR-0044-cors-middleware.md` — CORS architectural decision.
+- `docs/adr/ADR-0045-method-override-middleware.md` — method override architectural decision.
 - `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md` — canonical HTTP runtime composition and completion.

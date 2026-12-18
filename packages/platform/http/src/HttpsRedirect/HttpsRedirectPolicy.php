@@ -19,14 +19,18 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\HttpsRedirect;
 
 use Coretsia\Platform\Http\Host\TrustedHostPolicy;
+use Coretsia\Platform\Http\Middleware\TrustedProxyMiddleware;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\UriInterface;
 
 /**
- * Immutable HTTP-owned HTTPS redirect configuration policy.
+ * Immutable HTTP-owned HTTPS redirect configuration and effective-scheme policy.
  *
  * The destination authority comes exclusively from explicit configuration.
  * Every non-empty authority is validated using the canonical trusted-host
- * grammar, independently of enablement. Scheme resolution, request handling,
- * and response construction belong to the HTTPS redirect middleware.
+ * grammar, independently of enablement. Shared effective-scheme resolution
+ * consumes canonical trusted-proxy metadata or the supplied URI scheme.
+ * Redirect request handling and response construction remain middleware-owned.
  *
  * @internal
  */
@@ -65,11 +69,11 @@ final readonly class HttpsRedirectPolicy
 
         $methods = [];
         foreach ($allowMethods as $method) {
-            if (!\is_string($method) || !\in_array(
-                $method,
-                self::SUPPORTED_METHODS,
-                true,
-            ) || isset($methods[$method])) {
+            if (
+                !\is_string($method)
+                || !\in_array($method, self::SUPPORTED_METHODS, true)
+                || isset($methods[$method])
+            ) {
                 throw new \InvalidArgumentException('http-https-redirect-allow-methods-invalid');
             }
 
@@ -107,6 +111,24 @@ final readonly class HttpsRedirectPolicy
     public function allowsMethod(string $method): bool
     {
         return isset($this->allowedMethods[$method]);
+    }
+
+    /**
+     * Resolves the effective scheme using the canonical trusted-proxy handoff.
+     */
+    public function effectiveScheme(ServerRequestInterface $request, UriInterface $uri, bool $proxyEnabled): string
+    {
+        if ($proxyEnabled) {
+            $proxy = $request->getAttribute(TrustedProxyMiddleware::ATTRIBUTE);
+            if (\is_array($proxy) && \is_string($proxy['client_ip'] ?? null) && $proxy['client_ip'] !== '') {
+                $scheme = $proxy['scheme'] ?? null;
+                if ($scheme === 'http' || $scheme === 'https') {
+                    return $scheme;
+                }
+            }
+        }
+
+        return $uri->getScheme();
     }
 
     public function targetAuthority(): string

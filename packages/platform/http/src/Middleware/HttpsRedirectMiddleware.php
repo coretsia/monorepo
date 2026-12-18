@@ -59,7 +59,10 @@ final readonly class HttpsRedirectMiddleware implements MiddlewareInterface
 
         $uri = $request->getUri();
         $location = null;
-        if ($this->effectiveScheme($request, $uri) === 'http' && $this->policy->allowsMethod($request->getMethod())) {
+        if (
+            $this->policy->effectiveScheme($request, $uri, $this->proxyEnabled) === 'http'
+            && $this->policy->allowsMethod($request->getMethod())
+        ) {
             $location = $this->location($uri);
         }
 
@@ -79,21 +82,6 @@ final readonly class HttpsRedirectMiddleware implements MiddlewareInterface
         return $response;
     }
 
-    private function effectiveScheme(ServerRequestInterface $request, UriInterface $uri): string
-    {
-        if ($this->proxyEnabled) {
-            $proxy = $request->getAttribute(TrustedProxyMiddleware::ATTRIBUTE);
-            if (\is_array($proxy) && \is_string($proxy['client_ip'] ?? null) && $proxy['client_ip'] !== '') {
-                $scheme = $proxy['scheme'] ?? null;
-                if ($scheme === 'http' || $scheme === 'https') {
-                    return $scheme;
-                }
-            }
-        }
-
-        return $uri->getScheme();
-    }
-
     private function location(UriInterface $uri): ?string
     {
         $path = $uri->getPath();
@@ -102,7 +90,9 @@ final readonly class HttpsRedirectMiddleware implements MiddlewareInterface
 
         // RFC 3986 pchar plus slash; query additionally permits question mark.
         // Reject every raw byte outside the grammar and every malformed escape.
-        if (!\str_starts_with($path, '/') || \str_starts_with($path, '//')
+        if (
+            !\str_starts_with($path, '/')
+            || \str_starts_with($path, '//')
             || \preg_match('#[^A-Za-z0-9._~!$&\'()*+,;=:@/%-]|%(?![0-9A-Fa-f]{2})#', $path) !== 0
             || \preg_match('#[^A-Za-z0-9._~!$&\'()*+,;=:@/?%-]|%(?![0-9A-Fa-f]{2})#', $query) !== 0
         ) {

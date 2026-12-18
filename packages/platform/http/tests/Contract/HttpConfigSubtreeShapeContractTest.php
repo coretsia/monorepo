@@ -60,6 +60,7 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'security_headers',
             'https_redirect',
             'cors',
+            'method_override',
             'request',
         ], \array_keys($http));
 
@@ -96,6 +97,15 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'allow_credentials' => false,
             'max_age' => 600,
         ], $http['cors']);
+        self::assertSame([
+            'enabled' => false,
+            'allow_from_headers' => true,
+            'allow_from_query' => false,
+            'only_if_original_post' => true,
+            'allowed_methods' => ['PUT', 'PATCH', 'DELETE'],
+            'param_name' => '_method',
+            'header_name' => 'X-Http-Method-Override',
+        ], $http['method_override']);
         self::assertSame([
             'enabled' => false,
             'max_fields' => 1024,
@@ -144,7 +154,9 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             );
         }
 
-        foreach (['maintenance', 'security_headers', 'https_redirect', 'cors', 'debug'] as $section) {
+        foreach (
+            ['maintenance', 'security_headers', 'https_redirect', 'cors', 'method_override', 'debug'] as $section
+        ) {
             self::assertSame(
                 \array_keys($http[$section]),
                 \array_keys($rules['keys'][$section]['keys']),
@@ -405,7 +417,18 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
         }
 
         foreach (
-            [null, false, 'GET', ['GET' => 'GET'], ['get'], ['CONNECT'], [123], [true], [null], [[]]] as $index => $value
+            [
+                null,
+                false,
+                'GET',
+                ['GET' => 'GET'],
+                ['get'],
+                ['CONNECT'],
+                [123],
+                [true],
+                [null],
+                [[]],
+            ] as $index => $value
         ) {
             yield 'methods-' . $index => ['allowed_methods', $value];
         }
@@ -467,6 +490,116 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
                 self::fail('Expected CorsPolicy semantic validation to reject ' . $name . '.');
             } catch (\InvalidArgumentException $exception) {
                 self::assertStringStartsWith('http-cors-', $exception->getMessage(), $name);
+            }
+        }
+    }
+
+    public function testMethodOverrideMapAndAllDeclaredKeysAreRequired(): void
+    {
+        $http = self::defaults();
+        unset($http['method_override']);
+
+        self::assertTrue(self::validate($http)->isFailure());
+
+        foreach ([false, true] as $enabled) {
+            foreach (\array_keys(self::defaults()['method_override']) as $key) {
+                $http = self::defaults();
+                $http['method_override']['enabled'] = $enabled;
+                unset($http['method_override'][$key]);
+
+                self::assertTrue(self::validate($http)->isFailure(), 'method_override.' . $key);
+            }
+        }
+    }
+
+    public function testMethodOverrideMapRejectsUnknownKeysAndReservedDirectives(): void
+    {
+        foreach (['unknown', '@enabled', '@replace', '@append', '@remove', '@prepend', '@merge'] as $key) {
+            $http = self::defaults();
+            $http['method_override'][$key] = [];
+
+            self::assertTrue(self::validate($http)->isFailure(), $key);
+        }
+    }
+
+    public function testMethodOverrideSectionMustBeAStrictMap(): void
+    {
+        foreach ([null, false, 'disabled', [], [false]] as $value) {
+            $http = self::defaults();
+            $http['method_override'] = $value;
+
+            self::assertTrue(self::validate($http)->isFailure());
+        }
+    }
+
+    #[DataProvider('invalidMethodOverrideValues')]
+    public function testInvalidMethodOverrideStructuralValuesFailEvenWhenDisabled(
+        string $key,
+        mixed $value,
+    ): void {
+        $http = self::defaults();
+        $http['method_override']['enabled'] = false;
+        $http['method_override'][$key] = $value;
+
+        self::assertTrue(self::validate($http)->isFailure(), $key);
+    }
+
+    /** @return iterable<string, array{string, mixed}> */
+    public static function invalidMethodOverrideValues(): iterable
+    {
+        foreach (
+            ['enabled', 'allow_from_headers', 'allow_from_query', 'only_if_original_post'] as $key
+        ) {
+            foreach ([null, 'true', 'false', 1, 0, 1.0, []] as $index => $value) {
+                yield $key . '-' . $index => [$key, $value];
+            }
+        }
+
+        foreach (
+            [
+                null,
+                false,
+                'PUT',
+                ['named' => 'PUT'],
+                [1 => 'PUT'],
+                ['put'],
+                ['patch'],
+                ['delete'],
+                ['GET'],
+                ['POST'],
+                ['HEAD'],
+                ['OPTIONS'],
+                ['CONNECT'],
+                ['TRACE'],
+                ['CUSTOM'],
+                ['PUT', 'get'],
+                [123],
+                [true],
+                [null],
+                [[]],
+            ] as $index => $value
+        ) {
+            yield 'allowed-methods-' . $index => ['allowed_methods', $value];
+        }
+
+        foreach (['param_name', 'header_name'] as $key) {
+            foreach (['', 'two words', "value\t", "value\n", null, false, 123, []] as $index => $value) {
+                yield $key . '-' . $index => [$key, $value];
+            }
+        }
+    }
+
+    public function testMethodOverrideCanonicalAllowlistsAndDisabledSourcesPassCanonicalValidation(): void
+    {
+        foreach ([false, true] as $enabled) {
+            foreach ([[], ['PUT'], ['PATCH'], ['DELETE'], ['PUT', 'PATCH', 'DELETE']] as $methods) {
+                $http = self::defaults();
+                $http['method_override']['enabled'] = $enabled;
+                $http['method_override']['allow_from_headers'] = false;
+                $http['method_override']['allow_from_query'] = false;
+                $http['method_override']['allowed_methods'] = $methods;
+
+                self::assertTrue(self::validate($http)->isSuccess());
             }
         }
     }

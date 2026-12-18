@@ -83,6 +83,7 @@ use Coretsia\Platform\Http\Debug\DebugGuard;
 use Coretsia\Platform\Http\Debug\DebugHeadersHandler;
 use Coretsia\Platform\Http\Debug\DebugModuleListHandler;
 use Coretsia\Platform\Http\Debug\DebugRouter;
+use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadFormException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
@@ -92,11 +93,13 @@ use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Platform\Http\MethodOverride\MethodOverridePolicy;
 use Coretsia\Platform\Http\Middleware\CorsMiddleware;
 use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
+use Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
 use Coretsia\Platform\Http\Middleware\RequestContextMiddleware;
@@ -615,9 +618,11 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             SecurityHeadersPolicy::class,
             HttpsRedirectPolicy::class,
             CorsPolicy::class,
+            MethodOverridePolicy::class,
             TrustedProxyPolicy::class,
             HttpsRedirectMiddleware::class,
             CorsMiddleware::class,
+            MethodOverrideMiddleware::class,
             FormBodyParserMiddleware::class,
             MaintenanceStateStore::class,
             MaintenanceMiddleware::class,
@@ -675,6 +680,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 self::assertNotSame(RequestIdPolicy::class, $operation['serviceId']);
                 self::assertNotSame(SecurityHeadersPolicy::class, $operation['serviceId']);
                 self::assertNotSame(HttpsRedirectPolicy::class, $operation['serviceId']);
+                self::assertNotSame(MethodOverridePolicy::class, $operation['serviceId']);
                 self::assertNotSame(ScopedFileLock::class, $operation['serviceId']);
                 self::assertNotSame(MaintenanceStateStore::class, $operation['serviceId']);
                 self::assertNotContains($operation['serviceId'], self::MAINTENANCE_COMMANDS);
@@ -701,9 +707,30 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             }
         }
 
-        self::assertCount(29, $services);
-        self::assertCount(10, $tags);
+        self::assertCount(31, $services);
+        self::assertCount(11, $tags);
         self::assertCount(3, $cliTags);
+        self::assertSame([
+            'arguments' => [],
+            'class' => HttpExceptionMapper::class,
+            'id' => HttpExceptionMapper::class,
+            'kind' => 'service.class',
+            'shared' => true,
+        ], $allServiceDefinitions[HttpExceptionMapper::class]);
+
+        self::assertSame([
+            [
+                'id' => HttpExceptionMapper::class,
+                'meta' => [],
+                'priority' => 100,
+            ],
+        ], $graph['tags'][ReservedTags::ERROR_MAPPER]);
+
+        self::assertSame([
+            'class' => HttpExceptionMapper::class,
+        ], $graph['services'][HttpExceptionMapper::class]['construction']);
+        self::assertSame([], $graph['services'][HttpExceptionMapper::class]['arguments']);
+        self::assertTrue($graph['services'][HttpExceptionMapper::class]['shared']);
 
         self::assertNotContains(BoundedRequestBodyReader::class, $allServiceIds);
         self::assertNotContains(BadFormException::class, $allServiceIds);
@@ -727,6 +754,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 [HttpsRedirectMiddleware::class, 860, ['toggle' => 'http.https_redirect.enabled']],
                 [CorsMiddleware::class, 850, ['toggle' => 'http.cors.enabled']],
                 [RequestBodySizeLimitMiddleware::class, 840, []],
+                [MethodOverrideMiddleware::class, 830, ['toggle' => 'http.method_override.enabled']],
                 [JsonBodyParserMiddleware::class, 810, ['toggle' => 'http.request.json.enabled']],
                 [FormBodyParserMiddleware::class, 800, ['toggle' => 'http.request.form.enabled']],
             ],
@@ -966,6 +994,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 SecurityHeadersPolicy::class => 'securityHeaders',
                 HttpsRedirectPolicy::class => 'httpsRedirect',
                 CorsPolicy::class => 'corsPolicy',
+                MethodOverridePolicy::class => 'methodOverridePolicy',
                 TrustedProxyPolicy::class => 'trustedProxy',
             ] as $id => $method
         ) {
@@ -1010,6 +1039,25 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             $config['http']['request']['form']['max_depth'],
             $config['http']['request']['max_body_bytes'],
         ], $services[FormBodyParserMiddleware::class]['arguments']);
+
+        self::assertSame([
+            'arguments' => [
+                $ref(MethodOverridePolicy::class),
+                $ref(CorsPolicy::class),
+                $ref(HttpsRedirectPolicy::class),
+                $ref(TracerPortInterface::class),
+                $ref(MeterPortInterface::class),
+                $ref(LoggerInterface::class),
+                $config['http']['proxy']['enabled'],
+                $config['http']['tracing']['enabled'],
+                $config['http']['metrics']['enabled'],
+                $config['http']['access_log']['enabled'],
+            ],
+            'class' => MethodOverrideMiddleware::class,
+            'id' => MethodOverrideMiddleware::class,
+            'kind' => 'service.class',
+            'shared' => true,
+        ], $services[MethodOverrideMiddleware::class]);
 
         self::assertSame(CorsMiddleware::class, $services[CorsMiddleware::class]['class']);
         self::assertSame([
@@ -1111,6 +1159,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $opposite['http']['security_headers']['enabled'] = !$securityHeadersEnabled;
         $opposite['http']['https_redirect']['enabled'] = !$httpsRedirectEnabled;
         $opposite['http']['maintenance']['enabled'] = false;
+        $opposite['http']['method_override']['enabled'] = !$config['http']['method_override']['enabled'];
         $oppositeGraph = self::compiler()->compile(self::definitions($opposite))->toArray();
 
         self::assertSame(\array_keys($graph['services']), \array_keys($oppositeGraph['services']));
@@ -1308,6 +1357,211 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 }
             }
         }
+    }
+
+    #[DataProvider('methodOverrideParticipation')]
+    public function testSourceAndCompiledContainersResolveSharedMethodOverridePolicyAndParticipation(
+        bool $enabled,
+        bool $manual,
+    ): void {
+        $config = self::config();
+        $config['http']['method_override'] = [
+            'enabled' => $enabled,
+            'allow_from_headers' => false,
+            'allow_from_query' => true,
+            'only_if_original_post' => false,
+            'allowed_methods' => ['PATCH'],
+            'param_name' => '_target',
+            'header_name' => 'X-Target-Method',
+        ];
+        $config['http']['https_redirect']['enabled'] = false;
+        $config['http']['proxy']['enabled'] = true;
+        $config['http']['tracing']['enabled'] = false;
+        $config['http']['metrics']['enabled'] = true;
+        $config['http']['access_log']['enabled'] = false;
+        $config['http']['request']['json']['enabled'] = true;
+        $config['http']['request']['form']['enabled'] = true;
+
+        if ($manual) {
+            $config['http']['middleware']['system_pre'] = [MethodOverrideMiddleware::class];
+        }
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+        $sequences = [];
+
+        foreach ([$source, $compiled] as $container) {
+            $pipeline = $container->get(Pipeline::class);
+            $policy = $container->get(MethodOverridePolicy::class);
+            $override = $container->get(MethodOverrideMiddleware::class);
+            $cors = $container->get(CorsPolicy::class);
+            $redirect = $container->get(HttpsRedirectPolicy::class);
+
+            self::assertInstanceOf(Pipeline::class, $pipeline);
+            self::assertInstanceOf(MethodOverridePolicy::class, $policy);
+            self::assertInstanceOf(MethodOverrideMiddleware::class, $override);
+            self::assertInstanceOf(CorsPolicy::class, $cors);
+            self::assertInstanceOf(HttpsRedirectPolicy::class, $redirect);
+
+            self::assertSame($policy, $container->get(MethodOverridePolicy::class));
+            self::assertSame($override, $container->get(MethodOverrideMiddleware::class));
+            self::assertSame($cors, $container->get(CorsPolicy::class));
+            self::assertSame($redirect, $container->get(HttpsRedirectPolicy::class));
+            self::assertSame($enabled, $policy->enabled());
+            self::assertFalse($redirect->enabled());
+
+            foreach (
+                [
+                    'enabled' => $enabled,
+                    'allowFromHeaders' => false,
+                    'allowFromQuery' => true,
+                    'onlyIfOriginalPost' => false,
+                    'allowedMethods' => ['PATCH' => true],
+                    'paramName' => '_target',
+                    'headerName' => 'X-Target-Method',
+                ] as $property => $expected
+            ) {
+                self::assertSame(
+                    $expected,
+                    new \ReflectionProperty(MethodOverridePolicy::class, $property)->getValue($policy),
+                );
+            }
+
+            foreach (
+                [
+                    'policy' => $policy,
+                    'corsPolicy' => $cors,
+                    'httpsRedirectPolicy' => $redirect,
+                    'tracer' => $container->get(TracerPortInterface::class),
+                    'meter' => $container->get(MeterPortInterface::class),
+                    'logger' => $container->get(LoggerInterface::class),
+                    'proxyEnabled' => true,
+                    'tracingEnabled' => false,
+                    'metricsEnabled' => true,
+                    'accessLogEnabled' => false,
+                ] as $property => $expected
+            ) {
+                self::assertSame(
+                    $expected,
+                    new \ReflectionProperty(MethodOverrideMiddleware::class, $property)->getValue($override),
+                );
+            }
+
+            self::assertSame(
+                $cors,
+                new \ReflectionProperty(CorsMiddleware::class, 'policy')
+                    ->getValue($container->get(CorsMiddleware::class)),
+            );
+            self::assertSame(
+                $redirect,
+                new \ReflectionProperty(HttpsRedirectMiddleware::class, 'policy')
+                    ->getValue($container->get(HttpsRedirectMiddleware::class)),
+            );
+
+            $mapper = $container->get(HttpExceptionMapper::class);
+            self::assertInstanceOf(HttpExceptionMapper::class, $mapper);
+            self::assertSame($mapper, $container->get(HttpExceptionMapper::class));
+
+            $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+            $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
+            $sequences[] = $ids;
+
+            $bodyLimitIndex = \array_search(RequestBodySizeLimitMiddleware::class, $ids, true);
+            $overrideIndex = \array_search(MethodOverrideMiddleware::class, $ids, true);
+            $jsonIndex = \array_search(JsonBodyParserMiddleware::class, $ids, true);
+            $formIndex = \array_search(FormBodyParserMiddleware::class, $ids, true);
+
+            self::assertIsInt($bodyLimitIndex);
+            self::assertIsInt($jsonIndex);
+            self::assertIsInt($formIndex);
+            self::assertTrue($bodyLimitIndex < $jsonIndex);
+            self::assertTrue($jsonIndex < $formIndex);
+            self::assertNotContains(HttpsRedirectMiddleware::class, $ids);
+
+            $selected = $enabled || $manual;
+
+            self::assertCount(
+                $selected ? 1 : 0,
+                \array_keys($ids, MethodOverrideMiddleware::class, true),
+            );
+
+            if ($selected) {
+                self::assertIsInt($overrideIndex);
+                self::assertSame($override, $middleware[$overrideIndex]);
+
+                if ($enabled) {
+                    self::assertTrue($bodyLimitIndex < $overrideIndex);
+                    self::assertTrue($overrideIndex < $jsonIndex);
+                } else {
+                    self::assertTrue($formIndex < $overrideIndex);
+                }
+            } else {
+                self::assertFalse($overrideIndex);
+            }
+
+            $uri = $this->createStub(UriInterface::class);
+            $uri->method('getQuery')->willReturn('_target=patch');
+
+            $replacement = $this->createStub(ServerRequestInterface::class);
+            $replacement->method('getMethod')->willReturn('PATCH');
+
+            $request = $this->createMock(ServerRequestInterface::class);
+            $request->method('getMethod')->willReturn('PUT');
+            $request->method('getUri')->willReturn($uri);
+            $request->expects($enabled ? self::once() : self::never())
+                ->method('withMethod')
+                ->with('PATCH')
+                ->willReturn($replacement);
+
+            $nextUri = $this->createStub(UriInterface::class);
+            $nextUri->method('getQuery')->willReturn('unrelated=PATCH');
+
+            $nextRequest = $this->createMock(ServerRequestInterface::class);
+            $nextRequest->method('getMethod')->willReturn('PUT');
+            $nextRequest->method('getUri')->willReturn($nextUri);
+            $nextRequest->expects(self::never())->method('withMethod');
+
+            $response = $this->createStub(ResponseInterface::class);
+            $delegated = [];
+            $handler = $this->createMock(RequestHandlerInterface::class);
+            $handler->expects(self::exactly(2))
+                ->method('handle')
+                ->willReturnCallback(
+                    static function (ServerRequestInterface $effective) use (
+                        &$delegated,
+                        $response,
+                    ): ResponseInterface {
+                        $delegated[] = $effective;
+
+                        return $response;
+                    },
+                );
+
+            self::assertSame($response, $override->process($request, $handler));
+            self::assertSame($response, $override->process($nextRequest, $handler));
+
+            self::assertSame([
+                $enabled ? $replacement : $request,
+                $nextRequest,
+            ], $delegated);
+            self::assertSame('PUT', $request->getMethod());
+            self::assertSame('PUT', $nextRequest->getMethod());
+
+            $runtime = $container->get(KernelRuntimeInterface::class);
+            self::assertInstanceOf(HttpParityKernelRuntime::class, $runtime);
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+        }
+
+        self::assertSame($sequences[0], $sequences[1]);
+    }
+
+    /** @return iterable<string, array{bool, bool}> */
+    public static function methodOverrideParticipation(): iterable
+    {
+        yield 'disabled-unselected' => [false, false];
+        yield 'disabled-manually-appended' => [false, true];
+        yield 'enabled-tagged' => [true, false];
+        yield 'enabled-tagged-and-manual-deduplicated' => [true, true];
     }
 
     public function testInvalidSemanticCorsConfigurationFailsDuringPolicyResolutionInBothContainerModes(): void
@@ -1579,6 +1833,27 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 'status',
                 'targetAuthority',
             ],
+            MethodOverridePolicy::class => [
+                'allowedMethods',
+                'enabled',
+                'allowFromHeaders',
+                'allowFromQuery',
+                'onlyIfOriginalPost',
+                'paramName',
+                'headerName',
+            ],
+            MethodOverrideMiddleware::class => [
+                'policy',
+                'corsPolicy',
+                'httpsRedirectPolicy',
+                'tracer',
+                'meter',
+                'logger',
+                'proxyEnabled',
+                'tracingEnabled',
+                'metricsEnabled',
+                'accessLogEnabled',
+            ],
             HttpsRedirectMiddleware::class => [
                 'policy',
                 'responses',
@@ -1776,6 +2051,8 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 HttpsRedirectMiddleware::class,
                 CorsPolicy::class,
                 CorsMiddleware::class,
+                MethodOverridePolicy::class,
+                MethodOverrideMiddleware::class,
                 FormBodyParserMiddleware::class,
             ] as $class
         ) {
@@ -1790,6 +2067,66 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 self::assertFalse($parameter->allowsNull());
                 self::assertFalse($parameter->isOptional());
                 self::assertFalse($parameter->isDefaultValueAvailable());
+            }
+        }
+    }
+
+    public function testMethodOverrideServicesHaveExactReadonlyConstructorContracts(): void
+    {
+        $expected = [
+            MethodOverridePolicy::class => [
+                'enabled' => 'bool',
+                'allowFromHeaders' => 'bool',
+                'allowFromQuery' => 'bool',
+                'onlyIfOriginalPost' => 'bool',
+                'allowedMethods' => 'array',
+                'paramName' => 'string',
+                'headerName' => 'string',
+            ],
+            MethodOverrideMiddleware::class => [
+                'policy' => MethodOverridePolicy::class,
+                'corsPolicy' => CorsPolicy::class,
+                'httpsRedirectPolicy' => HttpsRedirectPolicy::class,
+                'tracer' => TracerPortInterface::class,
+                'meter' => MeterPortInterface::class,
+                'logger' => LoggerInterface::class,
+                'proxyEnabled' => 'bool',
+                'tracingEnabled' => 'bool',
+                'metricsEnabled' => 'bool',
+                'accessLogEnabled' => 'bool',
+            ],
+        ];
+
+        foreach ($expected as $class => $types) {
+            $reflection = new \ReflectionClass($class);
+            $constructor = $reflection->getConstructor();
+
+            self::assertTrue($reflection->isFinal());
+            self::assertTrue($reflection->isReadOnly());
+            self::assertNotNull($constructor);
+
+            $parameters = $constructor->getParameters();
+            self::assertSame(
+                \array_keys($types),
+                \array_map(
+                    static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
+                    $parameters,
+                ),
+            );
+
+            foreach ($parameters as $parameter) {
+                $name = $parameter->getName();
+                $type = $parameter->getType();
+                $property = $reflection->getProperty($name);
+
+                self::assertInstanceOf(\ReflectionNamedType::class, $type);
+                self::assertSame($types[$name], $type->getName());
+                self::assertFalse($type->allowsNull());
+                self::assertFalse($parameter->isOptional());
+                self::assertFalse($parameter->isDefaultValueAvailable());
+                self::assertSame($types[$name], (string) $property->getType());
+                self::assertTrue($property->isReadOnly());
+                self::assertFalse($property->isStatic());
             }
         }
     }
@@ -1983,6 +2320,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $config = self::config();
         $config['http']['https_redirect']['enabled'] = false;
         $config['http']['https_redirect']['target_authority'] = 'https://example.test';
+        $config['http']['method_override']['enabled'] = false;
 
         [$source, $compiled] = self::containers(self::definitions($config), $config);
 
@@ -2004,6 +2342,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
             foreach ($resolvedMiddleware as $middleware) {
                 self::assertNotInstanceOf(HttpsRedirectMiddleware::class, $middleware);
+                self::assertNotInstanceOf(MethodOverrideMiddleware::class, $middleware);
             }
 
             self::assertSame(0, $runtime->begins);
@@ -2018,6 +2357,104 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
 
             self::assertSame(0, $runtime->begins);
             self::assertSame(0, $runtime->completions);
+        }
+    }
+
+    #[DataProvider('methodOverrideParticipation')]
+    public function testInvalidMethodOverridePolicyResolutionFollowsMiddlewareParticipation(
+        bool $enabled,
+        bool $manual,
+    ): void {
+        $config = self::config();
+        $config['http']['method_override']['enabled'] = $enabled;
+        $config['http']['method_override']['allowed_methods'] = ['PUT', 'PUT'];
+
+        if ($manual) {
+            $config['http']['middleware']['system_pre'] = [MethodOverrideMiddleware::class];
+        }
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+
+        foreach (
+            [
+                [$source, 'container-definition-factory-failed'],
+                [$compiled, 'container-compiled-factory-failed'],
+            ] as [$container, $reason]
+        ) {
+            $runtime = $container->get(KernelRuntimeInterface::class);
+            self::assertInstanceOf(HttpParityKernelRuntime::class, $runtime);
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+
+            if ($enabled || $manual) {
+                self::assertPolicyResolutionFails(
+                    $container,
+                    Pipeline::class,
+                    $reason,
+                    'http-method-override-allowed-methods-invalid',
+                );
+            } else {
+                $pipeline = $container->get(Pipeline::class);
+                self::assertInstanceOf(Pipeline::class, $pipeline);
+                self::assertInstanceOf(HttpKernel::class, $container->get(HttpKernelInterface::class));
+
+                $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+                foreach ($middleware as $instance) {
+                    self::assertNotInstanceOf(MethodOverrideMiddleware::class, $instance);
+                }
+            }
+
+            self::assertPolicyResolutionFails(
+                $container,
+                MethodOverridePolicy::class,
+                $reason,
+                'http-method-override-allowed-methods-invalid',
+            );
+
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+        }
+    }
+
+    public function testSelectedMethodOverrideRequiresValidDisabledRedirectPolicyBeforeUnitOfWork(): void
+    {
+        foreach ([[true, false], [false, true]] as [$enabled, $manual]) {
+            $config = self::config();
+            $config['http']['https_redirect']['enabled'] = false;
+            $config['http']['https_redirect']['target_authority'] = 'https://example.test';
+            $config['http']['method_override']['enabled'] = $enabled;
+
+            if ($manual) {
+                $config['http']['middleware']['system_pre'] = [MethodOverrideMiddleware::class];
+            }
+
+            [$source, $compiled] = self::containers(self::definitions($config), $config);
+
+            foreach (
+                [
+                    [$source, 'container-definition-factory-failed'],
+                    [$compiled, 'container-compiled-factory-failed'],
+                ] as [$container, $reason]
+            ) {
+                $runtime = $container->get(KernelRuntimeInterface::class);
+                self::assertInstanceOf(HttpParityKernelRuntime::class, $runtime);
+                self::assertSame(0, $runtime->begins);
+                self::assertSame(0, $runtime->completions);
+
+                $policy = $container->get(MethodOverridePolicy::class);
+                self::assertInstanceOf(MethodOverridePolicy::class, $policy);
+                self::assertSame($enabled, $policy->enabled());
+
+                self::assertPolicyResolutionFails(
+                    $container,
+                    Pipeline::class,
+                    $reason,
+                    'http-https-redirect-target-authority-invalid',
+                );
+
+                self::assertSame(0, $runtime->begins);
+                self::assertSame(0, $runtime->completions);
+            }
         }
     }
 
@@ -2923,6 +3360,26 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             ],
             $headers,
         );
+    }
+
+    private static function assertPolicyResolutionFails(
+        Container $container,
+        string $serviceId,
+        string $reason,
+        string $semanticReason,
+    ): void {
+        try {
+            $container->get($serviceId);
+            self::fail('invalid-policy-must-fail-during-resolution:' . $serviceId);
+        } catch (ContainerException $actual) {
+            self::assertSame($reason, $actual->reason());
+
+            if ($reason === 'container-definition-factory-failed') {
+                $previous = $actual->getPrevious();
+                self::assertInstanceOf(\InvalidArgumentException::class, $previous);
+                self::assertSame($semanticReason, $previous->getMessage());
+            }
+        }
     }
 
     private static function removeMaintenanceRoot(string $root): void

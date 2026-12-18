@@ -67,6 +67,7 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
                 'http.hosts.enabled',
                 'http.https_redirect.enabled',
                 'http.cors.enabled',
+                'http.method_override.enabled',
                 'http.request.json.enabled',
                 'http.request.form.enabled',
             ] as $key
@@ -104,6 +105,13 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
         yield 'cors-exposed-headers-not-toggle' => [['toggle' => 'http.cors.exposed_headers']];
         yield 'cors-credentials-not-toggle' => [['toggle' => 'http.cors.allow_credentials']];
         yield 'cors-max-age-not-toggle' => [['toggle' => 'http.cors.max_age']];
+        yield 'method-override-header-source-not-toggle' => [['toggle' => 'http.method_override.allow_from_headers']];
+        yield 'method-override-query-source-not-toggle' => [['toggle' => 'http.method_override.allow_from_query']];
+        yield 'method-override-original-post-not-toggle' => [['toggle' => 'http.method_override.only_if_original_post']];
+        yield 'method-override-methods-not-toggle' => [['toggle' => 'http.method_override.allowed_methods']];
+        yield 'method-override-param-name-not-toggle' => [['toggle' => 'http.method_override.param_name']];
+        yield 'method-override-header-name-not-toggle' => [['toggle' => 'http.method_override.header_name']];
+        yield 'method-override-short-path' => [['toggle' => 'http.method_override']];
         yield 'short-path' => [['toggle' => 'http.tracing']];
         yield 'different-case' => [['toggle' => 'http.Tracing.enabled']];
         yield 'null-toggle' => [['toggle' => null]];
@@ -135,8 +143,8 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
         new HttpMiddlewareStackBuilder($tags)->build($http);
     }
 
-    #[DataProvider('malformedCorsAndFormToggleSections')]
-    public function testMalformedEffectiveCorsAndFormToggleSectionsFailClosed(
+    #[DataProvider('malformedCorsFormAndMethodOverrideToggleSections')]
+    public function testMalformedEffectiveCorsFormAndMethodOverrideToggleSectionsFailClosed(
         string $toggle,
         string $section,
         bool $present,
@@ -173,11 +181,12 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
     }
 
     /** @return iterable<string, array{string, string, bool, mixed}> */
-    public static function malformedCorsAndFormToggleSections(): iterable
+    public static function malformedCorsFormAndMethodOverrideToggleSections(): iterable
     {
         foreach (
             [
                 'http.cors.enabled' => 'cors',
+                'http.method_override.enabled' => 'method_override',
                 'http.request.form.enabled' => 'request.form',
             ] as $toggle => $section
         ) {
@@ -196,8 +205,8 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
         }
     }
 
-    #[DataProvider('invalidCorsAndFormToggleConfigurations')]
-    public function testInvalidEffectiveCorsAndFormTogglesFailClosed(
+    #[DataProvider('invalidCorsFormAndMethodOverrideToggleConfigurations')]
+    public function testInvalidEffectiveCorsFormAndMethodOverrideTogglesFailClosed(
         string $toggle,
         string $section,
         bool $present,
@@ -234,11 +243,12 @@ final class HttpMiddlewareTagMetadataContractTest extends TestCase
     }
 
     /** @return iterable<string, array{string, string, bool, mixed}> */
-    public static function invalidCorsAndFormToggleConfigurations(): iterable
+    public static function invalidCorsFormAndMethodOverrideToggleConfigurations(): iterable
     {
         foreach (
             [
                 'http.cors.enabled' => 'cors',
+                'http.method_override.enabled' => 'method_override',
                 'http.request.form.enabled' => 'request.form',
             ] as $toggle => $sectionPath
         ) {

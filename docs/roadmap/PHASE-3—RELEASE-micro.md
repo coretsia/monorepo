@@ -27259,44 +27259,49 @@ composer: "coretsia/platform-http"
 kind: runtime
 module_id: "platform.http"
 
-goal: "Deterministic method override policy (safe defaults) applied before routing boundary via `http.middleware.system_pre` prio 820."
+goal: "Deterministic HTTP method override policy with safe defaults, applied through the canonical HTTP middleware pipeline before application routing at `http.middleware.system_pre` priority `830`, without invalidating previously enforced request admission policies."
 provides:
-- "MethodOverrideMiddleware (system_pre 820) with allowlisted sources + deterministic behavior"
-- "Invalid override yields deterministic exception `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID` via canonical error flow"
-- "Catalog lock: update middleware catalog + rails fixture in same PR"
-- "SSoT: middleware catalog rows for MethodOverrideMiddleware (820)"
-- "SSoT: method override sources/allowlist + security notes"
+- "Immutable HTTP-owned MethodOverridePolicy with explicit source, original-method, target-method, normalization, and conflict policies."
+- "MethodOverrideMiddleware (system_pre 830) with deterministic header/query processing and immutable PSR-7 method replacement."
+- "InvalidMethodOverrideException with canonical error code CORETSIA_HTTP_METHOD_OVERRIDE_INVALID and fixed safe diagnostics."
+- "Reuse of the existing HttpExceptionMapper and ReservedTags::ERROR_MAPPER registration."
+- "Reuse of the existing CORS and HTTPS redirect policies to prevent method rewriting from bypassing previously enforced admission decisions."
+- "Independent method override decision spans, metrics, and warning logs through existing observability ports and HTTP toggles."
+- "Canonical middleware catalog, executable ordering lock, configuration shape, and source/compiled container parity."
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: "docs/adr/ADR-XXXX-method-override-middleware.md"
+adr: "docs/adr/ADR-0045-method-override-middleware.md"
 ssot_refs:
 - "docs/ssot/http-middleware-catalog.md"
-- "docs/ssot/http-method-override.md"
+- "docs/ssot/http-middleware-wiring.md"
+- "docs/ssot/middleware-context-keys-map.md"
+- "docs/ssot/http-app-dispatch.md"
+- "docs/ssot/observability.md"
+- "docs/ssot/observability-and-errors.md"
+- "docs/ssot/error-descriptor.md"
 ---
 
-- [ ] update `3.160.0 Method override middleware` to register `MethodOverrideExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata and let `platform/problem-details` render the normalized failure without a local mirror of the Foundation tag constant.
-
-- [ ] Pre-stable versioning discipline (MUST):
-  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
-  - [ ] update existing versioned baselines in place without appending new version snapshots
-  - [ ] preserve synthetic version-transition fixtures where applicable
-  - [ ] MUST NOT document this internal implementation constraint in project documentation
-- [ ] Constructor dependency discipline (MUST):
-  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
-  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
-  - [ ] update all affected production DI definitions and existing test construction sites
-  - [ ] preserve existing constructor dependency contracts unrelated to this epic
-- [ ] Pre-stable documentation discipline (MUST):
-  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
-  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
-  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
-  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
-  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
-  - [ ] preserve unrelated valid requirements and normative references
-  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
+- [x] Pre-stable versioning discipline (MUST):
+  - [x] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [x] update existing versioned baselines in place without appending new version snapshots
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Pre-stable documentation discipline (MUST):
+  - [x] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [x] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [x] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [x] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [x] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
@@ -27306,28 +27311,72 @@ ssot_refs:
   - `3.50.0` — umbrella docs define placement and security policy
 
 - Required deliverables (exact paths):
-  - `docs/ssot/http-middleware-catalog.md` — catalog (must be updated/locked)
-  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — shared executable catalog lock created by `3.50.0`
-  - `packages/platform/http/src/Provider/HttpServiceProvider.php` — wiring point
-  - `packages/platform/http/README.md` — package docs exists (this epic updates it)
+  - `docs/ssot/http-middleware-catalog.md`
+  - `docs/ssot/http-middleware-wiring.md`
+  - `docs/ssot/middleware-context-keys-map.md`
+  - `docs/ssot/http-app-dispatch.md`
+  - `docs/ssot/observability.md`
+  - `packages/core/foundation/src/Tag/ReservedTags.php`
+  - `packages/core/foundation/src/Tag/TagRegistry.php`
+  - `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - `packages/platform/http/src/Middleware/Pipeline.php`
+  - `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - `packages/platform/http/src/Cors/CorsPolicy.php`
+  - `packages/platform/http/src/HttpsRedirect/HttpsRedirectPolicy.php`
+  - `packages/platform/http/src/Middleware/HttpsRedirectMiddleware.php`
+  - `packages/platform/http/src/Middleware/RequestBodySizeLimitMiddleware.php`
+  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - `packages/platform/http/README.md`
 
-- Required config roots/keys:
-  - `http.method_override.*` — method override policy keys (introduced by this epic)
+- Required existing config root:
+  - `http` — owner=`platform/http`
+
+- Configuration subkeys introduced by this epic:
+  - `http.method_override.*`
 
 - Existing root reuse note (MUST):
   - This epic extends an existing reserved config root with additional subkeys only.
   - It MUST NOT be treated as a config-root owner/introduction epic.
 
-- Supported sources in this epic (MUST):
-  - This Phase 3 implementation supports only header and query sources.
-  - Body source is out of scope in this epic because middleware placement is fixed at
-    `http.middleware.system_pre` priority `820`, i.e. before `JsonBodyParserMiddleware` (`800`).
-  - A future epic MAY add body-based override only together with an explicit placement/pipeline policy revision.
+- Supported sources and placement (MUST):
+  - only the explicitly enabled header and query sources are supported
+  - canonical placement is `http.middleware.system_pre`, priority `830`
+  - relevant execution order:
+    - `HttpsRedirectMiddleware` — `860`
+    - `CorsMiddleware` — `850`
+    - `RequestBodySizeLimitMiddleware` — `840`
+    - `MethodOverrideMiddleware` — `830`
+    - priority `820` remains reserved for ContentNegotiationMiddleware
+    - `JsonBodyParserMiddleware` — `810`
+    - `FormBodyParserMiddleware` — `800`
+  - method override MUST NOT consume, decode, rewind, replace, or inspect the request body or parsed body
+  - body-based method override is unsupported
 
-- Source conflict policy (MUST)
-  - if both enabled sources are present and resolve to the same normalized method, the override is applied once
-  - if both enabled sources are present and resolve to different methods, middleware MUST throw `InvalidMethodOverrideException`
-  - middleware MUST NOT use implicit precedence (`header wins` / `query wins`) for conflicting values
+- Original-method eligibility (MUST):
+  - when `only_if_original_post=true`, only the exact original method `POST` is eligible
+  - when `only_if_original_post=false`, eligibility is restricted to the exact methods `POST`, `PUT`, `PATCH`, and `DELETE`
+  - original `GET`, `HEAD`, `OPTIONS`, `TRACE`, `CONNECT`, and arbitrary extension methods MUST NOT be rewritten
+  - original-method eligibility MUST be evaluated before inspecting override sources
+
+- Source conflict policy (MUST):
+  - disabled sources MUST NOT be inspected
+  - absent sources are distinct from present invalid sources
+  - every present enabled source MUST independently produce exactly one valid normalized and allowlisted target method
+  - an invalid present enabled source MUST NOT be ignored in favor of another valid source
+  - identical normalized values from both enabled sources produce one override decision
+  - differing normalized values MUST throw `InvalidMethodOverrideException`
+  - implicit source precedence is forbidden
+  - repeated occurrences within one source are invalid even when their values are identical
+
+- Earlier admission preservation (MUST):
+  - completed CORS admission and preflight classification remain based on the original transport request method
+  - an Origin-bearing request admitted by enabled CORS MUST NOT be rewritten to a target method outside the existing CORS method allowlist
+  - method rewriting MUST NOT bypass an applicable HTTPS redirect policy
+  - existing CORS and HTTPS redirect policies MUST be reused without introducing another admission engine, origin evaluator, redirect implementation, or proxy interpretation algorithm
+  - method override MUST NOT retroactively change CORS decision state, response headers, Vary dimensions, or completed observability
 
 - Required tags:
   - `http.middleware.system_pre` — middleware slot (owner=`platform/http`)
@@ -27339,10 +27388,26 @@ ssot_refs:
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
-Depends on:
+Existing direct package dependencies (unchanged):
 - `core/contracts`
 - `core/foundation`
 - `core/kernel`
+- `platform/redaction`
+
+Additional dependencies introduced by this epic:
+- none
+
+Existing required PSR interfaces:
+- `Psr\Http\Server\MiddlewareInterface`
+- `Psr\Http\Server\RequestHandlerInterface`
+- `Psr\Http\Message\ServerRequestInterface`
+- `Psr\Http\Message\ResponseInterface`
+- `Psr\Log\LoggerInterface`
+
+Existing optional module integration:
+- canonical `platform/errors` and `platform/problem-details` integration occurs exclusively through existing contracts and explicit module composition
+- cross-package integration tests MAY exercise existing runtime providers
+- production HTTP source MUST NOT import forbidden package implementations
 
 Forbidden:
 - `platform/http-app`
@@ -27366,8 +27431,15 @@ Forbidden:
 - CLI:
   - N/A
 - HTTP:
-  - middleware: `\Coretsia\Http\Middleware\MethodOverrideMiddleware::class`
-  - middleware slots/tags: `http.middleware.system_pre` priority `820` meta `{toggle:'http.method_override.enabled'}`
+  - middleware: `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`
+  - middleware slot: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` (`http.middleware.system_pre`)
+  - exact priority: `830`
+  - exact metadata: `['toggle' => 'http.method_override.enabled']`
+  - registration is independent of feature enablement
+  - effective tagged participation is controlled by the existing HttpMiddlewareStackBuilder
+- Error normalization:
+  - extend the existing `Coretsia\Platform\Http\Error\HttpExceptionMapper`
+  - preserve its existing `ReservedTags::ERROR_MAPPER` registration at priority `100` with metadata `[]`
 - Kernel hooks/tags:
   - N/A
 - Artifacts:
@@ -27377,71 +27449,442 @@ Forbidden:
 
 #### Creates
 
-- [ ] `packages/platform/http/src/MethodOverride/MethodOverridePolicy.php` — VO
-- [ ] `packages/platform/http/src/Middleware/MethodOverrideMiddleware.php` — PSR-15
-- [ ] `packages/platform/http/src/Exception/InvalidMethodOverrideException.php` — `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID`
-  - [ ] Add (or extend existing) mapper in `platform/http`:
-    - [ ] `packages/platform/http/src/Error/MethodOverrideExceptionMapper.php`
-      - [ ] implements `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
-      - [ ] maps `InvalidMethodOverrideException` → `ErrorDescriptor` with optional HTTP hint 400
-      - [ ] must not leak raw header/query/body values (only safe tokens/len/hash)
-      - [ ] registered via DI tag `error.mapper` using a package-local internal mirror constant
-        - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
-        - [ ] MUST NOT import `platform/errors`, because it is a forbidden compile-time dependency here
+- [x] `packages/platform/http/src/MethodOverride/MethodOverridePolicy.php`
+  - [x] final readonly package-internal policy
+  - [x] exact constructor parameters, all mandatory:
+    - [x] `bool $enabled`
+    - [x] `bool $allowFromHeaders`
+    - [x] `bool $allowFromQuery`
+    - [x] `bool $onlyIfOriginalPost`
+    - [x] `array $allowedMethods`
+    - [x] `string $paramName`
+    - [x] `string $headerName`
+  - [x] exact public API:
+    - [x] `enabled(): bool`
+    - [x] `resolve(ServerRequestInterface $request): ?string`
+  - [x] constructor validation:
+    - [x] `allowedMethods` is a unique list containing only canonical uppercase `PUT`, `PATCH`, and `DELETE`
+    - [x] an empty allowlist denies all override targets
+    - [x] `paramName` matches `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`
+    - [x] `headerName` is a valid ASCII HTTP field-name token of 1..128 bytes
+    - [x] invalid policy configuration throws `InvalidArgumentException` with a fixed safe reason token
+    - [x] rejected configuration values MUST NOT appear in exception messages
+  - [x] disabled policy and ineligible original methods resolve to `null` without inspecting override sources
+  - [x] header processing:
+    - [x] use PSR-7 `hasHeader()` and `getHeader()`
+    - [x] require exactly one string value when the configured header is present
+    - [x] reject empty values, multiple values, comma-separated values, whitespace, control bytes, and unsupported method tokens
+    - [x] MUST NOT use `getHeaderLine()` to collapse multiple values
+  - [x] query processing:
+    - [x] the original encoded PSR-7 URI query from `getUri()->getQuery()` is the sole authoritative query source
+    - [x] MUST NOT use `$_GET`, `parse_str()`, or a second interpretation through `getQueryParams()`
+    - [x] inspect at most 8192 query bytes and 1024 ampersand-separated pairs
+    - [x] treat an empty query as absence of the query source
+    - [x] split the encoded query exclusively on `&`
+    - [x] count all resulting segments toward the fixed pair limit, including empty segments
+    - [x] ignore empty segments
+    - [x] split each non-empty pair at its first `=`
+    - [x] treat a parameter without `=` as having an empty value
+    - [x] a selected override parameter without `=` or with an empty value is invalid
+    - [x] unrelated parameters without `=` do not invalidate the override decision
+    - [x] decode parameter names exactly once using URL-encoded query semantics
+    - [x] compare decoded parameter names exactly and case-sensitively with the configured name
+    - [x] reject malformed percent encoding and invalid UTF-8 in inspected names and selected values
+    - [x] decode only the selected override value
+    - [x] reject repeated override parameters, including percent-encoded aliases of the same name
+    - [x] reject bracketed forms of the configured parameter, including array and nested-array representations
+    - [x] do not decode unrelated parameter values or reconstruct the query
+    - [x] exceeding the fixed query limits fails closed with `InvalidMethodOverrideException`
+    - [x] do not reuse `UrlEncodedFormDecoder` as a general query parser or apply body-parser policy to unrelated query parameters
+  - [x] target method normalization:
+    - [x] accept only non-empty ASCII alphabetic method tokens of at most 16 bytes
+    - [x] normalize through ASCII uppercase conversion
+    - [x] do not trim, truncate, repair, or partially accept rejected values
+    - [x] require exact normalized target membership in the configured allowlist
+  - [x] apply the canonical source conflict policy
+  - [x] return `null` when no override is required or the selected method equals the original method
+  - [x] no request mutation, response construction, ContextStore access, observability, service-locator access, or retained request state
 
-- [ ] `docs/ssot/http-method-override.md` — SSoT: allowed sources + security notes
-  - [ ] Phase 3 implementation note:
-    - [ ] baseline implementation covers header/query sources only
-    - [ ] body-based override is reserved for a later epic with explicit placement/pipeline changes
+- [x] `packages/platform/http/src/Middleware/MethodOverrideMiddleware.php`
+  - [x] final readonly PSR-15 middleware
+  - [x] mandatory constructor dependencies in exact order:
+    - [x] `MethodOverridePolicy $policy`
+    - [x] `CorsPolicy $corsPolicy`
+    - [x] `HttpsRedirectPolicy $httpsRedirectPolicy`
+    - [x] `TracerPortInterface $tracer`
+    - [x] `MeterPortInterface $meter`
+    - [x] `LoggerInterface $logger`
+    - [x] `bool $proxyEnabled`
+    - [x] `bool $tracingEnabled`
+    - [x] `bool $metricsEnabled`
+    - [x] `bool $accessLogEnabled`
+  - [x] disabled policy delegates the unchanged request exactly once without source inspection or method override observations
+  - [x] invoke the shared `MethodOverridePolicy::resolve()` exactly once for each request reaching the enabled middleware
+  - [x] a null decision delegates the unchanged request exactly once
+  - [x] before applying a non-null target:
+    - [x] when CORS is enabled and Origin is present, require `CorsPolicy::allowsMethod($target)`
+    - [x] when HTTPS redirect is enabled, use the shared `HttpsRedirectPolicy::effectiveScheme()` with the original request, its URI, and the injected proxy enablement
+    - [x] when the resolved effective scheme is `http`, reject a target selected by `HttpsRedirectPolicy::allowsMethod()`
+    - [x] failed earlier-admission preservation checks throw `InvalidMethodOverrideException::invalid()`
+    - [x] MUST NOT reevaluate CORS admission or construct a redirect response
+  - [x] apply an accepted target through exactly one `ServerRequestInterface::withMethod()` call
+  - [x] preserve URI, request target, query parameters, server parameters, headers, cookies, attributes, uploaded files, parsed body, and body stream
+  - [x] MUST NOT remove or rewrite the configured override header or query parameter
+  - [x] do not mutate the original PSR-7 request instance
+  - [x] invalid source or policy decision propagates the canonical exception without delegation
+  - [x] unexpected PSR-7 or infrastructure failures retain their original Throwable classification
+  - [x] successful decision observability completes before downstream delegation
+  - [x] downstream responses and Throwables remain unchanged
+  - [x] use the exact spans, metrics, logging policy, and independent enablement rules defined under `Cross-cutting → Observability`
+  - [x] no response construction, route lookup, ContextStore access, error mapper invocation, UoW ownership, mutable shared state, or reset contribution
+
+- [x] `packages/platform/http/src/Exception/InvalidMethodOverrideException.php`
+  - [x] final class extending `RuntimeException`
+  - [x] `public const string ERROR_CODE = 'CORETSIA_HTTP_METHOD_OVERRIDE_INVALID'`
+  - [x] `public const string REASON_METHOD_OVERRIDE_INVALID = 'http-method-override-invalid'`
+  - [x] private constructor without caller-controlled arguments
+  - [x] `public static function invalid(): self`
+  - [x] `public function errorCode(): string`
+  - [x] `public function reason(): string`
+  - [x] exact message: `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID: http-method-override-invalid`
+  - [x] no previous Throwable, raw values, source names, lengths, hashes, or arbitrary diagnostic state
+  - [x] MUST NOT implement ExceptionMapperInterface or construct ErrorDescriptor instances
+
+- [x] `docs/adr/ADR-0045-method-override-middleware.md`
+  - [x] `adrVersion: 1`
+  - [x] `status: pre-accepted`
+  - [x] owner: `platform/http`
+  - [x] document the disabled-by-default header/query policy, canonical priority `830`, original-method eligibility, conflict rejection, and earlier-admission preservation decisions
+  - [x] document reuse of existing configuration, DI, mapper, observability, and lifecycle mechanisms
+  - [x] reference the authoritative HTTP middleware wiring, catalog, and observability SSoTs without introducing parallel normative contracts
 
 Tests:
-- [ ] `packages/platform/http/tests/Integration/MethodOverrideAppliesBeforeRoutingTest.php`
-- [ ] `packages/platform/http/tests/Integration/InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
-- [ ] `packages/platform/http/tests/Unit/MethodOverridePolicyDefaultsAreSafeTest.php`
+- [x] `packages/platform/http/tests/Unit/MethodOverridePolicyDefaultsAreSafeTest.php`
+  - [x] validate all seven exact defaults
+  - [x] disabled policy and disabled sources perform no source reads
+  - [x] validate constructor signatures, readonly state, method allowlist, header-name grammar, and parameter-name grammar
+  - [x] original-method eligibility and unsupported original methods are covered
+  - [x] absent, empty, malformed, repeated, comma-separated, control-byte, unsupported, and non-allowlisted override values are covered
+  - [x] query-source coverage includes encoded aliases, repeated parameters, bracket notation, malformed encoding, query limits, empty segments, missing `=`, empty values, and unrelated query parameters
+  - [x] prove original encoded URI query authority independently of PSR-7 parsed query parameters
+  - [x] identical target and original methods resolve to no mutation
+  - [x] no body access or generic query-parser dependency
+
+- [x] `packages/platform/http/tests/Integration/MethodOverrideAppliesBeforeRoutingTest.php`
+  - [x] source and compiled container coverage
+  - [x] verify disabled tagged participation and disabled manual participation
+  - [x] verify successful header-only and query-only override
+  - [x] verify exactly one immutable `withMethod()` call and downstream delegation
+  - [x] prove the existing RouterMiddleware invokes RouterInterface::match() exactly once using the effective overridden method and unchanged encoded path and host
+  - [x] verify application matching through the existing HttpApp integration boundary using test-only dependencies
+  - [x] preserve original transport method for HttpKernel request-level observations
+  - [x] verify body-size admission precedes override and both existing body parsers follow override
+  - [x] verify body content and parsed-body preservation
+  - [x] verify CORS preflight, blocked CORS admission, maintenance responses, HTTPS redirect responses, and oversized bodies prevent override execution
+  - [x] verify shared CORS target-method admission and HTTPS redirect preservation, including trusted proxy scheme handling
+  - [x] verify exact applied/skipped spans, applied counter, independent observability toggles, Noop bindings, and failure isolation
+  - [x] verify no state leakage across consecutive requests and no additional lifecycle ownership
+
+- [x] `packages/platform/http/tests/Integration/InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
+  - [x] source and compiled container coverage
+  - [x] verify exact InvalidMethodOverrideException error code, reason, and message
+  - [x] verify the existing HttpExceptionMapper produces the canonical safe HTTP `400` ErrorDescriptor
+  - [x] selected Problem Details boundary renders the normalized response
+  - [x] absent Problem Details boundary propagates the original exception through canonical fatal completion
+  - [x] previously completed allowed CORS admission retains its final-response headers
+  - [x] verify exact invalid span outcome, invalid counter labels, and warning context
+  - [x] rejected header/query data MUST NOT appear in exceptions, descriptors, rendered responses, logs, span attributes, or metric labels
+  - [x] verify independently throwing observability operations cannot suppress the canonical exception
+  - [x] unexpected PSR-7 failures retain infrastructure failure classification
+  - [x] verify Kernel after-UoW and reset behavior remains unchanged
+
+- [x] `packages/platform/http/tests/Integration/ConflictingMethodOverrideSourcesTriggerCanonicalErrorFlowTest.php`
+  - [x] source and compiled container coverage
+  - [x] differing valid normalized header/query targets produce the canonical HTTP `400` failure
+  - [x] identical normalized targets produce exactly one successful override decision
+  - [x] a malformed enabled source cannot be ignored in favor of another valid source
+  - [x] disabled sources do not participate in conflict evaluation
+  - [x] invalid conflicts produce no request mutation, routing, or downstream delegation
+  - [x] conflict observations and exception normalization occur exactly once
 
 #### Modifies
 
-- [ ] `packages/platform/http/config/http.php` — add `http.method_override.*` keys + defaults
-- [ ] `packages/platform/http/config/rules.php` — enforce shape for `http.method_override.*`
-- [ ] `packages/platform/http/src/Provider/HttpServiceProvider.php` — wire middleware (system_pre 820)
-- [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — extend shared catalog lock contract for `MethodOverrideMiddleware` (`system_pre` 820)
-- [ ] `docs/ssot/http-middleware-catalog.md` — add/update rows:
-  - [ ] `platform/http` `MethodOverrideMiddleware` priority `820`
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-method-override-middleware.md`
-- [ ] `docs/ssot/INDEX.md` — register:
-  - [ ] `docs/ssot/http-method-override.md`
-- [ ] `packages/platform/http/README.md` — sections updated for both middlewares (placement, override recipes)
+- [x] `packages/platform/http/config/http.php`
+  - [x] add the `method_override` subtree between the existing `cors` and `request` subtrees
+  - [x] define exactly the seven keys and defaults specified under `Configuration`
+  - [x] document method override as disabled-by-default and independent of body parsing
+  - [x] update existing HTTP observability toggle descriptions to include method override decision observations
+  - [x] preserve all unrelated configuration defaults
 
-#### Package skeleton (if type=package)
+- [x] `packages/platform/http/config/rules.php`
+  - [x] add the matching strict `method_override` map in the same canonical order
+  - [x] require all seven keys independently of feature enablement
+  - [x] reject unknown keys and reserved directives
+  - [x] validate actual booleans for the four boolean policy keys
+  - [x] validate `allowed_methods` as a list restricted to exact uppercase `PUT`, `PATCH`, and `DELETE`
+  - [x] validate header and parameter names as non-empty whitespace-free strings
+  - [x] retain semantic validation ownership in MethodOverridePolicy
+  - [x] preserve the existing ConfigValidator rules vocabulary and schema version `1`
 
-N/A (package `platform/http` already exists; this epic adds method-override slice only)
+- [x] `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - [x] add `public static function methodOverridePolicy(ConfigRepositoryInterface $config): MethodOverridePolicy`
+  - [x] use existing `section()`, `boolean()`, `list()`, and `string()` extraction helpers
+  - [x] construct the policy from the exact seven effective target-local configuration values
+  - [x] no fallback defaults or secondary configuration repository
+  - [x] enabled method override semantic validation occurs during canonical middleware resolution before HTTP UnitOfWork execution
+
+- [x] `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - [x] register one shared MethodOverridePolicy through the canonical `classMethodFactory()` definition API
+  - [x] register one shared MethodOverrideMiddleware through the canonical `classService()` definition API
+  - [x] supply all constructor arguments in their exact declared order
+  - [x] reuse the existing shared CorsPolicy, HttpsRedirectPolicy, TracerPortInterface, MeterPortInterface, and LoggerInterface services
+  - [x] reuse validated `http.proxy.enabled`, `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` values
+  - [x] contribute `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` at priority `830` with metadata `['toggle' => 'http.method_override.enabled']`
+  - [x] definitions and tag contribution remain independent of the method override enablement value
+  - [x] preserve the existing HttpExceptionMapper registration at priority `100` with metadata `[]`
+  - [x] MUST NOT register an additional exception mapper or introduce another service factory mechanism
+  - [x] MUST NOT add kernel.reset or kernel.stateful tags
+
+- [x] `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - [x] extend `BOOLEAN_TOGGLES` with exactly `http.method_override.enabled`
+  - [x] use the existing toggle validation and participation evaluation
+  - [x] reject missing, non-boolean, and malformed effective method override toggle values
+  - [x] preserve canonical Foundation TagRegistry ordering and manual append deduplication
+  - [x] no middleware-specific sorting or new slot
+
+- [x] `packages/platform/http/src/Cors/CorsPolicy.php`
+  - [x] expose `public function allowsMethod(string $method): bool`
+  - [x] reuse the existing immutable allowed-method membership map
+  - [x] use this method within existing preflight and non-preflight membership checks
+  - [x] preserve original-method admission, supported-method validation, and all existing CORS decisions
+  - [x] no second origin or admission evaluation API
+  - [x] preserve the existing constructor contract
+
+- [x] `packages/platform/http/src/HttpsRedirect/HttpsRedirectPolicy.php`
+  - [x] expose `public function effectiveScheme(ServerRequestInterface $request, UriInterface $uri, bool $proxyEnabled): string`
+  - [x] use the supplied URI instance for direct scheme fallback
+  - [x] MUST NOT obtain another URI instance through `getUri()`
+  - [x] update the class documentation to reflect shared effective-scheme resolution ownership
+  - [x] move the existing exact effective-scheme resolution logic from HttpsRedirectMiddleware without introducing another proxy interpretation algorithm
+  - [x] retain existing trusted-proxy attribute precedence and direct URI scheme fallback
+  - [x] preserve the existing `allowsMethod()` membership API and constructor contract
+
+- [x] `packages/platform/http/src/Middleware/HttpsRedirectMiddleware.php`
+  - [x] replace the private effective-scheme resolution with `$this->policy->effectiveScheme($request, $uri, $this->proxyEnabled)`
+  - [x] reuse the URI instance already obtained by the existing middleware execution
+  - [x] remove the superseded private helper
+  - [x] preserve redirect eligibility, Location construction, response status, observability, and constructor contract
+  - [x] no method override decision ownership
+
+- [x] `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - [x] extend the existing mapper with InvalidMethodOverrideException
+  - [x] exact ErrorDescriptor values:
+    - [x] code: `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID`
+    - [x] message: `http-method-override-invalid`
+    - [x] severity: `ErrorSeverity::Error`
+    - [x] HTTP hint: `400`
+    - [x] extensions: `[]`
+  - [x] preserve the seven existing HTTP exception mappings
+  - [x] unrelated Throwables continue to return `null`
+  - [x] no independent mapper class or registration
+
+- [x] `packages/platform/http/tests/Unit/HttpExceptionMapperTest.php`
+  - [x] extend the `httpExceptions()` data provider with the exact method override failure descriptor
+  - [x] rename the seven-exception test to reflect eight canonical HTTP-owned exceptions
+  - [x] preserve unrelated-Throwable and safe-descriptor tests
+
+- [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - [x] extend the existing `BASELINE` with MethodOverrideMiddleware, priority `830`, and exact toggle metadata
+  - [x] update current registration count from ten to eleven
+  - [x] preserve the existing default-effective middleware count of five
+  - [x] assert that default-disabled MethodOverrideMiddleware is absent from the effective chain
+  - [x] extend all enabled-order expectations with MethodOverrideMiddleware between body-size admission and JSON parsing
+  - [x] cover enabled/disabled participation through the existing stack builder
+  - [x] preserve Problem Details priority-1000 exclusivity and unrelated ordering locks
+
+- [x] `packages/platform/http/tests/Contract/HttpConfigSubtreeShapeContractTest.php`
+  - [x] extend exact HTTP subtree key order with `method_override`
+  - [x] assert exact seven-key defaults and rules-key parity
+  - [x] cover unknown and missing keys, non-boolean flags, invalid list shapes, and unsupported configured methods
+  - [x] preserve existing configuration schema and reserved-directive tests
+
+- [x] `packages/platform/http/tests/Contract/HttpMiddlewareTagMetadataContractTest.php`
+  - [x] extend canonical boolean toggle coverage with `http.method_override.enabled`
+  - [x] cover missing and malformed method_override sections and enablement values
+  - [x] reject all other method_override policy keys as middleware participation toggles
+  - [x] preserve the existing metadata contract
+
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] extend the expected shared service definitions with MethodOverridePolicy and MethodOverrideMiddleware
+  - [x] extend the corresponding expected service count from 29 to 31
+  - [x] extend the exact middleware tag count from 10 to 11
+  - [x] verify the canonical class-method factory and exact middleware constructor argument definitions
+  - [x] verify source/compiled policy and constructor parity
+  - [x] verify exact shared CORS and HTTPS redirect policy identity
+  - [x] verify enabled/disabled pipeline participation and canonical ordering
+  - [x] cover enabled invalid method override semantic configuration failing before UnitOfWork
+  - [x] disabled unselected method override MUST NOT require eager policy resolution solely for semantic validation
+  - [x] directly resolved policies validate their semantic configuration independently of enablement
+  - [x] preserve `testDisabledInvalidRedirectPolicyDoesNotRequireEagerResolution()` when neither HTTPS redirect nor method override middleware requires resolution of HttpsRedirectPolicy
+  - [x] verify that selected MethodOverrideMiddleware resolves its mandatory shared HttpsRedirectPolicy dependency independently of HTTPS redirect enablement
+  - [x] verify that invalid semantic HTTPS redirect configuration prevents pipeline resolution before HTTP UnitOfWork whenever MethodOverrideMiddleware requires that dependency
+  - [x] cover enabled tagged and disabled manually appended method override participation in both source and compiled containers
+  - [x] MUST NOT bypass mandatory policy validation through nullable dependencies, fallback policies, or deferred service-locator access
+  - [x] verify mandatory readonly constructor dependencies and request-state isolation
+  - [x] preserve existing lifecycle-tag absence, error mapper identity, and unrelated policy contracts
+
+- [x] `packages/platform/http/tests/Integration/HttpKernelFinalResponseObservabilityTest.php`
+  - [x] update the exact HTTP middleware tag count from 10 to 11
+  - [x] verify that method override decision observations do not alter request-level completion service definitions
+  - [x] preserve original transport method classification for request-level spans, metrics, and access logs
+
+- [x] `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+  - [x] extend the existing immutable request stub with `withMethod()` behavior
+  - [x] preserve all existing request fields when creating the overridden request stub
+  - [x] support explicit non-empty request-target, query-parameter, cookie-parameter, and uploaded-file test inputs
+  - [x] preserve these inputs through existing immutable request reconstruction operations, including `withMethod()`, `withAttribute()`, `withoutAttribute()`, `withBody()`, and `withParsedBody()`
+  - [x] preserve original URI identity, body-stream identity, headers, server parameters, parsed body, and request-local attributes across method replacement
+  - [x] reuse the canonical `Coretsia\Kernel\Config\ConfigMerger` for non-empty fixture configuration overrides
+    - [x] construct it using the existing kernel DirectiveProcessor and ConfigNamespaceGuard contracts
+    - [x] preserve the existing fixture defaults when no overrides are supplied
+    - [x] apply canonical list replacement semantics, including empty-list replacement
+    - [x] remove the superseded `array_replace_recursive()` configuration merge and private `replaceCorsConfiguration()` and `replaceDebugConfiguration()` helpers
+    - [x] MUST NOT introduce middleware-specific configuration merge implementations
+  - [x] extend the existing fixture with opt-in HttpApp integration using the canonical provider and effective ModulePlan composition already exercised by HttpContainerSourceCompiledParityTest
+    - [x] use a declaratively registered test-only recording RouterInterface implementation
+    - [x] reuse the actual RouterMiddleware and ActionDispatchMiddleware
+    - [x] provide only the test action and route match required for deterministic matching evidence
+    - [x] preserve existing source and compiled container construction
+  - [x] support an opt-in recording tracer and span through declaratively resolvable test-only services
+    - [x] support independent failures during span start, attribute update, and end
+    - [x] retain canonical NoopTracer behavior when recording is not selected
+  - [x] reuse existing error reporter, meter, logger, and lifecycle probes
+  - [x] retain equivalent behavior for existing tests
+
+- [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] replace the existing future-only priority-830 MethodOverrideMiddleware reservation with its implemented registration
+  - [x] use the exact canonical class, slot, priority, and metadata
+  - [x] update the implemented HTTP middleware baseline from ten to eleven
+  - [x] preserve the priority-820 ContentNegotiationMiddleware reservation
+  - [x] extend the catalog execution semantics and decision observability references
+  - [x] reference the existing HTTP middleware wiring and observability SSoTs for normative details
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] update the existing canonical toggle allowlist, service definitions, exact constructor dependencies, registration baseline, and effective pipeline ordering
+  - [x] introduce one authoritative Method Override Policy section covering the exact configuration defaults, source interpretation, eligibility, normalization, conflict handling, query bounds, and immutable request mutation
+  - [x] define preservation of preceding CORS, body-size, maintenance, and HTTPS redirect decisions
+  - [x] document shared CORS and HTTPS redirect policy reuse
+  - [x] document original transport versus effective routing method semantics
+  - [x] preserve canonical request-level observability based on the original transport method
+  - [x] extend the existing HTTP-owned exception mapping table with InvalidMethodOverrideException
+  - [x] preserve the single HTTP-owned mapper requirement
+  - [x] document semantic validation timing and source/compiled parity
+  - [x] update the existing HTTPS redirect semantic validation rule to distinguish unselected policies from mandatory dependencies of selected middleware
+  - [x] document that HttpsRedirectPolicy validates its semantic configuration whenever resolved, independently of HTTPS redirect enablement
+  - [x] document that MethodOverrideMiddleware participation requires resolution of its shared HttpsRedirectPolicy dependency before HTTP UnitOfWork execution
+  - [x] preserve lazy resolution when no selected middleware or explicitly resolved service requires the policy
+  - [x] preserve the existing Kernel-owned lifecycle and reset discipline
+  - [x] reference the authoritative method override observability rules in `docs/ssot/observability.md`
+  - [x] remove superseded future-only MethodOverride descriptions
+
+- [x] `docs/ssot/http-app-dispatch.md`
+  - [x] clarify that RouteDispatchState captures the effective request method at the canonical application routing boundary
+  - [x] distinguish the effective routing method from the original transport method when method override is enabled
+  - [x] preserve exact routing-input comparison and immutable handoff protection after matching
+  - [x] MUST NOT introduce another routing-method resolution mechanism
+
+- [x] `packages/platform/http-app/README.md`
+  - [x] replace ambiguous original-method descriptions of RouteDispatchState with effective routing-method semantics
+  - [x] document that permitted HTTP method replacement occurs before application routing
+  - [x] reference the authoritative HTTP method override policy
+  - [x] preserve all existing routing handoff and protected-input contracts
+
+- [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] update the existing MethodOverrideMiddleware row to explicitly declare no ContextStore reads or writes
+  - [x] prohibit raw header, query, and body override values in ContextStore
+  - [x] no new context keys or request handoff attributes
+
+- [x] `docs/ssot/observability.md`
+  - [x] register `http.method_override` in the canonical span catalog
+  - [x] register the two exact counter names and their metric-specific labels
+  - [x] define `http.method_override` as an allowed qualified metric domain
+  - [x] define the exact decision outcomes, span lifecycle, counter semantics, warning event, bounded labels, independent enablement, and failure isolation
+  - [x] distinguish original transport request observations from method override decision observations
+  - [x] no new global label keys
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] update the existing HTTP pipeline decision with MethodOverride placement at `830`
+  - [x] document shared policy reuse, canonical tag participation, and preservation of existing request admission boundaries
+  - [x] reference the authoritative method override policy and dedicated ADR
+
+- [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] clarify that original-method admission remains unchanged
+  - [x] document that later method rewriting cannot select a target outside the existing CORS allowlist for admitted Origin-bearing requests
+  - [x] preserve exclusive CORS admission and response-finalization ownership
+
+- [x] `docs/guides/cors.md`
+  - [x] document the method override interaction and original/target method allowlist requirement
+  - [x] clarify that method override does not replace application authorization or CSRF protection
+
+- [x] `docs/adr/INDEX.md`
+  - [x] register `docs/adr/ADR-0045-method-override-middleware.md`
+
+- [x] `packages/platform/http/README.md`
+  - [x] update the exact implemented middleware count from ten to eleven
+  - [x] update the HTTP mapper failure count from seven to eight
+  - [x] document method override placement, toggle, configuration defaults, supported sources, and activation/disable recipes
+  - [x] document query-source security implications and original-method eligibility
+  - [x] document CORS and HTTPS redirect policy preservation
+  - [x] document canonical HTTP `400` normalization and optional Problem Details rendering
+  - [x] document method override decision observations without duplicating normative observability tables
+  - [x] reference the canonical HTTP wiring, catalog, observability SSoTs, and ADR-0045
+  - [x] preserve unrelated middleware and runtime documentation
 
 #### Configuration (keys + defaults)
 
-- [ ] Files:
-  - [ ] `packages/platform/http/config/http.php`
-- [ ] Keys (dot):
-  - [ ] `http.method_override.enabled` = false
-  - [ ] `http.method_override.allow_from_headers` = true
-  - [ ] `http.method_override.allow_from_query` = false
-  - [ ] `http.method_override.only_if_original_post` = true
-  - [ ] `http.method_override.allowed_methods` = ['PUT','PATCH','DELETE']
-  - [ ] `http.method_override.param_name` = '_method'
-  - [ ] `http.method_override.header_name` = 'X-Http-Method-Override'
-- [ ] Rules:
-  - [ ] `packages/platform/http/config/rules.php` enforces shape
+- [x] Files:
+  - [x] `packages/platform/http/config/http.php`
+  - [x] `packages/platform/http/config/rules.php`
+- [x] Keys (dot):
+  - [x] `http.method_override.enabled` = false
+  - [x] `http.method_override.allow_from_headers` = true
+  - [x] `http.method_override.allow_from_query` = false
+  - [x] `http.method_override.only_if_original_post` = true
+  - [x] `http.method_override.allowed_methods` = ['PUT','PATCH','DELETE']
+  - [x] `http.method_override.param_name` = '_method'
+  - [x] `http.method_override.header_name` = 'X-Http-Method-Override'
+- [x] Rules:
+  - [x] all seven keys are required and the method_override map rejects unknown keys
+  - [x] structural validation applies independently of feature enablement
+  - [x] semantic validation belongs exclusively to MethodOverridePolicy
+  - [x] semantic validation is enforced whenever the policy is resolved
+  - [x] enabled participation resolves and validates the policy before the first HTTP UnitOfWork
+  - [x] disabled unselected participation does not introduce eager policy resolution solely for semantic validation
+  - [x] an empty allowed_methods list denies every override target
+  - [x] allow_from_headers=false and allow_from_query=false is a valid no-override policy
+  - [x] no new config root, artifact schema, or environment-specific default is introduced
 
 #### Wiring / DI tags (when applicable)
 
 - Tags introduced (this epic is the OWNER):
   - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Http\Middleware\MethodOverrideMiddleware`
-  - [ ] adds tag: `http.middleware.system_pre` priority `820` meta `{toggle:'http.method_override.enabled'}`
-  - [ ] registers: `Coretsia\Http\Error\MethodOverrideExceptionMapper`
-  - [ ] adds tag: `error.mapper` using a package-local internal mirror constant
-    - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
+- [x] ServiceProvider wiring evidence:
+  - [x] registers one shared MethodOverridePolicy via HttpServiceFactory::methodOverridePolicy()
+  - [x] registers one shared MethodOverrideMiddleware with all mandatory dependencies
+  - [x] adds tag `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+    - [x] priority: `830`
+    - [x] metadata: `['toggle' => 'http.method_override.enabled']`
+  - [x] extends the existing HTTP middleware toggle allowlist
+  - [x] reuses existing shared HTTP-owned CORS and HTTPS redirect policies
+  - [x] reuses existing observability ports and validated HTTP feature toggles
+  - [x] extends the existing HttpExceptionMapper
+  - [x] preserves its single `ReservedTags::ERROR_MAPPER` registration:
+    - [x] priority: `100`
+    - [x] metadata: `[]`
+  - [x] no local mirror or literal fallback for reserved tags
+  - [x] no additional exception mapper registry or runtime selection mechanism
+  - [x] no kernel.reset or kernel.stateful contribution
+  - [x] source and compiled containers preserve equivalent definitions, dependencies, and tags
 
 #### Artifacts / outputs (if applicable)
 
@@ -27451,109 +27894,179 @@ N/A
 
 #### Context & UoW
 
-N/A
+- [x] no ContextStore reads or writes
+- [x] no new context keys or PSR-7 handoff attributes
+- [x] policy and middleware remain immutable shared services
+- [x] all override decision state remains invocation-local
+- [x] no retained request, response, Throwable, or override source state
+- [x] no UoW begin/completion, lifecycle hook invocation, or reset orchestration
+- [x] no kernel.reset or kernel.stateful registration
+- [x] existing HttpKernel and Kernel runtime remain sole lifecycle owners
 
 #### Observability (policy-compliant)
 
-- [ ] Spans:
-  - [ ] `http.method_override` (attrs: `outcome=applied|skipped|invalid`)
-- [ ] Metrics:
-  - [ ] `http.method_override.applied_total` (labels: `outcome=applied`)
-  - [ ] `http.method_override.invalid_total` (labels: `status`, `outcome=invalid`)
-- [ ] Logs:
-  - [ ] invalid override → warn (no header dump; only `len(value)`)
+- [x] Spans:
+  - [x] name: `http.method_override`
+  - [x] start exactly once for each request reaching enabled MethodOverrideMiddleware when `http.tracing.enabled=true`
+  - [x] no raw or request-derived start attributes
+  - [x] exact completion attribute: `outcome`
+  - [x] allowed outcomes:
+    - [x] `applied` — successful immutable method replacement
+    - [x] `skipped` — no method replacement required
+    - [x] `invalid` — deterministic InvalidMethodOverrideException decision
+    - [x] `failed` — unexpected infrastructure or PSR-7 failure during override processing
+  - [x] complete before downstream delegation or propagation of the primary Throwable
+  - [x] independently isolate span start, attribute update, and end
+  - [x] a successfully started span receives exactly one end attempt
+  - [x] no recordException(), raw values, or additional attributes
+- [x] Metrics:
+  - [x] `http.method_override.applied_total`
+    - [x] type: counter
+    - [x] increment: `1`
+    - [x] exact labels: `['outcome' => 'applied']`
+  - [x] `http.method_override.invalid_total`
+    - [x] type: counter
+    - [x] increment: `1`
+    - [x] exact labels: `['status' => 400, 'outcome' => 'invalid']`
+  - [x] integer `400` denotes the canonical HTTP hint, not finalized response status
+  - [x] skipped and unexpected failed decisions emit no method override counter
+  - [x] each applicable counter is attempted exactly once when `http.metrics.enabled=true`
+  - [x] no retries or additional metric labels
+- [x] Logs:
+  - [x] fixed PSR-3 warning event: `http.method_override.invalid`
+  - [x] exact producer context: `['status' => 400, 'outcome' => 'invalid']`
+  - [x] attempt exactly once per completed invalid decision when `http.access_log.enabled=true`
+  - [x] no warning for applied, skipped, or unexpected failed decisions
+  - [x] no raw values, lengths, hashes, arbitrary reason details, or Throwable data
+- [x] Enablement and isolation:
+  - [x] disabled middleware and requests short-circuited before its execution emit no method override observations
+  - [x] tracing, metrics, and logging enablement are independent
+  - [x] use existing canonical observability ports and Noop bindings
+  - [x] independently isolate every observability operation
+  - [x] observability failures MUST NOT replace the method override decision, downstream response, or primary Throwable
+  - [x] downstream execution and final-response processing MUST NOT extend the decision span or reclassify completed decision observations
+  - [x] request-level HTTP observability remains owned by HttpKernel and retains original transport method classification
 
 #### Errors
 
-- [ ] Exceptions introduced:
-  - [ ] `Coretsia\Http\Exception\InvalidMethodOverrideException` — errorCode `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID`
-- [ ] Mapping:
-  - [ ] via canonical error flow (ProblemDetails when enabled); no custom rendering
+- [x] Exceptions introduced:
+  - [x] `Coretsia\Platform\Http\Exception\InvalidMethodOverrideException`
+  - [x] errorCode: `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID`
+  - [x] reason: `http-method-override-invalid`
+- [x] Mapping:
+  - [x] extend the existing HttpExceptionMapper
+  - [x] severity: `ErrorSeverity::Error`
+  - [x] canonical HTTP hint: `400`
+  - [x] extensions: `[]`
+  - [x] use the existing single ReservedTags::ERROR_MAPPER registration
+- [x] Rendering:
+  - [x] an explicitly selected compatible Problem Details boundary renders the canonical normalized HTTP error
+  - [x] without that boundary, propagate the original exception through canonical fatal HTTP completion
+  - [x] no custom response construction, fallback renderer, mapper, or error registry
+- [x] Unexpected infrastructure failures retain their original Throwable classification
+- [x] Lifecycle and reset ownership remain unchanged
 
 #### Security / Redaction
 
-- [ ] MUST NOT leak:
-  - [ ] raw header values
-- [ ] Allowed:
-  - [ ] `len(value)` only
+- [x] Method override remains disabled by default
+- [x] query source remains explicitly opt-in
+- [x] safe original-method eligibility is enforced independently of source configuration
+- [x] target methods are restricted to the canonical configured subset of PUT, PATCH, and DELETE
+- [x] duplicate, ambiguous, malformed, and conflicting source representations are rejected
+- [x] canonical earlier request admission decisions MUST NOT be invalidated
+- [x] Method override does not replace application authorization, CSRF protection, or transport security
+- [x] deployment instructions MUST document query-source and method-tunneling implications
+- [x] Method override diagnostics, observability, ErrorDescriptor instances, and normalized error responses MUST NOT expose:
+  - [x] raw override header names or values
+  - [x] raw query names, values, or query strings
+  - [x] raw request or parsed-body contents
+  - [x] rejected method tokens, lengths, hashes, or payload fragments
+  - [x] arbitrary exception messages or Throwable data
+- [x] diagnostic shapes are safe by construction
+- [x] preserve the existing PSR-7 request contents and canonical response contracts of preceding middleware
+- [x] MUST NOT redact, remove, or rewrite original request data to satisfy method override diagnostic restrictions
+- [x] reuse existing error normalization and observability sink boundaries
+- [x] no additional sensitive-data redaction engine
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `N/A`
-- [ ] If `kernel.reset` used → `N/A`
-- [ ] If metrics/spans/logs exist → `packages/platform/http/tests/Integration/MethodOverrideAppliesBeforeRoutingTest.php`
-- [ ] If redaction exists → `packages/platform/http/tests/Integration/InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
-- [ ] conflicting header/query source handling is proven by:
-  - [ ] `packages/platform/http/tests/Integration/ConflictingMethodOverrideSourcesTriggerCanonicalErrorFlowTest.php`
+- [x] Configuration:
+  - [x] `MethodOverridePolicyDefaultsAreSafeTest.php`
+  - [x] `HttpConfigSubtreeShapeContractTest.php`
+- [x] Toggle validation and middleware catalog:
+  - [x] `HttpMiddlewareTagMetadataContractTest.php`
+  - [x] `MiddlewareCatalogPriorityAndSlotLockTest.php`
+- [x] Source/compiled container parity:
+  - [x] `HttpContainerSourceCompiledParityTest.php`
+- [x] Deterministic request mutation, ordering, earlier-admission preservation, routing, and successful decision observability:
+  - [x] `MethodOverrideAppliesBeforeRoutingTest.php`
+- [x] Canonical exception descriptor:
+  - [x] `HttpExceptionMapperTest.php`
+- [x] Error normalization, redaction, invalid decision observability, and lifecycle preservation:
+  - [x] `InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
+- [x] Source conflict and ambiguity handling:
+  - [x] `ConflictingMethodOverrideSourcesTriggerCanonicalErrorFlowTest.php`
+- [x] Original transport request-level observability:
+  - [x] `HttpKernelFinalResponseObservabilityTest.php`
+- [x] ContextStore writes:
+  - [x] N/A — prove absence
+- [x] kernel.reset contributions:
+  - [x] N/A — prove absence of new registrations and preserve existing reset behavior
+- [x] Existing CORS, HTTPS redirect, body-size admission, JSON/form parser, HttpApp routing, and HTTP lifecycle regression tests remain passing
 
 #### Test harness / fixtures (when integration is needed)
 
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/http/tests/Unit/MethodOverridePolicyDefaultsAreSafeTest.php`
-- Contract:
-  - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-- Integration:
-  - [ ] `packages/platform/http/tests/Integration/MethodOverrideAppliesBeforeRoutingTest.php`
-  - [ ] `packages/platform/http/tests/Integration/InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
-  - [ ] `packages/platform/http/tests/Integration/ConflictingMethodOverrideSourcesTriggerCanonicalErrorFlowTest.php`
-- Gates/Arch:
-  - [ ] deptrac green
+- [x] reuse `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+- [x] reuse canonical source and compiled container construction
+- [x] reuse existing immutable PSR-7 request stubs, recording observability sinks, error reporter, and lifecycle probes
+- [x] extend the existing fixture only with the required immutable request inputs and mutation behavior, canonical configuration merge reuse, opt-in HttpApp composition, and recording observability services
+- [x] reuse the existing RouterMiddleware and RouterInterface integration boundary for actual routing evidence
+- [x] no second test-only container compiler, middleware stack builder, exception registry, UoW runtime, or body/query framework
 
 ### DoD (MUST)
 
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Priority/slot matches SSoT table (system_pre 820)
-- [ ] Deterministic policy + safe defaults
-- [ ] No secret leakage
-- [ ] Docs updated (umbrella):
-  - [ ] `docs/ssot/http-method-override.md`
-  - [ ] `docs/ssot/http-middleware-catalog.md`
-- [ ] Shared catalog lock contract + SSoT catalog updated in the same PR as middleware code
-- [ ] Slot/priority locked by contract test
-- [ ] What problem this epic solves:
-  - [ ] Додає deterministic method override policy (header/query за allowlist) без дублювання у контролерах.
-  - [ ] Забезпечує placement **до routing boundary** без дублювання body parsing логіки.
-- [ ] Non-goals / out of scope:
-  - [ ] Не дозволяє override за замовчуванням з body/query (безпековий default).
-  - [ ] Не логить raw header values.
-- [ ] Cutline impact: none
-- [ ] Canonical catalog lock (MUST):
-  - [ ] Any middleware added/changed MUST update:
-    - [ ] `docs/ssot/http-middleware-catalog.md`
-    - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-  - [ ] Wiring MUST match priority table:
-    - [ ] MethodOverride: `system_pre` prio 820
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] Docs updated and referenced by package README
-- [ ] Catalog priorities match runtime wiring (820 then 810)
-- [ ] Override/disable recipe documented (manual mode)
-- [ ] Canonical middleware placement and priorities are fully specified in `docs/ssot/http-middleware-catalog.md`
-- [ ] Implementation epics `3.160.0` and `3.170.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
-- [ ] Taxonomy + ordering lock (MUST)
-  - [ ] Middleware catalog rows MUST use only allowed slots
-    - [ ] Add/confirm rows in `docs/ssot/http-middleware-catalog.md`:
-      - [ ] `MethodOverrideMiddleware`     → slot `http.middleware.system_pre`, priority `820`
-    - [ ] Also (if present in Phase 3 set):
-      - [ ] `CorsMiddleware`               → slot `http.middleware.system_pre`, priority `840`
-  - [ ] Ordering semantics MUST match Foundation TagRegistry
-    - [ ] Because ordering is `priority DESC, id ASC`, the effective execution order inside `system_pre` is:
-      - [ ] `840 (CORS) → 820 (MethodOverride)`.
-- [ ] What problem this epic solves:
-  - [ ] Фіксує placement + priorities для MethodOverride (820) і ContentNegotiation (810) у `http.middleware.system_pre`.
-  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.160.0 і 3.170.0.
-- [ ] Non-goals / out of scope:
-  - [ ] Не містить коду (код у 3.160.0 і 3.170.0).
-- [ ] Cutline impact: none
+- [x] All creates and modifies deliverables are complete at their exact paths
+- [x] Preconditions are satisfied without forward references
+- [x] Existing package dependencies and forbidden production dependencies are preserved
+- [x] No new config root, reserved tag, artifact, or package dependency is introduced
+- [x] Canonical configuration defaults and strict rules match exactly
+- [x] Existing HTTP configuration, DI, and middleware participation mechanisms are reused
+- [x] Source and compiled containers preserve equivalent service definitions, constructor dependencies, and behavior
+- [x] Canonical catalog lock:
+  - [x] `docs/ssot/http-middleware-catalog.md` updated in the same PR
+  - [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` updated in the same PR
+  - [x] `MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830`
+  - [x] exact metadata: `['toggle' => 'http.method_override.enabled']`
+  - [x] preserve the priority-820 ContentNegotiationMiddleware reservation
+  - [x] effective relevant ordering follows Foundation TagRegistry:
+    - [x] `860 → 850 → 840 → 830 → 810 → 800`
+  - [x] MethodOverride is disabled in the default-effective pipeline
+- [x] Original-method eligibility, source normalization, bounded query processing, and conflict rejection are deterministic
+- [x] Immutable method replacement occurs before application routing
+- [x] Previously enforced CORS, maintenance, host, HTTPS redirect, and body-size admission decisions remain valid
+- [x] Existing body parsing and HttpApp routing contracts remain unchanged
+- [x] Canonical InvalidMethodOverrideException maps through the existing HttpExceptionMapper to the exact HTTP `400` ErrorDescriptor
+- [x] No additional mapper, registry, response renderer, config engine, or middleware pipeline
+- [x] Method override observability follows the canonical span, metric, and warning contracts
+- [x] Independent observability enablement and Noop/failure isolation are verified
+- [x] Method override diagnostics, observability, ErrorDescriptor instances, and normalized error responses do not expose rejected or sensitive source data
+- [x] No ContextStore writes, retained request state, lifecycle ownership, or new reset tags
+- [x] All verification matrix tests and affected regression tests pass
+- [x] Existing authoritative SSoTs, ADRs, catalog, package README, and ADR index are updated consistently
+- [x] Activation and disable recipes are documented
+- [x] What problem this epic solves:
+  - [x] Adds one deterministic opt-in header/query method override policy before the canonical application routing boundary.
+  - [x] Reuses existing HTTP configuration, DI, error normalization, observability, and lifecycle mechanisms.
+  - [x] Prevents ambiguous override inputs and bypass of previously enforced request admission policies.
+- [x] Non-goals / out of scope:
+  - [x] Body-based method override.
+  - [x] Generic query parsing.
+  - [x] Content negotiation implementation.
+  - [x] Reimplementation of routing, CORS admission, HTTPS redirects, ErrorHandler, or Kernel lifecycle.
+  - [x] Application authorization or CSRF protection implementation.
+- [x] Cutline impact: none
 
 ---
 

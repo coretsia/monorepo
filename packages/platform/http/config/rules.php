@@ -34,6 +34,7 @@ declare(strict_types=1);
  *   access logging, maintenance, proxy, debug endpoints, context enrichment,
  *   host validation, security headers, HTTPS redirect, CORS, JSON parsing, and
  *   form parsing toggles must be actual booleans;
+ * - all four method override policy flags must be actual booleans;
  * - `http.maintenance.retry_after_default_seconds` must be an integer
  *   in 1..86400;
  * - `http.correlation.header_name` and `http.request_id.header_name` must be
@@ -66,9 +67,11 @@ declare(strict_types=1);
  *   the canonical HTTP container, so invalid policy configuration prevents
  *   successful HttpKernel resolution before the first HTTP UnitOfWork;
  * - SecurityHeadersPolicy is validated independently of enablement;
- * - an enabled HttpsRedirectPolicy is validated during canonical middleware
- *   resolution before request execution; disabled redirect configuration
- *   does not require eager policy resolution solely for semantic validation;
+ * - HttpsRedirectPolicy validates its semantic configuration whenever resolved;
+ *   selected HTTPS redirect or method override middleware resolves the policy
+ *   before the first HTTP UnitOfWork. Disabled unselected redirect configuration
+ *   does not require eager policy resolution solely for semantic validation
+ *   when no selected middleware or explicitly resolved service requires it;
  * - `http.request.max_body_bytes` must be an integer in 1..16777216 and is
  *   shared by the JSON and URL-encoded form parsers;
  * - `http.request.json.max_depth` must be an integer in 1..512;
@@ -79,6 +82,15 @@ declare(strict_types=1);
  * - CorsPolicy exclusively owns semantic origin and authority validation,
  *   header-token grammar, duplicate rejection, collection cardinality, and
  *   wildcard/credentials invariants;
+ * - method override structural validation requires all seven keys, strict
+ *   booleans, an allowed-method list restricted to PUT, PATCH, and DELETE,
+ *   and non-empty, whitespace-free header and parameter names;
+ * - MethodOverridePolicy exclusively owns semantic method uniqueness and
+ *   header-name and parameter-name grammar and bounds;
+ * - MethodOverridePolicy validates its semantic configuration whenever resolved;
+ *   selected method override middleware resolves the policy before the first
+ *   HTTP UnitOfWork. Disabled unselected method override configuration does
+ *   not require eager policy resolution solely for semantic validation;
  * - form configuration validation applies independently of parser enablement;
  * - form parser limits are declared in HTTP configuration and do not depend
  *   on PHP INI directives;
@@ -535,6 +547,49 @@ return [
                     'type' => 'int',
                     'min' => 0,
                     'max' => 86400,
+                ],
+            ],
+        ],
+        'method_override' => [
+            'required' => true,
+            'type' => 'map',
+            'additionalKeys' => false,
+            'keys' => [
+                'enabled' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'allow_from_headers' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'allow_from_query' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'only_if_original_post' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'allowed_methods' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'string',
+                        'allowedValues' => [
+                            'PUT',
+                            'PATCH',
+                            'DELETE',
+                        ],
+                    ],
+                ],
+                'param_name' => [
+                    'required' => true,
+                    'type' => 'non-empty-string-no-ws',
+                ],
+                'header_name' => [
+                    'required' => true,
+                    'type' => 'non-empty-string-no-ws',
                 ],
             ],
         ],

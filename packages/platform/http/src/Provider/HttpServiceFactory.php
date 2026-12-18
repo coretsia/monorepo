@@ -24,6 +24,7 @@ use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugGuard;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
+use Coretsia\Platform\Http\MethodOverride\MethodOverridePolicy;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Proxy\TrustedProxyPolicy;
@@ -115,6 +116,27 @@ final class HttpServiceFactory
             self::list($values, 'exposed_headers'),
             self::boolean($values, 'allow_credentials'),
             self::integer($values, 'max_age'),
+        );
+    }
+
+    public static function methodOverridePolicy(
+        ConfigRepositoryInterface $config,
+    ): MethodOverridePolicy {
+        $root = $config->get('http');
+        if (!\is_array($root)) {
+            throw new \InvalidArgumentException('http-config-invalid');
+        }
+
+        $values = self::section($root, 'method_override');
+
+        return new MethodOverridePolicy(
+            self::boolean($values, 'enabled'),
+            self::boolean($values, 'allow_from_headers'),
+            self::boolean($values, 'allow_from_query'),
+            self::boolean($values, 'only_if_original_post'),
+            self::list($values, 'allowed_methods'),
+            self::string($values, 'param_name'),
+            self::string($values, 'header_name'),
         );
     }
 

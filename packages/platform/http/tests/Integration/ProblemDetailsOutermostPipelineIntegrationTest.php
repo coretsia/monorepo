@@ -112,7 +112,7 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $ordered,
         );
         self::assertCount(
-            $selected ? 11 : 10,
+            $selected ? 12 : 11,
             \array_filter(
                 $operations,
                 static fn (array $op): bool => ($op['kind'] ?? null) === 'tag'

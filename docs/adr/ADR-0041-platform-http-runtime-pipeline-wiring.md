@@ -117,9 +117,17 @@ Higher-priority middleware retain ordinary PSR-15 short-circuit and Throwable pr
 
 CORS admission and preflight classification use the original transport request method. Preceding middleware and response decorators must preserve that method until admission completes. Subsequent method rewriting must not retroactively change the recorded decision.
 
-`RequestBodySizeLimitMiddleware` participates unconditionally at priority `840`. `JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate independently at priorities `810` and `800`, controlled by their respective `http.request.json.enabled` and `http.request.form.enabled` settings.
+`RequestBodySizeLimitMiddleware` participates unconditionally at priority `840`.
 
-The architectural CORS admission and final-response decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md). Exact middleware priorities, admission semantics, body-processing contracts, and invocation-local CORS handoff ownership remain governed by `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md`.
+`MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830` through `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` with metadata `['toggle' => 'http.method_override.enabled']`. It executes after maintenance, trusted ingress, HTTPS redirect, CORS admission, and request-body size admission, and before both body parsers and application matching. Earlier responses and Throwables retain their ordinary precedence. The policy is disabled by default; declarative registration is independent of enablement, and disabled manual participation delegates the unchanged request without source evaluation or decision observations.
+
+The middleware consumes the shared immutable `MethodOverridePolicy`, `CorsPolicy`, and `HttpsRedirectPolicy`. Canonical pipeline resolution validates its mandatory policy dependencies before HTTP UnitOfWork execution, including the redirect policy even when redirect participation is disabled. Unselected policies remain lazily resolved when no selected middleware or explicitly resolved service requires them. Source and compiled containers preserve equivalent definitions and shared dependency identities.
+
+Before immutable method replacement, the middleware requires target-method membership through the shared CORS policy when CORS is enabled and Origin is present. When HTTPS redirect is enabled, it resolves the effective scheme through the shared redirect policy and rejects a target selected by that policy if the scheme is `http`. Failed preservation checks reject the override without request mutation or downstream delegation. These checks do not repeat CORS admission, change its recorded decision, construct a redirect response, or bypass earlier admission boundaries. A successful replacement changes only the request method, which becomes the effective method for downstream processing and matching.
+
+`JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate independently at priorities `810` and `800`, controlled by their respective `http.request.json.enabled` and `http.request.form.enabled` settings.
+
+The architectural CORS admission and final-response decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md). Method override is governed by [ADR-0045](./ADR-0045-method-override-middleware.md). Exact middleware priorities, admission semantics, method override policy, body-processing contracts, and invocation-local CORS handoff ownership remain governed by `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md`.
 
 ### Decision 2: Reserve the selected error boundary outside every decorator
 
@@ -215,7 +223,7 @@ Blocked and undecided admission cannot grant CORS response headers. Disabled COR
 
 CORS and security-header finalization follow outermost error conversion because ordinary post decorators cannot decorate a response constructed after their downstream Throwable has unwound the middleware chain.
 
-The existing finalizer retains its constructor dependencies. `CorsPolicy` is a mandatory shared immutable dependency of `HttpKernel` and `CorsMiddleware`; `CorsRequestState` is supplied to the existing finalizer as invocation-local state.
+The existing finalizer retains its constructor dependencies. `CorsPolicy` is a mandatory shared immutable dependency of `HttpKernel`, `CorsMiddleware`, and `MethodOverrideMiddleware`; `CorsRequestState` is supplied to the existing finalizer as invocation-local state.
 
 The CORS admission and response-finalization architecture is governed by [ADR-0044](./ADR-0044-cors-middleware.md), with normative execution and mutation requirements in `docs/ssot/http-middleware-wiring.md`.
 
@@ -225,7 +233,7 @@ The finalizer does not generate identities or modify the response body, status, 
 
 `HttpRequestMetricsRecorder` consumes the existing `MeterPortInterface` and emits only the canonical `http.request_total` and `http.request_duration_ms` measurements with approved bounded dimensions. `HttpAccessLogWriter` consumes the existing `Psr\Log\LoggerInterface`, and `HttpRequestSpanRecorder` consumes the existing `TracerPortInterface` and an invocation-local `SpanInterface` handle. Optional unselected observability modules retain Foundation noop bindings; the four HTTP services do not introduce backend implementations or source dependencies on optional platform observability packages.
 
-Only a successfully finalized response provides the canonical final HTTP status. A final status below `400` maps to `success`; `400..599` maps to `handled_error`. An uncaught request identity preparation, CORS state preparation, pipeline, or finalization Throwable maps to `fatal_error` and fixed observability status `unknown`, even if an intermediate response existed. `HttpKernel` supplies one bounded method, status, outcome, and non-negative duration to all request-level recorders; metrics and logging must not infer them from a middleware-local result.
+Only a successfully finalized response provides the canonical final HTTP status. A final status below `400` maps to `success`; `400..599` maps to `handled_error`. An uncaught request identity preparation, CORS state preparation, pipeline, or finalization Throwable maps to `fatal_error` and fixed observability status `unknown`, even if an intermediate response existed. `HttpKernel` supplies the bounded original transport method classification, status, outcome, and non-negative duration to all request-level recorders; metrics and logging must not infer them from a middleware-local result or the effective overridden method.
 
 ### Decision 5: Keep timing and tracing handles request-local
 
@@ -262,6 +270,8 @@ It uses the existing tracer, meter, and PSR-3 logger through the independently v
 CORS observations describe completed admission decisions or admission-processing failures, not finalized HTTP response status or Kernel UnitOfWork outcomes. They introduce no additional request-completion observer, shared request-state registry, ContextStore ownership, or reset contribution.
 
 Exact CORS span, metric, warning event, enablement, completed-decision semantics, disclosure requirements, and isolated failure behavior remain governed by `docs/ssot/observability.md`.
+
+`MethodOverrideMiddleware` owns method override decision observations independently of request-level completion. Its decision observations complete before downstream delegation or primary Throwable propagation, reuse the canonical observability ports and independently validated HTTP settings, and follow the bounded schemas, enablement, and failure-isolation rules in `docs/ssot/observability.md`. They do not replace original transport method classification or establish final HTTP status or Kernel UnitOfWork outcomes.
 
 `FallbackRouter` owns terminal system-endpoint decision observability through `MeterPortInterface`. The validated `http.metrics.enabled` setting controls the canonical `http.system_endpoint_total` counter with exactly the `operation`, `status`, and `outcome` labels.
 
@@ -331,9 +341,9 @@ This owner-local guard avoids a generic `RuntimeEntrypointGuard`, a new `Runtime
 
 ### Decision 10: Preserve error, security, and state ownership boundaries
 
-HTTP-owned bad-body, invalid-JSON, and trusted-host exceptions are contributed to the existing canonical error-mapper tag through the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical handler and renderer; unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
+HTTP-owned exceptions, including bad-body, invalid-JSON, trusted-host, and invalid method override failures, are classified by the single shared `HttpExceptionMapper` contribution through `ReservedTags::ERROR_MAPPER` and the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical handler and renderer; unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
 
-`HttpKernel`, `Pipeline`, the stack builder, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, and the dedicated finalization services have no shared mutable request state or additional `kernel.reset` registrations. Optional logging, metrics, span, and timer failures are isolated from the HTTP result and from Kernel completion precedence. Raw request values, credentials, exception diagnostics, route parameters, and arbitrary runtime context must not be exported into metric labels, access logs, public error bodies, or span attributes merely because they were visible during request processing.
+`HttpKernel`, `Pipeline`, the stack builder, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, and the dedicated finalization services have no shared mutable request state or additional `kernel.reset` registrations. Optional logging, metrics, span, and timer failures are isolated from the HTTP result and from Kernel completion precedence. Raw request values, credentials, exception diagnostics, route parameters, and arbitrary runtime context must not be exported into metric labels, access logs, public error bodies, or span attributes merely because they were visible during request processing.
 
 `RequestIdPolicy` does not participate in middleware discovery, lifecycle hook registration, or reset discovery. It does not establish authenticated identity, authorization information, or upstream trust.
 
@@ -580,7 +590,7 @@ Exact bounded reading, failure classification, media-type admission, URL-encoded
 - A built-in selection whose vendor classes are not autoloadable can be represented declaratively but cannot pass HTTP executable readiness.
 - Middleware that short-circuits within a post slot can prevent inner middleware from running, as required by standard PSR-15 semantics.
 - Effective HttpApp participation requires the canonical matching and final dispatch pair, mandatory outermost Problem Details participation, and guarded continuation execution.
-- Middleware participating in guarded application composition must not retry or retain downstream continuations. Admission decisions based on original transport inputs, including CORS, must execute before applicable rewriting. Routing-input rewriting must occur before matching and before every applicable admission decision that depends on the rewritten inputs. Subsequent rewriting must not retroactively change completed CORS admission or preflight classification.
+- Middleware participating in guarded application composition must not retry or retain downstream continuations. Admission decisions based on original transport inputs, including CORS, must execute before applicable rewriting. Routing-input rewriting must occur before matching and before applicable admission decisions based on effective routing inputs. Canonical method override must preserve preceding admission decisions through the target-method checks defined in `docs/ssot/http-middleware-wiring.md`. Subsequent rewriting must not retroactively change completed CORS admission or preflight classification.
 - Guarded continuation failures do not imply rollback of action side effects or application-level idempotency.
 - Inbound traceparent extraction cannot automatically establish a request span's parent without a future change to the tracing port contract.
 - Terminal system-endpoint dispatch does not establish application route-template metadata; the canonical access-log value remains `route_template='unknown'`.
@@ -712,6 +722,8 @@ HTTPS redirect verification must cover canonical priority and conditional partic
 
 CORS integration verification must cover canonical priority and conditional participation, original-method admission, deterministic preflight construction, higher-priority short-circuit precedence, invocation-local decision handoff isolation, canonical error responses after completed allowed admission, exact immutable response-finalization ordering, and independently isolated decision observability.
 
+Method override verification must cover canonical priority and conditional participation, source and compiled policy identity and resolution, earlier-admission preservation, immutable method replacement before matching, canonical invalid-decision handling, original transport method classification, and independently isolated decision observability according to `docs/ssot/http-middleware-wiring.md` and `docs/ssot/observability.md`.
+
 Shared request-body verification must cover byte-budget enforcement, bounded stream reads, seekable cursor restoration, complete unread non-seekable body admission, fail-closed cursor lookup, byte-equivalent stream reconstruction, and caller-specific infrastructure failure classification.
 
 Form-parser verification must cover independent JSON and URL-encoded form participation, deterministic Content-Type admission, bounded nested decoding, duplicate and conflicting field rejection, immutable parsed-body publication, raw-body preservation, canonical HTTP `400` and `413` mappings, and unchanged request-completion and reset ownership.
@@ -769,3 +781,4 @@ Sequential HTTP isolation verification follows the requirements defined by `docs
 - [ADR-0040: Platform Problem Details HTTP adaptation](./ADR-0040-platform-problem-details-http-adaptation.md)
 - [ADR-0043: Platform HTTP App router middleware and action invoker](./ADR-0043-platform-http-app-router-middleware-action-invoker.md)
 - [ADR-0044: CORS middleware](./ADR-0044-cors-middleware.md)
+- [ADR-0045: Method override middleware](./ADR-0045-method-override-middleware.md)

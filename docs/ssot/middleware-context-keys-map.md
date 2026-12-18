@@ -143,7 +143,7 @@ In the implemented HTTP baseline, only `RequestContextMiddleware` writes request
 
 `Coretsia\Platform\Routing\Runtime\CompiledRouter` owns `path_template` mutation during `RouterInterface::match()`. It is not middleware and has no row in this map.
 
-`SecurityHeadersPolicy`, `HttpsRedirectPolicy`, and `CorsPolicy` are immutable configuration dependencies and do not participate in middleware ContextKeys ownership.
+`SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `CorsPolicy`, and `MethodOverridePolicy` are immutable configuration dependencies and do not participate in middleware ContextKeys ownership.
 
 Security-header application belongs to `HttpResponseFinalizer` outside the PSR-15 middleware chain and does not introduce additional ContextKeys reads or writes.
 
@@ -157,7 +157,7 @@ Security-header application belongs to `HttpResponseFinalizer` outside the PSR-1
 | `\Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware::class`                    | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Consumes the canonical `coretsia.http.trusted_proxy` request-local attribute when proxy participation is enabled and valid. Otherwise uses the request URI scheme. No ContextStore reads or writes. |
 | `\Coretsia\Platform\Http\Middleware\CorsMiddleware::class`                             | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Uses the invocation-local PSR-7 `coretsia.http.cors_state` attribute. No ContextStore reads or writes. MUST NOT store raw Origin or request-header values in ContextStore.                          |
 | `\Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware::class`             | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write request bodies or raw payload metadata into ContextStore.                                                                                                                            |
-| `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write raw method override headers or body fields into ContextStore.                                                                                                                        |
+| `\Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | No ContextStore reads or writes. MUST NOT store raw override header names or values, query names or values, query strings, or body contents. No new request handoff attributes.                     |
 | `\Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware::class`               | `http.middleware.system_pre`  | `platform/http`            | `http_response_format`                              | `—`                                                     | MAY write a stable bounded response format category such as `html`, `json`, or `problem_json`.                                                                                                      |
 | `\Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | MUST NOT write parsed request bodies or raw payloads into ContextStore.                                                                                                                             |
 | `\Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware::class`                   | `http.middleware.system_pre`  | `platform/http`            | `—`                                                 | `—`                                                     | Publishes accepted form data through PSR-7 `withParsedBody()`. MUST NOT write parsed form fields or raw payloads into ContextStore.                                                                 |
@@ -300,6 +300,26 @@ The exact invocation-local CORS state ownership, admission, attribute removal, d
 ```text
 docs/ssot/http-middleware-wiring.md
 ```
+
+### Method override boundary
+
+`MethodOverridePolicy` and `MethodOverrideMiddleware` MUST NOT read or write ContextStore or canonical ContextKeys.
+
+Method override MUST publish an accepted effective method exclusively through immutable PSR-7 `withMethod()` replacement.
+
+Raw override header names or values, query parameter names or values, query strings, request-body contents, parsed-body data, and rejected method tokens MUST NOT be published through ContextStore.
+
+Neither the original transport method nor the effective override method requires an additional ContextKey or request handoff attribute.
+
+Method override MUST preserve existing request attributes and MUST NOT create another routing handoff, CORS decision handoff, or ContextStore-based admission mechanism.
+
+The exact configuration, request mutation, earlier-admission preservation, and execution contracts are governed by:
+
+```text
+docs/ssot/http-middleware-wiring.md
+```
+
+Method override does not extend existing ContextStore writer ownership, ContextKeys read permissions, diagnostic export permissions, or Kernel lifecycle and reset responsibility.
 
 ### Request id boundary
 

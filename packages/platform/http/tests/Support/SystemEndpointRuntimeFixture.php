@@ -25,6 +25,10 @@ use Coretsia\Contracts\Observability\Errors\ErrorDescriptor;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlingContext;
 use Coretsia\Contracts\Observability\Errors\ErrorReporterPortInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
+use Coretsia\Contracts\Observability\Tracing\SpanInterface;
+use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
+use Coretsia\Contracts\Routing\RouteMatch;
+use Coretsia\Contracts\Routing\RouterInterface;
 use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Clock\FrozenClock;
@@ -38,11 +42,15 @@ use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Provider\FoundationServiceProvider;
+use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Artifacts\ArtifactEnvelopeFactory;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
+use Coretsia\Kernel\Config\ConfigMerger;
+use Coretsia\Kernel\Config\DirectiveProcessor;
+use Coretsia\Kernel\Config\Validation\ConfigNamespaceGuard;
 use Coretsia\Kernel\Container\CompiledContainerFactory;
 use Coretsia\Kernel\Container\ContainerCompiler;
 use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
@@ -57,6 +65,7 @@ use Coretsia\Platform\Http\HttpKernel;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\Routing\FallbackRouter;
+use Coretsia\Platform\HttpApp\Provider\HttpAppServiceProvider;
 use Coretsia\Platform\Metrics\Provider\MetricsServiceProvider;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
@@ -84,11 +93,14 @@ final readonly class SystemEndpointRuntimeFixture
 
     public const string CORRELATION_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
+    public SystemEndpointRequestProbe $requestProbe;
+
     private function __construct(
         public Container $container,
         private string $root,
         private \Closure $stub,
     ) {
+        $this->requestProbe = new SystemEndpointRequestProbe();
     }
 
     /** @return iterable<string, array{string}> */
@@ -118,16 +130,16 @@ final readonly class SystemEndpointRuntimeFixture
             $http['context']['enrich']['enabled'] = false;
             $http['request']['json']['enabled'] = false;
             $http['security_headers']['enabled'] = true;
+            $kernel = require $packages . '/core/kernel/config/kernel.php';
             $overrides = $options['http'] ?? [];
-            $debug = $http['debug'];
-            $cors = $http['cors'];
-            $http = \array_replace_recursive($http, $overrides);
-
-            if (\array_key_exists('debug', $overrides)) {
-                $http['debug'] = self::replaceDebugConfiguration($debug, $overrides['debug']);
-            }
-            if (\array_key_exists('cors', $overrides)) {
-                $http['cors'] = self::replaceCorsConfiguration($cors, $overrides['cors']);
+            if ($overrides !== []) {
+                $directives = new DirectiveProcessor(
+                    new ConfigNamespaceGuard($kernel['config']['forbidden_top_level_roots']),
+                );
+                $http = new ConfigMerger($directives)->merge(
+                    $http,
+                    $directives->processRootSubtree('http', $overrides),
+                );
             }
             if ($options['earlier'] ?? false) {
                 $http['middleware']['app_pre'][] = SystemEndpointEarlierMiddleware::class;
@@ -135,10 +147,11 @@ final readonly class SystemEndpointRuntimeFixture
 
             $config = [
                 'foundation' => require $packages . '/core/foundation/config/foundation.php',
-                'kernel' => require $packages . '/core/kernel/config/kernel.php',
+                'kernel' => $kernel,
                 'http' => $http,
             ];
-            $problemDetails = $options['problemDetails'] ?? false;
+            $httpApp = $options['httpApp'] ?? false;
+            $problemDetails = $httpApp || ($options['problemDetails'] ?? false);
             $metricsModule = $options['metricsModule'] ?? false;
             $reporter = $options['reporter'] ?? false;
             $providers = [
@@ -173,12 +186,33 @@ final readonly class SystemEndpointRuntimeFixture
                 ];
             }
 
+            if ($httpApp) {
+                $config['http_app'] = require $packages . '/platform/http-app/config/http_app.php';
+                // The routing port is supplied by the recording fixture.
+                $providers[] = [
+                    'platform.routing',
+                    null,
+                    ['core.foundation', 'core.kernel', 'platform.redaction'],
+                ];
+                $providers[] = [
+                    'platform.http-app',
+                    new HttpAppServiceProvider(),
+                    [
+                        'core.foundation',
+                        'platform.errors',
+                        'platform.http',
+                        'platform.problem-details',
+                        'platform.routing',
+                    ],
+                ];
+            }
+
             $definitions = new ContainerDefinitionBuilder();
             $context = new ContainerDefinitionContext($config);
             $ids = [];
             $entries = [];
             foreach ($providers as [$id, $provider, $requires]) {
-                $provider->define($definitions, $context);
+                $provider?->define($definitions, $context);
                 $moduleId = ModuleId::fromString($id);
                 $ids[] = $moduleId;
                 $entries[] = new ModulePlanEntry(
@@ -204,6 +238,32 @@ final readonly class SystemEndpointRuntimeFixture
                     SystemEndpointRecordingLogger::class,
                     [$options['throwLogger'] ?? false],
                 );
+
+            if ($httpApp) {
+                $definitions
+                    ->classService(RouterInterface::class, SystemEndpointRecordingRouter::class)
+                    ->classService(
+                        SystemEndpointRecordingAction::SERVICE_ID,
+                        SystemEndpointRecordingAction::class,
+                    )
+                    ->tag(
+                        ReservedTags::HTTP_APP_ACTION,
+                        SystemEndpointRecordingAction::SERVICE_ID,
+                        priority: 0,
+                        meta: [],
+                    );
+            }
+            if ($options['recordTracer'] ?? false) {
+                $definitions->classService(
+                    TracerPortInterface::class,
+                    SystemEndpointRecordingTracer::class,
+                    [
+                        $options['throwSpanStart'] ?? false,
+                        $options['throwSpanAttribute'] ?? false,
+                        $options['throwSpanEnd'] ?? false,
+                    ],
+                );
+            }
 
             if ($options['recordMeter'] ?? !$metricsModule) {
                 $definitions->classService(
@@ -339,6 +399,21 @@ final readonly class SystemEndpointRuntimeFixture
         return $this->container->get(MeterPortInterface::class);
     }
 
+    public function recordingRouter(): SystemEndpointRecordingRouter
+    {
+        return $this->container->get(RouterInterface::class);
+    }
+
+    public function recordingAction(): SystemEndpointRecordingAction
+    {
+        return $this->container->get(SystemEndpointRecordingAction::SERVICE_ID);
+    }
+
+    public function recordingTracer(): SystemEndpointRecordingTracer
+    {
+        return $this->container->get(TracerPortInterface::class);
+    }
+
     public function logger(): SystemEndpointRecordingLogger
     {
         return $this->container->get(LoggerInterface::class);
@@ -371,6 +446,9 @@ final readonly class SystemEndpointRuntimeFixture
      * @param StreamInterface|null $body
      * @param mixed $parsedBody
      * @param UriInterface|null $requestUri
+     * @param array<string, mixed> $queryParams
+     * @param array<string, mixed> $cookieParams
+     * @param array<string, mixed> $uploadedFiles
      */
     public function request(
         string $method,
@@ -384,6 +462,10 @@ final readonly class SystemEndpointRuntimeFixture
         ?StreamInterface $body = null,
         mixed $parsedBody = null,
         ?UriInterface $requestUri = null,
+        string $requestTarget = '',
+        array $queryParams = [],
+        array $cookieParams = [],
+        array $uploadedFiles = [],
     ): ServerRequestInterface {
         $uriStub = $requestUri === null ? ($this->stub)(UriInterface::class) : null;
 
@@ -407,6 +489,53 @@ final readonly class SystemEndpointRuntimeFixture
 
         $request = ($this->stub)(ServerRequestInterface::class);
         $request->method('getMethod')->willReturn($method);
+        $request->method('getRequestTarget')->willReturn($requestTarget);
+        $request->method('getQueryParams')->willReturn($queryParams);
+        $request->method('getCookieParams')->willReturn($cookieParams);
+        $request->method('getUploadedFiles')->willReturn($uploadedFiles);
+        $request->method('withMethod')->willReturnCallback(
+            function (string $nextMethod) use (
+                $method,
+                $path,
+                $query,
+                $headers,
+                $uriFailure,
+                $pathFailure,
+                $serverParams,
+                $attributes,
+                $body,
+                $parsedBody,
+                $uri,
+                $requestTarget,
+                $queryParams,
+                $cookieParams,
+                $uploadedFiles,
+            ): ServerRequestInterface {
+                $this->requestProbe->methodReplacements[] = [$method, $nextMethod];
+
+                if ($this->requestProbe->withMethodFailure !== null) {
+                    throw $this->requestProbe->withMethodFailure;
+                }
+
+                return $this->request(
+                    $nextMethod,
+                    $path,
+                    $query,
+                    $headers,
+                    $uriFailure,
+                    $pathFailure,
+                    $serverParams,
+                    $attributes,
+                    $body,
+                    $parsedBody,
+                    $uri,
+                    $requestTarget,
+                    $queryParams,
+                    $cookieParams,
+                    $uploadedFiles,
+                );
+            },
+        );
         $request->method('getServerParams')->willReturn($serverParams);
         $request->method('getAttributes')->willReturn($attributes);
         $request->method('getAttribute')->willReturnCallback(
@@ -427,6 +556,10 @@ final readonly class SystemEndpointRuntimeFixture
                 $body,
                 $parsedBody,
                 $uri,
+                $requestTarget,
+                $queryParams,
+                $cookieParams,
+                $uploadedFiles,
             ),
         );
         $request->method('withoutAttribute')->willReturnCallback(
@@ -442,6 +575,10 @@ final readonly class SystemEndpointRuntimeFixture
                 $body,
                 $parsedBody,
                 $uri,
+                $requestTarget,
+                $queryParams,
+                $cookieParams,
+                $uploadedFiles,
             ),
         );
         $request->method('getUri')->willReturnCallback(static function () use ($uri, $uriFailure): UriInterface {
@@ -466,6 +603,10 @@ final readonly class SystemEndpointRuntimeFixture
                 $nextBody,
                 $parsedBody,
                 $uri,
+                $requestTarget,
+                $queryParams,
+                $cookieParams,
+                $uploadedFiles,
             ),
         );
         $request->method('withParsedBody')->willReturnCallback(
@@ -481,6 +622,10 @@ final readonly class SystemEndpointRuntimeFixture
                 $body,
                 $nextParsedBody,
                 $uri,
+                $requestTarget,
+                $queryParams,
+                $cookieParams,
+                $uploadedFiles,
             ),
         );
         SystemEndpointPsrFactories::configureHeaders($request, $headers);
@@ -491,57 +636,6 @@ final readonly class SystemEndpointRuntimeFixture
     public function close(): void
     {
         self::removeTree($this->root);
-    }
-
-    /**
-     * @param array<string, mixed> $defaults
-     */
-    private static function replaceCorsConfiguration(array $defaults, mixed $overrides): mixed
-    {
-        if (!\is_array($overrides) || \array_is_list($overrides)) {
-            return $overrides;
-        }
-
-        foreach ($overrides as $key => $value) {
-            if (
-                \in_array(
-                    $key,
-                    ['allowed_origins', 'allowed_methods', 'allowed_headers', 'exposed_headers'],
-                    true,
-                )
-            ) {
-                $defaults[$key] = $value;
-
-                continue;
-            }
-
-            $current = $defaults[$key] ?? null;
-            $defaults[$key] = \is_array($current) && !\array_is_list($current)
-                ? self::replaceCorsConfiguration($current, $value)
-                : $value;
-        }
-
-        return $defaults;
-    }
-
-    /**
-     * @param array<string, mixed> $defaults
-     */
-    private static function replaceDebugConfiguration(array $defaults, mixed $overrides): mixed
-    {
-        if (!\is_array($overrides) || \array_is_list($overrides)) {
-            return $overrides;
-        }
-
-        foreach ($overrides as $key => $value) {
-            $current = $defaults[$key] ?? null;
-
-            $defaults[$key] = \is_array($current) && !\array_is_list($current)
-                ? self::replaceDebugConfiguration($current, $value)
-                : $value;
-        }
-
-        return $defaults;
     }
 
     private static function removeTree(string $path): void
@@ -784,6 +878,232 @@ final class SystemEndpointThrowingClock implements ClockInterface
         ++$this->calls;
 
         throw $this->failure ?? new \LogicException('http-endpoint-clock-failure-not-set');
+    }
+}
+
+final class SystemEndpointRequestProbe
+{
+    /** @var list<array{string, string}> */
+    public array $methodReplacements = [];
+
+    public ?\Throwable $withMethodFailure = null;
+}
+
+final class SystemEndpointRecordingRouter implements RouterInterface
+{
+    public const string PATH = '/method-override/%2Fitem';
+
+    /** @var list<string> */
+    private const array METHODS = [
+        'GET',
+        'HEAD',
+        'POST',
+        'PUT',
+        'PATCH',
+        'DELETE',
+        'OPTIONS',
+    ];
+
+    /** @var list<array{string, string, ?string}> */
+    public array $matches = [];
+
+    /** @var list<array{string, ?string}> */
+    public array $allowedMethodsCalls = [];
+
+    public function match(string $method, string $path, ?string $host = null): ?RouteMatch
+    {
+        $this->matches[] = [$method, $path, $host];
+
+        if ($path !== self::PATH || !\in_array($method, self::METHODS, true)) {
+            return null;
+        }
+
+        return new RouteMatch(
+            'method-override',
+            '/method-override/{item}',
+            SystemEndpointRecordingAction::SERVICE_ID,
+            ['item' => '%2Fitem'],
+        );
+    }
+
+    public function allowedMethods(string $path, ?string $host = null): array
+    {
+        $this->allowedMethodsCalls[] = [$path, $host];
+
+        return $path === self::PATH ? self::METHODS : [];
+    }
+}
+
+final class SystemEndpointRecordingAction
+{
+    public const string SERVICE_ID = 'method-override.action';
+
+    /** @var list<ServerRequestInterface> */
+    public array $requests = [];
+
+    public function __invoke(ServerRequestInterface $request): array
+    {
+        $this->requests[] = $request;
+
+        return ['method' => $request->getMethod()];
+    }
+}
+
+final class SystemEndpointRecordingTracer implements TracerPortInterface
+{
+    /** @var list<array{string, array<string, mixed>}> */
+    public array $starts = [];
+
+    /** @var list<SystemEndpointRecordingSpan> */
+    public array $spans = [];
+
+    public function __construct(
+        private readonly bool $throwStart,
+        private readonly bool $throwAttribute,
+        private readonly bool $throwEnd,
+    ) {
+    }
+
+    public function startSpan(string $name, array $attributes = []): SpanInterface
+    {
+        $this->starts[] = [$name, $attributes];
+
+        if ($this->throwStart) {
+            throw new \RuntimeException('http-endpoint-span-start-failure');
+        }
+
+        $span = new SystemEndpointRecordingSpan(
+            $name,
+            $attributes,
+            $this->throwAttribute,
+            $this->throwEnd,
+        );
+        $this->spans[] = $span;
+
+        return $span;
+    }
+
+    public function inSpan(
+        string $name,
+        callable $callback,
+        array $attributes = [],
+    ): mixed {
+        $span = $this->startSpan($name, $attributes);
+        $primary = null;
+
+        try {
+            return $callback($span);
+        } catch (\Throwable $throwable) {
+            $primary = $throwable;
+            $span->recordException($throwable);
+
+            throw $throwable;
+        } finally {
+            try {
+                $span->end();
+            } catch (\Throwable $throwable) {
+                if ($primary === null) {
+                    throw $throwable;
+                }
+            }
+        }
+    }
+
+    public function currentSpan(): ?SpanInterface
+    {
+        for ($index = \count($this->spans) - 1; $index >= 0; --$index) {
+            if ($this->spans[$index]->endCalls === 0) {
+                return $this->spans[$index];
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<array{string, array<string, mixed>}> */
+    public function startsFor(string $name): array
+    {
+        return \array_values(
+            \array_filter(
+                $this->starts,
+                static fn (array $entry): bool => $entry[0] === $name,
+            ),
+        );
+    }
+
+    /** @return list<SystemEndpointRecordingSpan> */
+    public function spansFor(string $name): array
+    {
+        return \array_values(
+            \array_filter(
+                $this->spans,
+                static fn (SystemEndpointRecordingSpan $span): bool => $span->name() === $name,
+            ),
+        );
+    }
+}
+
+final class SystemEndpointRecordingSpan implements SpanInterface
+{
+    /** @var list<array{string, mixed}> */
+    public array $attributeUpdates = [];
+
+    /** @var list<array{string, array<string, mixed>}> */
+    public array $events = [];
+
+    public int $exceptionCalls = 0;
+
+    public int $endCalls = 0;
+
+    /** @param array<string, mixed> $attributes */
+    public function __construct(
+        private readonly string $spanName,
+        public array $attributes,
+        private readonly bool $throwAttribute,
+        private readonly bool $throwEnd,
+    ) {
+    }
+
+    public function name(): string
+    {
+        return $this->spanName;
+    }
+
+    public function setAttribute(string $key, mixed $value): void
+    {
+        $this->attributeUpdates[] = [$key, $value];
+
+        if ($this->throwAttribute) {
+            throw new \RuntimeException('http-endpoint-span-attribute-failure');
+        }
+
+        $this->attributes[$key] = $value;
+    }
+
+    public function setAttributes(array $attributes): void
+    {
+        foreach ($attributes as $key => $value) {
+            $this->setAttribute($key, $value);
+        }
+    }
+
+    public function addEvent(string $name, array $attributes = []): void
+    {
+        $this->events[] = [$name, $attributes];
+    }
+
+    public function recordException(\Throwable $throwable, array $attributes = []): void
+    {
+        ++$this->exceptionCalls;
+    }
+
+    public function end(): void
+    {
+        ++$this->endCalls;
+
+        if ($this->throwEnd) {
+            throw new \RuntimeException('http-endpoint-span-end-failure');
+        }
     }
 }
 

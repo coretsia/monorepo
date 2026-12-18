@@ -28,6 +28,7 @@ use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
+use Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
 use Coretsia\Platform\Http\Middleware\RequestContextMiddleware;
@@ -57,11 +58,12 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         HttpsRedirectMiddleware::class => ['priority' => 860, 'meta' => ['toggle' => 'http.https_redirect.enabled']],
         CorsMiddleware::class => ['priority' => 850, 'meta' => ['toggle' => 'http.cors.enabled']],
         RequestBodySizeLimitMiddleware::class => ['priority' => 840, 'meta' => []],
+        MethodOverrideMiddleware::class => ['priority' => 830, 'meta' => ['toggle' => 'http.method_override.enabled']],
         JsonBodyParserMiddleware::class => ['priority' => 810, 'meta' => ['toggle' => 'http.request.json.enabled']],
         FormBodyParserMiddleware::class => ['priority' => 800, 'meta' => ['toggle' => 'http.request.form.enabled']],
     ];
 
-    public function testPackageContributesOnlyTenCurrentMiddlewareAtExactCanonicalPriorities(): void
+    public function testPackageContributesOnlyElevenCurrentMiddlewareAtExactCanonicalPriorities(): void
     {
         $operations = self::definitions();
         $actual = [];
@@ -84,7 +86,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         \ksort($expected);
         \ksort($actual);
         self::assertSame($expected, $actual);
-        self::assertCount(10, $actual);
+        self::assertCount(11, $actual);
 
         $priorities = \array_column($actual, 'priority');
         self::assertCount(\count($priorities), \array_unique($priorities));
@@ -123,6 +125,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         );
         self::assertCount(5, $defaultEffective);
         self::assertNotContains(CorsMiddleware::class, $defaultEffective);
+        self::assertNotContains(MethodOverrideMiddleware::class, $defaultEffective);
         self::assertNotContains(FormBodyParserMiddleware::class, $defaultEffective);
 
         $registered = [];
@@ -206,6 +209,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
             HttpsRedirectMiddleware::class,
             CorsMiddleware::class,
             RequestBodySizeLimitMiddleware::class,
+            MethodOverrideMiddleware::class,
             JsonBodyParserMiddleware::class,
             FormBodyParserMiddleware::class,
             self::EARLY_RATE_LIMIT,
@@ -220,6 +224,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['https_redirect']['enabled'] = true;
         $http['https_redirect']['target_authority'] = 'example.test';
         $http['cors']['enabled'] = true;
+        $http['method_override']['enabled'] = true;
         $http['request']['form']['enabled'] = true;
 
         $stack = new HttpMiddlewareStackBuilder($tags);
@@ -267,6 +272,22 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         );
 
         $http['cors']['enabled'] = true;
+        $http['method_override']['enabled'] = false;
+
+        self::assertSame(
+            \array_values(
+                \array_filter(
+                    $ordered,
+                    static fn (string $id): bool => $id !== MethodOverrideMiddleware::class,
+                ),
+            ),
+            $stack->build($http),
+        );
+
+        $http['method_override']['enabled'] = true;
+
+        self::assertSame($ordered, $stack->build($http));
+
         $http['request']['form']['enabled'] = false;
 
         self::assertSame(
@@ -300,6 +321,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['https_redirect']['enabled'] = true;
         $http['https_redirect']['target_authority'] = 'example.test';
         $http['cors']['enabled'] = true;
+        $http['method_override']['enabled'] = true;
         $http['request']['form']['enabled'] = true;
         $effective = new HttpMiddlewareStackBuilder($tags)->build($http);
 

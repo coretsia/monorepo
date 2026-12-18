@@ -119,6 +119,14 @@ final readonly class CorsPolicy
     }
 
     /**
+     * Checks exact method membership. An empty allowlist denies every method.
+     */
+    public function allowsMethod(string $method): bool
+    {
+        return isset($this->allowedMethods[$method]);
+    }
+
+    /**
      * Selects the CORS operation without validating or authorizing request input.
      */
     public function operation(ServerRequestInterface $request): ?string
@@ -187,7 +195,7 @@ final readonly class CorsPolicy
             if (
                 !\is_string($requestedMethod)
                 || !\in_array($requestedMethod, self::SUPPORTED_METHODS, true)
-                || !isset($this->allowedMethods[$requestedMethod])
+                || !$this->allowsMethod($requestedMethod)
             ) {
                 return null;
             }
@@ -198,7 +206,7 @@ final readonly class CorsPolicy
             }
         } else {
             $requestedMethod = $request->getMethod();
-            if (!isset($this->allowedMethods[$requestedMethod])) {
+            if (!$this->allowsMethod($requestedMethod)) {
                 return null;
             }
         }

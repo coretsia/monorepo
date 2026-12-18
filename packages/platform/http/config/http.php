@@ -59,6 +59,8 @@ declare(strict_types=1);
  *   the HTTP-owned identity policy, independently of middleware configuration;
  * - CORS admission-decision observability is owned by CorsMiddleware and
  *   remains independent of finalized HTTP request observability;
+ * - method override decision observability is owned by MethodOverrideMiddleware
+ *   and remains independent of finalized HTTP request observability;
  * - HttpKernel hands invocation-local CORS decision state to the existing
  *   HttpResponseFinalizer, which applies admitted CORS response headers and
  *   merges required Vary dimensions after identity-header finalization and
@@ -188,12 +190,13 @@ return [
     ],
 
     /*
-     * Inbound W3C trace context, request-span, and CORS admission-decision
-     * span participation.
+     * Inbound W3C trace context, request-span, CORS admission-decision,
+     * and method override decision span participation.
      *
      * TraceContextMiddleware uses the existing propagation port when enabled;
      * the HTTP request span uses the existing tracing port. CorsMiddleware
-     * records the `http.cors` admission-decision span through the same tracing
+     * records the `http.cors` admission-decision span and MethodOverrideMiddleware
+     * records the `http.method_override` decision span through the same tracing
      * port when enabled. No tracing provider, parent-context registry, exporter,
      * or reset lifecycle is selected here.
      */
@@ -203,21 +206,21 @@ return [
 
     /*
      * HTTP request-level, CORS admission-decision, HTTPS redirect-decision,
-     * maintenance-decision, terminal system-endpoint, and debug-decision
-     * metric recording.
+     * maintenance-decision, method override decision, terminal system-endpoint,
+     * and debug-decision metric recording.
      *
      * HttpKernel coordinates request-level metrics using the finalized
      * request outcome through the existing MeterPortInterface, outside
      * the PSR-15 middleware pipeline.
-     * CorsMiddleware, HTTPS redirect, and maintenance middleware record
-     * their respective completed decisions independently through the same
-     * metrics port.
+     * CorsMiddleware, HTTPS redirect, maintenance middleware, and
+     * MethodOverrideMiddleware record their respective completed decisions
+     * independently through the same metrics port.
      * FallbackRouter records completed system-endpoint dispatch decisions
      * independently of finalized request outcomes.
      * DebugRouter records authorized and blocked development diagnostics
      * decisions independently of system-endpoint decisions.
      *
-     * This toggle governs all six metric boundaries.
+     * This toggle governs all seven metric boundaries.
      */
     'metrics' => [
         'enabled' => true,
@@ -225,15 +228,17 @@ return [
 
     /*
      * HTTP request completion, CORS blocked-admission warnings,
-     * HTTPS redirect-decision, maintenance, and blocked debug-access logging.
+     * HTTPS redirect-decision, maintenance, invalid method override warnings,
+     * and blocked debug-access logging.
      *
      * Request completion, CORS blocked-admission warning records,
-     * redirect-decision, maintenance, and blocked debug-access records are
-     * produced at independent HTTP-owned observability boundaries.
+     * redirect-decision, maintenance, invalid method override warning records,
+     * and blocked debug-access records are produced at independent
+     * HTTP-owned observability boundaries.
      *
      * All use the existing PSR-3 logger and shared redaction boundary;
      * this does not select or require an optional Logging module.
-     * This toggle governs all five logging boundaries, including safe
+     * This toggle governs all six logging boundaries, including safe
      * maintenance state failure diagnostics.
      */
     'access_log' => [
@@ -412,6 +417,36 @@ return [
         'exposed_headers' => ['X-Correlation-Id', 'X-Request-Id'],
         'allow_credentials' => false,
         'max_age' => 600,
+    ],
+
+    /*
+     * Optional HTTP method override policy.
+     *
+     * Method override is disabled by default. Header-based override is enabled
+     * within the opt-in policy; query-based override requires explicit enablement.
+     * Only the original POST method is eligible by default. Disabling the
+     * POST-only restriction permits only POST, PUT, PATCH, and DELETE.
+     *
+     * The target allowlist contains only canonical PUT, PATCH, and DELETE
+     * methods. An empty allowlist denies every override target.
+     * Disabling both override sources leaves a valid no-override policy.
+     * MethodOverridePolicy owns semantic validation and deterministic source
+     * resolution. MethodOverrideMiddleware applies accepted methods before
+     * application routing without bypassing preceding admission policies.
+     *
+     * Method override is independent of body parsing. Request bodies and
+     * parsed-body data are never used as method override sources.
+     * Decision observability uses the existing HTTP tracing, metrics, and
+     * access-log toggles.
+     */
+    'method_override' => [
+        'enabled' => false,
+        'allow_from_headers' => true,
+        'allow_from_query' => false,
+        'only_if_original_post' => true,
+        'allowed_methods' => ['PUT', 'PATCH', 'DELETE'],
+        'param_name' => '_method',
+        'header_name' => 'X-Http-Method-Override',
     ],
 
     /*

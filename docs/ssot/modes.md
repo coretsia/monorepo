@@ -374,25 +374,27 @@ Each runtime operation resolves one explicitly selected `AppTarget` and produces
 
 The shipped target selection is:
 
-| Target    | Preset  | Target-local exclusions                                          |
-| --------- | ------- | ---------------------------------------------------------------- |
-| `web`     | `micro` | none                                                             |
-| `api`     | `micro` | none                                                             |
-| `console` | `micro` | `platform.http`, `platform.http-app`, `platform.problem-details` |
+| Target    | Preset  | Target-local exclusions                         |
+|-----------|---------|-------------------------------------------------|
+| `web`     | `micro` | none                                            |
+| `api`     | `micro` | none                                            |
+| `console` | `micro` | `platform.http-app`, `platform.problem-details` |
 
 Web and API use the canonical `micro` preset without additional runtime module exclusions.
 
 Console uses the same canonical `micro` preset with explicit target-local exclusions declared under `moduleOverrides.console.exclude`.
 
-These exclusions remove the HTTP runtime, HttpApp dispatch, and Problem Details modules from the Console target while preserving the selected CLI and Routing capabilities.
+These exclusions remove HttpApp dispatch and Problem Details from the Console target while preserving the selected CLI, Routing, and HTTP module capabilities.
+
+Console retains `platform.http` for its application-local maintenance commands. Selecting the HTTP module for Console does not activate HTTP request handling or require executable HTTP response factories, middleware pipeline construction, or `HttpKernel` resolution for maintenance command execution.
 
 Provided the corresponding modules are physically installed and no additional consumer overrides apply, the effective enabled `ModulePlan` sets are:
 
 | Target    | Effective enabled modules                                                                                                                                                                           |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `web`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
 | `api`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
-| `console` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`, `platform.routing`                                                                   |
+| `console` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.logging`, `platform.redaction`, `platform.routing`                                                  |
 
 The Console exclusions are application-owned target-local configuration. They do not modify the canonical `micro` preset resource or introduce another preset.
 

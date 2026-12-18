@@ -28,6 +28,7 @@ use Coretsia\Platform\Http\Exception\BodyTooLargeException;
 use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
+use Coretsia\Platform\Http\Exception\InvalidMethodOverrideException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
 use Throwable;
 
@@ -59,6 +60,8 @@ final class HttpExceptionMapper implements ExceptionMapperInterface
             $status = 500;
         } elseif ($throwable instanceof DebugForbiddenException) {
             $status = 403;
+        } elseif ($throwable instanceof InvalidMethodOverrideException) {
+            $status = 400;
         } else {
             return null;
         }

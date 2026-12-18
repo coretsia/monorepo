@@ -49,9 +49,11 @@ Metadata: ['toggle' => 'http.cors.enabled']
 
 CORS is disabled by default. Declarative registration is independent of enablement. Manual append does not override the injected policy; disabled middleware delegates the unchanged request without admission, handoff inspection, or CORS observations.
 
-Maintenance at priority `910`, trusted-proxy interpretation at `890`, request-context enrichment at `880`, trusted-host validation at `870`, and HTTPS redirect decisions at `860` precede CORS. A preceding middleware or outer decorator may return or fail before admission executes. CORS precedes unconditional request-body size admission at `840`, JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching.
+Maintenance at priority `910`, trusted-proxy interpretation at `890`, request-context enrichment at `880`, trusted-host validation at `870`, and HTTPS redirect decisions at `860` precede CORS. A preceding middleware or outer decorator may return or fail before admission executes. CORS precedes unconditional request-body size admission at `840`, method override at `830`, JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching.
 
 Admission uses the original transport request method. Middleware and decorators entered before CORS preserve that method. Subsequent rewriting cannot retroactively change completed admission or preflight classification.
+
+When CORS is enabled and Origin is present, `MethodOverrideMiddleware` must require the selected normalized target method to satisfy the same shared `CorsPolicy::allowsMethod()` membership check before replacing the request method. A disallowed target causes `InvalidMethodOverrideException::invalid()` without request mutation or downstream delegation. Method override does not repeat origin admission, complete or replace the CORS handoff, construct preflight responses, or apply CORS response headers. The method override architecture is recorded in [ADR-0045](./ADR-0045-method-override-middleware.md), with normative earlier-admission preservation requirements in `docs/ssot/http-middleware-wiring.md`.
 
 ### Decision 2: Separate structural configuration validation from immutable semantic policy
 
@@ -59,7 +61,7 @@ The HTTP package owns `http.cors.*` within the existing `http` configuration roo
 
 `CorsPolicy` is the package-internal immutable semantic authority. It validates origin syntax, method vocabulary, header-name grammar, resource limits, duplicates, and wildcard/credentials invariants. Semantic validation is independent of feature enablement and does not wait for request execution.
 
-`HttpServiceProvider` declares one shared policy through `HttpServiceFactory::corsPolicy()`. `HttpKernel` and `CorsMiddleware` receive that same policy through mandatory constructor injection. Source and compiled containers preserve equivalent configuration and shared identity within their respective container instances.
+`HttpServiceProvider` declares one shared policy through `HttpServiceFactory::corsPolicy()`. `HttpKernel`, `CorsMiddleware`, and `MethodOverrideMiddleware` receive that same policy through mandatory constructor injection. Method override uses only enablement and method membership for CORS target preservation; admission ownership remains exclusively with `CorsMiddleware`. Source and compiled containers preserve equivalent configuration and shared identity within their respective container instances.
 
 The policy is pure and deterministic. It selects an admission operation and returns a normalized admitted header map or a blocked decision without mutating requests, constructing responses, accessing ContextStore, or emitting observations.
 
@@ -97,7 +99,7 @@ An unexpected policy failure or unsuccessful preflight construction cannot estab
 
 Re-evaluating the original request would prove only that its inputs satisfy policy. It could not prove that maintenance, trusted-host validation, HTTPS redirect processing, or an outer decorator permitted execution to reach CORS; nor could it prove that admitted preflight construction succeeded. A returned `204` may have been produced by a preceding middleware. Consequently neither policy re-evaluation nor response status alone can establish completed admission.
 
-The recorded allowed non-preflight decision remains applicable when downstream execution throws and the outermost error boundary returns a canonical error response. An allowed preflight decision permits its grants only when the returned response retains status `204`. Blocked and undecided states grant no owned CORS response headers.
+The recorded allowed non-preflight decision remains applicable when downstream execution throws, including an invalid method override, and the outermost error boundary returns a canonical error response. An allowed preflight decision permits its grants only when the returned response retains status `204`. Blocked and undecided states grant no owned CORS response headers.
 
 This separation preserves ordinary PSR-15 unwinding and uses the existing four HTTP completion services. No new finalizer dependency, pipeline, error boundary, or response observer is required.
 
@@ -220,7 +222,8 @@ CORS verification must cover:
 
 - exact configuration validation, canonical authority reuse, bounded origin/method/header admission, and wildcard/credentials restrictions;
 - canonical priority and toggle metadata, disabled manual participation, source/compiled policy identity, and unchanged continuation and routing contracts;
-- bodyless preflight construction, higher-priority short-circuits, ordinary OPTIONS, non-preflight delegation, and one-shot invocation-local handoff isolation;
+- bodyless preflight construction, higher-priority short-circuits, ordinary OPTIONS, original-method admission, non-preflight delegation, and one-shot invocation-local handoff isolation;
+- shared CORS target-method membership during method override, rejection of disallowed targets without repeated admission, and preservation of the completed decision for canonical error response finalization;
 - deterministic immutable header removal and application, Vary merging, error responses after completed admission, and fatal finalization failures;
 - canonical mapper discovery, descriptor normalization and optional rendering, original Throwable precedence, and exactly one matching Kernel completion attempt;
 - exact bounded observation schemas, independent enablement, noop compatibility, sink failure isolation, and unchanged finalized request observability and reset discipline.
@@ -253,3 +256,4 @@ Canonical integration verification must exercise production policy, middleware, 
 - [ADR-0036: Platform errors ErrorHandler and ExceptionMapper registry](./ADR-0036-platform-errors-errorhandler-exception-mapper.md)
 - [ADR-0040: Platform Problem Details HTTP adaptation](./ADR-0040-platform-problem-details-http-adaptation.md)
 - [ADR-0041: Platform HTTP runtime pipeline and wiring](./ADR-0041-platform-http-runtime-pipeline-wiring.md)
+- [ADR-0045: Method override middleware](./ADR-0045-method-override-middleware.md)

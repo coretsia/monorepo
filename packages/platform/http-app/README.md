@@ -275,7 +275,9 @@ The provider registers exactly two canonical middleware contributions through Fo
 
 HTTP validates the pair, effective module participation, exact slot, priority, metadata, and runtime class identities. Applications MUST NOT manually register substitutes for these framework roles.
 
-`RouterMiddleware` calls the effective `RouterInterface::match()` exactly once with the exact method, encoded URI path, and URI host (empty host becomes null). A successful match attaches the immutable handoff and delegates instead of resolving or invoking the action. It does not select route middleware or map responses. Reserved paths receive an explicit reserved handoff and continue downstream.
+`RouterMiddleware` calls the effective `RouterInterface::match()` exactly once with the exact effective request method, encoded URI path, and URI host (empty host becomes null). A successful match attaches the immutable handoff and delegates instead of resolving or invoking the action. It does not select route middleware or map responses. Reserved paths receive an explicit reserved handoff and continue downstream.
+
+Canonical HTTP method override replaces the request method before application matching only when an enabled policy selects a valid non-null target and earlier-admission preservation checks succeed. Routing consumes the method presented by the effective PSR-7 request without inspecting override sources or resolving the method again. The effective routing method may differ from the original transport method retained by `HttpKernel` for request-level observability. Method override remains owned by HTTP under the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#method-override-policy-must).
 
 The application dispatch portion of the effective HTTP composition is:
 
@@ -331,7 +333,7 @@ Selected middleware may short-circuit with its own `ResponseInterface` without d
 
 ## Request-local handoff and guarded continuation
 
-`RouteDispatchState::ATTRIBUTE` is exactly `coretsia.http_app.route_dispatch`. The immutable state contains the original method, encoded path, host (empty string normalized to null), and nullable `RouteMatch`, not the request object itself. Only an explicit reserved handoff has a null match. The matching middleware rejects any pre-existing key, including an explicit null value.
+`RouteDispatchState::ATTRIBUTE` is exactly `coretsia.http_app.route_dispatch`. The immutable state contains the effective request method used at the canonical matching boundary, encoded path, host (empty string normalized to null), and nullable `RouteMatch`, not the request object itself. The captured method includes any accepted pre-match method override; it is not replaced by the original transport method. Only an explicit reserved handoff has a null match. The matching middleware rejects any pre-existing key, including an explicit null value.
 
 Downstream middleware may read the handoff using `RouteDispatchState::fromRequest($request)->match()`. The framework-owned attribute MUST NOT be removed, replaced, or overwritten, even with an equivalent state instance. The dispatcher calls `assertRequest()` before selection, and the action terminal verifies the original captured state identity and routing inputs again before action admission.
 
@@ -347,7 +349,7 @@ Global guarded execution follows effective module participation, not a separate 
 
 - A guarded middleware may short-circuit, or delegate at most once while its `process()` invocation is active. Entry is consumed before validation and downstream execution, even if either throws.
 - The continuation expires through `finally` when `process()` returns or throws, releases the downstream handler and captured values, and cannot be cloned. Middleware MUST NOT retain downstream continuation handlers beyond `process()`.
-- Once the routing attribute is present, every subsequent global and route-specific delegation MUST preserve its exact key and original identity, and the exact raw method, encoded URI path, and URI host. The Pipeline compares those routing inputs without normalization before entering the next middleware or terminal.
+- Once the routing attribute is present, every subsequent global and route-specific delegation MUST preserve its exact key and original identity, and the exact effective method, encoded URI path, and URI host captured at matching. The Pipeline compares those routing inputs without normalization before entering the next middleware or terminal. Restoring the original transport method after matching is also an invalid routing-input change.
 - A changed routing input MUST NOT be delegated with the intention of restoring it later. The first invalid delegation is rejected; terminal validation is additional protection, not a substitute for per-continuation checks. Legitimate unrelated request attribute or parsed-body changes remain supported.
 - Repeated or expired entry fails before further downstream execution. HTTP owns the continuation guard and fixed `LogicException` reasons. No second invocation guard or continuation registry is introduced.
 
@@ -449,7 +451,7 @@ Dispatch and continuation failures remain canonical internal server failures, no
 
 Application middleware is trusted application code. Middleware admission does not establish authorization safety. Protected response caches and other short-circuit response producers MUST NOT return protected content before applicable authorization has admitted the request. Route-specific authorization cannot protect responses returned earlier by global middleware.
 
-Method or URI rewriting, when required by the application, MUST occur before matching and before every applicable admission control whose decision depends on the rewritten inputs. Pre-match placement does not authorize bypassing maintenance, trusted-host, HTTPS, security, or request-context policies. Rewriting MUST NOT invalidate an earlier admission decision. HttpApp supplies neither rewriting middleware nor automatic rematching.
+Method or URI rewriting, when required by the application, MUST occur before matching and before applicable admission controls based on effective routing inputs. Admission controls based on original transport inputs execute before applicable rewriting. Canonical HTTP method override MUST preserve earlier admission decisions according to the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#method-override-policy-must). Pre-match placement does not authorize bypassing maintenance, trusted-host, HTTPS, CORS, request-body admission, security, or request-context policies. Rewriting MUST NOT invalidate an earlier admission decision. HttpApp supplies neither rewriting middleware nor automatic rematching.
 
 Diagnostics MUST be safe by construction. The following values MUST NOT be exported through HttpApp logs, spans, metrics, or custom exception state:
 

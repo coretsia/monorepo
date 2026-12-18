@@ -22,7 +22,7 @@ owner: platform/http
 
 ## Scope
 
-This document is the Single Source of Truth for the platform/http execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, CORS admission and invocation-local decision handoff, bounded PSR-7 request-body admission, JSON and URL-encoded form parsing, canonical HTTP-owned exception mapping, security-header finalization, and the boundary between middleware execution and HttpKernel final-response completion. It also defines the normative transport integration contract between consumer-owned request construction/response emission and the canonical HTTP runtime, including the shipped Skeleton classic SAPI host.
+This document is the Single Source of Truth for the platform/http execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, CORS admission and invocation-local decision handoff, bounded PSR-7 request-body admission, deterministic method override policy, JSON and URL-encoded form parsing, canonical HTTP-owned exception mapping, security-header finalization, and the boundary between middleware execution and HttpKernel final-response completion. It also defines the normative transport integration contract between consumer-owned request construction/response emission and the canonical HTTP runtime, including the shipped Skeleton classic SAPI host.
 
 This document also owns the canonical application matching and final action dispatch composition roles, effective module participation checks, the public Pipeline composition API, and guarded continuation execution for global and invocation-local route-specific middleware.
 
@@ -54,12 +54,15 @@ packages/platform/http/src/Middleware/CorsMiddleware.php
 packages/platform/http/src/Body/BoundedRequestBodyReader.php
 packages/platform/http/src/Body/UrlEncodedFormDecoder.php
 packages/platform/http/src/Middleware/RequestBodySizeLimitMiddleware.php
+packages/platform/http/src/MethodOverride/MethodOverridePolicy.php
+packages/platform/http/src/Middleware/MethodOverrideMiddleware.php
 packages/platform/http/src/Middleware/JsonBodyParserMiddleware.php
 packages/platform/http/src/Middleware/FormBodyParserMiddleware.php
 packages/platform/http/src/Exception/BodyTooLargeException.php
 packages/platform/http/src/Exception/BadJsonException.php
 packages/platform/http/src/Exception/BadFormException.php
 packages/platform/http/src/Exception/CorsBlockedException.php
+packages/platform/http/src/Exception/InvalidMethodOverrideException.php
 packages/platform/http/src/Error/HttpExceptionMapper.php
 packages/platform/http/config/http.php
 packages/platform/http/config/rules.php
@@ -121,6 +124,7 @@ When `platform.http-app` participates in the effective target module plan, canon
 - `docs/ssot/context-lifecycle.md` owns context lifetime and canonical reset boundaries. `docs/ssot/time-ids-and-duration.md` owns Foundation identifier generation and correlation id semantics.
 - This document owns HTTP-specific request-id configuration, trusted ingress requirements, identifier selection and validation, maintenance runtime-state consumption and execution policy, HTTPS redirect execution policy, CORS admission, invocation-local CORS decision handoff, and canonical response-header application, including CORS header ownership and Vary merging.
 - This document owns shared bounded PSR-7 request-body reading, canonical HTTP request-body admission, JSON and URL-encoded form-parser integration semantics, and the HTTP-owned URL-encoded decoding policy. Concrete native input-stream acquisition and host request construction remain consumer-owned.
+- This document owns HTTP method override configuration, original-method eligibility, deterministic source interpretation, earlier-admission preservation, and immutable request method replacement. Method override decision observability remains governed by `docs/ssot/observability.md`.
 - This document owns package-specific HTTP exception mappings through `HttpExceptionMapper`. The canonical ErrorDescriptor shape is governed by `docs/ssot/error-descriptor.md`; canonical error normalization, reporting, adaptation, and rendering remain owned by their respective runtime packages.
 - `docs/ssot/artifacts-and-fingerprint.md` owns Kernel-generated artifact and fingerprint exclusion policy. Maintenance runtime state MUST remain independent of generated artifacts.
 - `docs/ssot/observability.md` owns canonical metric and span names, allowed labels, and disclosure policy. `docs/ssot/problem-details.md` owns canonical error response adaptation and rendering.
@@ -147,7 +151,9 @@ When `platform.http-app` participates in the effective target module plan, canon
 - CORS admission MUST use the original transport request method and MUST execute before applicable method rewriting, request-body parsing, and application matching.
 - Enabled CORS MUST use a fresh invocation-local decision handoff prepared exclusively by `HttpKernel` before the entire PSR-15 chain. This handoff MUST remain independent of ContextStore, routing state, guarded continuation ownership, and Kernel reset registration.
 - CORS admission and final-response CORS header application MUST have separate owners. Final-response application MUST NOT independently re-evaluate admission or infer admission from an HTTP status.
-- Request-body size admission MUST precede both conditionally participating body parsers. JSON parsing, URL-encoded form parsing, and CORS admission MUST retain independent feature enablement.
+- Request-body size admission MUST precede method override and both conditionally participating body parsers. Method override MUST execute before request-body parsing and application matching. Method override, JSON parsing, URL-encoded form parsing, and CORS admission MUST retain independent feature enablement.
+- Method override MUST preserve completed original-transport admission decisions, MUST NOT inspect request-body contents, and MUST NOT introduce another routing-method resolution mechanism.
+- HTTP request-level observability MUST retain the original transport method classification independently of immutable method replacement within the middleware chain.
 - Body-format parsing MUST remain HTTP middleware-owned and MUST NOT depend on native SAPI parsing or PHP input-variable configuration.
 - Static maintenance middleware participation MUST remain independent of application-local runtime maintenance activation.
 - Maintenance runtime state MUST NOT be cached in shared HTTP services or materialized into compiled configuration and container definitions.
@@ -618,13 +624,14 @@ http.context.enrich.enabled
 http.hosts.enabled
 http.https_redirect.enabled
 http.cors.enabled
+http.method_override.enabled
 http.request.json.enabled
 http.request.form.enabled
 ```
 
 Unknown keys, extra metadata fields, unsupported toggle names, or missing/non-boolean effective toggle values MUST be rejected. A disabled toggle excludes that tagged entry from the effective chain; it MUST NOT change the declarative provider definitions or tag registrations. Metadata and canonical error-boundary and application dispatch role declaration constraints MUST be validated independently of conditional participation.
 
-The baseline `system_pre` tag contributions are:
+The eleven baseline `system_pre` tag contributions are:
 
 - `TraceContextMiddleware` at priority `940`, conditional on `http.tracing.enabled`;
 - `MaintenanceMiddleware` at priority `910`, conditional on `http.maintenance.enabled`;
@@ -634,6 +641,7 @@ The baseline `system_pre` tag contributions are:
 - `HttpsRedirectMiddleware` at priority `860`, conditional on `http.https_redirect.enabled`;
 - `CorsMiddleware` at priority `850`, with exact metadata `['toggle' => 'http.cors.enabled']`;
 - `RequestBodySizeLimitMiddleware` at priority `840`, unconditional with exact metadata `[]`;
+- `MethodOverrideMiddleware` at priority `830`, with exact metadata `['toggle' => 'http.method_override.enabled']`;
 - `JsonBodyParserMiddleware` at priority `810`, conditional on `http.request.json.enabled`;
 - `FormBodyParserMiddleware` at priority `800`, with exact metadata `['toggle' => 'http.request.form.enabled']`.
 
@@ -657,11 +665,15 @@ Runtime maintenance activation MUST NOT change declarative middleware registrati
 
 Enabled CORS participation MUST require the canonical invocation-local handoff prepared by `HttpKernel`. Same-slot manual append deduplication remains governed by the existing effective middleware composition rules.
 
+`http.method_override.enabled` controls tagged method override participation. It defaults to `false`. A manually appended `MethodOverrideMiddleware` MUST respect its mandatory shared `MethodOverridePolicy`. Disabled middleware MUST delegate the unchanged request exactly once without inspecting override sources or emitting method override decision observations.
+
+No other `http.method_override.*` configuration key is a middleware participation toggle. Same-slot manual append deduplication remains governed by canonical effective middleware composition.
+
 `http.request.json.enabled` and `http.request.form.enabled` independently control tagged JSON and URL-encoded form-parser participation. Manually appended parser middleware MUST respect its own injected feature enablement.
 
 A disabled parser MUST immediately delegate the unchanged request without inspecting Content-Type, reading the body, or modifying parsed-body data.
 
-`RequestBodySizeLimitMiddleware` remains unconditional and owns request-body size admission before either parser. Both parsers MUST independently enforce the same effective `http.request.max_body_bytes` limit for standalone and manually appended usage.
+`RequestBodySizeLimitMiddleware` remains unconditional and owns request-body size admission before method override and either parser. Both parsers MUST independently enforce the same effective `http.request.max_body_bytes` limit for standalone and manually appended usage. Method override MUST NOT introduce another request-body byte budget or body-reading boundary.
 
 Request identity preparation MUST NOT reserve or consume a middleware slot, priority, tag registration, or manual append-list entry.
 
@@ -705,6 +717,13 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - `CorsRequestState` MUST be created exclusively for each enabled HTTP invocation. It MUST NOT be registered as a service or materialized into source or compiled container definitions.
 - `HttpResponseFinalizer` MUST retain its mandatory `CorrelationIdProviderInterface`, correlation enablement flag, correlation header name, shared `RequestIdPolicy`, and shared `SecurityHeadersPolicy` constructor dependencies, in that order. The finalizer receives CORS decision state exclusively through its invocation-local `finalize()` argument, not through another constructor dependency or shared registry.
 - `RequestBodySizeLimitMiddleware` MUST receive the canonical `StreamFactoryInterface` and validated `http.request.max_body_bytes` value, in that constructor order.
+- `HttpServiceProvider` MUST register one shared immutable `MethodOverridePolicy` through the canonical `HttpServiceFactory::methodOverridePolicy()` class-method factory with an explicit reference to the effective `ConfigRepositoryInterface`.
+- `MethodOverridePolicy` MUST receive the validated enabled flag, header-source enablement, query-source enablement, original-POST restriction, allowed methods, parameter name, and header name, in that constructor order.
+- `HttpServiceProvider` MUST register one shared immutable `MethodOverrideMiddleware` through the canonical declarative class-service definition.
+- `MethodOverrideMiddleware` MUST receive the shared `MethodOverridePolicy`, shared `CorsPolicy`, shared `HttpsRedirectPolicy`, `TracerPortInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and the validated `http.proxy.enabled`, `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` flags, in that constructor order.
+- All method override constructor dependencies MUST be mandatory, non-nullable, and explicitly supplied without default values, fallback policies, or deferred service-locator access.
+- Method override service definitions and the `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` contribution at priority `830` with exact metadata `['toggle' => 'http.method_override.enabled']` MUST remain independent of feature enablement.
+- Within each source or compiled container, method override MUST consume the same shared CORS and HTTPS redirect policy instances as their respective HTTP-owned consumers. Source and compiled containers MUST preserve equivalent method override configuration, constructor dependencies, registration metadata, effective participation, and validation semantics.
 - `JsonBodyParserMiddleware` MUST receive the canonical `StreamFactoryInterface`, validated JSON enablement flag, JSON maximum depth, and shared request-body byte budget, in that constructor order.
 - `FormBodyParserMiddleware` MUST receive the canonical `StreamFactoryInterface`, validated form enablement flag, maximum field count, maximum nesting depth, and shared request-body byte budget, in that constructor order.
 - CORS and request-body middleware dependencies MUST be explicit, non-optional, and without fallback instances or default constructor values. Their declarative service registration MUST remain independent of feature enablement.
@@ -719,11 +738,15 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - Maintenance command resolution MUST NOT require executable HTTP response factories, middleware pipeline construction, or `HttpKernel` resolution.
 - Maintenance definition production MUST NOT inspect filesystem state, resolve maintenance command services, embed resolved application-root paths, or materialize active maintenance state into service descriptors.
 - Source and compiled containers MUST preserve equivalent maintenance dependencies, configuration, tag metadata, and runtime-state consumption semantics.
-- Structural validation MUST apply to the complete effective `http.security_headers`, `http.https_redirect`, `http.cors`, and `http.request` configuration maps independently of feature enablement.
+- Structural validation MUST apply to the complete effective `http.security_headers`, `http.https_redirect`, `http.cors`, `http.method_override`, and `http.request` configuration maps independently of feature enablement.
 - Semantic CORS configuration validation MUST execute when the mandatory shared `CorsPolicy` is constructed, including when CORS is disabled.
 - JSON and URL-encoded form-parser constructor validation MUST apply independently of parser enablement.
 - Semantic security-header policy validation MUST execute when the mandatory shared policy is constructed, independently of enablement.
-- Enabled HTTPS redirect policy validation MUST execute during canonical middleware resolution before HTTP UnitOfWork execution. Disabled redirect middleware MUST NOT require eager policy resolution solely for semantic validation.
+- Semantic HTTPS redirect configuration validation MUST execute whenever the shared `HttpsRedirectPolicy` is resolved, independently of HTTPS redirect enablement.
+- Selected HTTPS redirect or method override middleware MUST resolve its mandatory shared `HttpsRedirectPolicy` dependency during canonical pipeline construction, before HTTP UnitOfWork execution. Invalid semantic HTTPS redirect configuration MUST prevent this resolution even when HTTPS redirect itself is disabled.
+- When no selected middleware or explicitly resolved service requires `HttpsRedirectPolicy`, the disabled redirect policy MUST NOT require eager resolution solely for semantic validation.
+- Semantic method override configuration validation MUST execute whenever `MethodOverridePolicy` is resolved, independently of method override enablement.
+- Selected method override middleware, including explicitly appended disabled middleware, MUST resolve and validate its mandatory policy before HTTP UnitOfWork execution. Disabled and unselected method override MUST NOT introduce eager policy resolution solely for semantic validation.
 - Declarative provider definition production MUST NOT instantiate these policies or introduce another configuration-validation lifecycle.
 - Canonical Foundation service and alias precedence, including later-binding-wins semantics, MUST remain unchanged. HTTP MUST NOT introduce a second definition-conflict policy.
 - The selected target's `http.factory` and effective PSR-17 bindings MUST be validated through the HTTP-owned entrypoint readiness boundary before resolving executable HTTP services. Installed but unselected implementations MUST NOT alter the selected factory or provide an implicit fallback.
@@ -884,9 +907,19 @@ Maintenance MUST NOT introduce another UnitOfWork, ContextStore mutation boundar
 
 Redirect eligibility MUST use the exact effective scheme and request method.
 
-When `http.proxy.enabled=true`, the middleware MUST accept an effective proxy scheme only from `TrustedProxyMiddleware::ATTRIBUTE` containing an array with a non-empty string `client_ip` and a `scheme` equal to `http` or `https`.
+The shared `HttpsRedirectPolicy::effectiveScheme()` method owns effective scheme resolution for HTTPS redirect and method override execution.
 
-Otherwise, the middleware MUST use the PSR-7 request URI scheme.
+Its exact public API is:
+
+`public function effectiveScheme(ServerRequestInterface $request, UriInterface $uri, bool $proxyEnabled): string`
+
+When proxy participation is enabled, the policy MUST accept an effective proxy scheme only from `TrustedProxyMiddleware::ATTRIBUTE` containing an array with a non-empty string `client_ip` and a `scheme` equal to `http` or `https`.
+
+Otherwise, the policy MUST use the scheme of the supplied PSR-7 URI instance. It MUST NOT obtain another URI instance through `getUri()`.
+
+`HttpsRedirectMiddleware` MUST supply the URI instance obtained by its existing execution. Method override MUST consume the same policy API without introducing another effective-scheme resolution algorithm.
+
+`HttpsRedirectPolicy::allowsMethod()` MUST remain the shared exact configured method membership API. Neither consumer may reconstruct a separate HTTPS redirect method allowlist.
 
 Canonical forwarding-header interpretation, client IP validation, and immediate-peer trust remain owned by `TrustedProxyPolicy` and `TrustedProxyMiddleware`.
 
@@ -1063,9 +1096,13 @@ Case-insensitive configured header-name duplicates and the wildcard header name 
 
 CORS admission and preflight classification MUST use the original transport request method.
 
-All middleware and response decorators entered before CORS admission MUST preserve that method. The reserved future `MethodOverrideMiddleware` position at priority `830` follows CORS admission and request-body size admission.
+All middleware and response decorators entered before CORS admission MUST preserve that method. `MethodOverrideMiddleware` participates at priority `830`, after CORS admission and request-body size admission, and before request-body parsing and application matching.
 
 Subsequent method rewriting MUST NOT retroactively change a completed CORS decision or its preflight classification.
+
+`CorsPolicy::allowsMethod(string $method): bool` owns exact configured method membership through the existing immutable allowed-method map. Preflight admission, non-preflight admission, and method override target-method verification MUST reuse this API.
+
+Method membership verification MUST NOT perform another origin evaluation, reclassify the request operation, or modify the completed CORS decision.
 
 `CorsPolicy::operation()` MUST select exactly:
 
@@ -1291,6 +1328,196 @@ CORS decision observations MUST NOT contain raw origins, request-header names or
 
 CORS MUST NOT introduce request-level completion observations, ContextStore reads or writes, UnitOfWork ownership, additional reset invocations, or retained mutable per-request state.
 
+## Method override policy (MUST)
+
+### Configuration and ownership
+
+`MethodOverridePolicy` owns deterministic source resolution and semantic configuration validation. `MethodOverrideMiddleware` owns earlier-admission preservation, immutable method replacement, and decision observability.
+
+The effective target-local `http.method_override` configuration map contains exactly seven required keys:
+
+| Configuration key                            | Type         | Default value                |
+|----------------------------------------------|--------------|------------------------------|
+| `http.method_override.enabled`               | bool         | `false`                      |
+| `http.method_override.allow_from_headers`    | bool         | `true`                       |
+| `http.method_override.allow_from_query`      | bool         | `false`                      |
+| `http.method_override.only_if_original_post` | bool         | `true`                       |
+| `http.method_override.allowed_methods`       | list<string> | `['PUT', 'PATCH', 'DELETE']` |
+| `http.method_override.param_name`            | string       | `_method`                    |
+| `http.method_override.header_name`           | string       | `X-Http-Method-Override`     |
+
+Structural validation MUST apply independently of feature enablement. All seven keys are required. Unknown keys and reserved directives MUST be rejected by the existing canonical configuration rules and directive policy.
+
+The four boolean settings MUST contain actual boolean values. `allowed_methods` MUST be a list containing only the exact uppercase values `PUT`, `PATCH`, and `DELETE`. The configured source names MUST be non-empty whitespace-free strings.
+
+Semantic validation belongs exclusively to `MethodOverridePolicy` and MUST execute whenever the policy is resolved:
+
+- the allowed-method list MUST contain unique canonical uppercase methods;
+- an empty allowed-method list MUST deny every override target;
+- `param_name` MUST match the exact grammar `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`;
+- `header_name` MUST satisfy the complete ASCII HTTP field-name token grammar and contain `1..128` bytes.
+
+Disabling both sources is a valid policy configuration that permits no override.
+
+Invalid semantic policy configuration MUST throw `InvalidArgumentException` using only the applicable fixed reason token:
+
+```text
+http-method-override-allowed-methods-invalid
+http-method-override-param-name-invalid
+http-method-override-header-name-invalid
+```
+
+Rejected configuration values MUST NOT appear in exception messages.
+
+The policy MUST consume the effective target-local configuration through the canonical declarative factory. Fallback configuration repositories, implicit defaults during policy construction, and additional semantic configuration validators MUST NOT be introduced.
+
+### Original-method eligibility
+
+Method override MUST remain disabled by default.
+
+Disabled middleware MUST delegate the unchanged request exactly once without invoking override source resolution or producing decision observations.
+
+An enabled middleware invocation MUST evaluate `MethodOverridePolicy::resolve()` exactly once.
+
+When both override sources are disabled, the policy MUST return null without inspecting the request.
+
+When `only_if_original_post` is `true`, only the exact original request method `POST` is eligible.
+
+When `only_if_original_post` is `false`, only the exact original methods `POST`, `PUT`, `PATCH`, and `DELETE` are eligible.
+
+Original-method eligibility MUST be evaluated without trimming, case folding, or normalization. Ineligible original methods MUST return null without inspecting either override source.
+
+### Header source
+
+Header-source participation is controlled exclusively by `http.method_override.allow_from_headers`.
+
+The configured header MUST be inspected through PSR-7 `hasHeader()` and `getHeader()`.
+
+An absent configured header means absence of the header override source.
+
+A present configured header MUST contain exactly one string field value. Empty, repeated, comma-separated, whitespace-containing, control-byte-containing, malformed, and unsupported method values MUST be rejected.
+
+The middleware and policy MUST NOT use `getHeaderLine()` to collapse multiple override values.
+
+### Query source
+
+Query-source participation is controlled exclusively by `http.method_override.allow_from_query` and remains explicitly opt-in.
+
+The original encoded PSR-7 URI query returned by `getUri()->getQuery()` is the sole authoritative query source.
+
+Query processing MUST NOT consume `getQueryParams()`, `$_GET`, `parse_str()`, request-body contents, or parsed-body data.
+
+An empty encoded query means absence of the query override source.
+
+The complete encoded query MUST NOT exceed `8192` bytes. It MUST contain no more than `1024` ampersand-separated segments, including empty segments.
+
+The policy MUST:
+
+- split the encoded query exclusively on `&`;
+- count all resulting segments toward the fixed segment limit;
+- ignore empty segments after applying the limit;
+- split each non-empty segment at its first `=`;
+- treat a segment without `=` as a parameter with an empty value;
+- decode each inspected parameter name exactly once using URL-encoded query semantics, including `+` as space;
+- compare decoded parameter names exactly and case-sensitively with the configured parameter name;
+- reject malformed percent encoding and invalid UTF-8 in inspected names;
+- reject names beginning with the configured parameter name followed by `[`, including encoded array and nested-array representations;
+- reject repeated occurrences of the configured parameter, including percent-encoded aliases of the same name;
+- decode only the selected override value, exactly once;
+- reject malformed percent encoding, invalid UTF-8, missing values, and empty values for the selected override parameter.
+
+Unrelated parameter values MUST remain undecoded. Unrelated parameters without `=` MUST NOT independently invalidate the override decision.
+
+The encoded query MUST NOT be reconstructed, normalized, or modified.
+
+An exceeded query byte or segment limit MUST fail closed through `InvalidMethodOverrideException::invalid()`.
+
+Query-source interpretation MUST NOT reuse `UrlEncodedFormDecoder` as a general query parser or apply URL-encoded request-body field and nesting policies to unrelated query parameters.
+
+### Target normalization and source agreement
+
+A selected override value MUST contain only ASCII alphabetic characters and have a length of `1..16` bytes.
+
+The policy MUST normalize an accepted method token through ASCII uppercase conversion and require exact membership in the configured target-method allowlist.
+
+Trimming, truncation, partial acceptance, repair, and normalization of rejected values are forbidden.
+
+All present enabled sources MUST independently resolve to valid canonical target methods.
+
+When both enabled sources resolve to the same normalized method, they establish one override decision.
+
+When both enabled sources resolve to different normalized methods, the policy MUST throw `InvalidMethodOverrideException::invalid()`.
+
+A malformed or ambiguous enabled source MUST NOT be ignored in favor of another valid source. Disabled sources MUST NOT participate in source evaluation or conflict resolution.
+
+Absent enabled sources, ineligible original methods, and a successfully selected target identical to the original method MUST resolve to null.
+
+### Earlier-admission preservation
+
+`MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830`, after maintenance, trusted-proxy, request-context, trusted-host, HTTPS redirect, CORS admission, and unconditional request-body size admission.
+
+The middleware MUST execute before both request-body parsers and before application matching.
+
+Earlier responses and Throwables retain canonical precedence. Active maintenance short-circuits, returned HTTPS redirect responses, admitted CORS preflight responses, blocked CORS admission, and rejected request-body size admission MUST prevent method override execution.
+
+For each non-null target method, before request mutation:
+
+- when CORS is enabled and Origin is present, the middleware MUST require `CorsPolicy::allowsMethod()` to admit the exact normalized target;
+- when HTTPS redirect is enabled, the middleware MUST consume `HttpsRedirectPolicy::effectiveScheme()` using the original request, its URI, and the injected proxy enablement;
+- when that effective scheme is exactly `http`, a target method admitted by `HttpsRedirectPolicy::allowsMethod()` MUST be rejected.
+
+Failure of either applicable target-method verification MUST throw `InvalidMethodOverrideException::invalid()` without mutating the request or invoking the downstream handler.
+
+These checks MUST reuse the mandatory shared immutable policies. They MUST NOT repeat CORS origin admission, reevaluate completed CORS state, reconstruct a redirect Location, construct an HTTPS redirect response, or introduce another proxy interpretation algorithm.
+
+Completed allowed CORS admission remains authoritative for subsequent final-response CORS header application, including canonical handled-error responses caused by invalid method override.
+
+Method override MUST NOT invalidate completed maintenance, trusted-host, request-context, HTTPS redirect, CORS, or request-body size decisions.
+
+Method override is not authentication, application authorization, CSRF protection, or a substitute for transport security.
+
+Query-source activation is an explicit deployment decision. Consumers MUST account for URL-based method tunneling, query exposure at transport and intermediary boundaries, and authorization policies that distinguish transport and effective application methods.
+
+### Immutable request replacement and routing
+
+A null policy decision MUST delegate the unchanged request exactly once.
+
+An admitted non-null target MUST be applied through exactly one `ServerRequestInterface::withMethod()` call before downstream delegation.
+
+The resulting request MUST implement `ServerRequestInterface`. An unexpected non-server-request mutation result MUST fail with `RuntimeException('http-method-override-request-invalid')`.
+
+Method replacement MUST preserve the URI, request target, query parameters, server parameters, headers, cookies, attributes, uploaded files, parsed body, and body stream.
+
+The original PSR-7 request MUST remain unchanged. The configured override header and encoded query parameter MUST NOT be removed, rewritten, or redacted from the request.
+
+The effective request method becomes authoritative for downstream middleware and application matching. `RouterMiddleware` and `RouteDispatchState` MUST consume that effective method without another method override resolution or normalization mechanism, according to `docs/ssot/http-app-dispatch.md`.
+
+After canonical matching, guarded continuation protection MUST preserve the exact effective method, encoded path, host, and routing handoff identity.
+
+`HttpKernel` retains the canonical classification of the original transport request method for request-level completion observability. Method override MUST NOT replace that classification.
+
+### Error handling and decision observability
+
+Malformed sources, conflicting enabled sources, unsupported or disallowed targets, exceeded query limits, and failed earlier-admission preservation MUST propagate through `InvalidMethodOverrideException::invalid()` and the existing `HttpExceptionMapper`.
+
+An invalid decision MUST NOT invoke the downstream handler.
+
+Unexpected PSR-7 and infrastructure failures MUST retain their original Throwable classification. Downstream responses and Throwables MUST propagate unchanged and MUST NOT be reclassified as method override decisions.
+
+An explicitly selected compatible Problem Details boundary owns normalized HTTP error response rendering. Without that boundary, the original exception MUST follow canonical fatal HTTP completion.
+
+Completed decision observations MUST follow the exact span, counter, warning, enablement, lifecycle, and disclosure contracts defined by `docs/ssot/observability.md`.
+
+Method override diagnostics, ErrorDescriptor instances, and normalized error responses MUST NOT expose raw override source names or values, query strings, body contents, rejected method tokens, payload fragments, hashes, lengths, or arbitrary Throwable diagnostics.
+
+### Context and lifecycle ownership
+
+Method override policy and middleware MUST remain immutable shared services. All request-specific decisions and observations MUST remain invocation-local.
+
+Neither service may read or write ContextStore, introduce new ContextKeys or request handoff attributes, construct responses, perform routing, invoke an error mapper, or own UnitOfWork execution.
+
+No `kernel.reset`, `kernel.stateful`, additional lifecycle hook, or independent reset mechanism may be introduced.
+
 ## Shared request-body admission (MUST)
 
 ### Byte-budget ownership and middleware placement
@@ -1305,16 +1532,17 @@ The canonical shared request-body byte budget is:
 
 The same effective byte budget MUST be supplied to `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, and `FormBodyParserMiddleware`. Parser-specific byte budgets MUST NOT be introduced.
 
-Canonical request-body processing executes in the following relative order:
+Canonical request-body admission, method override, and parsing execute in the following relative order:
 
 1. CORS admission at priority `850`, when enabled;
 2. unconditional request-body size admission at priority `840`;
-3. JSON parsing at priority `810`, when enabled;
-4. URL-encoded form parsing at priority `800`, when enabled.
+3. method override at priority `830`, when enabled;
+4. JSON parsing at priority `810`, when enabled;
+5. URL-encoded form parsing at priority `800`, when enabled.
 
-Future-only middleware reservations retain their canonical catalog placement.
+The priority-`820` ContentNegotiationMiddleware reservation remains unregistered according to `docs/ssot/http-middleware-catalog.md`.
 
-An admitted CORS preflight MUST short-circuit before request-body size admission and both parsers. Allowed non-preflight requests and Origin-less requests retain normal downstream body-processing behavior.
+An admitted CORS preflight MUST short-circuit before request-body size admission, method override, and both parsers. Rejected body-size admission MUST prevent method override and parser execution. Allowed non-preflight requests and Origin-less requests retain normal downstream processing behavior subject to the applicable method override and body-parser policies.
 
 `RequestBodySizeLimitMiddleware` MUST validate Content-Length before bounded body reading.
 
@@ -1577,21 +1805,22 @@ The existing HttpKernel completion path, canonical ErrorHandler, and Kernel-owne
 
 The mapper MUST remain the single HTTP package-owned exception-mapper contribution registered through `ReservedTags::ERROR_MAPPER` at priority `100` with exact metadata `[]`.
 
-The existing canonical mapper MUST provide the following exact descriptor values for CORS admission, invalid form input, and request-body size violations:
+The existing canonical mapper MUST provide the following exact descriptor values for CORS admission, invalid method override, invalid form input, and request-body size violations:
 
-| Exception               | Code                              | Message                  | Severity               | HTTP hint | Extensions |
-|-------------------------|-----------------------------------|--------------------------|------------------------|-----------|------------|
-| `CorsBlockedException`  | `CORETSIA_HTTP_CORS_BLOCKED`      | `http-cors-blocked`      | `ErrorSeverity::Error` | `403`     | `[]`       |
-| `BadFormException`      | `CORETSIA_HTTP_BAD_FORM`          | `http-bad-form`          | `ErrorSeverity::Error` | `400`     | `[]`       |
-| `BodyTooLargeException` | `CORETSIA_HTTP_PAYLOAD_TOO_LARGE` | `http-payload-too-large` | `ErrorSeverity::Error` | `413`     | `[]`       |
+| Exception                        | Code                                    | Message                        | Severity               | HTTP hint | Extensions |
+|----------------------------------|-----------------------------------------|--------------------------------|------------------------|-----------|------------|
+| `CorsBlockedException`           | `CORETSIA_HTTP_CORS_BLOCKED`            | `http-cors-blocked`            | `ErrorSeverity::Error` | `403`     | `[]`       |
+| `InvalidMethodOverrideException` | `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID` | `http-method-override-invalid` | `ErrorSeverity::Error` | `400`     | `[]`       |
+| `BadFormException`               | `CORETSIA_HTTP_BAD_FORM`                | `http-bad-form`                | `ErrorSeverity::Error` | `400`     | `[]`       |
+| `BodyTooLargeException`          | `CORETSIA_HTTP_PAYLOAD_TOO_LARGE`       | `http-payload-too-large`       | `ErrorSeverity::Error` | `413`     | `[]`       |
 
 The canonical ErrorDescriptor shape and its invariants are governed by `docs/ssot/error-descriptor.md`.
 
 Other package-owned exception mappings retain their canonical classification.
 
-CORS and form-parser exceptions MUST NOT implement `ExceptionMapperInterface`, construct ErrorDescriptor instances, or contribute independent `error.mapper` registrations.
+CORS, method override, and form-parser exceptions MUST NOT implement `ExceptionMapperInterface`, construct ErrorDescriptor instances, or contribute independent `error.mapper` registrations.
 
-Blocked CORS admission and invalid URL-encoded form input MUST propagate through the existing canonical exception-mapper discovery and ErrorHandler normalization path.
+Blocked CORS admission, invalid method override, and invalid URL-encoded form input MUST propagate through the existing canonical exception-mapper discovery and ErrorHandler normalization path.
 
 `platform/errors` remains the canonical owner of Throwable normalization and error reporting. `platform/problem-details` remains the canonical owner of HTTP error adaptation and Problem Details rendering when its compatible HTTP boundary is explicitly selected.
 
@@ -1599,7 +1828,7 @@ The package-owned mapper MUST NOT construct HTTP responses, render Problem Detai
 
 Without a selected compatible HTTP error boundary, an uncaught HTTP-owned exception MUST propagate through the existing HttpKernel fatal completion path with original Throwable precedence.
 
-Unexpected CORS policy, preflight construction, request-body stream, and stream-factory infrastructure failures MUST NOT be mapped to blocked CORS admission or invalid form input merely because they occur during those operations.
+Unexpected CORS policy, preflight construction, method override PSR-7 access or mutation, request-body stream, and stream-factory infrastructure failures MUST NOT be mapped to blocked CORS admission, invalid method override, or invalid form input merely because they occur during those operations.
 
 Policy-authored exception messages and descriptor fields MUST NOT expose rejected origins, request-header names or values, field names or values, body fragments, hashes, lengths, request identifiers, or underlying Throwable diagnostics.
 
@@ -1933,6 +2162,8 @@ HttpApp-owned action observations remain independent of Routing match observatio
 
 CORS admission decisions are observed independently by `CorsMiddleware` according to `docs/ssot/observability.md`. Their operation, outcome, counters, and warning events MUST NOT establish the finalized HTTP status or UnitOfWork outcome, duplicate request-level completion observations, or introduce another lifecycle boundary.
 
+Method override decisions are observed independently by `MethodOverrideMiddleware` according to `docs/ssot/observability.md`. Their completed outcomes, counters, and warning events MUST NOT establish the final HTTP status or UnitOfWork outcome, duplicate request-level completion observations, or introduce another lifecycle boundary.
+
 Ordinary terminal system-endpoint decisions are observed by `FallbackRouter` through the canonical meter port. `DebugRouter` separately observes completed eligible debug decisions through `http.debug_total` and the fixed blocked warning `http.debug.blocked`, with independent metric and logging enablement and failure isolation. Both policies are governed by `docs/ssot/http-system-endpoints.md` and `docs/ssot/observability.md`. These decisions MUST NOT establish the final HTTP status or request outcome, replace request-level observability, or introduce another lifecycle boundary. Debug decisions MUST NOT be duplicated through `http.system_endpoint_total`.
 
 The finalizer owns independently enabled application of the Kernel-owned correlation response header, the HTTP-owned request-id response header, CORS response headers and Vary, and configured security headers through immutable PSR-7 response mutations.
@@ -1956,7 +2187,7 @@ An uncaught CORS finalization Throwable MUST follow the existing HttpKernel fata
 
 Only the status of the successfully finalized response determines the HTTP result: statuses below `400` are `success`; finalized `400..599` responses are `handled_error`. An uncaught request identity preparation, invocation-local CORS state preparation, pipeline, or response-finalization Throwable is `fatal_error`, with observability status fixed to `unknown`. A merely intermediate pipeline response MUST NOT be reported as final if response finalization fails.
 
-`HttpKernel` MUST derive one bounded request method, final status, outcome, and non-negative duration for all enabled request-level recorders. Metrics and access logging MUST consume these final values, not an intermediate response, raw request data, or a middleware-local outcome. Recording failures MUST be isolated so that they do not replace the final response or primary Throwable. `afterUnitOfWork()` MUST still be attempted once after every successful begin, following request-level completion and before Kernel-owned reset.
+`HttpKernel` MUST derive one bounded method classification from the original transport request before pipeline execution and retain it for all enabled request-level recorders, together with the final status, outcome, and non-negative duration. Immutable method replacement within the pipeline MUST NOT change this classification. Metrics and access logging MUST consume these final values, not an intermediate response, raw request data, or a middleware-local outcome. Recording failures MUST be isolated so that they do not replace the final response or primary Throwable. `afterUnitOfWork()` MUST still be attempted once after every successful begin, following request-level completion and before Kernel-owned reset.
 
 If request identity preparation or invocation-local CORS state preparation fails after successful UnitOfWork begin, the PSR-15 pipeline and response finalization MUST NOT execute.
 
@@ -2010,7 +2241,7 @@ These services MUST NOT become PSR-15 response decorators, create a parallel pos
 
 Final-response metrics, access logs, and span attributes MUST use safe, bounded canonical fields. Raw paths, query strings, headers, cookies, credentials, request or response bodies, arbitrary context, and exception messages MUST NOT be added merely because a middleware or response was observed.
 
-`Pipeline`, `HttpMiddlewareStackBuilder`, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `CorsPolicy`, `CorsMiddleware`, `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, `FormBodyParserMiddleware`, `BoundedRequestBodyReader`, `UrlEncodedFormDecoder`, the four completion services, and `HttpKernel` MUST NOT retain mutable per-request state or install additional reset handlers. Source and compiled execution MUST preserve response identity, ordinary short-circuit decoration, and original Throwable precedence under the same effective configuration.
+`Pipeline`, `HttpMiddlewareStackBuilder`, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `CorsPolicy`, `CorsMiddleware`, `RequestBodySizeLimitMiddleware`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, `JsonBodyParserMiddleware`, `FormBodyParserMiddleware`, `BoundedRequestBodyReader`, `UrlEncodedFormDecoder`, the four completion services, and `HttpKernel` MUST NOT retain mutable per-request state or install additional reset handlers. Source and compiled execution MUST preserve response identity, ordinary short-circuit decoration, and original Throwable precedence under the same effective configuration.
 
 `CorsRequestState` MUST remain exclusively invocation-local. The shared services MUST NOT retain its identity or decision after the owning invocation, register it for reset, or use ContextStore as an alternative admission handoff.
 
@@ -2020,7 +2251,9 @@ Admission controls whose decisions depend on original transport inputs MUST exec
 
 CORS admission and preflight classification MUST use the original transport request method. Preceding middleware and response decorators MUST preserve that method until CORS admission completes.
 
-Method or URI rewriting MUST occur before the canonical matching contribution and before every applicable admission control whose decision depends on the rewritten routing inputs.
+Method or URI rewriting MUST occur before the canonical matching contribution. Admission controls that consume effective routing inputs MUST execute after the applicable rewriting. Admission controls that consume original transport inputs MUST execute before rewriting, and their decisions MUST remain valid through subsequent request adaptations.
+
+Canonical method override MUST enforce the target-method preservation checks defined by the Method override policy in this document without repeating completed admission operations.
 
 Subsequent method rewriting MUST NOT bypass, replace, or retroactively change a completed CORS admission decision or its preflight classification.
 
@@ -2083,6 +2316,14 @@ CORS observability verification MUST establish exact bounded span, metric, and w
 Shared request-body verification MUST cover exact byte-budget boundaries, bounded chunk reading, seekable cursor restoration, non-seekable cursor admission, byte-equivalent stream reconstruction, caller-specific failure classification, and raw body preservation.
 
 URL-encoded form-parser verification MUST cover independent JSON and form participation, default-disabled and manually appended disabled behavior, Content-Type envelope and form-specific parameter classification, immutable parsed-body publication, deterministic nested decoding, duplicate and ambiguous field rejection, exact resource limits, canonical HTTP `400` normalization, existing HTTP `413` classification, and infrastructure failure preservation.
+
+Method override verification MUST cover exact configuration defaults and structural and semantic validation, bounded query interpretation, original-method eligibility, independent source enablement, deterministic conflict rejection, immutable method replacement, and disabled tagged and manual participation.
+
+Method override composition verification MUST establish canonical slot and priority ordering, mandatory shared policy identity, source/compiled container parity, semantic validation of selected middleware dependencies before HTTP UnitOfWork execution, preservation of earlier admission decisions, and actual application matching using the effective method.
+
+Method override error-flow verification MUST exercise the existing HTTP-owned mapper and selected canonical Problem Details boundary, establish exact normalized HTTP `400` descriptors and responses, preserve original Throwable propagation without that boundary, and verify unchanged HTTP completion and Kernel-owned reset behavior.
+
+Method override observability verification MUST establish exact bounded span, metric, and warning arguments, independent enablement, noop-safe bindings, isolated observability failures, original transport method classification, and complete rejected-data disclosure protection.
 
 Canonical CORS and form error-flow verification MUST exercise source and compiled containers with the existing Errors and Problem Details runtime composition, establish exact package-owned mapper discovery and ErrorDescriptor values, preserve original Throwable precedence without the selected error boundary, and verify canonical HTTP completion and Kernel-owned reset isolation.
 

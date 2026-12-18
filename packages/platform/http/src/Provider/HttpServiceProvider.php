@@ -60,11 +60,13 @@ use Coretsia\Platform\Http\HttpKernelInterface;
 use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Platform\Http\MethodOverride\MethodOverridePolicy;
 use Coretsia\Platform\Http\Middleware\CorsMiddleware;
 use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\HttpsRedirectMiddleware;
 use Coretsia\Platform\Http\Middleware\JsonBodyParserMiddleware;
+use Coretsia\Platform\Http\Middleware\MethodOverrideMiddleware;
 use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
 use Coretsia\Platform\Http\Middleware\RequestContextMiddleware;
@@ -254,6 +256,12 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 'corsPolicy',
                 [self::ref(ConfigRepositoryInterface::class)],
             )
+            ->classMethodFactory(
+                MethodOverridePolicy::class,
+                HttpServiceFactory::class,
+                'methodOverridePolicy',
+                [self::ref(ConfigRepositoryInterface::class)],
+            )
             ->classService(
                 HttpMiddlewareStackBuilder::class,
                 HttpMiddlewareStackBuilder::class,
@@ -405,6 +413,22 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 [self::ref(StreamFactoryInterface::class), $maxBodyBytes],
             )
             ->classService(
+                MethodOverrideMiddleware::class,
+                MethodOverrideMiddleware::class,
+                [
+                    self::ref(MethodOverridePolicy::class),
+                    self::ref(CorsPolicy::class),
+                    self::ref(HttpsRedirectPolicy::class),
+                    self::ref(TracerPortInterface::class),
+                    self::ref(MeterPortInterface::class),
+                    self::ref(LoggerInterface::class),
+                    $proxyEnabled,
+                    $tracingEnabled,
+                    $metricsEnabled,
+                    $accessLogEnabled,
+                ],
+            )
+            ->classService(
                 JsonBodyParserMiddleware::class,
                 JsonBodyParserMiddleware::class,
                 [self::ref(StreamFactoryInterface::class), $jsonEnabled, $maxJsonDepth, $maxBodyBytes],
@@ -428,6 +452,7 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
         $hostsTagMeta = ['toggle' => 'http.hosts.enabled'];
         $httpsRedirectTagMeta = ['toggle' => 'http.https_redirect.enabled'];
         $corsTagMeta = ['toggle' => 'http.cors.enabled'];
+        $methodOverrideTagMeta = ['toggle' => 'http.method_override.enabled'];
         $jsonTagMeta = ['toggle' => 'http.request.json.enabled'];
         $formTagMeta = ['toggle' => 'http.request.form.enabled'];
 
@@ -479,6 +504,12 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 RequestBodySizeLimitMiddleware::class,
                 priority: 840,
                 meta: [],
+            )
+            ->tag(
+                ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
+                MethodOverrideMiddleware::class,
+                priority: 830,
+                meta: $methodOverrideTagMeta,
             )
             ->tag(
                 ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,

@@ -55,11 +55,14 @@ use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use Coretsia\Platform\Http\Response\HttpResponseFinalizer;
 use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
+use Coretsia\Platform\Http\Tests\Support\SystemEndpointRecordingRouter;
+use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -173,7 +176,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         self::assertSame($expected, $actual);
         self::assertNotContains(CorsRequestState::class, \array_column($operations, 'id'));
         self::assertNotContains(CorsRequestState::class, $completionServices);
-        self::assertCount(10, $middlewareTags);
+        self::assertCount(11, $middlewareTags);
         self::assertSame([
             HttpResponseFinalizer::class,
             HttpRequestMetricsRecorder::class,
@@ -182,6 +185,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         ], $completionServices);
 
         $http['request_id']['enabled'] = !$requestIdEnabled;
+        $http['method_override']['enabled'] = true;
         $opposite = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext(['http' => $http]);
         new RedactionServiceProvider()->define($opposite, $context);
@@ -1443,6 +1447,120 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
     {
         yield 'recorders-successful' => [false];
         yield 'recorders-throwing' => [true];
+    }
+
+    #[DataProviderExternal(SystemEndpointRuntimeFixture::class, 'modes')]
+    public function testMethodOverridePreservesOriginalTransportMethodForRequestCompletion(
+        string $mode,
+    ): void {
+        $fixture = SystemEndpointRuntimeFixture::boot(
+            $mode,
+            fn (string $class): object => $this->createStub($class),
+            [
+                'httpApp' => true,
+                'recordTracer' => true,
+                'recordMeter' => true,
+                'http' => [
+                    'method_override' => ['enabled' => true],
+                    'tracing' => ['enabled' => true],
+                    'metrics' => ['enabled' => true],
+                    'access_log' => ['enabled' => true],
+                ],
+            ],
+        );
+
+        try {
+            $request = $fixture->request(
+                'POST',
+                SystemEndpointRecordingRouter::PATH,
+                headers: ['X-Http-Method-Override' => ['PATCH']],
+            );
+
+            $response = $fixture->kernel()->handle($request);
+
+            self::assertSame(200, $response->getStatusCode());
+            self::assertSame('POST', $request->getMethod());
+            self::assertSame(
+                [['POST', 'PATCH']],
+                $fixture->requestProbe->methodReplacements,
+            );
+
+            self::assertSame([
+                ['PATCH', SystemEndpointRecordingRouter::PATH, 'example.test'],
+            ], $fixture->recordingRouter()->matches);
+
+            $actionRequests = $fixture->recordingAction()->requests;
+            self::assertCount(1, $actionRequests);
+            self::assertSame('PATCH', $actionRequests[0]->getMethod());
+
+            $tracer = $fixture->recordingTracer();
+
+            self::assertSame([
+                ['http.request', ['method' => 'POST']],
+            ], $tracer->startsFor('http.request'));
+            self::assertSame([
+                ['http.method_override', []],
+            ], $tracer->startsFor('http.method_override'));
+
+            $requestSpans = $tracer->spansFor('http.request');
+            self::assertCount(1, $requestSpans);
+            self::assertSame([
+                'method' => 'POST',
+                'status' => 200,
+                'outcome' => 'success',
+            ], $requestSpans[0]->attributes);
+            self::assertSame(1, $requestSpans[0]->endCalls);
+
+            $overrideSpans = $tracer->spansFor('http.method_override');
+            self::assertCount(1, $overrideSpans);
+            self::assertSame(['outcome' => 'applied'], $overrideSpans[0]->attributes);
+            self::assertSame(1, $overrideSpans[0]->endCalls);
+            self::assertNull($tracer->currentSpan());
+
+            $labels = [
+                'method' => 'POST',
+                'status' => 200,
+                'outcome' => 'success',
+            ];
+
+            $meter = $fixture->recordingMeter();
+            self::assertSame([
+                ['http.request_total', 1, $labels],
+            ], $meter->incrementsFor('http.request_total'));
+            self::assertSame([
+                ['http.method_override.applied_total', 1, ['outcome' => 'applied']],
+            ], $meter->incrementsFor('http.method_override.applied_total'));
+            self::assertSame([], $meter->incrementsFor('http.method_override.invalid_total'));
+
+            $observations = \array_values(
+                \array_filter(
+                    $meter->observations,
+                    static fn (array $entry): bool => $entry[0] === 'http.request_duration_ms',
+                ),
+            );
+            self::assertCount(1, $observations);
+            self::assertIsInt($observations[0][1]);
+            self::assertSame($labels, $observations[0][2]);
+
+            $logger = $fixture->logger();
+            $records = $logger->recordsFor('http.request.completed');
+            self::assertCount(1, $records);
+            self::assertSame('info', $records[0][0]);
+            self::assertSame('POST', $records[0][2]['method']);
+            self::assertSame(200, $records[0][2]['status']);
+            self::assertSame('success', $records[0][2]['outcome']);
+            self::assertSame([], $logger->recordsFor('http.method_override.invalid'));
+
+            $runtime = $fixture->runtime();
+            self::assertCount(1, $runtime->begins);
+            self::assertCount(1, $runtime->completions);
+            self::assertSame(
+                [$runtime->begins[0], 'success', null],
+                $runtime->completions[0],
+            );
+        } finally {
+            $fixture->close();
+        }
     }
 
     public function testCompletionServicesCannotRetainRequestLocalIdentity(): void

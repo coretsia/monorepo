@@ -341,7 +341,11 @@ Ordinary middleware contributes through existing Foundation definitions and rese
 
 Before matching, the middleware MUST reject the presence of `RouteDispatchState::ATTRIBUTE` through exact attribute-key admission using `ServerRequestInterface::getAttributes()`. An explicitly present null or incorrectly typed value is not absence.
 
-For each request entering this boundary, the middleware MUST call `RouterInterface::match()` exactly once with the exact request method, encoded URI path, and URI host (empty string converted to null). No decoding, trimming, case folding, or method normalization is permitted.
+For each request entering this boundary, the middleware MUST call `RouterInterface::match()` exactly once with the exact effective request method, encoded URI path, and URI host (empty string converted to null). No decoding, trimming, case folding, or method normalization is permitted.
+
+When canonical HTTP method override is enabled, the effective request method MAY differ from the original transport request method. `RouterMiddleware` MUST consume the method presented by the effective PSR-7 request without inspecting override sources or performing another method resolution.
+
+Method override remains owned by `platform/http` according to `docs/ssot/http-middleware-wiring.md`. Original transport request method classification remains owned by `HttpKernel` for canonical request-level observability according to `docs/ssot/observability.md`.
 
 On a successful match, it creates the immutable matched handoff, attaches it through `withAttribute()`, delegates exactly once to the downstream continuation, and returns the resulting response unchanged.
 
@@ -399,11 +403,13 @@ public static function fromRequest(
 ): self;
 ```
 
-Its immutable state contains exactly the original method, encoded URI path, original URI host normalized only from empty string to null, and nullable `RouteMatch`. A non-null match represents a successful application match; null represents only explicit reserved-path delegation, not an ordinary routing miss.
+Its immutable state contains exactly the effective request method, encoded URI path, and URI host captured at the canonical application routing boundary, together with the nullable `RouteMatch`. The host is normalized only from empty string to null. A non-null match represents a successful application match; null represents only explicit reserved-path delegation, not an ordinary routing miss.
+
+The captured method is the exact method used for application matching, including any accepted method replacement completed before this boundary. It MUST NOT be replaced by the original transport method or resolved again from override sources.
 
 The state MUST NOT retain the request object or expose diagnostic or serialization APIs for the captured inputs.
 
-`fromRequest()` admits only an actual `RouteDispatchState` instance at the exact attribute key. Missing or incorrectly typed state fails with `HttpAppDispatchException::REASON_ROUTE_STATE_INVALID`. `assertRequest()` compares the exact original method, encoded path, and host (with only empty-to-null conversion) and fails with `REASON_ROUTE_INPUT_CHANGED` on mismatch.
+`fromRequest()` admits only an actual `RouteDispatchState` instance at the exact attribute key. Missing or incorrectly typed state fails with `HttpAppDispatchException::REASON_ROUTE_STATE_INVALID`. `assertRequest()` compares the exact effective method, encoded path, and host captured at the canonical matching boundary (with only empty-to-null host conversion) and fails with `REASON_ROUTE_INPUT_CHANGED` on mismatch.
 
 Downstream middleware MAY inspect the matched route through `RouteDispatchState::fromRequest($request)->match()`. It MUST NOT manufacture, replace, or remove the canonical handoff. Correct type alone does not establish original-state identity.
 
@@ -440,6 +446,10 @@ An expired continuation MUST fail before any downstream execution, even during a
 The guarded Pipeline captures protected attribute values present at each middleware entry. A previously absent attribute can be introduced by the canonical matching boundary; once present, the exact key and original value identity MUST be preserved through every subsequent delegating boundary. Replacement with an equivalent but distinct `RouteDispatchState` instance is invalid.
 
 When routing-input protection is enabled and a protected attribute is present, the continuation captures the exact method, encoded URI path, and URI host as returned by the request. The Pipeline compares the exact raw tuple at delegation without normalization. The handoff itself uses the separate empty-host-to-null convention for its dispatch-boundary comparison.
+
+For canonical application routing, the protected method is the effective method captured after applicable pre-match method override. A previously accepted override MUST NOT weaken protected attribute identity or routing-input comparison.
+
+Subsequent method replacement, including restoration of the original transport method after matching, MUST be rejected at the first invalid guarded delegation.
 
 Attribute and routing-input checks MUST occur before entering the next middleware or terminal. A changed method, encoded path, or host MUST NOT be delegated to a downstream middleware in the expectation that it will later be restored. Temporary mutation followed by restoration in a later middleware is rejected at the first invalid delegation.
 
@@ -744,7 +754,11 @@ Application middleware is trusted application PHP code. Admission of a middlewar
 
 Protected application-response producers, including response caches, MUST NOT return protected route content before the applicable authorization policy has been enforced. Authorization MUST precede any applicable cache-hit or other short-circuit response that could bypass it. Route-specific authorization cannot protect content returned earlier by global middleware; applications MUST arrange effective middleware order accordingly.
 
-Any middleware that rewrites routing inputs MUST execute before `RouterMiddleware` and before every applicable admission control whose decision depends on the rewritten inputs. Pre-match rewriting does not authorize bypassing maintenance, trusted-host, HTTPS, security, or request-context policies. It MUST NOT invalidate a previously enforced admission decision. No new rewriting middleware or automatic rematching mechanism is provided by HttpApp.
+Any middleware that rewrites routing inputs MUST execute before `RouterMiddleware`. Admission controls that consume effective routing inputs MUST execute after the applicable rewriting. Admission controls that consume original transport inputs MUST execute before rewriting, and their completed decisions MUST remain valid through subsequent request adaptations.
+
+Canonical method override belongs to `platform/http` and MUST preserve earlier admission decisions according to `docs/ssot/http-middleware-wiring.md`.
+
+Pre-match rewriting does not authorize bypassing maintenance, trusted-host, HTTPS, CORS, request-body admission, security, request-context, or application authorization policies. HttpApp MUST NOT introduce another method override policy, routing-method resolution mechanism, or automatic rematching mechanism.
 
 Producer diagnostics MUST be safe by construction. Raw request paths, hosts, queries, headers, cookies, bodies, matched parameter values, route metadata, configured admission lists, handler or service identifiers, reflection signatures, arguments, action return values, credentials, private customer data, and raw Throwable messages MUST NOT be exported. Diagnostic values remain limited to their explicitly admitted bounded schemas, fixed error codes, and safe reason tokens.
 

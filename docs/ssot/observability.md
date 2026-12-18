@@ -127,6 +127,7 @@ Rules:
 - `singular_operation` MUST be singular and describe the operation kind, not raw request data.
 - `measure` MUST encode the metric family or unit, for example `total` or `duration_ms`.
 - CORS decision metrics use the fixed qualified domain `http.cors`, with `preflight` and `blocked` as their canonical singular operation segments and `total` as the counter measure.
+- Method override decision metrics use the fixed qualified domain `http.method_override`, with `applied` and `invalid` as their canonical operation segments and `total` as the counter measure.
 - Metric names MUST be stable and low-cardinality.
 - Metric names MUST NOT encode request-specific values, identifiers, or raw payload fragments.
 - Runtime metric names emitted through `MeterPortInterface` MUST be registered in the canonical metrics catalog in this document.
@@ -190,6 +191,8 @@ The method/type mapping is canonical:
 | http.maintenance_total                   | `platform/http`     | counter | `outcome`                        |
 | http.cors.preflight_total                | `platform/http`     | counter | `outcome`                        |
 | http.cors.blocked_total                  | `platform/http`     | counter | `status`, `outcome`              |
+| http.method_override.applied_total       | `platform/http`     | counter | `outcome`                        |
+| http.method_override.invalid_total       | `platform/http`     | counter | `status`, `outcome`              |
 | http.system_endpoint_total               | `platform/http`     | counter | `operation`, `status`, `outcome` |
 | http.debug_total                         | `platform/http`     | counter | `operation`, `outcome`           |
 | routing.match_total                      | `platform/routing`  | counter | `method`, `outcome`              |
@@ -860,6 +863,122 @@ Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen t
 All CORS decision observations and span handles MUST remain invocation-local.
 
 No additional CORS metric, duration metric, span event, observer registry, shared mutable request state, ContextStore ownership, or lifecycle/reset contribution is permitted.
+
+### HTTP method override observability policy
+
+Method override decision observability is owned by `platform/http` through `MethodOverrideMiddleware`. Exact configuration, source admission, earlier-admission preservation, and immutable request replacement semantics are governed by `docs/ssot/http-middleware-wiring.md`.
+
+#### Method override span lifecycle
+
+The canonical method override decision span is:
+
+```text
+http.method_override
+```
+
+When `http.tracing.enabled` is `true`, the middleware MUST attempt to start this span exactly once for each request reaching enabled method override execution, with exactly empty initial attributes `[]`.
+
+The only completion attribute is `outcome`, with exactly the following values:
+
+| Outcome   | Meaning                                                                |
+|-----------|------------------------------------------------------------------------|
+| `applied` | Successful immutable request method replacement.                       |
+| `skipped` | No method replacement is required.                                     |
+| `invalid` | Canonical InvalidMethodOverrideException decision.                     |
+| `failed`  | Unexpected PSR-7 or infrastructure failure during override processing. |
+
+A completed decision MUST require successful completion of the corresponding decision operation. An attempted but unsuccessful request mutation MUST NOT be classified as `applied`.
+
+The span MUST complete before downstream handler invocation or propagation of the primary Throwable.
+
+Span start, completion attribute assignment, and span end MUST be independently observability-isolated. A successfully started span MUST receive exactly one end attempt, including when completion attribute assignment fails.
+
+The middleware MUST NOT call `recordException()`, add span events, or emit additional span attributes.
+
+Disabled method override middleware and requests short-circuited before method override execution MUST NOT produce method override decision spans.
+
+#### Method override decision metrics
+
+The canonical method override decision metrics are:
+
+```text
+http.method_override.applied_total
+http.method_override.invalid_total
+```
+
+Both metrics MUST be counters. Their exact metric-specific label sets and counter increments are:
+
+| Metric                               | Increment | Exact labels                                |
+|--------------------------------------|-----------|---------------------------------------------|
+| `http.method_override.applied_total` | `1`       | `['outcome' => 'applied']`                  |
+| `http.method_override.invalid_total` | `1`       | `['status' => 400, 'outcome' => 'invalid']` |
+
+The integer `400` denotes the canonical HTTP hint of InvalidMethodOverrideException. It MUST NOT be interpreted as proof that an HTTP `400` response has been rendered or successfully finalized.
+
+When `http.metrics.enabled` is `true`, the applicable counter increment MUST be attempted exactly once per completed applied or invalid decision.
+
+Skipped and unexpected failed decisions MUST NOT produce method override decision counters.
+
+Counter failures MUST be independently isolated without retries or additional diagnostic emission.
+
+#### Invalid method override logging
+
+When `http.access_log.enabled` is `true`, the middleware MUST attempt exactly one PSR-3 `warning` log per completed invalid decision using the fixed event identifier:
+
+```text
+http.method_override.invalid
+```
+
+The exact producer-supplied context is:
+
+```php
+['status' => 400, 'outcome' => 'invalid']
+```
+
+Applied, skipped, and unexpected failed decisions MUST NOT produce this warning.
+
+Method override warning logs MUST use the existing PSR-3 logger and remain subject to the canonical logging admission and shared redaction policies defined by `docs/ssot/logging-policy.md` and `docs/ssot/sensitive-data-redaction.md`.
+
+#### Independent enablement and failure isolation
+
+Method override decision tracing, metrics, and logging MUST independently respect `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled`.
+
+The middleware MUST consume the canonical tracing, metrics, and logging dependencies, including their existing noop-safe bindings.
+
+Every observability operation MUST be independently isolated. Observability failures MUST NOT replace a valid method override decision, suppress its canonical exception, alter an unexpected primary Throwable, or prevent downstream execution.
+
+Completed decision observations MUST NOT be retried, extended, or reclassified because of subsequent downstream execution, error normalization, response decoration, final-response finalization, or Kernel completion failures.
+
+All decision state and span handles MUST remain invocation-local.
+
+#### Relationship to finalized HTTP request observations
+
+Method override decision observations describe method replacement or rejection, not the final HTTP response outcome.
+
+`HttpKernel` MUST retain the canonical bounded classification of the original transport request method for the `http.request` span, `http.request_total` and `http.request_duration_ms` metrics, and `http.request.completed` log event.
+
+Routing and action observations consume the effective request method presented at their respective execution boundaries.
+
+A completed invalid override decision does not establish the final HTTP status or UnitOfWork outcome. A successfully finalized canonical HTTP `400` response has outcome `handled_error`; an uncaught override exception without a selected compatible error boundary retains canonical `fatal_error` semantics and status `unknown`.
+
+Method override observability MUST NOT duplicate HTTP request completion, routing observations, action observations, canonical error normalization, or Kernel lifecycle execution.
+
+#### Method override disclosure policy
+
+Method override observations MUST use only the exact bounded span attributes, metric labels, and producer-supplied warning context defined above.
+
+Method override diagnostics MUST NOT contain:
+
+- raw override header names or values;
+- raw query parameter names, values, or query strings;
+- raw request or parsed-body contents;
+- rejected method tokens, payload fragments, lengths, or hashes;
+- request-specific identifiers;
+- Throwable objects, arbitrary exception messages, previous Throwable messages, stack traces, or infrastructure failure diagnostics.
+
+Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen these exact diagnostic schemas.
+
+No additional method override metric, duration metric, span event, observer registry, ContextStore ownership, shared mutable request state, lifecycle hook, or reset contribution is permitted.
 
 ### HTTP system endpoint observability policy
 
@@ -1656,6 +1775,7 @@ The following patterns are allowed when a raw value would otherwise be unsafe:
 - `http.request`
 - `http.action`
 - `http.cors`
+- `http.method_override`
 - `routing.match`
 - `cli.command`
 - `error.map`

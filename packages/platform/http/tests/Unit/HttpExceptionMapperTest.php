@@ -29,6 +29,7 @@ use Coretsia\Platform\Http\Exception\BodyTooLargeException;
 use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
+use Coretsia\Platform\Http\Exception\InvalidMethodOverrideException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -36,7 +37,7 @@ use PHPUnit\Framework\TestCase;
 final class HttpExceptionMapperTest extends TestCase
 {
     #[DataProvider('httpExceptions')]
-    public function testExactlySevenHttpOwnedExceptionsMapToFixedSafeDescriptors(
+    public function testExactlyEightHttpOwnedExceptionsMapToFixedSafeDescriptors(
         \Throwable $failure,
         string $code,
         string $reason,
@@ -104,6 +105,12 @@ final class HttpExceptionMapperTest extends TestCase
             BadFormException::invalid(),
             'CORETSIA_HTTP_BAD_FORM',
             'http-bad-form',
+            400,
+        ];
+        yield 'method-override-invalid' => [
+            InvalidMethodOverrideException::invalid(),
+            'CORETSIA_HTTP_METHOD_OVERRIDE_INVALID',
+            'http-method-override-invalid',
             400,
         ];
     }

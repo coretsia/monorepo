@@ -81,6 +81,7 @@ This document is the single navigation entrypoint for all ADR (Architecture Deci
 - [ADR-0043: Platform HTTP App router middleware and action invoker](./ADR-0043-platform-http-app-router-middleware-action-invoker.md) — owner: platform/http-app — adrVersion: 1 — scope: actions,dispatch,http,http-app,middleware,routing
 - [ADR-0044: CORS middleware](./ADR-0044-cors-middleware.md) — owner: platform/http — adrVersion: 1 — scope: cors,http,middleware,observability,preflight,response-finalization
 - [ADR-0045: Method override middleware](./ADR-0045-method-override-middleware.md) — owner: platform/http — adrVersion: 1 — scope: http,method-override,middleware,observability,routing,security
+- [ADR-0046: Content negotiation middleware](./ADR-0046-content-negotiation-middleware.md) — owner: platform/http — adrVersion: 1 — scope: content-negotiation,context,http,middleware,observability,response-format
 
 ## Cross-references
 

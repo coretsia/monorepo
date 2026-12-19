@@ -28083,90 +28083,160 @@ composer: "coretsia/platform-http"
 kind: runtime
 module_id: "platform.http"
 
-goal: "Deterministically decide response format (`json|html`) and write `ContextKeys::HTTP_RESPONSE_FORMAT` via `http.middleware.system_pre` prio 810."
+goal: "Deterministically select the preferred HTTP response format (`json|html`) through the canonical HTTP middleware pipeline at `http.middleware.system_pre` priority `820` and publish it through the existing `ContextWriterInterface` under `ContextKeys::HTTP_RESPONSE_FORMAT`, without introducing another response renderer or changing existing response representation contracts."
 provides:
-- "ContentNegotiationMiddleware (system_pre 810) sets `http.response.format` (`json|html`) deterministically"
-- "Strict Accept mode can yield deterministic 406 via canonical error flow"
-- "Catalog lock: update middleware catalog + rails fixture in same PR"
-- "SSoT: middleware catalog rows for ContentNegotiationMiddleware (810)"
-- "SSoT: negotiation semantics `http.response.format` (`json|html`) і strict Accept behavior"
+- "Immutable HTTP-owned ContentNegotiationPolicy with deterministic query precedence, bounded Accept processing, quality and specificity evaluation, supported-format ordering, and strict/default selection."
+- "ContentNegotiationMiddleware (system_pre 820) publishing only `http_response_format` through the canonical Foundation-owned runtime context binding."
+- "Shared bounded single-query-parameter reader reused by method override and content negotiation."
+- "NotAcceptableException with canonical error code CORETSIA_HTTP_NOT_ACCEPTABLE and HTTP hint 406 through the existing HttpExceptionMapper."
+- "Independent content negotiation decision observability through existing tracing, metric, and logging ports."
+- "Canonical middleware registration, executable catalog lock, and current-state HTTP wiring, context ownership, and observability documentation."
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: "docs/adr/ADR-XXXX-content-negotiation-middleware.md"
+adr: "docs/adr/ADR-0046-content-negotiation-middleware.md"
 ssot_refs:
+- "docs/ssot/http-middleware-wiring.md"
 - "docs/ssot/http-middleware-catalog.md"
-- "docs/ssot/http-negotiation.md"
+- "docs/ssot/middleware-context-keys-map.md"
+- "docs/ssot/context-keys.md"
+- "docs/ssot/context-store.md"
+- "docs/ssot/context-lifecycle.md"
+- "docs/ssot/observability.md"
 ---
 
-- [ ] update `3.170.0 Content negotiation middleware` to register `NegotiationExceptionMapper` under the shared `error.mapper` tag with empty `[]` metadata for deterministic 406 descriptors, without local HTTP error rendering or a local mirror of the Foundation tag constant.
-
-- [ ] Pre-stable versioning discipline (MUST):
-  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
-  - [ ] update existing versioned baselines in place without appending new version snapshots
-  - [ ] preserve synthetic version-transition fixtures where applicable
-  - [ ] MUST NOT document this internal implementation constraint in project documentation
-- [ ] Constructor dependency discipline (MUST):
-  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
-  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
-  - [ ] update all affected production DI definitions and existing test construction sites
-  - [ ] preserve existing constructor dependency contracts unrelated to this epic
-- [ ] Pre-stable documentation discipline (MUST):
-  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
-  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
-  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
-  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
-  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
-  - [ ] preserve unrelated valid requirements and normative references
-  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
+- [x] Pre-stable versioning discipline (MUST):
+  - [x] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [x] update existing versioned baselines in place without appending new version snapshots
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Pre-stable documentation discipline (MUST):
+  - [x] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [x] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [x] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [x] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [x] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - `3.50.0` — umbrella docs define placement + negotiation semantics
+  - `3.50.0` — canonical HTTP middleware catalog and placement policy
+  - `3.160.0` — implemented method override policy and priority-830 middleware participation
 
 - Required deliverables (exact paths):
-  - `docs/ssot/http-middleware-catalog.md` — catalog (must be updated/locked)
-  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — shared executable catalog lock created by `3.50.0`
-  - `packages/platform/http/src/Provider/HttpServiceProvider.php` — wiring point
-  - `packages/platform/http/README.md` — package docs exists (this epic updates it)
+  - `docs/ssot/http-middleware-wiring.md`
+  - `docs/ssot/http-middleware-catalog.md`
+  - `docs/ssot/middleware-context-keys-map.md`
+  - `docs/ssot/context-keys.md`
+  - `docs/ssot/context-store.md`
+  - `docs/ssot/context-lifecycle.md`
+  - `docs/ssot/observability.md`
+  - `packages/core/contracts/src/Context/ContextKeys.php`
+  - `packages/core/contracts/src/Context/ContextWriterInterface.php`
+  - `packages/core/foundation/src/Provider/FoundationServiceProvider.php`
+  - `packages/core/foundation/src/Tag/ReservedTags.php`
+  - `packages/core/foundation/src/Tag/TagRegistry.php`
+  - `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - `packages/platform/http/src/MethodOverride/MethodOverridePolicy.php`
+  - `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - `packages/platform/http/src/Middleware/Pipeline.php`
+  - `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - `packages/platform/http/README.md`
 
-- Required config roots/keys:
-  - `http.negotiation.*` — negotiation policy keys (introduced by this epic)
+- Required existing context key:
+  - `ContextKeys::HTTP_RESPONSE_FORMAT`
+  - exact canonical value: `http_response_format`
+  - semantic owner: `platform/http`
 
-- Selection precedence (MUST)
-  - if `http.negotiation.allow_query_param=true` and the query format parameter is present with a supported value, it MUST win over `Accept`
-  - otherwise selection MUST evaluate `Accept` deterministically
-  - if multiple supported formats match with equal preference, tie-break MUST use the order of `http.negotiation.supported`
-  - if no supported format is selected:
-    - [ ] `strict_accept=false` → use `http.negotiation.default`
-    - [ ] `strict_accept=true`  → throw `NotAcceptableException`
+- Required existing config root:
+  - `http` — owner=`platform/http`
+
+- Configuration subkeys introduced by this epic:
+  - `http.negotiation.*`
 
 - Existing root reuse note (MUST):
   - This epic extends an existing reserved config root with additional subkeys only.
   - It MUST NOT be treated as a config-root owner/introduction epic.
 
+- Supported sources and placement (MUST):
+  - supported selection sources are the explicitly enabled query parameter and the PSR-7 Accept header
+  - canonical placement is `http.middleware.system_pre`, priority `820`
+  - content negotiation executes after method override at `830` and before JSON parsing at `810` and URL-encoded form parsing at `800`
+  - earlier middleware responses and Throwables retain their canonical precedence
+  - the middleware MUST NOT bypass or repeat preceding request admission policies
+
+- Selection precedence (MUST):
+  - a valid supported query format wins over Accept when query participation is enabled
+  - absent, malformed, repeated, bracketed, empty, unsupported, or otherwise inadmissible query values do not select a format
+  - an inadmissible query source falls through to Accept evaluation
+  - an absent Accept header selects the configured default independently of `strict_accept`
+  - a present Accept header is evaluated using the bounded media-range, quality, and specificity rules defined for ContentNegotiationPolicy
+  - equal positive format preferences use the exact configured supported-format order
+  - if a present Accept header does not select an acceptable supported format:
+    - `strict_accept=false` → select the configured default
+    - `strict_accept=true` → throw `NotAcceptableException`
+  - an explicitly selected query format is not re-evaluated against Accept exclusions
+
+- Response representation boundary (MUST):
+  - negotiation publishes one preferred format category for authorized downstream consumers
+  - explicit HttpApp response mapping and canonical system-endpoint response contracts remain unchanged
+  - existing Problem Details rendering remains `application/problem+json`, independently of the selected format
+  - this epic MUST NOT introduce automatic JSON/HTML response conversion, a Problem Details format selector, or HTML error rendering
+
 - Required tags:
-  - `http.middleware.system_pre` — middleware slot (owner=`platform/http`)
+  - `http.middleware.system_pre` — existing middleware slot
+  - `error.mapper` — existing canonical exception mapper tag
 
 - Required contracts / ports:
   - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Server\RequestHandlerInterface`
   - `Psr\Http\Message\ServerRequestInterface`
   - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Log\LoggerInterface`
+  - `Coretsia\Contracts\Context\ContextWriterInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
-Depends on:
+Existing direct package dependencies (unchanged):
 - `core/contracts`
 - `core/foundation`
 - `core/kernel`
+- `platform/redaction`
+
+Additional dependencies introduced by this epic:
+- none
+
+Existing required PSR interfaces:
+- `Psr\Http\Server\MiddlewareInterface`
+- `Psr\Http\Server\RequestHandlerInterface`
+- `Psr\Http\Message\ServerRequestInterface`
+- `Psr\Http\Message\ResponseInterface`
+- `Psr\Log\LoggerInterface`
+
+Existing optional module integration:
+- canonical `platform/errors` and `platform/problem-details` integration occurs exclusively through existing contracts and explicit module composition
+- cross-package integration tests MAY exercise existing runtime providers
+- production HTTP source MUST NOT import forbidden package implementations
 
 Forbidden:
 - `platform/http-app`
+- `platform/routing`
 - `platform/problem-details`
 - `platform/errors`
 - `integrations/*`
@@ -28175,22 +28245,37 @@ Forbidden:
 
 - PSR:
   - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Server\RequestHandlerInterface`
   - `Psr\Http\Message\ServerRequestInterface`
   - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Log\LoggerInterface`
 - Contracts:
+  - `Coretsia\Contracts\Context\ContextKeys`
+  - `Coretsia\Contracts\Context\ContextWriterInterface`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
 - Foundation stable APIs:
-  - `Coretsia\Foundation\Context\ContextStore`
-  - `Coretsia\Contracts\Context\ContextKeys`
+  - `Coretsia\Foundation\Tag\ReservedTags`
 
 ### Entry points / integration points (MUST)
 
 - CLI:
   - N/A
 - HTTP:
-  - middleware: `\Coretsia\Http\Middleware\ContentNegotiationMiddleware::class`
-  - middleware slots/tags: `http.middleware.system_pre` priority `810` meta `{toggle:'http.negotiation.enabled'}`
+  - middleware: `\Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware::class`
+  - middleware slot: `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` (`http.middleware.system_pre`)
+  - exact priority: `820`
+  - exact metadata: `['toggle' => 'http.negotiation.enabled']`
+  - registration is independent of feature enablement
+  - effective tagged participation is controlled by the existing HttpMiddlewareStackBuilder
+- Error normalization:
+  - extend the existing `Coretsia\Platform\Http\Error\HttpExceptionMapper`
+  - preserve its single `ReservedTags::ERROR_MAPPER` contribution at priority `100` with metadata `[]`
+- Context publication:
+  - `ContextKeys::HTTP_RESPONSE_FORMAT` (`http_response_format`)
+  - existing `ContextWriterInterface::set()` through the shared Foundation-owned context binding
 - Kernel hooks/tags:
   - N/A
 - Artifacts:
@@ -28200,76 +28285,564 @@ Forbidden:
 
 #### Creates
 
-- [ ] `packages/platform/http/src/Negotiation/ContentNegotiationPolicy.php` — VO
-- [ ] `packages/platform/http/src/Middleware/ContentNegotiationMiddleware.php` — PSR-15
-- [ ] `packages/platform/http/src/Exception/NotAcceptableException.php` — `CORETSIA_HTTP_NOT_ACCEPTABLE` (406)
-  - [ ] Canonical mapping for CORETSIA_HTTP_NOT_ACCEPTABLE (SHOULD)
-    - [ ] If `strict_accept=true` yields 406:
-      - [ ] Middleware MUST throw deterministic `NotAcceptableException` (errorCode `CORETSIA_HTTP_NOT_ACCEPTABLE`)
-      - [ ] Mapping MUST be done via `error.mapper` to `ErrorDescriptor` (no ad-hoc rendering)
-    - [ ] Add (or extend existing) mapper:
-      - [ ] `packages/platform/http/src/Error/NegotiationExceptionMapper.php`
-        - [ ] implements `ExceptionMapperInterface`
-        - [ ] maps `NotAcceptableException` → `ErrorDescriptor` with optional HTTP hint 406
-        - [ ] never logs/prints raw `Accept` header (hash/len only)
-        - [ ] registered via DI tag `error.mapper` using a package-local internal mirror constant
-          - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
-          - [ ] MUST NOT import `platform/errors`, because it is a forbidden compile-time dependency here
+- [x] `packages/platform/http/src/Exception/NotAcceptableException.php`
+  - [x] final class extending `RuntimeException`
+  - [x] `public const string ERROR_CODE = 'CORETSIA_HTTP_NOT_ACCEPTABLE'`
+  - [x] `public const string REASON_NOT_ACCEPTABLE = 'http-not-acceptable'`
+  - [x] private constructor without caller-controlled arguments
+  - [x] `public static function notAcceptable(): self`
+  - [x] `public function errorCode(): string`
+  - [x] `public function reason(): string`
+  - [x] exact message: `CORETSIA_HTTP_NOT_ACCEPTABLE: http-not-acceptable`
+  - [x] no previous Throwable, raw Accept values, query values, lengths, hashes, or arbitrary diagnostic state
+  - [x] MUST NOT implement ExceptionMapperInterface or construct ErrorDescriptor instances
 
-- [ ] `docs/ssot/http-negotiation.md` — SSoT: `http.response.format` semantics + allowed values `json|html`
+- [x] `packages/platform/http/src/Query/SingleQueryParameterReader.php`
+  - [x] final package-internal stateless utility with private constructor
+  - [x] exact public static API:
+    - [x] `isValidName(string $name): bool`
+    - [x] `read(string $encodedQuery, string $paramName): string|false|null`
+  - [x] `isValidName()` implements the exact grammar `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`
+  - [x] extract the existing bounded single-parameter query mechanics from MethodOverridePolicy
+  - [x] the caller supplies a parameter name already validated through `isValidName()`
+  - [x] return `null` for an empty encoded query
+  - [x] return `null` when the selected parameter is absent after successful query limit and parameter-name validation
+  - [x] a query containing only empty segments returns `null` when within the fixed limits
+  - [x] return one non-empty decoded string when the selected parameter is uniquely and validly represented
+  - [x] return `false` for exceeded query limits, malformed inspected parameter names, repeated selected parameters, bracketed selected parameters, or invalid selected parameter values
+  - [x] distinguish `null`, `false`, and string results through strict comparisons
+  - [x] inspect at most 8192 encoded query bytes and 1024 ampersand-separated segments
+  - [x] split the encoded query exclusively on literal `&`, never on `;`
+  - [x] count empty segments toward the fixed segment limit
+  - [x] ignore empty segments after limit validation
+  - [x] enforce query limits even when the selected parameter is absent
+  - [x] split non-empty segments at the first `=`
+  - [x] decode parameter names exactly once using URL-encoded query semantics
+  - [x] compare names exactly and case-sensitively
+  - [x] reject malformed percent encoding and invalid UTF-8 in inspected names
+  - [x] reject repeated selected parameters, including percent-encoded aliases
+  - [x] reject every decoded parameter name starting with `$paramName . '['`, including incomplete, array, and nested-array bracket forms
+  - [x] unrelated bracketed parameter names remain permitted
+  - [x] reject a selected parameter without `=` or with an empty decoded value
+  - [x] unrelated parameters without `=` are permitted
+  - [x] decode only the selected parameter value
+  - [x] reject malformed percent encoding and invalid UTF-8 in the selected value
+  - [x] preserve the existing MethodOverridePolicy query resource limits and source interpretation
+  - [x] MUST NOT decode unrelated values, reconstruct the query, return a parameter map, or implement generic query parsing
+  - [x] MUST NOT depend on PSR-7, MethodOverridePolicy, ContentNegotiationPolicy, UrlEncodedFormDecoder, or feature-specific exception classes
+  - [x] no configuration, DI registration, ContextStore access, observability, mutable state, or reset contribution
+
+- [x] `packages/platform/http/src/Negotiation/ContentNegotiationPolicy.php`
+  - [x] final readonly package-internal policy
+  - [x] exact constructor parameters, all mandatory:
+    - [x] `bool $enabled`
+    - [x] `array $supported`
+    - [x] `string $default`
+    - [x] `bool $allowQueryParam`
+    - [x] `string $queryParamName`
+    - [x] `bool $strictAccept`
+  - [x] exact public API:
+    - [x] `enabled(): bool`
+    - [x] `resolve(ServerRequestInterface $request): ?string`
+  - [x] constructor validation:
+    - [x] supported formats form a non-empty unique list containing only exact lowercase `json` and `html`
+    - [x] preserve configured supported-format order without sorting
+    - [x] default MUST be an exact member of the supported list
+    - [x] query parameter name MUST satisfy `SingleQueryParameterReader::isValidName()`
+    - [x] validate semantic configuration independently of enablement
+    - [x] invalid configuration throws `InvalidArgumentException` with one of the fixed safe reason tokens:
+      - [x] `http-negotiation-supported-invalid`
+      - [x] `http-negotiation-default-invalid`
+      - [x] `http-negotiation-query-param-name-invalid`
+    - [x] rejected configuration values MUST NOT appear in exception messages
+  - [x] disabled policy resolves to `null` without inspecting the request
+  - [x] query-source interpretation:
+    - [x] do not obtain the URI or query when query participation is disabled
+    - [x] use the original encoded PSR-7 URI query from `getUri()->getQuery()`
+    - [x] reuse SingleQueryParameterReader for all bounded query selection mechanics
+    - [x] accept only exact supported lowercase format values
+    - [x] do not trim, repair, case-fold, or partially accept format values
+    - [x] a valid supported query value is returned without reading Accept
+    - [x] absent, invalid, ambiguous, or unsupported query values fall through to Accept evaluation
+    - [x] MUST NOT use `$_GET`, `parse_str()`, `getQueryParams()`, or UrlEncodedFormDecoder
+  - [x] Accept source:
+    - [x] use PSR-7 `hasHeader('Accept')` and `getHeader('Accept')`
+    - [x] absent Accept selects the configured default independently of strict mode
+    - [x] process multiple PSR-7 header field values as one ordered media-range collection
+    - [x] tokenize each field value independently before combining its parsed ranges into the ordered collection
+    - [x] quoted strings and quoted-pair sequences MUST NOT extend across separate field values
+    - [x] byte, field-value, and segment limits apply to the complete collection
+    - [x] MUST NOT use `getHeaderLine()` to collapse unbounded input
+    - [x] inspect at most 128 field values, 8192 aggregate bytes including logical comma separators, and 128 comma-separated segments
+    - [x] count empty segments toward the fixed segment limit
+    - [x] ignore empty segments after limit validation
+    - [x] an empty present header or a collection without non-empty ranges does not select an acceptable format
+    - [x] reject non-string field values, non-ASCII bytes, and control bytes other than HTAB
+    - [x] validate aggregate limits before concatenation or range processing
+    - [x] tokenize commas and semicolons only outside quoted parameter values
+    - [x] reject unterminated quoted strings and invalid quoted-pair sequences
+  - [x] media-range admission:
+    - [x] use ASCII HTTP token grammar for type, subtype, and parameter names
+    - [x] accept case-insensitive media type and parameter names
+    - [x] support exact media types, `type/*`, and `*/*`
+    - [x] reject malformed wildcard forms such as `*/json`
+    - [x] partial subtype tokens such as `*+json` MUST NOT act as suffix wildcards
+    - [x] allow OWS consisting only of SP and HTAB around media ranges and comma and semicolon separators
+    - [x] reject whitespace around the media-type `/` separator and parameter `=` separator
+    - [x] accept syntactically valid token or quoted-string media parameter values
+    - [x] quoted-string values allow only valid ASCII quoted-string and quoted-pair characters
+    - [x] remove surrounding quotes and decode valid quoted-pair sequences exactly once before media parameter matching
+    - [x] MUST NOT percent-decode or otherwise normalize quoted media parameter values
+    - [x] reject duplicate parameter names case-insensitively
+    - [x] support one optional unquoted `q` parameter as the final parameter
+    - [x] no quality parameter implies quality 1000
+    - [x] accept only `0`, `1`, `0.` followed by zero to three decimal digits, or `1.` followed by zero to three zero digits
+    - [x] reject signed values, exponents, `.5`, excess precision, quoted quality values, and values above one
+    - [x] normalize quality to an exact integer in `0..1000` without floating-point arithmetic
+    - [x] malformed ranges or exceeded limits invalidate the complete Accept decision
+    - [x] syntactically valid unsupported media ranges do not invalidate other ranges
+  - [x] canonical candidate mapping:
+    - [x] `json` corresponds to `application/json` without media parameters
+    - [x] `html` corresponds to `text/html` with UTF-8 charset
+    - [x] media ranges otherwise matching the HTML candidate match without a charset parameter or with case-insensitive `charset=UTF-8`
+    - [x] apply the same charset matching rule to exact media types, type wildcards, and global wildcards
+    - [x] other syntactically valid media parameters do not match either candidate unless explicitly supported by this mapping
+    - [x] `application/problem+json` and arbitrary structured syntax suffixes are not implicit JSON aliases
+    - [x] candidate mapping defines selection categories only, not downstream response rendering
+  - [x] per-candidate quality resolution:
+    - [x] consider only matching media ranges and matching media parameters
+    - [x] exact media type has precedence over matching `type/*`
+    - [x] matching `type/*` has precedence over `*/*`
+    - [x] within the same media-range specificity, a greater number of matching media parameters has precedence
+    - [x] derive the candidate quality only from its highest-specificity matching ranges
+    - [x] equally specific duplicate matching ranges use the lowest quality
+    - [x] quality zero explicitly excludes the candidate
+    - [x] a less-specific wildcard MUST NOT revive a candidate excluded by a more-specific range
+  - [x] final selection:
+    - [x] select the supported candidate with the highest positive effective quality
+    - [x] ties use the exact configured supported-format order
+    - [x] do not use header arrival order or media-range specificity as an additional cross-candidate tie-break
+    - [x] no acceptable candidate or malformed present Accept selects the configured default when strict mode is disabled
+    - [x] no acceptable candidate or malformed present Accept throws NotAcceptableException when strict mode is enabled
+    - [x] absent Accept and lenient fallback remain distinct cases
+  - [x] no body inspection, request mutation, response construction, ContextStore access, observability, service-locator access, or retained request state
+
+- [x] `packages/platform/http/src/Middleware/ContentNegotiationMiddleware.php`
+  - [x] final readonly PSR-15 middleware
+  - [x] mandatory constructor dependencies in exact order:
+    - [x] `ContentNegotiationPolicy $policy`
+    - [x] `ContextWriterInterface $context`
+    - [x] `TracerPortInterface $tracer`
+    - [x] `MeterPortInterface $meter`
+    - [x] `LoggerInterface $logger`
+    - [x] `bool $tracingEnabled`
+    - [x] `bool $metricsEnabled`
+    - [x] `bool $accessLogEnabled`
+  - [x] disabled policy delegates the unchanged request exactly once without source inspection, context mutation, or decision observations
+  - [x] invoke the shared ContentNegotiationPolicy::resolve() exactly once for each request reaching the enabled middleware
+  - [x] an enabled policy MUST return exactly one supported format or throw
+  - [x] publish the selected format through exactly one `ContextWriterInterface::set(ContextKeys::HTTP_RESPONSE_FORMAT, $format)` call
+  - [x] only exact `json` or `html` values may be published
+  - [x] context publication is independent of `http.context.enrich.enabled`
+  - [x] complete successful decision observability only after successful context publication and before downstream delegation
+  - [x] classify canonical strict rejection only when ContentNegotiationPolicy::resolve() throws NotAcceptableException
+  - [x] strict rejection propagates the original NotAcceptableException without context mutation or downstream delegation
+  - [x] context publication MUST occur outside the NotAcceptableException policy-rejection catch scope
+  - [x] unexpected PSR-7, context writer, or infrastructure failures retain their original Throwable identity and classification
+  - [x] a failed context write MUST NOT record a successful selection or be reclassified as HTTP 406
+  - [x] downstream delegation MUST occur outside the negotiation decision exception-handling and observability scope
+  - [x] delegate the unchanged request exactly once after successful context publication
+  - [x] preserve downstream responses and Throwables unchanged
+  - [x] MUST NOT mutate headers, URI, method, parsed body, request attributes, response headers, status, Content-Type, Vary, or response body
+  - [x] MUST NOT read, remove, clear, snapshot, or reset context
+  - [x] use the exact spans, metrics, logging policy, and independent enablement rules defined under `Cross-cutting → Observability`
+  - [x] no concrete ContextStore dependency, response construction, route lookup, error mapper invocation, UoW ownership, mutable shared state, or reset contribution
 
 Tests:
-- [ ] `packages/platform/http/tests/Integration/NegotiationSetsContextFormatTest.php`
-- [ ] `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
-- [ ] `packages/platform/http/tests/Unit/NegotiationPolicyDeterministicSelectionTest.php`
-  - [ ] MUST prove:
-    - [ ] query-param precedence over `Accept`
-    - [ ] deterministic tie-break via `http.negotiation.supported` order
-    - [ ] fallback to default when `strict_accept=false`
+- [x] `packages/platform/http/tests/Unit/NegotiationPolicyDeterministicSelectionTest.php`
+  - [x] validate all six exact defaults
+  - [x] verify exact constructor signature, readonly state, supported-format uniqueness, non-empty supported list, default membership, and query-name grammar
+  - [x] verify safe semantic validation independently of enablement
+  - [x] disabled policy performs no request reads
+  - [x] disabled query participation performs no URI or query reads
+  - [x] valid supported query wins without reading Accept
+  - [x] verify query-source authority independently of PSR-7 parsed query parameters
+  - [x] cover unsupported formats, repeated parameters, encoded aliases, bracketed forms, malformed encoding, invalid UTF-8, query limits, empty values, and unrelated parameters
+  - [x] verify inadmissible query source fallback to Accept
+  - [x] cover absent Accept independently of strict mode and configured supported order
+  - [x] distinguish absent Accept, empty present Accept, and unsupported Accept
+  - [x] cover separate header field values, media type case-insensitivity, exact media ranges, type wildcards, and global wildcard
+  - [x] cover media parameters, quoted delimiters, quoted-pair behavior, matched UTF-8 charset, and unsupported parameter combinations
+  - [x] reject unterminated quoted strings and quoted-pair sequences spanning separate Accept field values
+  - [x] verify quoted-pair decoding occurs exactly once
+  - [x] verify permitted OWS and rejection of whitespace around `/` and `=`
+  - [x] verify UTF-8 charset matching for exact HTML media types, type wildcards, and global wildcards
+  - [x] verify exact integer quality admission and all invalid quality forms
+  - [x] prove most-specific range quality, zero-quality exclusion, duplicate-range minimum quality, and configured-order cross-candidate ties
+  - [x] verify exact byte, field-value, and segment limits
+  - [x] cover malformed ranges, unsupported suffix aliases, unsupported media types, and non-string header values
+  - [x] verify strict rejection and lenient default fallback for the same inadmissible Accept inputs
+  - [x] no body access, context dependency, or generic query parser
+
+- [x] `packages/platform/http/tests/Integration/NegotiationSetsContextFormatTest.php`
+  - [x] source and compiled container coverage
+  - [x] verify disabled tagged participation and disabled manual participation
+  - [x] verify same-slot append deduplication
+  - [x] verify query selection, Accept selection, absent-Accept default, and lenient fallback
+  - [x] verify the exact existing ContextKeys::HTTP_RESPONSE_FORMAT key and one authorized writer invocation
+  - [x] verify the writer and accessor ports resolve to the same shared Foundation-owned ContextStore
+  - [x] prove selected format visibility through the canonical application routing and action-dispatch path before Kernel reset
+  - [x] cover context enrichment disabled independently of enabled negotiation
+  - [x] prove that selected context format does not change explicit HttpApp action response mapping
+  - [x] verify unchanged request identity at the negotiation middleware boundary and exactly one downstream delegation
+  - [x] verify unchanged downstream response identity, Content-Type, Vary, status, and body at the negotiation middleware boundary
+  - [x] verify negotiation follows method override and body-size admission and precedes both body parsers and application routing
+  - [x] verify maintenance, host rejection, HTTPS redirect, CORS preflight and rejection, oversized bodies, and invalid method override prevent negotiation execution
+  - [x] verify unexpected downstream Throwables remain unchanged after completed selection
+  - [x] verify fixed terminal endpoint response behavior when the request reaches its existing terminal handler
+  - [x] verify exact successful decision spans and selected counters
+  - [x] verify independent observability toggles, Noop bindings, and failure isolation
+  - [x] verify no format value leakage across consecutive UnitOfWork executions
+  - [x] verify canonical Kernel reset clears the selected format without another lifecycle owner
+
+- [x] `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
+  - [x] source and compiled container coverage
+  - [x] verify exact NotAcceptableException error code, reason, message, and absent previous Throwable
+  - [x] verify the existing HttpExceptionMapper produces the canonical safe HTTP `406` ErrorDescriptor
+  - [x] selected Problem Details boundary renders the canonical HTTP `406` problem JSON response
+  - [x] verify existing `application/problem+json` and `Cache-Control: no-store` contracts independently of rejected Accept values
+  - [x] absent Problem Details boundary propagates the original exception through canonical fatal completion
+  - [x] verify strict rejection performs no context write, request mutation, body parsing, routing, or terminal delegation
+  - [x] verify strict negotiation rejection takes precedence over subsequent body-parser failures when earlier admission succeeds
+  - [x] verify previously completed allowed CORS admission retains its canonical final-response headers
+  - [x] verify exact not-acceptable span outcome, counter labels, and warning context
+  - [x] rejected Accept and query values MUST NOT appear in exception messages, descriptors, normalized responses, logs, span attributes, or metric labels
+  - [x] verify independently throwing observability operations cannot suppress the canonical exception
+  - [x] verify unexpected PSR-7 read and context writer failures retain infrastructure failure classification
+  - [x] verify failed context publication produces no successful selection counter or canonical 406 decision
+  - [x] verify Kernel after-UoW and reset behavior remains unchanged
+
+- [x] `docs/adr/ADR-0046-content-negotiation-middleware.md`
+  - [x] `adrVersion: 1`
+  - [x] `status: pre-accepted`
+  - [x] owner: `platform/http`
+  - [x] document the disabled-by-default policy, priority `820`, deterministic query precedence, bounded Accept evaluation, specificity, quality exclusion, supported-format ordering, and strict/default decisions
+  - [x] document shared bounded query-reader reuse without introducing a generic query parser
+  - [x] document activation of the existing HTTP_RESPONSE_FORMAT key through ContextWriterInterface
+  - [x] document separation of format selection from response representation mapping and Problem Details rendering
+  - [x] document reuse of existing configuration, DI, mapper, observability, and lifecycle mechanisms
+  - [x] reference authoritative HTTP middleware wiring, catalog, context, and observability SSoTs without introducing parallel normative contracts
 
 #### Modifies
 
-- [ ] `packages/platform/http/config/http.php` — add `http.negotiation.*` keys + defaults
-- [ ] `packages/platform/http/config/rules.php` — enforce shape for `http.negotiation.*`
-- [ ] `packages/platform/http/src/Provider/HttpServiceProvider.php` — wire middleware (system_pre 810)
-- [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` — extend shared catalog lock contract for `ContentNegotiationMiddleware` (`system_pre` 810)
-- [ ] `docs/ssot/http-middleware-catalog.md` — ensure row (system_pre 810)
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-content-negotiation-middleware.md`
-- [ ] `docs/ssot/http-middleware-catalog.md` — add/update rows:
-  - [ ] `platform/http` `ContentNegotiationMiddleware` priority `810`
-- [ ] `packages/platform/http/README.md` — sections updated for both middlewares (placement, override recipes)
-- [ ] `docs/ssot/INDEX.md` — register:
-  - [ ] `docs/ssot/http-negotiation.md`
+- [x] `packages/platform/http/src/MethodOverride/MethodOverridePolicy.php`
+  - [x] reuse SingleQueryParameterReader::isValidName() for the existing query parameter name validation
+  - [x] replace the existing private bounded query decoding implementation with SingleQueryParameterReader::read()
+  - [x] preserve the original encoded URI query as the sole query authority
+  - [x] map the helper's `null` result to absence of the query source
+  - [x] map the helper's `false` result to `InvalidMethodOverrideException::invalid()`
+  - [x] normalize and validate a returned string through the existing target-method normalization and allowlist
+  - [x] remove superseded query limit constants and private decoding mechanics
+  - [x] preserve the existing constructor contract, public API, original-method eligibility, header interpretation, source conflict policy, and exception contract
+  - [x] no content negotiation decision ownership or additional dependencies
 
-#### Package skeleton (if type=package)
+- [x] `packages/platform/http/src/Error/HttpExceptionMapper.php`
+  - [x] extend the existing mapper with NotAcceptableException
+  - [x] exact ErrorDescriptor values:
+    - [x] code: `CORETSIA_HTTP_NOT_ACCEPTABLE`
+    - [x] message: `http-not-acceptable`
+    - [x] severity: `ErrorSeverity::Error`
+    - [x] HTTP hint: `406`
+    - [x] extensions: `[]`
+  - [x] preserve the eight existing HTTP exception mappings
+  - [x] unrelated Throwables continue to return `null`
+  - [x] no independent mapper class or registration
 
-N/A (package `platform/http` already exists; this epic adds negotiation slice only)
+- [x] `packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php`
+  - [x] extend BOOLEAN_TOGGLES with exactly `http.negotiation.enabled`
+  - [x] reuse the existing toggle validation and participation evaluation
+  - [x] reject missing, non-boolean, and malformed effective negotiation toggle values
+  - [x] preserve canonical Foundation TagRegistry ordering and manual append deduplication
+  - [x] no middleware-specific sorting or new slot
+
+- [x] `packages/platform/http/config/http.php`
+  - [x] add the `negotiation` subtree between the existing `method_override` and `request` subtrees
+  - [x] define exactly the six keys and defaults specified under Configuration
+  - [x] document disabled-by-default response-format selection independently of body parsing and context enrichment
+  - [x] update existing HTTP observability toggle descriptions to include content negotiation decision observations
+  - [x] preserve all unrelated configuration defaults
+
+- [x] `packages/platform/http/config/rules.php`
+  - [x] add the matching strict `negotiation` map in the same canonical order
+  - [x] require all six keys independently of feature enablement
+  - [x] reject unknown keys and reserved directives
+  - [x] validate actual booleans for `enabled`, `allow_query_param`, and `strict_accept`
+  - [x] validate `supported` as a list restricted to exact lowercase `json` and `html`
+  - [x] validate `default` as a string restricted to exact lowercase `json` and `html`
+  - [x] validate `query_param_name` as a non-empty whitespace-free string
+  - [x] retain supported-list non-emptiness, uniqueness, default membership, and parameter-name grammar validation in ContentNegotiationPolicy
+  - [x] preserve the existing ConfigValidator rules vocabulary and schema version `1`
+
+- [x] `packages/platform/http/src/Provider/HttpServiceFactory.php`
+  - [x] add `public static function contentNegotiationPolicy(ConfigRepositoryInterface $config): ContentNegotiationPolicy`
+  - [x] use existing `section()`, `boolean()`, `list()`, and `string()` extraction helpers
+  - [x] construct the policy from the exact six effective target-local configuration values
+  - [x] no fallback defaults or secondary configuration repository
+  - [x] enabled negotiation semantic validation occurs during canonical middleware resolution before HTTP UnitOfWork execution
+
+- [x] `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - [x] register one shared ContentNegotiationPolicy through the canonical classMethodFactory() definition API
+  - [x] register one shared ContentNegotiationMiddleware through the canonical classService() definition API
+  - [x] supply all constructor arguments in their exact declared order
+  - [x] reuse existing ContextWriterInterface, TracerPortInterface, MeterPortInterface, and LoggerInterface bindings
+  - [x] reuse validated `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` values
+  - [x] contribute `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` at priority `820` with metadata `['toggle' => 'http.negotiation.enabled']`
+  - [x] definitions and tag contribution remain independent of negotiation enablement
+  - [x] preserve the existing HttpExceptionMapper registration at priority `100` with metadata `[]`
+  - [x] MUST NOT register a concrete ContextStore, context port replacement, query-reader service, additional exception mapper, or another service factory mechanism
+  - [x] MUST NOT add kernel.reset, kernel.stateful, or lifecycle-hook tags
+
+- [x] `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+  - [x] extend the existing test-only SystemEndpointRecordingAction with a mandatory shared ContextAccessorInterface dependency
+  - [x] supply that dependency through its existing declarative service definition
+  - [x] record the value or absence of ContextKeys::HTTP_RESPONSE_FORMAT during actual action invocation
+  - [x] preserve existing recording action service identity, request recording, route matching, and returned response values
+  - [x] reuse existing request stubs, source/compiled container construction, canonical ConfigMerger, observability probes, and lifecycle probes
+  - [x] no additional fixture-specific context storage or lifecycle implementation
+
+- [x] `packages/platform/http/tests/Unit/MethodOverridePolicyDefaultsAreSafeTest.php`
+  - [x] preserve the complete existing method override policy verification matrix
+  - [x] extend query-reader regression coverage for the shared helper's absence, valid-value, and invalid-input results through MethodOverridePolicy
+  - [x] verify that an empty encoded query and an in-bounds query containing only empty segments remain absent query sources
+  - [x] verify that an absent query source does not invalidate a valid header override when both sources are enabled
+  - [x] verify rejection of incomplete bracketed forms of the selected parameter
+  - [x] verify unchanged InvalidMethodOverrideException behavior for malformed, repeated, bracketed, empty, and out-of-bounds query input
+  - [x] verify unchanged target normalization, source conflicts, original-method eligibility, and unrelated query-value handling
+  - [x] no weakened assertions or replacement of existing method override behavior
+
+- [x] `packages/platform/http/tests/Unit/HttpExceptionMapperTest.php`
+  - [x] extend the `httpExceptions()` data provider with the exact negotiation failure descriptor
+  - [x] rename the eight-exception test to reflect nine canonical HTTP-owned exceptions
+  - [x] preserve unrelated-Throwable and safe-descriptor tests
+
+- [x] `packages/platform/http/tests/Contract/HttpConfigSubtreeShapeContractTest.php`
+  - [x] extend the exact HTTP subtree key order with `negotiation`
+  - [x] assert exact six-key defaults and rules-key parity
+  - [x] cover unknown and missing keys, invalid map shapes, non-boolean flags, invalid list shapes, unsupported formats, and invalid structural default and parameter-name values
+  - [x] verify semantic supported-list uniqueness, non-emptiness, default membership, and parameter-name grammar remain policy-owned
+  - [x] preserve existing configuration schema and reserved-directive tests
+
+- [x] `packages/platform/http/tests/Contract/HttpMiddlewareTagMetadataContractTest.php`
+  - [x] extend canonical boolean toggle coverage with `http.negotiation.enabled`
+  - [x] cover missing and malformed negotiation sections and enablement values
+  - [x] reject all other negotiation policy keys as middleware participation toggles
+  - [x] preserve the existing metadata contract
+
+- [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
+  - [x] extend the existing BASELINE with ContentNegotiationMiddleware, priority `820`, and exact toggle metadata
+  - [x] update current registration count from eleven to twelve
+  - [x] preserve the existing default-effective middleware count of five
+  - [x] assert that default-disabled ContentNegotiationMiddleware is absent from the effective chain
+  - [x] extend all enabled-order expectations with ContentNegotiationMiddleware between method override and JSON parsing
+  - [x] cover enabled and disabled participation and existing same-slot manual append deduplication
+  - [x] preserve exact priority uniqueness, Problem Details priority-1000 exclusivity, and unrelated ordering locks
+
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] extend expected shared service definitions with ContentNegotiationPolicy and ContentNegotiationMiddleware
+  - [x] extend the corresponding expected service count from 31 to 33
+  - [x] extend the exact middleware tag count from 11 to 12
+  - [x] verify the canonical class-method factory and exact middleware constructor argument definitions
+  - [x] verify source/compiled policy and constructor parity
+  - [x] verify ContextWriterInterface resolves to the existing shared Foundation-owned context instance
+  - [x] verify enabled and disabled pipeline participation and canonical ordering
+  - [x] verify enabled and manually selected policies resolve and validate before HTTP UnitOfWork execution
+  - [x] disabled unselected negotiation MUST NOT require eager policy resolution solely for semantic validation
+  - [x] directly resolved policies validate semantic configuration independently of enablement
+  - [x] cover enabled invalid semantic configuration failing before UnitOfWork
+  - [x] extend mandatory readonly constructor and request-state isolation checks
+  - [x] verify absence of concrete ContextStore dependency, query-reader service registration, and independent negotiation mapper registration
+  - [x] preserve existing lifecycle-tag absence, mapper identity, and unrelated policy contracts
+
+- [x] `packages/platform/http/tests/Integration/HttpKernelFinalResponseObservabilityTest.php`
+  - [x] update the exact HTTP middleware tag count from 11 to 12
+  - [x] verify negotiation decision observations do not alter request-level completion service definitions
+  - [x] preserve original transport method classification and final-response status semantics
+  - [x] verify selected response format is not introduced into global request-level metric labels, span attributes, or access-log fields
+
+- [x] `packages/platform/http/tests/Integration/ProblemDetailsOutermostPipelineIntegrationTest.php`
+  - [x] update exact system_pre registration counts from `$selected ? 12 : 11` to `$selected ? 13 : 12`
+  - [x] preserve the existing default-disabled effective pipeline expectations
+  - [x] verify enabled ContentNegotiationMiddleware executes inside the explicitly selected Problem Details boundary
+  - [x] preserve Problem Details outermost priority and explicit module-selection semantics
+
+- [x] `docs/ssot/observability.md`
+  - [x] register `http.negotiation` in the canonical span catalog
+  - [x] register the two exact negotiation counter names and metric-specific labels
+  - [x] define `http.negotiation` as an allowed qualified metric domain
+  - [x] define exact decision outcomes, span lifecycle, counter semantics, warning event, bounded values, independent enablement, and failure isolation
+  - [x] distinguish negotiation decisions from actual response representation, final HTTP status, and UnitOfWork outcome
+  - [x] prohibit raw Accept and query values in negotiation observations
+  - [x] no new global label keys
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] update the existing canonical toggle allowlist, shared service definitions, exact constructor dependencies, registration baseline, and effective pipeline ordering
+  - [x] introduce one authoritative `Content negotiation policy (MUST)` section
+  - [x] document exact configuration defaults, structural and semantic validation timing, supported-format membership, query precedence, bounded query interpretation, Accept grammar, specificity, quality evaluation, tie-break, fallback, and strict rejection
+  - [x] document the fixed interpretation of absent Accept independently of strict mode
+  - [x] document ContentNegotiationMiddleware as the sole authorized writer of ContextKeys::HTTP_RESPONSE_FORMAT through ContextWriterInterface
+  - [x] document safe publication before downstream execution and independence from HTTP context enrichment
+  - [x] document strict rejection without context mutation or delegation
+  - [x] document preservation of maintenance, host, HTTPS redirect, CORS, body-size admission, and method override precedence
+  - [x] document precedence over subsequent body-parser decisions
+  - [x] document shared bounded query-reader mechanics and separate method override and negotiation failure semantics
+  - [x] update the existing Method Override Policy section to describe shared query-reader reuse without changing its behavior
+  - [x] extend the existing HTTP-owned exception mapping table with NotAcceptableException
+  - [x] preserve the single HTTP-owned mapper requirement
+  - [x] document preferred format selection separately from explicit application response mapping and canonical JSON-only Problem Details rendering
+  - [x] document that negotiation does not mutate responses or generate Vary automatically
+  - [x] response owners remain responsible for applicable cache variation when producing representations based on the negotiated preference
+  - [x] document source/compiled parity, existing Foundation context identity, and Kernel-owned reset discipline
+  - [x] reference authoritative negotiation observability rules in `docs/ssot/observability.md`
+  - [x] remove superseded future-only ContentNegotiation descriptions
+
+- [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] replace the existing future-only priority-820 ContentNegotiationMiddleware reservation with its implemented registration
+  - [x] use the exact canonical class, slot, priority, and metadata
+  - [x] update the implemented HTTP middleware baseline from eleven to twelve
+  - [x] preserve the default-effective middleware count of five
+  - [x] preserve MethodOverrideMiddleware priority `830`, JsonBodyParserMiddleware priority `810`, and FormBodyParserMiddleware priority `800`
+  - [x] extend request-processing order, earlier-admission semantics, context publication, decision observability, and verification references
+  - [x] move `http_response_format` from reserved future keys to implemented HTTP-owned keys
+  - [x] reference existing HTTP middleware wiring, context, and observability SSoTs for normative details
+
+- [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] update the existing ContentNegotiationMiddleware row to declare exactly one authorized context write:
+    - [x] key: `http_response_format`
+    - [x] value: `json|html`
+  - [x] explicitly declare no ContextStore reads
+  - [x] update existing implemented HTTP writer ownership descriptions
+  - [x] document publication through ContextWriterInterface independently of context enrichment
+  - [x] prohibit raw Accept, query values, and arbitrary format categories such as `problem_json`
+  - [x] no new context keys or request handoff attributes
+
+- [x] `docs/ssot/context-keys.md`
+  - [x] move HTTP_RESPONSE_FORMAT from the reserved future key table to the active context-key table
+  - [x] preserve the exact existing key identifier and value `http_response_format`
+  - [x] identify `platform/http` and ContentNegotiationMiddleware as the authorized semantic owner
+  - [x] restrict published values to exact `json|html`
+  - [x] define optional publication during HTTP UnitOfWork before application routing and clearing by canonical reset
+  - [x] prohibit raw source values and arbitrary format categories
+  - [x] preserve all unrelated registry entries and existing export restrictions
+
+- [x] `docs/ssot/context-store.md`
+  - [x] move `http_response_format` to the active canonical context-key list
+  - [x] extend the HTTP boundary's existing authorized context writer list with ContentNegotiationMiddleware
+  - [x] update the existing two-writer wording to reflect the implemented HTTP owners
+  - [x] identify the exact ContextWriterInterface-based publication contract without granting context read, remove, clear, snapshot, or reset authority
+  - [x] preserve Foundation structural validation and single-store ownership
+  - [x] semantic format validation remains HTTP-owned
+
+- [x] `docs/ssot/context-lifecycle.md`
+  - [x] replace the reserved-future description of `http_response_format` with its implemented ownership and publication lifecycle
+  - [x] update the HTTP execution sequence with optional negotiation before application routing
+  - [x] distinguish negotiation from optional request-context enrichment and HTTP request identity preparation
+  - [x] document successful canonical Kernel/Foundation reset clearing the selected format
+  - [x] preserve after-UoW order, single context storage, failure precedence, and existing reset ownership
+
+- [x] `docs/adr/ADR-0015-context-bag-context-store-correlation-id.md`
+  - [x] move `http_response_format` from reserved future keys to active context keys
+  - [x] document the implemented HTTP-owned writer through ContextWriterInterface
+  - [x] preserve the single-store decision and existing read/write port separation
+  - [x] reference the authoritative HTTP wiring and context registry SSoTs
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] update existing HTTP pipeline decisions with ContentNegotiationMiddleware at priority `820`
+  - [x] document canonical tag participation, shared DI, and context publication through the existing writer port
+  - [x] document separation of preferred response-format selection from response construction and finalization
+  - [x] preserve existing middleware admission and Kernel lifecycle decisions
+  - [x] reference the dedicated negotiation ADR and authoritative HTTP middleware wiring SSoT
+
+- [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] update existing canonical execution-order descriptions with content negotiation at priority `820`
+  - [x] preserve original CORS admission and response-finalization decisions
+  - [x] clarify that admitted preflight short-circuits before content negotiation
+
+- [x] `docs/adr/ADR-0045-method-override-middleware.md`
+  - [x] replace the future-only ContentNegotiation reservation description with its implemented priority-820 participation
+  - [x] document shared bounded single-query-parameter reader reuse
+  - [x] preserve the existing MethodOverridePolicy source interpretation and canonical invalid-source behavior
+  - [x] preserve method override precedence over content negotiation and both body parsers
+  - [x] no generic query parsing or negotiation ownership in MethodOverridePolicy
+
+- [x] `docs/adr/INDEX.md`
+  - [x] register `docs/adr/ADR-0046-content-negotiation-middleware.md`
+
+- [x] `packages/core/foundation/README.md`
+  - [x] move `http_response_format` from reserved future keys to implemented HTTP-owned context keys
+  - [x] document authorized publication through the existing ContextWriterInterface port
+  - [x] preserve Foundation storage, structural validation, and reset ownership without duplicating the HTTP semantic policy
+
+- [x] `packages/platform/http/README.md`
+  - [x] update the exact implemented middleware count from eleven to twelve
+  - [x] update the HTTP mapper failure count from eight to nine
+  - [x] update package scope, middleware lists, configuration summaries, and observability descriptions
+  - [x] document content negotiation placement, toggle, six configuration defaults, supported formats, query precedence, Accept evaluation, and activation/disable recipes
+  - [x] document strict HTTP `406` normalization and optional canonical Problem Details rendering
+  - [x] document preferred format publication through `http_response_format` and Kernel reset isolation
+  - [x] document that negotiation does not automatically convert response representations, render HTML errors, or modify Vary
+  - [x] document independent decision observations without duplicating normative observability tables
+  - [x] reference canonical HTTP wiring, middleware catalog, context, observability SSoTs, and ADR-0046
+  - [x] remove content negotiation from the existing out-of-scope list while preserving unrelated non-goals
+  - [x] preserve unrelated middleware and runtime documentation
 
 #### Configuration (keys + defaults)
 
-- [ ] Files:
-  - [ ] `packages/platform/http/config/http.php`
-- [ ] Keys (dot):
-  - [ ] `http.negotiation.enabled` = false
-  - [ ] `http.negotiation.supported` = ['json','html']
-  - [ ] `http.negotiation.default` = 'json'
-  - [ ] `http.negotiation.allow_query_param` = true
-  - [ ] `http.negotiation.query_param_name` = '_format'
-  - [ ] `http.negotiation.strict_accept` = false
-- [ ] Rules:
-  - [ ] `packages/platform/http/config/rules.php` enforces shape
+- [x] Files:
+  - [x] `packages/platform/http/config/http.php`
+  - [x] `packages/platform/http/config/rules.php`
+- [x] Keys (dot):
+  - [x] `http.negotiation.enabled` = false
+  - [x] `http.negotiation.supported` = ['json','html']
+  - [x] `http.negotiation.default` = 'json'
+  - [x] `http.negotiation.allow_query_param` = true
+  - [x] `http.negotiation.query_param_name` = '_format'
+  - [x] `http.negotiation.strict_accept` = false
+- [x] Rules:
+  - [x] all six keys are required and the negotiation map rejects unknown keys
+  - [x] structural validation applies independently of feature enablement
+  - [x] the supported-format list preserves exact canonical ordering
+  - [x] semantic validation belongs exclusively to ContentNegotiationPolicy
+  - [x] the supported-format list MUST NOT be empty or contain duplicate values
+  - [x] the configured default MUST belong to the supported-format list
+  - [x] semantic validation is enforced whenever the policy is resolved
+  - [x] enabled participation resolves and validates the policy before the first HTTP UnitOfWork
+  - [x] manually selected disabled middleware also resolves and validates its mandatory policy dependency
+  - [x] disabled unselected participation does not introduce eager policy resolution solely for semantic validation
+  - [x] no new config root, artifact schema, environment-specific default, or configuration rules vocabulary is introduced
 
 #### Wiring / DI tags (when applicable)
 
 - Tags introduced (this epic is the OWNER):
   - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Http\Middleware\ContentNegotiationMiddleware`
-  - [ ] adds tag: `http.middleware.system_pre` priority `810` meta `{toggle:'http.negotiation.enabled'}`
-  - [ ] registers: `Coretsia\Http\Error\NegotiationExceptionMapper`
-  - [ ] adds tag: `error.mapper` using a package-local internal mirror constant
-    - [ ] canonical string literal `'error.mapper'` is allowed only as fallback
+- [x] ServiceProvider wiring evidence:
+  - [x] registers one shared ContentNegotiationPolicy via HttpServiceFactory::contentNegotiationPolicy()
+  - [x] registers one shared ContentNegotiationMiddleware with all mandatory dependencies
+  - [x] adds tag `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+    - [x] priority: `820`
+    - [x] metadata: `['toggle' => 'http.negotiation.enabled']`
+  - [x] extends the existing HTTP middleware toggle allowlist
+  - [x] reuses the existing shared ContextWriterInterface binding
+  - [x] reuses existing observability ports and validated HTTP feature toggles
+  - [x] extends the existing HttpExceptionMapper
+  - [x] preserves its single `ReservedTags::ERROR_MAPPER` registration:
+    - [x] priority: `100`
+    - [x] metadata: `[]`
+  - [x] no local mirror or literal fallback for reserved tags
+  - [x] no additional exception mapper registry, response renderer, or runtime selection mechanism
+  - [x] no concrete ContextStore registration or context port replacement
+  - [x] no DI registration for SingleQueryParameterReader
+  - [x] no kernel.reset, kernel.stateful, or lifecycle-hook contribution
+  - [x] source and compiled containers preserve equivalent definitions, dependencies, and tags
 
 #### Artifacts / outputs (if applicable)
 
@@ -28279,118 +28852,221 @@ N/A
 
 #### Context & UoW
 
-- [ ] Context writes (safe only):
-  - [ ] `ContextKeys::HTTP_RESPONSE_FORMAT` value `json|html`
+- [x] Context writes:
+  - [x] sole authorized semantic writer: ContentNegotiationMiddleware
+  - [x] use `ContextWriterInterface::set()` through the existing shared Foundation-owned binding
+  - [x] exact key: `ContextKeys::HTTP_RESPONSE_FORMAT`
+  - [x] exact key value: `http_response_format`
+  - [x] exact allowed published values: `json|html`
+  - [x] successful selection produces exactly one context write before downstream delegation
+  - [x] publication occurs inside the existing HTTP UnitOfWork
+  - [x] publication is independent of optional HTTP context enrichment
+  - [x] disabled participation, earlier short-circuiting, and strict rejection produce no negotiation context write
+  - [x] no concrete ContextStore dependency, arbitrary keys, `@*` keys, raw source values, or request-local diagnostic objects
 - Context reads:
-  - N/A
-- Reset discipline:
-  - N/A
+  - N/A — negotiation consumes no context reads
+- [x] Reset discipline:
+  - [x] existing canonical Kernel/Foundation reset clears the selected format between UnitOfWork executions
+  - [x] no additional reset execution or reset service
+  - [x] no mutable shared request state
+  - [x] no lifecycle hooks or additional UnitOfWork boundary
+  - [x] preserve original Throwable precedence and existing after-UoW/reset behavior
 
 #### Observability (policy-compliant)
 
-- [ ] Metrics:
-  - [ ] `http.negotiation.not_acceptable_total` (labels: `status`, `outcome=not_acceptable`)
-  - [ ] `http.negotiation.selected_total` (labels: `outcome=json|html`)
-- [ ] Logs:
-  - [ ] not acceptable → info/warn (no Accept dump; only `hash/len`)
+- [x] Decision observations are owned exclusively by ContentNegotiationMiddleware
+- [x] All decision observations are independent of downstream execution and final HTTP request completion
+- [x] disabled negotiation and requests that do not reach the middleware produce no negotiation decision observations
+- [x] Spans:
+  - [x] exact span: `http.negotiation`
+  - [x] controlled independently by `http.tracing.enabled`
+  - [x] start with empty attributes `[]` before enabled policy resolution
+  - [x] exact completion attribute:
+    - [x] `outcome=json|html|not_acceptable|failed`
+  - [x] `json|html` denotes successful context publication of the selected format
+  - [x] `not_acceptable` denotes the canonical policy rejection
+  - [x] `failed` denotes an unexpected request-access or context-publication failure
+  - [x] end the decision span before downstream delegation or propagation of the decision failure
+  - [x] isolate span start, attribute update, and end failures independently
+  - [x] MUST NOT record raw Throwable diagnostics or source values
+- [x] Metrics:
+  - [x] controlled independently by `http.metrics.enabled`
+  - [x] `http.negotiation.selected_total`
+    - [x] increment: `1`
+    - [x] exact labels: `['outcome' => 'json']` or `['outcome' => 'html']`
+    - [x] attempt exactly one counter increment after successful context publication when metrics are enabled
+  - [x] `http.negotiation.not_acceptable_total`
+    - [x] increment: `1`
+    - [x] exact labels: `['status' => 406, 'outcome' => 'not_acceptable']`
+    - [x] attempt exactly one counter increment for canonical strict rejection when metrics are enabled
+  - [x] no selected counter on failed context publication
+  - [x] no not-acceptable counter for unexpected infrastructure failures
+  - [x] the integer `406` denotes the canonical exception HTTP hint, not a finalized response status
+  - [x] no new global metric label keys
+- [x] Logs:
+  - [x] controlled independently by `http.access_log.enabled`
+  - [x] PSR-3 warning event: `http.negotiation.not_acceptable`
+  - [x] exact producer-supplied context: `['status' => 406, 'outcome' => 'not_acceptable']`
+  - [x] attempt exactly one warning call for canonical strict rejection when access logging is enabled
+  - [x] no warning for successful selection, lenient fallback, or disabled participation
+- [x] Failure isolation:
+  - [x] reuse existing canonical tracer, meter, logger, and Noop bindings
+  - [x] each observation operation is independently failure-isolated
+  - [x] telemetry failures MUST NOT prevent context publication, downstream delegation, or propagation of the original Throwable
+  - [x] MUST NOT retry observations or recursively report observability failures
+- [x] Decision observations MUST NOT:
+  - [x] establish actual response representation, final HTTP status, or UnitOfWork outcome
+  - [x] introduce negotiation format labels into request-level observations
+  - [x] alter original transport method classification
+  - [x] introduce raw Accept values, query values, URI fragments, hashes, lengths, identifiers, or arbitrary diagnostic state
 
 #### Errors
 
-- [ ] Exceptions introduced:
-  - [ ] `Coretsia\Http\Exception\NotAcceptableException` — errorCode `CORETSIA_HTTP_NOT_ACCEPTABLE` (406)
-- [ ] Mapping:
-  - [ ] via canonical error flow (ProblemDetails when enabled); no custom rendering
+- [x] Exceptions introduced:
+  - [x] `Coretsia\Platform\Http\Exception\NotAcceptableException`
+  - [x] error code: `CORETSIA_HTTP_NOT_ACCEPTABLE`
+  - [x] reason: `http-not-acceptable`
+  - [x] exact message: `CORETSIA_HTTP_NOT_ACCEPTABLE: http-not-acceptable`
+- [x] Mapping:
+  - [x] existing HttpExceptionMapper
+  - [x] exact HTTP hint: `406`
+  - [x] severity: `ErrorSeverity::Error`
+  - [x] extensions: `[]`
+  - [x] preserve canonical error.mapper discovery and ErrorHandler normalization
+  - [x] selected Problem Details boundary renders the canonical problem JSON response
+  - [x] absent Problem Details boundary preserves canonical fatal propagation
+  - [x] no custom response construction or HTML rendering
+- [x] Unexpected request-access, context-publication, and downstream failures retain their original Throwable classification
+- [x] No response format is published on canonical strict rejection
 
 #### Security / Redaction
 
-- [ ] MUST NOT leak:
-  - [ ] raw Accept header
-- [ ] Allowed:
-  - [ ] `hash/len` only
+- [x] MUST NOT leak rejected or sensitive source data in:
+  - [x] exception messages or custom exception state
+  - [x] ErrorDescriptor instances
+  - [x] normalized HTTP error responses
+  - [x] ContextStore values
+  - [x] logs
+  - [x] span attributes
+  - [x] metric labels
+- [x] MUST NOT emit raw Accept values, raw query values, hashes, lengths, or arbitrary media-range fragments
+- [x] only fixed error codes, fixed reason tokens, canonical format categories, bounded outcome tokens, and the fixed HTTP hint are permitted
+- [x] PHP Throwable stack-trace storage is not redefined or sanitized by this middleware; existing canonical error and observability export boundaries remain authoritative
+- [x] MUST NOT introduce another redaction implementation
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `packages/platform/http/tests/Integration/NegotiationSetsContextFormatTest.php`
-- [ ] If `kernel.reset` used → `N/A`
-- [ ] If metrics/spans/logs exist → `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
-- [ ] If redaction exists → `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
+- [x] Configuration and deterministic format selection:
+  - [x] `NegotiationPolicyDeterministicSelectionTest.php`
+  - [x] `HttpConfigSubtreeShapeContractTest.php`
+- [x] Shared bounded query-reader reuse and method override behavior preservation:
+  - [x] `MethodOverridePolicyDefaultsAreSafeTest.php`
+  - [x] `ConflictingMethodOverrideSourcesTriggerCanonicalErrorFlowTest.php`
+  - [x] `InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
+- [x] Toggle validation and middleware catalog:
+  - [x] `HttpMiddlewareTagMetadataContractTest.php`
+  - [x] `MiddlewareCatalogPriorityAndSlotLockTest.php`
+- [x] Source/compiled container parity:
+  - [x] `HttpContainerSourceCompiledParityTest.php`
+- [x] Deterministic context publication, ordering, earlier-admission preservation, application routing, and successful decision observability:
+  - [x] `NegotiationSetsContextFormatTest.php`
+- [x] Canonical exception descriptor:
+  - [x] `HttpExceptionMapperTest.php`
+- [x] Error normalization, redaction, strict rejection, invalid decision observability, and lifecycle preservation:
+  - [x] `StrictAcceptTriggersCanonicalErrorFlowTest.php`
+- [x] Optional Problem Details boundary:
+  - [x] `ProblemDetailsOutermostPipelineIntegrationTest.php`
+- [x] Request-level observability preservation:
+  - [x] `HttpKernelFinalResponseObservabilityTest.php`
+- [x] Context writes:
+  - [x] exact HTTP_RESPONSE_FORMAT key, bounded values, and one authorized write
+  - [x] same shared Foundation-owned context instance
+  - [x] selected format visible during actual downstream execution
+  - [x] no publication for disabled or strictly rejected decisions
+  - [x] canonical reset clears the value between requests
+- [x] kernel.reset contributions:
+  - [x] N/A — prove absence of new registrations and preserve existing reset behavior
+- [x] Existing method override, CORS, HTTPS redirect, body-size admission, JSON/form parser, HttpApp routing, system-endpoint, Problem Details, and HTTP lifecycle regression tests remain passing
+- [x] Canonical observability naming, span catalog, metric catalog, context-boundary, and architecture gates remain passing
 
 #### Test harness / fixtures (when integration is needed)
 
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/http/tests/Unit/NegotiationPolicyDeterministicSelectionTest.php`
-- Contract:
-  - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-- Integration:
-  - [ ] `packages/platform/http/tests/Integration/NegotiationSetsContextFormatTest.php`
-  - [ ] `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
-- Gates/Arch:
-  - [ ] deptrac green
+- [x] reuse `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+- [x] reuse canonical source and compiled container construction and existing ConfigMerger-based overrides
+- [x] reuse existing immutable PSR-7 request stubs, recording observability sinks, error reporter, and lifecycle probes
+- [x] extend only the existing test action/context observation required for negotiation evidence
+- [x] reuse actual RouterMiddleware and ActionDispatchMiddleware through canonical HttpApp composition
+- [x] reuse existing KernelRuntime and ResetOrchestrator lifecycle verification mechanisms
+- [x] verify selected format inside the active HTTP UnitOfWork, not only by inspecting context after completion
+- [x] no negotiation-specific container, context storage, router, error handler, middleware pipeline, configuration merger, or reset implementation
 
 ### DoD (MUST)
 
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Priority/slot matches SSoT table (system_pre 810)
-- [ ] Writes `http.response.format` safely
-- [ ] Selection precedence is single-choice and locked:
-  - [ ] query param (when allowed and valid) > `Accept` > default
-  - [ ] equal-preference tie-break uses `http.negotiation.supported` order
-- [ ] 406 handled via canonical error flow
-- [ ] Docs updated (umbrella):
-  - [ ] `docs/ssot/http-negotiation.md`
-  - [ ] `docs/ssot/http-middleware-catalog.md`
-- [ ] Shared catalog lock contract + SSoT catalog updated in the same PR as middleware code
-- [ ] Slot/priority locked by contract test
-- [ ] Context write discipline (MUST)
-  - [ ] The middleware MUST write response format ONLY via the cemented ContextStore API
-    and ONLY using an allowlisted key from `ContextKeys`:
-    - [ ] key: `ContextKeys::HTTP_RESPONSE_FORMAT`
-    - [ ] value: `json|html` (single-choice; must match SSoT doc `docs/ssot/http-negotiation.md`)
-  - [ ] It MUST NOT write arbitrary keys and MUST NOT write any `@*` keys.
-- [ ] What problem this epic solves:
-  - [ ] Визначає формат відповіді (json|html) deterministically і пише `ContextKeys::HTTP_RESPONSE_FORMAT` (`http.response.format`).
-  - [ ] Дозволяє ProblemDetails selector обирати JSON vs HTML без дублювання логіки.
-- [ ] Non-goals / out of scope:
-  - [ ] Не робить “content-type negotiation” для request body (лише response format decision).
-  - [ ] Не логить raw Accept header.
-- [ ] Cutline impact: none
-- [ ] Canonical catalog lock (MUST):
-  - [ ] Any middleware added/changed MUST update:
-    - [ ] `docs/ssot/http-middleware-catalog.md`
-    - [ ] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php`
-  - [ ] Wiring MUST match priority table:
-    - [ ] ContentNegotiation: `system_pre` prio 810
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] Docs updated and referenced by package README
-- [ ] Catalog priorities match runtime wiring (820 then 810)
-- [ ] Override/disable recipe documented (manual mode)
-- [ ] Canonical middleware placement and priorities are fully specified in `docs/ssot/http-middleware-catalog.md`
-- [ ] Implementation epics `3.160.0` and `3.170.0` MUST extend the shared `MiddlewareCatalogPriorityAndSlotLockTest.php` when runtime wiring is added
-- [ ] Taxonomy + ordering lock (MUST)
-  - [ ] Middleware catalog rows MUST use only allowed slots
-    - [ ] Add/confirm rows in `docs/ssot/http-middleware-catalog.md`:
-      - [ ] `ContentNegotiationMiddleware` → slot `http.middleware.system_pre`, priority `810`
-    - [ ] Also (if present in Phase 3 set):
-      - [ ] `CorsMiddleware`               → slot `http.middleware.system_pre`, priority `840`
-  - [ ] Ordering semantics MUST match Foundation TagRegistry
-    - [ ] Because ordering is `priority DESC, id ASC`, the effective execution order inside `system_pre` is:
-      - [ ] `840 (CORS) → 820 (MethodOverride) → 810 (Negotiation)`.
-- [ ] What problem this epic solves:
-  - [ ] Фіксує placement + priorities для MethodOverride (820) і ContentNegotiation (810) у `http.middleware.system_pre`.
-  - [ ] Забезпечує, що docs/каталог/override recipe оновлені синхронно з реалізаціями 3.160.0 і 3.170.0.
-- [ ] Non-goals / out of scope:
-  - [ ] Не містить коду (код у 3.160.0 і 3.170.0).
-- [ ] Cutline impact: none
+- [x] All creates and modifies deliverables are complete at their exact paths
+- [x] Preconditions are satisfied without forward references
+- [x] Existing package dependencies and forbidden production dependencies are preserved
+- [x] No new config root, reserved tag, context key, artifact, or package dependency is introduced
+- [x] Canonical configuration defaults and strict rules match exactly
+- [x] Existing HTTP configuration, DI, middleware participation, and Foundation context mechanisms are reused
+- [x] Source and compiled containers preserve equivalent service definitions, constructor dependencies, and behavior
+- [x] Canonical catalog lock:
+  - [x] `docs/ssot/http-middleware-catalog.md` updated in the same PR
+  - [x] `packages/platform/http/tests/Contract/MiddlewareCatalogPriorityAndSlotLockTest.php` updated in the same PR
+  - [x] ContentNegotiationMiddleware participates in `http.middleware.system_pre` at priority `820`
+  - [x] exact metadata: `['toggle' => 'http.negotiation.enabled']`
+  - [x] implemented HTTP-owned middleware registration count is twelve
+  - [x] default-effective middleware count remains five
+  - [x] effective relevant ordering follows Foundation TagRegistry:
+    - [x] `860 → 850 → 840 → 830 → 820 → 810 → 800`
+  - [x] ContentNegotiationMiddleware is disabled in the default-effective pipeline
+- [x] Query interpretation is shared with MethodOverridePolicy through one bounded single-query-parameter reader
+- [x] Existing method override source, conflict, normalization, eligibility, and failure contracts remain unchanged
+- [x] Selection precedence is deterministic:
+  - [x] valid supported query format wins without inspecting Accept
+  - [x] inadmissible query source falls through to Accept
+  - [x] absent Accept selects the configured default
+  - [x] bounded Accept media-range and quality evaluation determines acceptable supported formats
+  - [x] more-specific quality exclusions cannot be bypassed by less-specific wildcards
+  - [x] equal-specificity duplicate ranges use the lowest quality
+  - [x] equal positive candidate preferences use the configured supported-format order
+  - [x] lenient unsuccessful Accept selection uses the configured default
+  - [x] strict unsuccessful Accept selection propagates NotAcceptableException
+- [x] Context publication discipline:
+  - [x] sole authorized writer is ContentNegotiationMiddleware
+  - [x] exact key: `ContextKeys::HTTP_RESPONSE_FORMAT` (`http_response_format`)
+  - [x] exact values: `json|html`
+  - [x] one successful write through the existing ContextWriterInterface binding before downstream delegation
+  - [x] no concrete ContextStore dependency or competing storage mechanism
+  - [x] no reads, arbitrary keys, context snapshots, clear operations, or explicit reset calls
+  - [x] disabled participation and canonical strict rejection perform no negotiation context write
+- [x] Canonical NotAcceptableException maps through the existing HttpExceptionMapper to the exact HTTP `406` ErrorDescriptor
+- [x] No additional mapper, registry, response renderer, generic query parser, configuration engine, or middleware pipeline
+- [x] Previously enforced maintenance, host, HTTPS redirect, CORS, body-size, and method override decisions remain valid
+- [x] Existing body parsing, HttpApp response mapping, routing, and terminal endpoint contracts remain unchanged
+- [x] Existing Problem Details JSON-only representation contract remains unchanged
+- [x] Content negotiation observability follows the canonical span, metric, and warning contracts
+- [x] Independent observability enablement and Noop/failure isolation are verified
+- [x] Negotiation diagnostics, context values, observability, ErrorDescriptor instances, and normalized error responses do not expose rejected or sensitive source data
+- [x] No retained request state, lifecycle ownership, new reset tags, or additional UnitOfWork
+- [x] Existing Kernel reset clears the selected response format between UnitOfWork executions
+- [x] Documentation describes the current implemented behavior and exact ownership boundaries
+- [x] All verification matrix tests, affected regression tests, architecture gates, and quality checks pass
+- [x] What problem this epic solves:
+  - [x] Adds one deterministic opt-in preferred HTTP response-format selection policy before application routing.
+  - [x] Provides a canonical safe `json|html` context value for authorized downstream consumers.
+  - [x] Reuses existing HTTP configuration, DI, error normalization, context storage, observability, and lifecycle mechanisms.
+  - [x] Prevents ambiguous or unbounded source processing and inconsistent Accept preference evaluation.
+- [x] Non-goals / out of scope:
+  - [x] Request-body content-type negotiation.
+  - [x] Generic query parsing.
+  - [x] Arbitrary response media-type registration.
+  - [x] Automatic conversion of application responses between JSON and HTML.
+  - [x] Problem Details format selection or HTML error-page rendering.
+  - [x] Automatic response-header or cache-variation mutation.
+  - [x] Reimplementation of routing, CORS admission, method override, ErrorHandler, ContextStore, or Kernel lifecycle.
+- [x] Cutline impact: none
 
 ---
 

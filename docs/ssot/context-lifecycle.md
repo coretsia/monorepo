@@ -285,11 +285,11 @@ path
 user_agent
 ```
 
-The middleware-based context enrichment owner MUST NOT write, replace, or remove `request_id`.
+The middleware-based context enrichment owner MUST NOT write, replace, or remove `request_id` or `http_response_format`.
 
 HTTP request identity preparation is performed independently by `RequestIdPolicy` before PSR-15 execution.
 
-`http_response_format` remains reserved for future HTTP response negotiation ownership. Its presence in the canonical registry does not imply an implemented writer.
+HTTP response-format negotiation is performed independently by `ContentNegotiationMiddleware` and does not require middleware-based HTTP request context enrichment.
 
 HTTP enrichment MUST NOT write:
 
@@ -320,6 +320,40 @@ len(value)
 ```
 
 subject to the owning observability policy.
+
+## HTTP response-format negotiation
+
+HTTP response-format negotiation is optional and controlled by `http.negotiation.enabled`, independently of HTTP request identity preparation and `http.context.enrich.enabled`.
+
+The sole authorized semantic writer is:
+
+```text
+Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware
+```
+
+When enabled negotiation is reached and selection succeeds, it MUST publish exactly one `json` or `html` value under `ContextKeys::HTTP_RESPONSE_FORMAT` (`http_response_format`) through the existing shared `ContextWriterInterface` binding.
+
+Publication MUST occur inside the active HTTP UnitOfWork, after preceding request admission and method override, and before downstream execution, including application route matching when invoked.
+
+Disabled negotiation, earlier short-circuiting, and canonical strict rejection MUST NOT publish a format.
+
+A failed context write MUST propagate its original Throwable without downstream delegation or successful selection observability.
+
+The selected value is a preference available to authorized downstream context consumers and eligible after-UoW lifecycle handling. It does not establish an actual response representation or the final HTTP request outcome.
+
+Negotiation MUST NOT read, remove, snapshot, clear, or reset context. It MUST NOT retain request-local state or introduce additional lifecycle hooks, reset services, or UnitOfWork boundaries.
+
+Kernel runtime remains responsible for eligible after-UoW lifecycle handling and the canonical Foundation reset attempt.
+
+Successful canonical reset MUST clear `http_response_format` together with all other unit-of-work-local context keys after eligible after-UoW lifecycle handling.
+
+Existing reset eligibility, runtime-boundary release, and primary Throwable precedence remain governed by `docs/ssot/uow-outcome-policy.md`.
+
+The owner-specific negotiation policy is governed by:
+
+```text
+docs/ssot/http-middleware-wiring.md
+```
 
 ## Routing/auth/tenancy context enrichment
 
@@ -702,7 +736,7 @@ http
 request_id
 ```
 
-5. HTTP middleware enriches only its declared safe context keys:
+5. When enabled, `RequestContextMiddleware` enriches only its declared safe context keys:
 
 ```text
 client_ip
@@ -712,20 +746,21 @@ path
 user_agent
 ```
 
-6. If application route matching is invoked, `CompiledRouter` removes stale `PATH_TEMPLATE` and publishes the complete declared template only on success through `ContextWriterInterface`. This does not imply that Routing is middleware or that every HTTP request invokes application routing. Reserved future context keys are not populated without an explicitly authorized owner.
-7. Authorized runtime context readers read context through:
+6. If enabled content negotiation is reached and selection succeeds, `ContentNegotiationMiddleware` publishes exactly one `json` or `html` preference under `ContextKeys::HTTP_RESPONSE_FORMAT` through `ContextWriterInterface` before downstream execution.
+7. If application route matching is invoked, `CompiledRouter` removes stale `PATH_TEMPLATE` and publishes the complete declared template only on success through `ContextWriterInterface`. This does not imply that Routing is middleware or that every HTTP request invokes application routing. Reserved future context keys are not populated without an explicitly authorized owner.
+8. Authorized runtime context readers read context through:
 
 ```text
 Coretsia\Contracts\Context\ContextAccessorInterface
 ```
 
-8. After the entire PSR-15 pipeline returns a response, HTTP response finalization applies enabled identity-header policies. Request-id verification reads only `REQUEST_ID` through `ContextAccessorInterface` as defined by `docs/ssot/context-store.md`.
-9. Logs, metrics, spans, and errors follow observability SSoTs and do not treat ContextStore presence as export permission.
-10. Kernel runtime executes eligible after-UoW lifecycle handling.
-11. Kernel runtime triggers Foundation reset orchestration through `ResetOrchestrator`.
-12. `ResetOrchestrator` uses the effective reset discovery tag from `foundation.reset.tag`, whose reserved default is `kernel.reset` (`ReservedTags::KERNEL_RESET`).
-13. `ContextStore::reset()` clears all context, including `request_id` and `path_template` when present.
-14. The next unit of work cannot observe previous request values.
+9. After the entire PSR-15 pipeline returns a response, HTTP response finalization applies enabled identity-header policies. Request-id verification reads only `REQUEST_ID` through `ContextAccessorInterface` as defined by `docs/ssot/context-store.md`.
+10. Logs, metrics, spans, and errors follow observability SSoTs and do not treat ContextStore presence as export permission.
+11. Kernel runtime executes eligible after-UoW lifecycle handling.
+12. Kernel runtime triggers Foundation reset orchestration through `ResetOrchestrator`.
+13. `ResetOrchestrator` uses the effective reset discovery tag from `foundation.reset.tag`, whose reserved default is `kernel.reset` (`ReservedTags::KERNEL_RESET`).
+14. `ContextStore::reset()` clears all context, including `request_id`, `path_template`, and `http_response_format` when present.
+15. The next unit of work cannot observe previous request values.
 
 This is valid.
 
@@ -825,8 +860,10 @@ The enforcement rails SHOULD cover at least:
 - HTTP request identity preparation occurs after successful Kernel begin-UoW and before PSR-15 execution;
 - HTTP request identity remains unchanged throughout conforming request execution;
 - HTTP request identity read-back uses `ContextAccessorInterface` and is restricted to `REQUEST_ID`;
+- enabled HTTP content negotiation publishes only the selected `json` or `html` preference through `ContextWriterInterface` before downstream execution, independently of request context enrichment;
+- disabled negotiation, earlier short-circuiting, and canonical strict rejection perform no negotiation context write;
 - Routing removes stale `PATH_TEMPLATE` before matching and writes the complete declared template only on success through `ContextWriterInterface`;
-- successful canonical reset clears HTTP request identity after eligible after-UoW lifecycle handling;
+- successful canonical reset clears HTTP request identity and the selected response format after eligible after-UoW lifecycle handling;
 - no raw secrets, headers, cookies, Authorization values, tokens, session ids, or payloads are written to `ContextStore`;
 - raw `path` is not exported as a metric label or raw observability value;
 - runtime reset uses `ResetOrchestrator`;
@@ -841,7 +878,7 @@ Concrete enforcement is owned by the corresponding owner packages and repository
 This SSoT does not define:
 
 - concrete Kernel runtime implementation;
-- concrete HTTP middleware writers;
+- concrete HTTP middleware implementation details;
 - middleware-to-key FQCN matrix;
 - HTTP middleware slot ownership;
 - HTTP middleware ordering;

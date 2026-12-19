@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\MethodOverride;
 
 use Coretsia\Platform\Http\Exception\InvalidMethodOverrideException;
+use Coretsia\Platform\Http\Query\SingleQueryParameterReader;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -42,8 +43,6 @@ final readonly class MethodOverridePolicy
     ];
 
     private const int MAX_HEADER_NAME_BYTES = 128;
-    private const int MAX_QUERY_BYTES = 8192;
-    private const int MAX_QUERY_PAIRS = 1024;
 
     /** @var array<string, true> */
     private array $allowedMethods;
@@ -75,7 +74,7 @@ final readonly class MethodOverridePolicy
             $methods[$method] = true;
         }
 
-        if (\preg_match('/\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z/D', $this->paramName) !== 1) {
+        if (!SingleQueryParameterReader::isValidName($this->paramName)) {
             throw new \InvalidArgumentException('http-method-override-param-name-invalid');
         }
 
@@ -144,60 +143,16 @@ final readonly class MethodOverridePolicy
 
     private function resolveQuery(ServerRequestInterface $request): ?string
     {
-        $query = $request->getUri()->getQuery();
-        if ($query === '') {
+        $value = SingleQueryParameterReader::read($request->getUri()->getQuery(), $this->paramName);
+        if ($value === null) {
             return null;
         }
 
-        if (\strlen($query) > self::MAX_QUERY_BYTES) {
+        if ($value === false) {
             throw InvalidMethodOverrideException::invalid();
         }
 
-        // The extra segment detects an exceeded limit without decoding any pairs.
-        $pairs = \explode('&', $query, self::MAX_QUERY_PAIRS + 1);
-        if (\count($pairs) > self::MAX_QUERY_PAIRS) {
-            throw InvalidMethodOverrideException::invalid();
-        }
-
-        $method = null;
-        foreach ($pairs as $pair) {
-            if ($pair === '') {
-                continue;
-            }
-
-            $components = \explode('=', $pair, 2);
-            $name = self::decodeComponent($components[0]);
-
-            if (\str_starts_with($name, $this->paramName . '[')) {
-                throw InvalidMethodOverrideException::invalid();
-            }
-
-            if ($name !== $this->paramName) {
-                continue;
-            }
-
-            if ($method !== null) {
-                throw InvalidMethodOverrideException::invalid();
-            }
-
-            $method = $this->normalizeMethod(self::decodeComponent($components[1] ?? ''));
-        }
-
-        return $method;
-    }
-
-    private static function decodeComponent(string $value): string
-    {
-        if (\preg_match('/%(?![0-9A-Fa-f]{2})/', $value) !== 0) {
-            throw InvalidMethodOverrideException::invalid();
-        }
-
-        $decoded = \urldecode($value);
-        if (\preg_match('//u', $decoded) !== 1) {
-            throw InvalidMethodOverrideException::invalid();
-        }
-
-        return $decoded;
+        return $this->normalizeMethod($value);
     }
 
     private function normalizeMethod(string $value): string

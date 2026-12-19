@@ -213,7 +213,7 @@ docs/ssot/context-store.md
 
 The canonical key registry MUST use high-level writer categories.
 
-This document MAY identify a concrete non-middleware runtime owner when necessary to define exclusive ownership of a canonical context key.
+This document MAY identify a concrete runtime owner when necessary to define exclusive semantic ownership of a canonical context key.
 
 Allowed writer categories are:
 
@@ -315,18 +315,19 @@ The following keys are active in the canonical runtime context baseline.
 
 Optional context keys are populated only when the responsible owner policy permits the write and its lifecycle conditions are satisfied.
 
-| Constant         | Key              | Meaning                                                                                | Writer category | Lifecycle                                                                                                        | Safe-value notes                                                                                                                                                                                         |
-|------------------|------------------|----------------------------------------------------------------------------------------|-----------------|------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CORRELATION_ID` | `correlation_id` | Safe opaque correlation id for joining runtime diagnostics within a unit of work.      | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty uppercase ULID string. Safe for logs/tracing correlation. MUST NOT be used as a metric label under baseline observability policy.                                                              |
-| `UOW_ID`         | `uow_id`         | Safe opaque unit-of-work id.                                                           | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty safe id string. MUST NOT encode raw payload data or direct user identifiers.                                                                                                                   |
-| `UOW_TYPE`       | `uow_type`       | Stable unit-of-work category.                                                          | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty stable string such as `http`, `cli`, `worker`, `queue`, `scheduler`, or another owner-defined safe category.                                                                                   |
-| `CLIENT_IP`      | `client_ip`      | Client network address metadata when an owner chooses to expose a safe representation. | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | SHOULD be normalized or hashed when feasible. MUST NOT include headers or raw forwarding chains.                                                                                                         |
-| `SCHEME`         | `scheme`         | Request scheme metadata.                                                               | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | Stable lowercase value such as `http` or `https`.                                                                                                                                                        |
-| `HOST`           | `host`           | Request host metadata when safe for runtime context.                                   | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MUST NOT include credentials, userinfo, headers, cookies, or raw authority payloads.                                                                                                                     |
-| `PATH`           | `path`           | Request path metadata when an owner deliberately writes it for runtime context.        | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MUST NOT include query string. MUST NOT be exported to logs, spans, or metrics as raw path. Prefer `path_template` when available.                                                                       |
-| `USER_AGENT`     | `user_agent`     | User-agent metadata when an owner deliberately writes it for runtime context.          | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MAY be high-cardinality and privacy-sensitive. Writers SHOULD prefer omission, normalization, hashing, or length-only diagnostics when feasible.                                                         |
-| `REQUEST_ID`     | `request_id`     | Safe opaque HTTP request id distinct from correlation id and unit-of-work id.          | `http`          | Optional; set after successful Kernel begin-UoW and before PSR-15 execution; cleared by `ContextStore::reset()`. | Safe opaque id only. Generated locally or accepted from an explicitly trusted ingress boundary. MUST NOT encode credentials, tokens, cookies, session ids, direct user identifiers, or raw payload data. |
-| `PATH_TEMPLATE`  | `path_template`  | Stable declared route template suitable for low-cardinality diagnostics.               | `routing`       | Removed at match start; set only on successful match; absent on non-match; cleared by `ContextStore::reset()`.   | Complete validated declared template, never concrete user-controlled parameters. MUST NOT be used as a metric label.                                                                                     |
+| Constant               | Key                    | Meaning                                                                                | Writer category | Lifecycle                                                                                                        | Safe-value notes                                                                                                                                                                                         |
+|------------------------|------------------------|----------------------------------------------------------------------------------------|-----------------|------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CORRELATION_ID`       | `correlation_id`       | Safe opaque correlation id for joining runtime diagnostics within a unit of work.      | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty uppercase ULID string. Safe for logs/tracing correlation. MUST NOT be used as a metric label under baseline observability policy.                                                              |
+| `UOW_ID`               | `uow_id`               | Safe opaque unit-of-work id.                                                           | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty safe id string. MUST NOT encode raw payload data or direct user identifiers.                                                                                                                   |
+| `UOW_TYPE`             | `uow_type`             | Stable unit-of-work category.                                                          | `kernel`        | Set at begin-UoW; cleared by `ContextStore::reset()`.                                                            | Non-empty stable string such as `http`, `cli`, `worker`, `queue`, `scheduler`, or another owner-defined safe category.                                                                                   |
+| `CLIENT_IP`            | `client_ip`            | Client network address metadata when an owner chooses to expose a safe representation. | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | SHOULD be normalized or hashed when feasible. MUST NOT include headers or raw forwarding chains.                                                                                                         |
+| `SCHEME`               | `scheme`               | Request scheme metadata.                                                               | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | Stable lowercase value such as `http` or `https`.                                                                                                                                                        |
+| `HOST`                 | `host`                 | Request host metadata when safe for runtime context.                                   | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MUST NOT include credentials, userinfo, headers, cookies, or raw authority payloads.                                                                                                                     |
+| `PATH`                 | `path`                 | Request path metadata when an owner deliberately writes it for runtime context.        | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MUST NOT include query string. MUST NOT be exported to logs, spans, or metrics as raw path. Prefer `path_template` when available.                                                                       |
+| `USER_AGENT`           | `user_agent`           | User-agent metadata when an owner deliberately writes it for runtime context.          | `http`          | Written during HTTP request context preparation; cleared by `ContextStore::reset()`.                             | MAY be high-cardinality and privacy-sensitive. Writers SHOULD prefer omission, normalization, hashing, or length-only diagnostics when feasible.                                                         |
+| `REQUEST_ID`           | `request_id`           | Safe opaque HTTP request id distinct from correlation id and unit-of-work id.          | `http`          | Optional; set after successful Kernel begin-UoW and before PSR-15 execution; cleared by `ContextStore::reset()`. | Safe opaque id only. Generated locally or accepted from an explicitly trusted ingress boundary. MUST NOT encode credentials, tokens, cookies, session ids, direct user identifiers, or raw payload data. |
+| `PATH_TEMPLATE`        | `path_template`        | Stable declared route template suitable for low-cardinality diagnostics.               | `routing`       | Removed at match start; set only on successful match; absent on non-match; cleared by `ContextStore::reset()`.   | Complete validated declared template, never concrete user-controlled parameters. MUST NOT be used as a metric label.                                                                                     |
+| `HTTP_RESPONSE_FORMAT` | `http_response_format` | Preferred response format selected by HTTP content negotiation.                        | `http`          | Optional; set during HTTP UnitOfWork before application routing; cleared by `ContextStore::reset()`.             | Exact lowercase `json` or `html` only. MUST NOT contain raw Accept or query values, or arbitrary format categories.                                                                                      |
 
 ## Reserved future keys
 
@@ -334,11 +335,10 @@ The following keys are reserved for future owner integration.
 
 They are part of the canonical registry to prevent name drift, but their concrete writers MAY be absent until the responsible owner package implements them.
 
-| Constant               | Key                    | Meaning                                                                         | Future writer category | Lifecycle                                                                       | Safe-value notes                                                                                                                    |
-|------------------------|------------------------|---------------------------------------------------------------------------------|------------------------|---------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| `HTTP_RESPONSE_FORMAT` | `http_response_format` | Stable response format category selected by an HTTP owner.                      | `http`                 | Future HTTP response negotiation lifecycle; cleared by `ContextStore::reset()`. | Stable bounded string such as `html`, `json`, `problem_json`, or another owner-defined safe category.                               |
-| `ACTOR_ID`             | `actor_id`             | Safe actor id when auth introduces an explicitly non-PII actor identifier.      | `auth`                 | Future auth lifecycle; cleared by `ContextStore::reset()`.                      | MUST be an opaque safe id. MUST NOT be email, phone, full name, username, external account id, token, or session id.                |
-| `TENANT_ID`            | `tenant_id`            | Safe tenant id when tenancy introduces an explicitly non-PII tenant identifier. | `tenancy`              | Future tenancy lifecycle; cleared by `ContextStore::reset()`.                   | MUST be an opaque safe id. MUST NOT expose customer name, domain, billing id, external account id, token, or private customer data. |
+| Constant    | Key         | Meaning                                                                         | Future writer category | Lifecycle                                                     | Safe-value notes                                                                                                                    |
+|-------------|-------------|---------------------------------------------------------------------------------|------------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `ACTOR_ID`  | `actor_id`  | Safe actor id when auth introduces an explicitly non-PII actor identifier.      | `auth`                 | Future auth lifecycle; cleared by `ContextStore::reset()`.    | MUST be an opaque safe id. MUST NOT be email, phone, full name, username, external account id, token, or session id.                |
+| `TENANT_ID` | `tenant_id` | Safe tenant id when tenancy introduces an explicitly non-PII tenant identifier. | `tenancy`              | Future tenancy lifecycle; cleared by `ContextStore::reset()`. | MUST be an opaque safe id. MUST NOT expose customer name, domain, billing id, external account id, token, or private customer data. |
 
 ## Observability policy
 
@@ -379,6 +379,8 @@ For error handling, `correlation_id` is represented through `ErrorHandlingContex
 It MUST NOT be added to existing HTTP request metrics, access-log context, or request span attributes.
 
 The HTTP owner-local read-back of `REQUEST_ID` for final-response identity verification MUST use `ContextAccessorInterface` and is governed by `docs/ssot/context-store.md`.
+
+The `http_response_format` context key MUST NOT be used as a metric label key. Its selected value MUST NOT be added to HTTP request-level metric labels, span attributes, or access-log fields. Independent negotiation decision observations use only the bounded outcomes and metric-specific labels defined by `docs/ssot/observability.md`.
 
 Raw `path`, raw query, headers, cookies, Authorization values, tokens, session ids, and payloads MUST NOT be exported even if a future owner accidentally attempts to write them.
 
@@ -484,6 +486,24 @@ The owner-specific HTTP request-id policy is governed by:
 docs/ssot/http-middleware-wiring.md
 ```
 
+The sole authorized semantic writer of `ContextKeys::HTTP_RESPONSE_FORMAT` is `Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware`, owned by `platform/http`.
+
+When enabled negotiation is reached and selection succeeds, the middleware MUST publish exactly one `json` or `html` value through `ContextWriterInterface::set()` inside the active HTTP UnitOfWork and before downstream execution, including application routing when invoked.
+
+Publication is independent of optional HTTP context enrichment. Disabled participation, earlier short-circuiting, and canonical strict rejection MUST NOT publish a format.
+
+The selected format is a preferred response-format category, not an actual response representation.
+
+Raw Accept values, raw query values, and arbitrary format categories MUST NOT be stored under this key.
+
+Successful canonical Foundation reset MUST clear `http_response_format` together with all other unit-of-work-local context keys after eligible after-UoW lifecycle handling.
+
+The owner-specific negotiation policy is governed by:
+
+```text
+docs/ssot/http-middleware-wiring.md
+```
+
 HTTP writers MUST NOT write:
 
 - raw headers;
@@ -547,7 +567,7 @@ This SSoT does not define:
 
 - `ContextStore` implementation details;
 - `ContextBag` implementation details;
-- concrete HTTP middleware writers;
+- concrete HTTP middleware implementation details;
 - middleware-to-key FQCN matrix;
 - HTTP correlation header extraction;
 - HTTP correlation header injection;

@@ -51,6 +51,7 @@ final readonly class HttpMiddlewareStackBuilder
         'http.https_redirect.enabled' => true,
         'http.cors.enabled' => true,
         'http.method_override.enabled' => true,
+        'http.negotiation.enabled' => true,
         'http.request.json.enabled' => true,
         'http.request.form.enabled' => true,
     ];

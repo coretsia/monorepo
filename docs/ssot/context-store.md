@@ -199,6 +199,7 @@ The authorized mutation boundaries are:
 - `Coretsia\Kernel\Runtime\KernelRuntime`: writer only, for `CORRELATION_ID`, `UOW_ID`, and `UOW_TYPE` at begin-UoW.
 - `Coretsia\Platform\Http\Middleware\RequestContextMiddleware`: writer only, for `CLIENT_IP`, `SCHEME`, `HOST`, `PATH`, and `USER_AGENT` under HTTP enrichment policy.
 - `Coretsia\Platform\Http\RequestId\RequestIdPolicy`: writer for `REQUEST_ID`, accessor only for owner-local final-response identity verification.
+- `Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware`: writer only, for one successful `HTTP_RESPONSE_FORMAT` publication through `ContextWriterInterface::set()`. No read or removal authority.
 - `Coretsia\Platform\Routing\Runtime\CompiledRouter`: writer only, for `PATH_TEMPLATE` removal and successful match publication.
 
 `RequestIdPolicy` MUST use `ContextAccessorInterface::get()` to read only its own `ContextKeys::REQUEST_ID` for final-response identity verification. It MUST NOT read unrelated keys, read complete snapshots, perform arbitrary exports, or modify or remove the selected request identity during verification. Both dependencies MUST resolve to the same Foundation-owned store. Disabled request identity preparation MUST NOT read or write the key.
@@ -575,14 +576,14 @@ path
 user_agent
 request_id
 path_template
+http_response_format
 ```
 
-`request_id` is an active optional HTTP-owned context key. `path_template` is an active Routing-owned key populated only by successful matching.
+`request_id` is an active optional HTTP-owned context key. `path_template` is an active Routing-owned key populated only by successful matching. `http_response_format` is an active optional HTTP-owned context key populated only by successful content negotiation.
 
 The reserved future keys are:
 
 ```text
-http_response_format
 actor_id
 tenant_id
 ```
@@ -1250,21 +1251,32 @@ HTTP context writing is implemented by explicitly authorized HTTP runtime owners
 ```text
 Coretsia\Platform\Http\Middleware\RequestContextMiddleware
 Coretsia\Platform\Http\RequestId\RequestIdPolicy
+Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware
 ```
 
 `RequestContextMiddleware` owns middleware-based HTTP request context enrichment for `CLIENT_IP`, `SCHEME`, `HOST`, `PATH`, and `USER_AGENT` only.
 
 `RequestIdPolicy` owns optional HTTP request identity preparation and is the only authorized HTTP runtime writer of `ContextKeys::REQUEST_ID`.
 
-Both writers MUST consume `ContextWriterInterface` through the existing shared Foundation-owned binding. `RequestIdPolicy` additionally consumes `ContextAccessorInterface` for the narrowly scoped owner-local read-back defined by the single store rule. `RequestContextMiddleware` MUST NOT read context. HTTP MUST NOT require concrete `ContextStore` or redefine either port binding.
+`ContentNegotiationMiddleware` owns optional response-format selection publication and is the sole authorized semantic writer of `ContextKeys::HTTP_RESPONSE_FORMAT`.
+
+All three writers MUST consume `ContextWriterInterface` through the existing shared Foundation-owned binding. `RequestIdPolicy` additionally consumes `ContextAccessorInterface` for the narrowly scoped owner-local read-back defined by the single store rule. `RequestContextMiddleware` and `ContentNegotiationMiddleware` MUST NOT read context. HTTP MUST NOT require concrete `ContextStore` or redefine either port binding.
+
+On successful negotiation, `ContentNegotiationMiddleware` MUST perform exactly one `ContextWriterInterface::set(ContextKeys::HTTP_RESPONSE_FORMAT, $format)` call before downstream delegation, where `$format` is exactly `json` or `html`.
+
+Disabled participation, earlier short-circuiting, and canonical strict rejection MUST NOT produce a negotiation context write.
+
+`ContentNegotiationMiddleware` MUST NOT receive context read, removal, snapshot, clearing, or reset authority. The selected value remains subject to canonical UnitOfWork-local reset.
 
 Reserved future context keys do not grant write ownership.
 
 HTTP writers MAY write only safe keys declared in `ContextKeys`, accepted by `ContextStorePolicy`, and assigned to their explicit owner boundary.
 
-Foundation context storage MUST NOT redefine HTTP-specific request-id validation, upstream acceptance, identifier generation, or response-header policy.
+Foundation context storage MUST NOT redefine HTTP-specific request-id validation, upstream acceptance, identifier generation, response-header policy, or semantic response-format selection and validation.
 
-The owner-specific HTTP request-id policy is governed by:
+`ContentNegotiationPolicy` and its HTTP-owned publication boundary enforce response-format semantics. `ContextStorePolicy` remains responsible for structural safe-write validation.
+
+The owner-specific HTTP request-id and content negotiation policies are governed by:
 
 ```text
 docs/ssot/http-middleware-wiring.md
@@ -1581,7 +1593,7 @@ When a long-running runtime processes two units of work in the same process:
 This SSoT does not define:
 
 - concrete Kernel runtime lifecycle implementation;
-- concrete HTTP middleware writers;
+- concrete HTTP middleware implementation details;
 - middleware-to-key FQCN matrix;
 - HTTP correlation header extraction;
 - HTTP correlation header injection;

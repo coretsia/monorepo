@@ -22,7 +22,7 @@ owner: platform/http
 
 ## Scope
 
-This document is the Single Source of Truth for the platform/http execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, CORS admission and invocation-local decision handoff, bounded PSR-7 request-body admission, deterministic method override policy, JSON and URL-encoded form parsing, canonical HTTP-owned exception mapping, security-header finalization, and the boundary between middleware execution and HttpKernel final-response completion. It also defines the normative transport integration contract between consumer-owned request construction/response emission and the canonical HTTP runtime, including the shipped Skeleton classic SAPI host.
+This document is the Single Source of Truth for the platform/http execution semantics of the existing nine HTTP middleware slots: canonical PSR-15 composition, deterministic tagged and manual service-id ordering, HTTP-owned tag metadata, response decoration, canonical terminal system-endpoint integration, outermost error-boundary placement, optional HTTP request identity preparation, application-local maintenance policy, HTTPS redirect policy, CORS admission and invocation-local decision handoff, bounded PSR-7 request-body admission, deterministic method override policy, preferred response-format negotiation, JSON and URL-encoded form parsing, canonical HTTP-owned exception mapping, security-header finalization, and the boundary between middleware execution and HttpKernel final-response completion. It also defines the normative transport integration contract between consumer-owned request construction/response emission and the canonical HTTP runtime, including the shipped Skeleton classic SAPI host.
 
 This document also owns the canonical application matching and final action dispatch composition roles, effective module participation checks, the public Pipeline composition API, and guarded continuation execution for global and invocation-local route-specific middleware.
 
@@ -56,6 +56,9 @@ packages/platform/http/src/Body/UrlEncodedFormDecoder.php
 packages/platform/http/src/Middleware/RequestBodySizeLimitMiddleware.php
 packages/platform/http/src/MethodOverride/MethodOverridePolicy.php
 packages/platform/http/src/Middleware/MethodOverrideMiddleware.php
+packages/platform/http/src/Query/SingleQueryParameterReader.php
+packages/platform/http/src/Negotiation/ContentNegotiationPolicy.php
+packages/platform/http/src/Middleware/ContentNegotiationMiddleware.php
 packages/platform/http/src/Middleware/JsonBodyParserMiddleware.php
 packages/platform/http/src/Middleware/FormBodyParserMiddleware.php
 packages/platform/http/src/Exception/BodyTooLargeException.php
@@ -63,6 +66,7 @@ packages/platform/http/src/Exception/BadJsonException.php
 packages/platform/http/src/Exception/BadFormException.php
 packages/platform/http/src/Exception/CorsBlockedException.php
 packages/platform/http/src/Exception/InvalidMethodOverrideException.php
+packages/platform/http/src/Exception/NotAcceptableException.php
 packages/platform/http/src/Error/HttpExceptionMapper.php
 packages/platform/http/config/http.php
 packages/platform/http/config/rules.php
@@ -125,6 +129,7 @@ When `platform.http-app` participates in the effective target module plan, canon
 - This document owns HTTP-specific request-id configuration, trusted ingress requirements, identifier selection and validation, maintenance runtime-state consumption and execution policy, HTTPS redirect execution policy, CORS admission, invocation-local CORS decision handoff, and canonical response-header application, including CORS header ownership and Vary merging.
 - This document owns shared bounded PSR-7 request-body reading, canonical HTTP request-body admission, JSON and URL-encoded form-parser integration semantics, and the HTTP-owned URL-encoded decoding policy. Concrete native input-stream acquisition and host request construction remain consumer-owned.
 - This document owns HTTP method override configuration, original-method eligibility, deterministic source interpretation, earlier-admission preservation, and immutable request method replacement. Method override decision observability remains governed by `docs/ssot/observability.md`.
+- This document owns HTTP content negotiation configuration, shared bounded query interpretation, deterministic Accept evaluation, preferred response-format selection, strict rejection, and authorized context publication. Context ownership and lifecycle remain governed by `docs/ssot/context-keys.md`, `docs/ssot/context-store.md`, and `docs/ssot/context-lifecycle.md`. Content negotiation decision observability remains governed by `docs/ssot/observability.md`.
 - This document owns package-specific HTTP exception mappings through `HttpExceptionMapper`. The canonical ErrorDescriptor shape is governed by `docs/ssot/error-descriptor.md`; canonical error normalization, reporting, adaptation, and rendering remain owned by their respective runtime packages.
 - `docs/ssot/artifacts-and-fingerprint.md` owns Kernel-generated artifact and fingerprint exclusion policy. Maintenance runtime state MUST remain independent of generated artifacts.
 - `docs/ssot/observability.md` owns canonical metric and span names, allowed labels, and disclosure policy. `docs/ssot/problem-details.md` owns canonical error response adaptation and rendering.
@@ -151,8 +156,9 @@ When `platform.http-app` participates in the effective target module plan, canon
 - CORS admission MUST use the original transport request method and MUST execute before applicable method rewriting, request-body parsing, and application matching.
 - Enabled CORS MUST use a fresh invocation-local decision handoff prepared exclusively by `HttpKernel` before the entire PSR-15 chain. This handoff MUST remain independent of ContextStore, routing state, guarded continuation ownership, and Kernel reset registration.
 - CORS admission and final-response CORS header application MUST have separate owners. Final-response application MUST NOT independently re-evaluate admission or infer admission from an HTTP status.
-- Request-body size admission MUST precede method override and both conditionally participating body parsers. Method override MUST execute before request-body parsing and application matching. Method override, JSON parsing, URL-encoded form parsing, and CORS admission MUST retain independent feature enablement.
+- Request-body size admission MUST precede method override, content negotiation, and both conditionally participating body parsers. Method override MUST precede content negotiation, and both MUST execute before request-body parsing and application matching. Method override, content negotiation, JSON parsing, URL-encoded form parsing, and CORS admission MUST retain independent feature enablement.
 - Method override MUST preserve completed original-transport admission decisions, MUST NOT inspect request-body contents, and MUST NOT introduce another routing-method resolution mechanism.
+- Content negotiation MUST preserve preceding request admission and method override decisions. It MUST publish only the selected preferred response format through the existing authorized context writer and MUST NOT determine or mutate the actual response representation.
 - HTTP request-level observability MUST retain the original transport method classification independently of immutable method replacement within the middleware chain.
 - Body-format parsing MUST remain HTTP middleware-owned and MUST NOT depend on native SAPI parsing or PHP input-variable configuration.
 - Static maintenance middleware participation MUST remain independent of application-local runtime maintenance activation.
@@ -625,13 +631,14 @@ http.hosts.enabled
 http.https_redirect.enabled
 http.cors.enabled
 http.method_override.enabled
+http.negotiation.enabled
 http.request.json.enabled
 http.request.form.enabled
 ```
 
 Unknown keys, extra metadata fields, unsupported toggle names, or missing/non-boolean effective toggle values MUST be rejected. A disabled toggle excludes that tagged entry from the effective chain; it MUST NOT change the declarative provider definitions or tag registrations. Metadata and canonical error-boundary and application dispatch role declaration constraints MUST be validated independently of conditional participation.
 
-The eleven baseline `system_pre` tag contributions are:
+The twelve baseline `system_pre` tag contributions are:
 
 - `TraceContextMiddleware` at priority `940`, conditional on `http.tracing.enabled`;
 - `MaintenanceMiddleware` at priority `910`, conditional on `http.maintenance.enabled`;
@@ -642,6 +649,7 @@ The eleven baseline `system_pre` tag contributions are:
 - `CorsMiddleware` at priority `850`, with exact metadata `['toggle' => 'http.cors.enabled']`;
 - `RequestBodySizeLimitMiddleware` at priority `840`, unconditional with exact metadata `[]`;
 - `MethodOverrideMiddleware` at priority `830`, with exact metadata `['toggle' => 'http.method_override.enabled']`;
+- `ContentNegotiationMiddleware` at priority `820`, with exact metadata `['toggle' => 'http.negotiation.enabled']`;
 - `JsonBodyParserMiddleware` at priority `810`, conditional on `http.request.json.enabled`;
 - `FormBodyParserMiddleware` at priority `800`, with exact metadata `['toggle' => 'http.request.form.enabled']`.
 
@@ -669,11 +677,15 @@ Enabled CORS participation MUST require the canonical invocation-local handoff p
 
 No other `http.method_override.*` configuration key is a middleware participation toggle. Same-slot manual append deduplication remains governed by canonical effective middleware composition.
 
+`http.negotiation.enabled` controls tagged content negotiation participation. It defaults to `false`. A manually appended `ContentNegotiationMiddleware` MUST respect its mandatory shared `ContentNegotiationPolicy`. Disabled middleware MUST delegate the unchanged request exactly once without inspecting negotiation sources, writing context, or emitting content negotiation decision observations.
+
+No other `http.negotiation.*` configuration key is a middleware participation toggle. Same-slot manual append deduplication remains governed by canonical effective middleware composition.
+
 `http.request.json.enabled` and `http.request.form.enabled` independently control tagged JSON and URL-encoded form-parser participation. Manually appended parser middleware MUST respect its own injected feature enablement.
 
 A disabled parser MUST immediately delegate the unchanged request without inspecting Content-Type, reading the body, or modifying parsed-body data.
 
-`RequestBodySizeLimitMiddleware` remains unconditional and owns request-body size admission before method override and either parser. Both parsers MUST independently enforce the same effective `http.request.max_body_bytes` limit for standalone and manually appended usage. Method override MUST NOT introduce another request-body byte budget or body-reading boundary.
+`RequestBodySizeLimitMiddleware` remains unconditional and owns request-body size admission before method override, content negotiation, and either parser. Both parsers MUST independently enforce the same effective `http.request.max_body_bytes` limit for standalone and manually appended usage. Neither method override nor content negotiation may introduce another request-body byte budget or body-reading boundary.
 
 Request identity preparation MUST NOT reserve or consume a middleware slot, priority, tag registration, or manual append-list entry.
 
@@ -724,11 +736,19 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - All method override constructor dependencies MUST be mandatory, non-nullable, and explicitly supplied without default values, fallback policies, or deferred service-locator access.
 - Method override service definitions and the `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` contribution at priority `830` with exact metadata `['toggle' => 'http.method_override.enabled']` MUST remain independent of feature enablement.
 - Within each source or compiled container, method override MUST consume the same shared CORS and HTTPS redirect policy instances as their respective HTTP-owned consumers. Source and compiled containers MUST preserve equivalent method override configuration, constructor dependencies, registration metadata, effective participation, and validation semantics.
+- `HttpServiceProvider` MUST register one shared immutable `ContentNegotiationPolicy` through the canonical `HttpServiceFactory::contentNegotiationPolicy()` class-method factory with an explicit reference to the effective `ConfigRepositoryInterface`.
+- `ContentNegotiationPolicy` MUST receive the validated enabled flag, supported-format list, default format, query-source enablement, query parameter name, and strict Accept flag, in that constructor order.
+- `HttpServiceProvider` MUST register one shared immutable `ContentNegotiationMiddleware` through the canonical declarative class-service definition.
+- `ContentNegotiationMiddleware` MUST receive the shared `ContentNegotiationPolicy`, `ContextWriterInterface`, `TracerPortInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and the validated `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled` flags, in that constructor order.
+- All content negotiation constructor dependencies MUST be mandatory, non-nullable, and explicitly supplied without default values, fallback policies, or deferred service-locator access.
+- Content negotiation service definitions and the `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` contribution at priority `820` with exact metadata `['toggle' => 'http.negotiation.enabled']` MUST remain independent of feature enablement.
+- Content negotiation MUST reuse the existing shared Foundation-owned context writer binding. Source and compiled containers MUST preserve equivalent negotiation configuration, constructor dependencies, shared context identity, registration metadata, effective participation, and validation semantics.
 - `JsonBodyParserMiddleware` MUST receive the canonical `StreamFactoryInterface`, validated JSON enablement flag, JSON maximum depth, and shared request-body byte budget, in that constructor order.
 - `FormBodyParserMiddleware` MUST receive the canonical `StreamFactoryInterface`, validated form enablement flag, maximum field count, maximum nesting depth, and shared request-body byte budget, in that constructor order.
 - CORS and request-body middleware dependencies MUST be explicit, non-optional, and without fallback instances or default constructor values. Their declarative service registration MUST remain independent of feature enablement.
 - Source and compiled containers MUST preserve equivalent CORS policy configuration, shared policy identity, parser configuration, effective PSR-17 factory bindings, tag metadata, and canonical middleware priorities.
 - `BoundedRequestBodyReader` and `UrlEncodedFormDecoder` MUST remain stateless package-internal implementation primitives, not registered DI services or public parser strategy interfaces.
+- `SingleQueryParameterReader` MUST remain a stateless package-internal implementation primitive shared by method override and content negotiation. It MUST NOT be registered as a DI service or introduce a generic query-parser abstraction.
 - `HttpServiceProvider` MUST require the existing Kernel-owned `RuntimePathContext` service and MUST NOT register, replace, construct, or alias it.
 - `HttpServiceProvider` MUST require the Foundation-owned `ScopedFileLock` service and register one shared immutable `MaintenanceStateStore` through canonical declarative DI, using explicit runtime path-context and scoped-lock service references.
 - `MaintenanceMiddleware` MUST consume the shared `MaintenanceStateStore`, canonical PSR-17 `ResponseFactoryInterface` and `StreamFactoryInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and validated maintenance and observability settings through mandatory explicit constructor dependencies.
@@ -738,7 +758,7 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - Maintenance command resolution MUST NOT require executable HTTP response factories, middleware pipeline construction, or `HttpKernel` resolution.
 - Maintenance definition production MUST NOT inspect filesystem state, resolve maintenance command services, embed resolved application-root paths, or materialize active maintenance state into service descriptors.
 - Source and compiled containers MUST preserve equivalent maintenance dependencies, configuration, tag metadata, and runtime-state consumption semantics.
-- Structural validation MUST apply to the complete effective `http.security_headers`, `http.https_redirect`, `http.cors`, `http.method_override`, and `http.request` configuration maps independently of feature enablement.
+- Structural validation MUST apply to the complete effective `http.security_headers`, `http.https_redirect`, `http.cors`, `http.method_override`, `http.negotiation`, and `http.request` configuration maps independently of feature enablement.
 - Semantic CORS configuration validation MUST execute when the mandatory shared `CorsPolicy` is constructed, including when CORS is disabled.
 - JSON and URL-encoded form-parser constructor validation MUST apply independently of parser enablement.
 - Semantic security-header policy validation MUST execute when the mandatory shared policy is constructed, independently of enablement.
@@ -747,6 +767,8 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - When no selected middleware or explicitly resolved service requires `HttpsRedirectPolicy`, the disabled redirect policy MUST NOT require eager resolution solely for semantic validation.
 - Semantic method override configuration validation MUST execute whenever `MethodOverridePolicy` is resolved, independently of method override enablement.
 - Selected method override middleware, including explicitly appended disabled middleware, MUST resolve and validate its mandatory policy before HTTP UnitOfWork execution. Disabled and unselected method override MUST NOT introduce eager policy resolution solely for semantic validation.
+- Semantic content negotiation configuration validation MUST execute whenever `ContentNegotiationPolicy` is resolved, independently of content negotiation enablement.
+- Selected content negotiation middleware, including explicitly appended disabled middleware, MUST resolve and validate its mandatory policy before HTTP UnitOfWork execution. Disabled and unselected content negotiation MUST NOT introduce eager policy resolution solely for semantic validation.
 - Declarative provider definition production MUST NOT instantiate these policies or introduce another configuration-validation lifecycle.
 - Canonical Foundation service and alias precedence, including later-binding-wins semantics, MUST remain unchanged. HTTP MUST NOT introduce a second definition-conflict policy.
 - The selected target's `http.factory` and effective PSR-17 bindings MUST be validated through the HTTP-owned entrypoint readiness boundary before resolving executable HTTP services. Installed but unselected implementations MUST NOT alter the selected factory or provide an implicit fallback.
@@ -1328,6 +1350,53 @@ CORS decision observations MUST NOT contain raw origins, request-header names or
 
 CORS MUST NOT introduce request-level completion observations, ContextStore reads or writes, UnitOfWork ownership, additional reset invocations, or retained mutable per-request state.
 
+## Shared single-query-parameter interpretation (MUST)
+
+`SingleQueryParameterReader` owns bounded selection of one configured parameter from the original encoded URI query for method override and content negotiation.
+
+The parameter name MUST satisfy the exact grammar:
+
+```text
+\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z
+```
+
+Each consuming policy MUST validate its configured parameter name through `SingleQueryParameterReader::isValidName()` during semantic configuration validation.
+
+The complete encoded query MUST NOT exceed `8192` bytes. It MUST contain no more than `1024` ampersand-separated segments, including empty segments.
+
+The shared reader MUST:
+
+- split the encoded query exclusively on `&`, never on `;`;
+- validate the byte and segment limits even when the selected parameter is absent;
+- count all resulting segments toward the fixed segment limit;
+- ignore empty segments after applying the limit;
+- split each non-empty segment at its first `=`;
+- decode each inspected parameter name exactly once using URL-encoded query semantics, including `+` as space;
+- compare decoded parameter names exactly and case-sensitively with the configured parameter name;
+- reject malformed percent encoding and invalid UTF-8 in inspected names;
+- reject every decoded name beginning with the configured parameter name followed by `[`, including incomplete bracketed, array, and nested-array representations;
+- reject repeated occurrences of the configured parameter, including percent-encoded aliases of the same name;
+- decode only the selected parameter value, exactly once;
+- reject malformed percent encoding, invalid UTF-8, missing `=`, and empty decoded values for the selected parameter.
+
+An empty encoded query, an in-bounds query containing only empty segments, or a successfully inspected query without the selected parameter MUST resolve to absence.
+
+Unrelated parameter values MUST remain undecoded. Unrelated bracketed parameters and unrelated parameters without `=` MUST remain permitted.
+
+`SingleQueryParameterReader::read()` MUST distinguish exactly three results:
+
+- `null`: the selected parameter is absent;
+- `false`: the query is invalid, ambiguous, or exceeds the fixed resource limits;
+- a non-empty decoded string: the selected parameter is uniquely and validly represented.
+
+Consumers MUST distinguish these results through strict comparisons or explicit string-type admission. Each consuming policy owns interpretation of the selected value and the consequences of absent or invalid input.
+
+The encoded query MUST NOT be reconstructed, normalized, or modified.
+
+The shared reader MUST NOT depend on PSR-7, feature-specific policies or exceptions, configuration repositories, DI, ContextStore, or observability services.
+
+It MUST NOT reuse `UrlEncodedFormDecoder`, apply request-body field and nesting policies, return a query parameter map, or introduce generic query parsing.
+
 ## Method override policy (MUST)
 
 ### Configuration and ownership
@@ -1354,7 +1423,7 @@ Semantic validation belongs exclusively to `MethodOverridePolicy` and MUST execu
 
 - the allowed-method list MUST contain unique canonical uppercase methods;
 - an empty allowed-method list MUST deny every override target;
-- `param_name` MUST match the exact grammar `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`;
+- `param_name` MUST satisfy the shared parameter-name grammar through `SingleQueryParameterReader::isValidName()`;
 - `header_name` MUST satisfy the complete ASCII HTTP field-name token grammar and contain `1..128` bytes.
 
 Disabling both sources is a valid policy configuration that permits no override.
@@ -1405,34 +1474,23 @@ Query-source participation is controlled exclusively by `http.method_override.al
 
 The original encoded PSR-7 URI query returned by `getUri()->getQuery()` is the sole authoritative query source.
 
+When query participation is disabled, the policy MUST NOT obtain the URI or inspect its query for method override selection.
+
 Query processing MUST NOT consume `getQueryParams()`, `$_GET`, `parse_str()`, request-body contents, or parsed-body data.
 
-An empty encoded query means absence of the query override source.
+`MethodOverridePolicy` MUST reuse `SingleQueryParameterReader::read()` according to the Shared single-query-parameter interpretation policy in this document.
 
-The complete encoded query MUST NOT exceed `8192` bytes. It MUST contain no more than `1024` ampersand-separated segments, including empty segments.
+The policy MUST interpret the shared reader result as follows:
 
-The policy MUST:
+- `null` means absence of the query override source;
+- `false` MUST fail closed through `InvalidMethodOverrideException::invalid()`;
+- a returned string MUST undergo the canonical target-method normalization and allowlist validation.
 
-- split the encoded query exclusively on `&`;
-- count all resulting segments toward the fixed segment limit;
-- ignore empty segments after applying the limit;
-- split each non-empty segment at its first `=`;
-- treat a segment without `=` as a parameter with an empty value;
-- decode each inspected parameter name exactly once using URL-encoded query semantics, including `+` as space;
-- compare decoded parameter names exactly and case-sensitively with the configured parameter name;
-- reject malformed percent encoding and invalid UTF-8 in inspected names;
-- reject names beginning with the configured parameter name followed by `[`, including encoded array and nested-array representations;
-- reject repeated occurrences of the configured parameter, including percent-encoded aliases of the same name;
-- decode only the selected override value, exactly once;
-- reject malformed percent encoding, invalid UTF-8, missing values, and empty values for the selected override parameter.
+An absent query source MUST NOT invalidate an otherwise valid enabled header source.
 
-Unrelated parameter values MUST remain undecoded. Unrelated parameters without `=` MUST NOT independently invalidate the override decision.
+An invalid enabled query source MUST NOT be ignored in favor of an otherwise valid header source.
 
-The encoded query MUST NOT be reconstructed, normalized, or modified.
-
-An exceeded query byte or segment limit MUST fail closed through `InvalidMethodOverrideException::invalid()`.
-
-Query-source interpretation MUST NOT reuse `UrlEncodedFormDecoder` as a general query parser or apply URL-encoded request-body field and nesting policies to unrelated query parameters.
+The method override policy MUST NOT introduce another bounded query reader or alter the shared query interpretation rules.
 
 ### Target normalization and source agreement
 
@@ -1456,7 +1514,7 @@ Absent enabled sources, ineligible original methods, and a successfully selected
 
 `MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830`, after maintenance, trusted-proxy, request-context, trusted-host, HTTPS redirect, CORS admission, and unconditional request-body size admission.
 
-The middleware MUST execute before both request-body parsers and before application matching.
+The middleware MUST execute before content negotiation, both request-body parsers, and application matching.
 
 Earlier responses and Throwables retain canonical precedence. Active maintenance short-circuits, returned HTTPS redirect responses, admitted CORS preflight responses, blocked CORS admission, and rejected request-body size admission MUST prevent method override execution.
 
@@ -1518,6 +1576,305 @@ Neither service may read or write ContextStore, introduce new ContextKeys or req
 
 No `kernel.reset`, `kernel.stateful`, additional lifecycle hook, or independent reset mechanism may be introduced.
 
+## Content negotiation policy (MUST)
+
+### Configuration and ownership
+
+`ContentNegotiationPolicy` owns deterministic preferred response-format selection and semantic configuration validation. `ContentNegotiationMiddleware` owns authorized context publication and decision observability.
+
+The effective target-local `http.negotiation` configuration map contains exactly six required keys:
+
+| Configuration key                    | Type         | Default value      |
+|--------------------------------------|--------------|--------------------|
+| `http.negotiation.enabled`           | bool         | `false`            |
+| `http.negotiation.supported`         | list<string> | `['json', 'html']` |
+| `http.negotiation.default`           | string       | `json`             |
+| `http.negotiation.allow_query_param` | bool         | `true`             |
+| `http.negotiation.query_param_name`  | string       | `_format`          |
+| `http.negotiation.strict_accept`     | bool         | `false`            |
+
+Structural validation MUST apply independently of feature enablement. All six keys are required. Unknown keys and reserved directives MUST be rejected by the existing canonical configuration rules and directive policy.
+
+The three boolean settings MUST contain actual boolean values. `supported` MUST be a list containing only the exact lowercase values `json` and `html`. The `default` value MUST be one of those exact lowercase strings. The configured query parameter name MUST be a non-empty whitespace-free string.
+
+Semantic validation belongs exclusively to `ContentNegotiationPolicy` and MUST execute whenever the policy is resolved:
+
+- the supported-format list MUST be non-empty and contain unique canonical formats;
+- configured supported-format order MUST be preserved without sorting;
+- the configured default MUST be an exact member of the supported-format list;
+- `query_param_name` MUST satisfy the shared parameter-name grammar through `SingleQueryParameterReader::isValidName()`.
+
+Invalid semantic policy configuration MUST throw `InvalidArgumentException` using only the applicable fixed reason token:
+
+```text
+http-negotiation-supported-invalid
+http-negotiation-default-invalid
+http-negotiation-query-param-name-invalid
+```
+
+Rejected configuration values MUST NOT appear in exception messages.
+
+The policy MUST consume the effective target-local configuration through the canonical declarative factory. Fallback configuration repositories, implicit defaults during policy construction, and additional semantic configuration validators MUST NOT be introduced.
+
+Selected middleware, including explicitly appended disabled middleware, MUST resolve and validate its mandatory policy dependency before HTTP UnitOfWork execution. Disabled and unselected participation MUST NOT introduce eager policy resolution solely for semantic validation.
+
+### Feature enablement and source precedence
+
+Content negotiation MUST remain disabled by default.
+
+Disabled middleware MUST delegate the unchanged request exactly once without invoking negotiation source resolution, writing context, or producing decision observations.
+
+A disabled policy MUST resolve to null without inspecting the request.
+
+An enabled middleware invocation MUST evaluate `ContentNegotiationPolicy::resolve()` exactly once.
+
+The policy MUST apply the following selection precedence:
+
+1. a valid supported query format, when query participation is enabled;
+2. deterministic Accept evaluation;
+3. the configured default when Accept is absent or unsuccessful Accept evaluation permits lenient fallback.
+
+An unsuccessful evaluation of a present Accept header MUST cause canonical strict rejection when `http.negotiation.strict_accept` is enabled.
+
+### Query source
+
+Query-source participation is controlled exclusively by `http.negotiation.allow_query_param`.
+
+When query participation is disabled, the policy MUST NOT obtain the URI or inspect its query for content negotiation.
+
+The original encoded PSR-7 URI query returned by `getUri()->getQuery()` is the sole authoritative query source.
+
+The policy MUST reuse `SingleQueryParameterReader::read()` according to the Shared single-query-parameter interpretation policy in this document.
+
+The policy MUST accept a returned string as a query format only when it exactly matches a member of the configured supported-format list.
+
+The policy MUST NOT trim, repair, case-fold, or partially accept a query format value.
+
+A valid supported query format MUST win without reading Accept.
+
+An absent, invalid, ambiguous, or unsupported query format MUST fall through to Accept evaluation.
+
+Unlike invalid method override input, invalid query input does not independently establish a canonical negotiation rejection.
+
+Query processing MUST NOT consume `getQueryParams()`, `$_GET`, `parse_str()`, request-body contents, or parsed-body data.
+
+### Accept source and resource limits
+
+When Accept evaluation is reached, the policy MUST first inspect header presence through `ServerRequestInterface::hasHeader('Accept')` and MUST obtain field values through `ServerRequestInterface::getHeader('Accept')` only when the header is present.
+
+An absent Accept header MUST select the configured default independently of strict mode and supported-format order.
+
+A present Accept header MUST be evaluated as one ordered media-range collection across all returned PSR-7 header field values.
+
+The policy MUST NOT use `getHeaderLine()` to collapse unbounded input.
+
+The complete Accept collection MUST remain within the following fixed limits:
+
+- `128` header field values;
+- `8192` aggregate bytes, including logical comma separators between field values;
+- `128` comma-separated segments, including empty segments.
+
+Field count, field-value types, and aggregate byte limits MUST be validated before media-range processing.
+
+Each field value MUST be tokenized independently before its segments are combined into the ordered collection. Quoted strings and quoted-pair sequences MUST NOT extend across separate header field values.
+
+Only ASCII SP, HTAB, and printable ASCII bytes are permitted. Non-string field values, non-ASCII bytes, and other control bytes MUST invalidate the complete Accept decision.
+
+Commas and semicolons MUST act as separators only outside quoted parameter values.
+
+Empty segments MUST count toward the fixed segment limit and MUST be ignored after limit validation.
+
+An empty present header or a collection containing no non-empty media ranges MUST NOT select an acceptable format.
+
+Malformed ranges, unterminated quoted strings, invalid quoted-pair sequences, and exceeded resource limits MUST invalidate the complete Accept decision.
+
+Syntactically valid unsupported media ranges MUST NOT invalidate other ranges.
+
+### Media ranges and parameter grammar
+
+Media types, subtypes, and parameter names MUST satisfy the complete ASCII HTTP token grammar.
+
+Media types and parameter names MUST be interpreted case-insensitively.
+
+The policy MUST support:
+
+- exact media types;
+- type wildcards in the form `type/*`;
+- the global wildcard `*/*`.
+
+Malformed wildcard forms such as `*/json` MUST be rejected. Partial subtype tokens such as `*+json` MUST NOT act as suffix wildcards.
+
+Optional whitespace MUST consist only of SP and HTAB around media ranges and comma and semicolon separators. Whitespace around the media-type `/` separator or parameter `=` separator MUST be rejected.
+
+Media parameter values MUST be syntactically valid HTTP tokens or quoted strings.
+
+Quoted-string values MUST contain only valid ASCII quoted-string and quoted-pair characters. Surrounding quotes MUST be removed and valid quoted-pair sequences MUST be decoded exactly once before parameter matching.
+
+Quoted parameter values MUST NOT be percent-decoded, repeatedly decoded, repaired, or otherwise normalized.
+
+Duplicate parameter names MUST be rejected case-insensitively.
+
+### Quality values
+
+A media range MAY contain exactly one unquoted `q` parameter, which MUST be its final parameter.
+
+Without a quality parameter, the effective range quality is `1000`.
+
+The only admitted quality forms are:
+
+- `0`;
+- `1`;
+- `0.` followed by zero to three decimal digits;
+- `1.` followed by zero to three zero digits.
+
+Quality MUST be normalized to an exact integer in the inclusive range `0..1000` without floating-point arithmetic.
+
+Signed values, exponent notation, omitted leading digits, excess decimal precision, quoted quality values, and values above one MUST be rejected.
+
+### Canonical format candidates
+
+The canonical response-format selection categories are:
+
+- `json`: `application/json` without media parameters;
+- `html`: `text/html` with UTF-8 charset.
+
+A media range otherwise matching the HTML candidate MUST match when it has no media parameters or exactly one `charset` parameter whose decoded value equals `UTF-8` case-insensitively.
+
+The same charset matching rule MUST apply to exact media types, type wildcards, and the global wildcard.
+
+Other syntactically valid media parameters MUST NOT match either candidate unless explicitly supported by this mapping.
+
+`application/problem+json` and arbitrary structured syntax suffixes MUST NOT be treated as implicit JSON aliases.
+
+The mapping defines preferred response-format selection categories only. It does not determine downstream response representation or response Content-Type.
+
+### Candidate quality and deterministic selection
+
+Each configured supported format MUST derive its effective quality only from matching media ranges and matching media parameters.
+
+Matching range specificity MUST be evaluated in the following descending order:
+
+1. exact media type;
+2. matching `type/*`;
+3. global `*/*`.
+
+Within the same media-range specificity, a greater number of matching media parameters MUST take precedence.
+
+The candidate quality MUST be derived exclusively from its highest-specificity matching ranges.
+
+When multiple matching ranges have equal highest specificity, the lowest quality among those ranges MUST determine the candidate quality.
+
+A quality of zero MUST explicitly exclude the candidate. A less-specific wildcard MUST NOT revive a candidate excluded by a more-specific range.
+
+The policy MUST select the configured supported candidate having the highest positive effective quality.
+
+Equal positive qualities MUST be resolved exclusively through the configured `http.negotiation.supported` order. Header arrival order, the configured default, and media-range specificity MUST NOT introduce additional cross-candidate tie-break rules.
+
+When Accept is present but malformed or no supported candidate has positive effective quality:
+
+- `http.negotiation.strict_accept=false` MUST select the configured default;
+- `http.negotiation.strict_accept=true` MUST throw `NotAcceptableException::notAcceptable()`.
+
+Absent Accept and lenient fallback after unsuccessful evaluation of present Accept remain distinct policy cases.
+
+### Earlier-admission preservation and middleware placement
+
+`ContentNegotiationMiddleware` participates in `http.middleware.system_pre` at priority `820`, after maintenance, trusted-proxy interpretation, request-context enrichment, trusted-host validation, HTTPS redirect, CORS admission, unconditional request-body size admission, and applicable method override.
+
+The middleware MUST execute before both request-body parsers and before application matching.
+
+Earlier responses and Throwables retain canonical precedence.
+
+Active maintenance short-circuits, trusted-host rejection, returned HTTPS redirect responses, admitted CORS preflight responses, blocked CORS admission, rejected request-body size admission, and invalid method override decisions MUST prevent content negotiation execution.
+
+Content negotiation MUST NOT repeat earlier admission operations or invalidate completed admission and method override decisions.
+
+Once earlier admission succeeds, canonical strict negotiation rejection MUST prevent subsequent request-body parsing, application matching, action dispatch, and terminal handling.
+
+Completed allowed CORS admission remains authoritative for subsequent final-response CORS header application, including canonical handled-error responses caused by strict negotiation rejection.
+
+### Context publication and downstream execution
+
+`ContentNegotiationMiddleware` is the sole authorized runtime writer of:
+
+```text
+Coretsia\Contracts\Context\ContextKeys::HTTP_RESPONSE_FORMAT
+```
+
+The exact canonical context key is `http_response_format`.
+
+After successful enabled policy resolution, the middleware MUST publish the selected format through exactly one authorized call:
+
+```php
+$this->context->set(ContextKeys::HTTP_RESPONSE_FORMAT, $format);
+```
+
+The published value MUST be exactly `json` or `html`.
+
+Publication MUST occur inside the active HTTP UnitOfWork, before downstream execution, including application routing when invoked.
+
+Content negotiation publication MUST remain independent of `http.context.enrich.enabled`, HTTP request identity preparation, and Kernel-owned correlation identity.
+
+The policy MUST NOT access ContextStore. The middleware MUST consume only its mandatory `ContextWriterInterface` dependency for the authorized publication and MUST NOT read, remove, clear, snapshot, or reset context.
+
+Canonical strict rejection MUST NOT write the response format or invoke the downstream handler.
+
+Successful selection observations MUST complete only after successful context publication and before downstream delegation.
+
+After successful publication, the middleware MUST delegate the unchanged request exactly once. Downstream responses and Throwables MUST propagate unchanged.
+
+Content negotiation MUST NOT inspect request-body contents or parsed-body data, or mutate the request method, URI, headers, body, parsed-body data, or request attributes.
+
+### Response representation ownership
+
+The selected format is a preferred response-format category, not a declaration of the actual response representation.
+
+Explicit application action response mapping remains governed by `docs/ssot/http-app-dispatch.md`. Existing fixed terminal responses remain governed by `docs/ssot/http-system-endpoints.md`.
+
+Content negotiation MUST NOT override an explicitly selected application response mapping, convert downstream responses, or mutate response status, headers, Content-Type, Vary, or body.
+
+The canonical Problem Details boundary retains its JSON-only rendering contract independently of the selected response-format preference or the rejected Accept values, according to `docs/ssot/problem-details.md`.
+
+Content negotiation MUST NOT generate Vary automatically. Response owners that produce representations based on the negotiated preference remain responsible for applicable HTTP cache variation.
+
+### Error handling and decision observability
+
+Canonical strict rejection MUST propagate the original `NotAcceptableException` from the middleware. When a compatible Problem Details boundary is selected, canonical error normalization MUST use the existing `HttpExceptionMapper`.
+
+The exception MUST expose only the fixed error code `CORETSIA_HTTP_NOT_ACCEPTABLE`, reason `http-not-acceptable`, and message:
+
+```text
+CORETSIA_HTTP_NOT_ACCEPTABLE: http-not-acceptable
+```
+
+No caller-controlled diagnostic values or previous Throwable may be attached to the exception.
+
+Only `NotAcceptableException` thrown by negotiation policy resolution establishes the canonical strict negotiation rejection decision.
+
+Context publication MUST occur outside the policy-rejection catch scope.
+
+Unexpected PSR-7 access failures, context writer failures, and other infrastructure failures MUST retain their original Throwable identity and classification. Failed context publication MUST NOT record a successful selection or be reclassified as canonical strict negotiation rejection.
+
+Downstream execution MUST occur outside negotiation decision exception handling and observability scope.
+
+An explicitly selected compatible Problem Details boundary owns canonical normalized HTTP `406` error response rendering. Without that boundary, the original exception MUST follow canonical fatal HTTP completion.
+
+Decision span lifecycle, counter semantics, warning events, exact bounded outcomes, independent enablement, failure isolation, and disclosure requirements MUST follow `docs/ssot/observability.md`.
+
+Negotiation diagnostics, observability, ErrorDescriptor instances, and normalized error responses MUST NOT expose raw Accept values, query names or values, query strings, rejected media ranges, rejected format tokens, payload fragments, hashes, lengths, or arbitrary Throwable diagnostics.
+
+### Context and lifecycle ownership
+
+Content negotiation policy and middleware MUST remain immutable shared services. All request-specific decisions and observations MUST remain invocation-local.
+
+The existing Foundation-owned context storage MUST remain shared between its writer and accessor ports in both source and compiled containers.
+
+Successful canonical Foundation reset MUST clear the selected response format together with all other UnitOfWork-local context values after eligible after-UoW lifecycle handling.
+
+Neither service may introduce new ContextKeys, request handoff attributes, response construction, route lookup, independent exception mapping, or UnitOfWork ownership.
+
+No `kernel.reset`, `kernel.stateful`, additional lifecycle hook, or independent reset mechanism may be introduced.
+
 ## Shared request-body admission (MUST)
 
 ### Byte-budget ownership and middleware placement
@@ -1532,17 +1889,18 @@ The canonical shared request-body byte budget is:
 
 The same effective byte budget MUST be supplied to `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, and `FormBodyParserMiddleware`. Parser-specific byte budgets MUST NOT be introduced.
 
-Canonical request-body admission, method override, and parsing execute in the following relative order:
+Canonical request-body admission, method override, content negotiation, and parsing execute in the following relative order:
 
 1. CORS admission at priority `850`, when enabled;
 2. unconditional request-body size admission at priority `840`;
 3. method override at priority `830`, when enabled;
-4. JSON parsing at priority `810`, when enabled;
-5. URL-encoded form parsing at priority `800`, when enabled.
+4. content negotiation at priority `820`, when enabled;
+5. JSON parsing at priority `810`, when enabled;
+6. URL-encoded form parsing at priority `800`, when enabled.
 
-The priority-`820` ContentNegotiationMiddleware reservation remains unregistered according to `docs/ssot/http-middleware-catalog.md`.
+An admitted CORS preflight MUST short-circuit before request-body size admission, method override, content negotiation, and both parsers. Rejected body-size admission MUST prevent method override, negotiation, and parser execution. Invalid method override MUST prevent negotiation and parser execution. Canonical strict negotiation rejection MUST prevent both parsers from executing.
 
-An admitted CORS preflight MUST short-circuit before request-body size admission, method override, and both parsers. Rejected body-size admission MUST prevent method override and parser execution. Allowed non-preflight requests and Origin-less requests retain normal downstream processing behavior subject to the applicable method override and body-parser policies.
+Allowed non-preflight requests and Origin-less requests retain normal downstream processing behavior subject to the applicable method override, content negotiation, and body-parser policies.
 
 `RequestBodySizeLimitMiddleware` MUST validate Content-Length before bounded body reading.
 
@@ -1805,12 +2163,13 @@ The existing HttpKernel completion path, canonical ErrorHandler, and Kernel-owne
 
 The mapper MUST remain the single HTTP package-owned exception-mapper contribution registered through `ReservedTags::ERROR_MAPPER` at priority `100` with exact metadata `[]`.
 
-The existing canonical mapper MUST provide the following exact descriptor values for CORS admission, invalid method override, invalid form input, and request-body size violations:
+The existing canonical mapper MUST provide the following exact descriptor values for CORS admission, invalid method override, strict content negotiation rejection, invalid form input, and request-body size violations:
 
 | Exception                        | Code                                    | Message                        | Severity               | HTTP hint | Extensions |
 |----------------------------------|-----------------------------------------|--------------------------------|------------------------|-----------|------------|
 | `CorsBlockedException`           | `CORETSIA_HTTP_CORS_BLOCKED`            | `http-cors-blocked`            | `ErrorSeverity::Error` | `403`     | `[]`       |
 | `InvalidMethodOverrideException` | `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID` | `http-method-override-invalid` | `ErrorSeverity::Error` | `400`     | `[]`       |
+| `NotAcceptableException`         | `CORETSIA_HTTP_NOT_ACCEPTABLE`          | `http-not-acceptable`          | `ErrorSeverity::Error` | `406`     | `[]`       |
 | `BadFormException`               | `CORETSIA_HTTP_BAD_FORM`                | `http-bad-form`                | `ErrorSeverity::Error` | `400`     | `[]`       |
 | `BodyTooLargeException`          | `CORETSIA_HTTP_PAYLOAD_TOO_LARGE`       | `http-payload-too-large`       | `ErrorSeverity::Error` | `413`     | `[]`       |
 
@@ -1818,9 +2177,9 @@ The canonical ErrorDescriptor shape and its invariants are governed by `docs/sso
 
 Other package-owned exception mappings retain their canonical classification.
 
-CORS, method override, and form-parser exceptions MUST NOT implement `ExceptionMapperInterface`, construct ErrorDescriptor instances, or contribute independent `error.mapper` registrations.
+CORS, method override, content negotiation, and form-parser exceptions MUST NOT implement `ExceptionMapperInterface`, construct ErrorDescriptor instances, or contribute independent `error.mapper` registrations.
 
-Blocked CORS admission, invalid method override, and invalid URL-encoded form input MUST propagate through the existing canonical exception-mapper discovery and ErrorHandler normalization path.
+Blocked CORS admission, invalid method override, strict content negotiation rejection, and invalid URL-encoded form input MUST propagate through the existing canonical exception-mapper discovery and ErrorHandler normalization path.
 
 `platform/errors` remains the canonical owner of Throwable normalization and error reporting. `platform/problem-details` remains the canonical owner of HTTP error adaptation and Problem Details rendering when its compatible HTTP boundary is explicitly selected.
 
@@ -1828,7 +2187,7 @@ The package-owned mapper MUST NOT construct HTTP responses, render Problem Detai
 
 Without a selected compatible HTTP error boundary, an uncaught HTTP-owned exception MUST propagate through the existing HttpKernel fatal completion path with original Throwable precedence.
 
-Unexpected CORS policy, preflight construction, method override PSR-7 access or mutation, request-body stream, and stream-factory infrastructure failures MUST NOT be mapped to blocked CORS admission, invalid method override, or invalid form input merely because they occur during those operations.
+Unexpected CORS policy, preflight construction, method override PSR-7 access or mutation, content negotiation PSR-7 access or context publication, request-body stream, and stream-factory infrastructure failures MUST NOT be mapped to blocked CORS admission, invalid method override, strict content negotiation rejection, or invalid form input merely because they occur during those operations.
 
 Policy-authored exception messages and descriptor fields MUST NOT expose rejected origins, request-header names or values, field names or values, body fragments, hashes, lengths, request identifiers, or underlying Throwable diagnostics.
 
@@ -2164,6 +2523,10 @@ CORS admission decisions are observed independently by `CorsMiddleware` accordin
 
 Method override decisions are observed independently by `MethodOverrideMiddleware` according to `docs/ssot/observability.md`. Their completed outcomes, counters, and warning events MUST NOT establish the final HTTP status or UnitOfWork outcome, duplicate request-level completion observations, or introduce another lifecycle boundary.
 
+Content negotiation decisions are observed independently by `ContentNegotiationMiddleware` according to `docs/ssot/observability.md`. Preferred response-format selection and canonical strict rejection MUST NOT establish the actual response representation, final HTTP status, or UnitOfWork outcome.
+
+The selected format MUST NOT be added to canonical HTTP request-level metric labels, span attributes, or access-log fields. Negotiation MUST NOT alter original transport method classification, duplicate request-level completion observations, or introduce another lifecycle boundary.
+
 Ordinary terminal system-endpoint decisions are observed by `FallbackRouter` through the canonical meter port. `DebugRouter` separately observes completed eligible debug decisions through `http.debug_total` and the fixed blocked warning `http.debug.blocked`, with independent metric and logging enablement and failure isolation. Both policies are governed by `docs/ssot/http-system-endpoints.md` and `docs/ssot/observability.md`. These decisions MUST NOT establish the final HTTP status or request outcome, replace request-level observability, or introduce another lifecycle boundary. Debug decisions MUST NOT be duplicated through `http.system_endpoint_total`.
 
 The finalizer owns independently enabled application of the Kernel-owned correlation response header, the HTTP-owned request-id response header, CORS response headers and Vary, and configured security headers through immutable PSR-7 response mutations.
@@ -2241,7 +2604,7 @@ These services MUST NOT become PSR-15 response decorators, create a parallel pos
 
 Final-response metrics, access logs, and span attributes MUST use safe, bounded canonical fields. Raw paths, query strings, headers, cookies, credentials, request or response bodies, arbitrary context, and exception messages MUST NOT be added merely because a middleware or response was observed.
 
-`Pipeline`, `HttpMiddlewareStackBuilder`, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `CorsPolicy`, `CorsMiddleware`, `RequestBodySizeLimitMiddleware`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, `JsonBodyParserMiddleware`, `FormBodyParserMiddleware`, `BoundedRequestBodyReader`, `UrlEncodedFormDecoder`, the four completion services, and `HttpKernel` MUST NOT retain mutable per-request state or install additional reset handlers. Source and compiled execution MUST preserve response identity, ordinary short-circuit decoration, and original Throwable precedence under the same effective configuration.
+`Pipeline`, `HttpMiddlewareStackBuilder`, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `CorsPolicy`, `CorsMiddleware`, `RequestBodySizeLimitMiddleware`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, `SingleQueryParameterReader`, `ContentNegotiationPolicy`, `ContentNegotiationMiddleware`, `JsonBodyParserMiddleware`, `FormBodyParserMiddleware`, `BoundedRequestBodyReader`, `UrlEncodedFormDecoder`, the four completion services, and `HttpKernel` MUST NOT retain mutable per-request state or install additional reset handlers. Source and compiled execution MUST preserve response identity, ordinary short-circuit decoration, and original Throwable precedence under the same effective configuration.
 
 `CorsRequestState` MUST remain exclusively invocation-local. The shared services MUST NOT retain its identity or decision after the owning invocation, register it for reset, or use ContextStore as an alternative admission handoff.
 
@@ -2324,6 +2687,16 @@ Method override composition verification MUST establish canonical slot and prior
 Method override error-flow verification MUST exercise the existing HTTP-owned mapper and selected canonical Problem Details boundary, establish exact normalized HTTP `400` descriptors and responses, preserve original Throwable propagation without that boundary, and verify unchanged HTTP completion and Kernel-owned reset behavior.
 
 Method override observability verification MUST establish exact bounded span, metric, and warning arguments, independent enablement, noop-safe bindings, isolated observability failures, original transport method classification, and complete rejected-data disclosure protection.
+
+Content negotiation policy verification MUST cover exact configuration defaults and structural and semantic validation, shared bounded query interpretation, query precedence, disabled source participation, absent and present Accept distinctions, media-range and parameter grammar, exact resource limits, integer quality evaluation, specificity, zero-quality exclusion, duplicate-range minimum quality, configured-order tie-breaks, lenient fallback, and canonical strict rejection.
+
+Content negotiation composition verification MUST establish canonical slot and priority ordering, source/compiled container parity, mandatory shared policy and context writer identity, semantic validation of selected middleware dependencies before HTTP UnitOfWork execution, disabled tagged and manual participation, same-slot deduplication, preservation of earlier admission and method override decisions, and precedence over subsequent request-body parsing.
+
+Content negotiation context verification MUST establish exactly one authorized format publication, independence from HTTP context enrichment, selected format visibility through actual application routing and action dispatch, unchanged request and downstream response identity at the negotiation boundary, preservation of explicit application response mapping and terminal response behavior, and unchanged Kernel-owned reset and repeated-request isolation.
+
+Content negotiation error-flow verification MUST exercise the existing HTTP-owned mapper and selected canonical Problem Details boundary, establish exact normalized HTTP `406` descriptors and JSON responses, preserve completed allowed CORS admission and original Throwable propagation without that boundary, and verify infrastructure failure classification and unchanged canonical HTTP completion.
+
+Content negotiation observability verification MUST establish exact bounded span, metric, and warning arguments, successful context publication as the selected-counter boundary, independent enablement, noop-safe bindings, isolated observability failures, unchanged request-level completion observations, and complete rejected-data disclosure protection.
 
 Canonical CORS and form error-flow verification MUST exercise source and compiled containers with the existing Errors and Problem Details runtime composition, establish exact package-owned mapper discovery and ErrorDescriptor values, preserve original Throwable precedence without the selected error boundary, and verify canonical HTTP completion and Kernel-owned reset isolation.
 

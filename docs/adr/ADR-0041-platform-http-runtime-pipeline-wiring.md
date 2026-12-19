@@ -119,15 +119,23 @@ CORS admission and preflight classification use the original transport request m
 
 `RequestBodySizeLimitMiddleware` participates unconditionally at priority `840`.
 
-`MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830` through `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` with metadata `['toggle' => 'http.method_override.enabled']`. It executes after maintenance, trusted ingress, HTTPS redirect, CORS admission, and request-body size admission, and before both body parsers and application matching. Earlier responses and Throwables retain their ordinary precedence. The policy is disabled by default; declarative registration is independent of enablement, and disabled manual participation delegates the unchanged request without source evaluation or decision observations.
+`MethodOverrideMiddleware` participates in `http.middleware.system_pre` at priority `830` through `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` with metadata `['toggle' => 'http.method_override.enabled']`. It executes after maintenance, trusted ingress, HTTPS redirect, CORS admission, and request-body size admission, and before content negotiation, both body parsers, and application matching. Earlier responses and Throwables retain their ordinary precedence. The policy is disabled by default; declarative registration is independent of enablement, and disabled manual participation delegates the unchanged request without source evaluation or decision observations.
 
 The middleware consumes the shared immutable `MethodOverridePolicy`, `CorsPolicy`, and `HttpsRedirectPolicy`. Canonical pipeline resolution validates its mandatory policy dependencies before HTTP UnitOfWork execution, including the redirect policy even when redirect participation is disabled. Unselected policies remain lazily resolved when no selected middleware or explicitly resolved service requires them. Source and compiled containers preserve equivalent definitions and shared dependency identities.
 
 Before immutable method replacement, the middleware requires target-method membership through the shared CORS policy when CORS is enabled and Origin is present. When HTTPS redirect is enabled, it resolves the effective scheme through the shared redirect policy and rejects a target selected by that policy if the scheme is `http`. Failed preservation checks reject the override without request mutation or downstream delegation. These checks do not repeat CORS admission, change its recorded decision, construct a redirect response, or bypass earlier admission boundaries. A successful replacement changes only the request method, which becomes the effective method for downstream processing and matching.
 
+`ContentNegotiationMiddleware` participates in `http.middleware.system_pre` at priority `820` through `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` with metadata `['toggle' => 'http.negotiation.enabled']`. It executes after applicable method override and before both body parsers and application matching. Earlier admission decisions, short-circuit responses, and Throwables retain their ordinary precedence. Canonical strict negotiation rejection prevents subsequent body parsing, application matching, and terminal handling. The policy is disabled by default; declarative registration is independent of enablement, and disabled manual participation delegates the unchanged request without source evaluation, context publication, or decision observations.
+
+`HttpServiceProvider` declares the shared immutable `ContentNegotiationPolicy` through `HttpServiceFactory::contentNegotiationPolicy()` using the effective target-local `ConfigRepositoryInterface`. The shared middleware consumes that policy, the existing `ContextWriterInterface`, the canonical observability ports and logger, and independently validated HTTP observability settings through mandatory constructor injection.
+
+Canonical pipeline resolution validates the mandatory policy before HTTP UnitOfWork execution, including explicitly appended disabled middleware. Unselected policies remain lazily resolved when no selected middleware or explicitly resolved service requires them. Source and compiled containers preserve equivalent definitions and shared dependency identities.
+
+Successful negotiation selects a preferred response format without changing the request, constructing a response, or changing downstream response representation. Explicit application response mapping, terminal response construction, and canonical JSON Problem Details rendering retain their respective ownership. Negotiation does not mutate response headers or automatically generate Vary; response owners remain responsible for applicable cache variation when representations depend on the selected preference.
+
 `JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate independently at priorities `810` and `800`, controlled by their respective `http.request.json.enabled` and `http.request.form.enabled` settings.
 
-The architectural CORS admission and final-response decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md). Method override is governed by [ADR-0045](./ADR-0045-method-override-middleware.md). Exact middleware priorities, admission semantics, method override policy, body-processing contracts, and invocation-local CORS handoff ownership remain governed by `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md`.
+The architectural CORS admission and final-response decision is recorded in [ADR-0044](./ADR-0044-cors-middleware.md). Method override is governed by [ADR-0045](./ADR-0045-method-override-middleware.md). Content negotiation is governed by [ADR-0046](./ADR-0046-content-negotiation-middleware.md). Exact middleware priorities, admission semantics, method override and content negotiation policies, body-processing contracts, and invocation-local CORS handoff ownership remain governed by `docs/ssot/http-middleware-catalog.md` and `docs/ssot/http-middleware-wiring.md`.
 
 ### Decision 2: Reserve the selected error boundary outside every decorator
 
@@ -162,6 +170,8 @@ Request identity preparation operates outside middleware because the selected id
 The policy consumes mandatory `Coretsia\Contracts\Context\ContextWriterInterface` and `Coretsia\Contracts\Context\ContextAccessorInterface` dependencies, in that constructor order. It writes only `ContextKeys::REQUEST_ID` through the writer and reads back only that key through the accessor solely for final-response identity verification. The selected identifier MUST NOT be changed or removed during verification. Disabled identity preparation and read-back do not access either port.
 
 `RequestContextMiddleware` consumes the writer only and writes only validated HTTP-owned `CLIENT_IP`, `SCHEME`, `HOST`, `PATH`, and `USER_AGENT` values under the existing enrichment policy. `HttpServiceProvider` requires both context ports and supplies them through canonical declarative service references. Both resolve to the same shared Foundation-owned `ContextStore` in source and compiled containers. HTTP MUST NOT require, register, or downcast to the concrete store, redefine either binding, or execute context clearing or reset. See `docs/ssot/context-store.md`.
+
+`ContentNegotiationMiddleware` consumes the same shared context writer only and is the sole authorized semantic writer of `ContextKeys::HTTP_RESPONSE_FORMAT`. Successful enabled negotiation publishes exactly one `json` or `html` value before downstream delegation, independently of HTTP request-context enrichment and request identity preparation. Canonical strict rejection performs no context write. The middleware does not acquire context read, removal, snapshot, clearing, or reset authority. Successful canonical Foundation reset clears the selected format. See `docs/ssot/context-keys.md`, `docs/ssot/context-store.md`, and `docs/ssot/http-middleware-wiring.md`.
 
 HTTP request identity remains independent of Kernel-owned correlation and UnitOfWork identity. Generated request identifiers use the existing Foundation-owned `UlidGenerator` through `IdGeneratorInterface`.
 
@@ -273,6 +283,8 @@ Exact CORS span, metric, warning event, enablement, completed-decision semantics
 
 `MethodOverrideMiddleware` owns method override decision observations independently of request-level completion. Its decision observations complete before downstream delegation or primary Throwable propagation, reuse the canonical observability ports and independently validated HTTP settings, and follow the bounded schemas, enablement, and failure-isolation rules in `docs/ssot/observability.md`. They do not replace original transport method classification or establish final HTTP status or Kernel UnitOfWork outcomes.
 
+`ContentNegotiationMiddleware` owns negotiation decision observations independently of request-level completion. Successful selection observations complete only after successful context publication and before downstream delegation. Strict rejection and unexpected failures retain their distinct decision classifications. The middleware reuses the canonical observability ports, independently validated HTTP settings, bounded observation schemas, and failure-isolation rules defined by `docs/ssot/observability.md`. Negotiation observations do not establish the actual response representation, final HTTP status, or Kernel UnitOfWork outcome. The selected format is not added to HTTP request-level metric labels, span attributes, or access-log fields.
+
 `FallbackRouter` owns terminal system-endpoint decision observability through `MeterPortInterface`. The validated `http.metrics.enabled` setting controls the canonical `http.system_endpoint_total` counter with exactly the `operation`, `status`, and `outcome` labels.
 
 When metrics are enabled, completed response decisions trigger a counter increment attempt after successful response construction. The intentional error decision triggers a counter increment attempt immediately before throwing, with status `unknown`. Emission failures are isolated without retries, replacement of a completed response, or suppression of the intentional Throwable.
@@ -341,9 +353,9 @@ This owner-local guard avoids a generic `RuntimeEntrypointGuard`, a new `Runtime
 
 ### Decision 10: Preserve error, security, and state ownership boundaries
 
-HTTP-owned exceptions, including bad-body, invalid-JSON, trusted-host, and invalid method override failures, are classified by the single shared `HttpExceptionMapper` contribution through `ReservedTags::ERROR_MAPPER` and the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical handler and renderer; unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
+HTTP-owned exceptions, including bad-body, invalid-JSON, trusted-host, invalid method override, and strict content negotiation failures, are classified by the single shared `HttpExceptionMapper` contribution through `ReservedTags::ERROR_MAPPER` and the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical handler and renderer; unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
 
-`HttpKernel`, `Pipeline`, the stack builder, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, and the dedicated finalization services have no shared mutable request state or additional `kernel.reset` registrations. Optional logging, metrics, span, and timer failures are isolated from the HTTP result and from Kernel completion precedence. Raw request values, credentials, exception diagnostics, route parameters, and arbitrary runtime context must not be exported into metric labels, access logs, public error bodies, or span attributes merely because they were visible during request processing.
+`HttpKernel`, `Pipeline`, the stack builder, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, `ContentNegotiationPolicy`, `ContentNegotiationMiddleware`, and the dedicated finalization services have no shared mutable request state or additional `kernel.reset` registrations. Optional logging, metrics, span, and timer failures are isolated from the HTTP result and from Kernel completion precedence. Raw request values, credentials, exception diagnostics, route parameters, and arbitrary runtime context must not be exported into metric labels, access logs, public error bodies, or span attributes merely because they were visible during request processing.
 
 `RequestIdPolicy` does not participate in middleware discovery, lifecycle hook registration, or reset discovery. It does not establish authenticated identity, authorization information, or upstream trust.
 
@@ -522,7 +534,7 @@ The Skeleton host constructs one PSR-7 request, calls `HttpKernelInterface::hand
 
 `platform/http` owns canonical request-body size admission and body-format parsing independently of the consuming transport implementation.
 
-`RequestBodySizeLimitMiddleware` owns unconditional request-body size admission before either body parser. The effective `http.request.max_body_bytes` setting is the single shared inbound request-body byte budget.
+`RequestBodySizeLimitMiddleware` owns unconditional request-body size admission before method override, content negotiation, and either body parser. The effective `http.request.max_body_bytes` setting is the single shared inbound request-body byte budget.
 
 The package-internal stateless `BoundedRequestBodyReader` centralizes bounded PSR-7 stream reading and preservation for `RequestBodySizeLimitMiddleware`, `JsonBodyParserMiddleware`, and `FormBodyParserMiddleware`.
 
@@ -534,7 +546,7 @@ The shared reader owns stream mechanics and byte-budget enforcement, not Content
 
 `RequestBodySizeLimitMiddleware` and `FormBodyParserMiddleware` preserve stream and factory infrastructure failures. `JsonBodyParserMiddleware` retains its `BadJsonException::invalid()` normalization for failures originating within its bounded reader call.
 
-`JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate sequentially and independently at priorities `810` and `800`.
+`JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate sequentially and independently at priorities `810` and `800`, after applicable method override and content negotiation.
 
 The form parser consumes the same bounded request-body byte budget as the JSON parser and delegates deterministic URL-encoded decoding to the package-internal stateless `UrlEncodedFormDecoder`.
 
@@ -782,3 +794,4 @@ Sequential HTTP isolation verification follows the requirements defined by `docs
 - [ADR-0043: Platform HTTP App router middleware and action invoker](./ADR-0043-platform-http-app-router-middleware-action-invoker.md)
 - [ADR-0044: CORS middleware](./ADR-0044-cors-middleware.md)
 - [ADR-0045: Method override middleware](./ADR-0045-method-override-middleware.md)
+- [ADR-0046: Content negotiation middleware](./ADR-0046-content-negotiation-middleware.md)

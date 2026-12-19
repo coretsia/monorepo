@@ -362,6 +362,8 @@ final class MethodOverridePolicyDefaultsAreSafeTest extends TestCase
         yield 'unrelated-extra-equals' => ['other=a=b&_method=DELETE', 'DELETE'];
         yield 'empty-segments' => ['&&_method=PATCH&&', 'PATCH'];
         yield 'only-empty-segments' => ['&&', null];
+        yield 'only-empty-segments-at-limit' => [\str_repeat('&', 1023), null];
+        yield 'absent-at-byte-limit' => ['x=' . \str_repeat('a', 8190), null];
         yield 'no-semicolon-splitting' => ['other=1;_method=PATCH', null];
         yield 'byte-limit-inclusive' => ['_method=PUT&x=' . \str_repeat('a', 8192 - 14), 'PUT'];
         yield 'pair-limit-inclusive' => [\str_repeat('&', 1023) . '_method=PATCH', 'PATCH'];
@@ -390,6 +392,11 @@ final class MethodOverridePolicyDefaultsAreSafeTest extends TestCase
         yield 'bracket' => ['_method[]=PUT'];
         yield 'encoded-bracket' => ['%5Fmethod%5B0%5D=PUT'];
         yield 'nested-bracket' => ['_method%5Ba%5D%5Bb%5D=PUT'];
+        yield 'incomplete-bracket' => ['_method[=PUT'];
+        yield 'incomplete-encoded-bracket' => ['%5Fmethod%5B=PUT'];
+        yield 'incomplete-nested-bracket' => ['_method%5Ba%5D%5B=PUT'];
+        yield 'incomplete-bracket-without-value' => ['_method['];
+        yield 'incomplete-bracket-with-valid-override' => ['_method=PUT&_method%5B=PATCH'];
         yield 'bracket-with-valid-override' => ['_method=PUT&_method[]=PATCH'];
         yield 'malformed-name' => ['other%=x&_method=PUT'];
         yield 'malformed-name-hex' => ['%GG=1'];
@@ -404,8 +411,29 @@ final class MethodOverridePolicyDefaultsAreSafeTest extends TestCase
         yield 'encoded-control' => ['_method=PUT%00'];
         yield 'unsupported' => ['_method=GET'];
         yield 'byte-limit-exceeded' => ['_method=PUT&x=' . \str_repeat('a', 8193 - 14)];
+        yield 'byte-limit-exceeded-without-override' => ['x=' . \str_repeat('a', 8191)];
         yield 'pair-limit-exceeded-by-empty-segment' => [\str_repeat('&', 1024) . '_method=PATCH'];
         yield 'pair-limit-exceeded-without-override' => [\str_repeat('&', 1024)];
+    }
+
+    #[DataProvider('invalidQueries')]
+    public function testInvalidQuerySourceCannotBeIgnoredWhenHeaderIsValid(string $query): void
+    {
+        $policy = self::policy(['enabled' => true, 'allow_from_query' => true]);
+
+        try {
+            $policy->resolve($this->sourceRequest('POST', ['PUT'], $query));
+            self::fail('An invalid query source must not be ignored in favor of a valid header.');
+        } catch (InvalidMethodOverrideException $exception) {
+            self::assertSame(InvalidMethodOverrideException::ERROR_CODE, $exception->errorCode());
+            self::assertSame(InvalidMethodOverrideException::REASON_METHOD_OVERRIDE_INVALID, $exception->reason());
+            self::assertSame(
+                'CORETSIA_HTTP_METHOD_OVERRIDE_INVALID: http-method-override-invalid',
+                $exception->getMessage(),
+            );
+            self::assertSame(0, $exception->getCode());
+            self::assertNull($exception->getPrevious());
+        }
     }
 
     public function testUriAuthorityCannotBeOverriddenByParsedQueryParameters(): void
@@ -439,6 +467,12 @@ final class MethodOverridePolicyDefaultsAreSafeTest extends TestCase
         self::assertSame('PUT', $policy->resolve($this->sourceRequest('POST', null, '_method=PUT')));
         self::assertSame('DELETE', $policy->resolve($this->sourceRequest('POST', ['DELETE'], 'other=PUT')));
         self::assertNull($policy->resolve($this->sourceRequest('POST', null, '')));
+
+        foreach (['', '&&', \str_repeat('&', 1023)] as $query) {
+            self::assertSame('PATCH', $policy->resolve($this->sourceRequest('POST', ['pAtCh'], $query)));
+            self::assertNull($policy->resolve($this->sourceRequest('POST', null, $query)));
+        }
+
         $expanded = self::policy([
             'enabled' => true,
             'allow_from_query' => true,

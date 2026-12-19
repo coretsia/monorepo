@@ -49,7 +49,7 @@ Metadata: ['toggle' => 'http.cors.enabled']
 
 CORS is disabled by default. Declarative registration is independent of enablement. Manual append does not override the injected policy; disabled middleware delegates the unchanged request without admission, handoff inspection, or CORS observations.
 
-Maintenance at priority `910`, trusted-proxy interpretation at `890`, request-context enrichment at `880`, trusted-host validation at `870`, and HTTPS redirect decisions at `860` precede CORS. A preceding middleware or outer decorator may return or fail before admission executes. CORS precedes unconditional request-body size admission at `840`, method override at `830`, JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching.
+Maintenance at priority `910`, trusted-proxy interpretation at `890`, request-context enrichment at `880`, trusted-host validation at `870`, and HTTPS redirect decisions at `860` precede CORS. A preceding middleware or outer decorator may return or fail before admission executes. CORS precedes unconditional request-body size admission at `840`, method override at `830`, content negotiation at `820`, JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching.
 
 Admission uses the original transport request method. Middleware and decorators entered before CORS preserve that method. Subsequent rewriting cannot retroactively change completed admission or preflight classification.
 
@@ -89,7 +89,7 @@ The canonical identifier is `CorsRequestState::ATTRIBUTE`. `HttpKernel` retains 
 
 An Origin-less request delegates after handoff removal without completing admission. Origin-bearing OPTIONS with Access-Control-Request-Method is preflight; ordinary OPTIONS without that header is non-preflight. The `simple` operation denotes every non-preflight admission, not Fetch safelist classification.
 
-Allowed non-preflight admission records the decision and removes the attribute before downstream application processing. Blocked admission records a decision with no grant map and propagates `CorsBlockedException::blocked()` without delegation. An admitted preflight uses the selected PSR-17 response and stream factories to construct a bodyless HTTP `204`, completes admission only after successful construction, and returns without downstream execution. Already entered response decorators retain their ordinary unwind behavior and must preserve bodyless 204 semantics unless replacing the status.
+Allowed non-preflight admission records the decision and removes the attribute before downstream application processing. Blocked admission records a decision with no grant map and propagates `CorsBlockedException::blocked()` without delegation. An admitted preflight uses the selected PSR-17 response and stream factories to construct a bodyless HTTP `204`, completes admission only after successful construction, and returns without executing downstream request-body size admission, method override, content negotiation, body parsing, or application matching. Already entered response decorators retain their ordinary unwind behavior and must preserve bodyless 204 semantics unless replacing the status.
 
 An unexpected policy failure or unsuccessful preflight construction cannot establish a completed blocked or allowed preflight decision. Neither the policy nor middleware owns final-response CORS header mutation.
 
@@ -99,7 +99,7 @@ An unexpected policy failure or unsuccessful preflight construction cannot estab
 
 Re-evaluating the original request would prove only that its inputs satisfy policy. It could not prove that maintenance, trusted-host validation, HTTPS redirect processing, or an outer decorator permitted execution to reach CORS; nor could it prove that admitted preflight construction succeeded. A returned `204` may have been produced by a preceding middleware. Consequently neither policy re-evaluation nor response status alone can establish completed admission.
 
-The recorded allowed non-preflight decision remains applicable when downstream execution throws, including an invalid method override, and the outermost error boundary returns a canonical error response. An allowed preflight decision permits its grants only when the returned response retains status `204`. Blocked and undecided states grant no owned CORS response headers.
+The recorded allowed non-preflight decision remains applicable when downstream execution throws, including an invalid method override or canonical strict content negotiation rejection, and the outermost error boundary returns a canonical error response. An allowed preflight decision permits its grants only when the returned response retains status `204`. Blocked and undecided states grant no owned CORS response headers.
 
 This separation preserves ordinary PSR-15 unwinding and uses the existing four HTTP completion services. No new finalizer dependency, pipeline, error boundary, or response observer is required.
 
@@ -167,7 +167,7 @@ All request-local decisions and span handles remain within the owning invocation
 ### Positive consequences
 
 - one HTTP-owned admission policy applies consistently before application matching and body parsing;
-- admitted preflight execution avoids downstream body processing and application dispatch;
+- admitted preflight execution avoids downstream request-body size admission, method override, content negotiation, body parsing, and application dispatch;
 - canonical error responses after successful non-preflight admission retain the admitted CORS grants;
 - short-circuits and failed preflight construction cannot be mistaken for successful admission;
 - one ordered ownership set and deterministic Vary merging provide cache-correct response finalization;

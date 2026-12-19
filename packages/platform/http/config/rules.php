@@ -35,6 +35,7 @@ declare(strict_types=1);
  *   host validation, security headers, HTTPS redirect, CORS, JSON parsing, and
  *   form parsing toggles must be actual booleans;
  * - all four method override policy flags must be actual booleans;
+ * - all three content negotiation policy flags must be actual booleans;
  * - `http.maintenance.retry_after_default_seconds` must be an integer
  *   in 1..86400;
  * - `http.correlation.header_name` and `http.request_id.header_name` must be
@@ -91,6 +92,17 @@ declare(strict_types=1);
  *   selected method override middleware resolves the policy before the first
  *   HTTP UnitOfWork. Disabled unselected method override configuration does
  *   not require eager policy resolution solely for semantic validation;
+ * - content negotiation structural validation requires all six keys, strict
+ *   booleans, a supported-format list and a default restricted to json and
+ *   html, and a non-empty, whitespace-free query parameter name;
+ * - ContentNegotiationPolicy exclusively owns semantic supported-list
+ *   non-emptiness, uniqueness, default membership, and query parameter-name
+ *   grammar validation;
+ * - ContentNegotiationPolicy validates its semantic configuration whenever
+ *   resolved; selected content negotiation middleware resolves the policy
+ *   before the first HTTP UnitOfWork. Disabled unselected negotiation
+ *   configuration does not require eager policy resolution solely for
+ *   semantic validation;
  * - form configuration validation applies independently of parser enablement;
  * - form parser limits are declared in HTTP configuration and do not depend
  *   on PHP INI directives;
@@ -590,6 +602,48 @@ return [
                 'header_name' => [
                     'required' => true,
                     'type' => 'non-empty-string-no-ws',
+                ],
+            ],
+        ],
+        'negotiation' => [
+            'required' => true,
+            'type' => 'map',
+            'additionalKeys' => false,
+            'keys' => [
+                'enabled' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'supported' => [
+                    'required' => true,
+                    'type' => 'list',
+                    'items' => [
+                        'type' => 'string',
+                        'allowedValues' => [
+                            'json',
+                            'html',
+                        ],
+                    ],
+                ],
+                'default' => [
+                    'required' => true,
+                    'type' => 'string',
+                    'allowedValues' => [
+                        'json',
+                        'html',
+                    ],
+                ],
+                'allow_query_param' => [
+                    'required' => true,
+                    'type' => 'bool',
+                ],
+                'query_param_name' => [
+                    'required' => true,
+                    'type' => 'non-empty-string-no-ws',
+                ],
+                'strict_accept' => [
+                    'required' => true,
+                    'type' => 'bool',
                 ],
             ],
         ],

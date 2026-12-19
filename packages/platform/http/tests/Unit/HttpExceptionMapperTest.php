@@ -30,6 +30,7 @@ use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\Exception\InvalidMethodOverrideException;
+use Coretsia\Platform\Http\Exception\NotAcceptableException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -37,7 +38,7 @@ use PHPUnit\Framework\TestCase;
 final class HttpExceptionMapperTest extends TestCase
 {
     #[DataProvider('httpExceptions')]
-    public function testExactlyEightHttpOwnedExceptionsMapToFixedSafeDescriptors(
+    public function testExactlyNineHttpOwnedExceptionsMapToFixedSafeDescriptors(
         \Throwable $failure,
         string $code,
         string $reason,
@@ -112,6 +113,12 @@ final class HttpExceptionMapperTest extends TestCase
             'CORETSIA_HTTP_METHOD_OVERRIDE_INVALID',
             'http-method-override-invalid',
             400,
+        ];
+        yield 'not-acceptable' => [
+            NotAcceptableException::notAcceptable(),
+            'CORETSIA_HTTP_NOT_ACCEPTABLE',
+            'http-not-acceptable',
+            406,
         ];
     }
 

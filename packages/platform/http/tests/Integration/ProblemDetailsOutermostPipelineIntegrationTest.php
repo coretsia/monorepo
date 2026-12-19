@@ -47,6 +47,8 @@ use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
 use Coretsia\Platform\Http\Exception\BadJsonException;
 use Coretsia\Platform\Http\Exception\BodyTooLargeException;
+use Coretsia\Platform\Http\Exception\NotAcceptableException;
+use Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware;
 use Coretsia\Platform\Http\Middleware\CorsMiddleware;
 use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
@@ -55,6 +57,7 @@ use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Middleware\RequestBodySizeLimitMiddleware;
 use Coretsia\Platform\Http\Provider\HttpServiceFactory;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
+use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
@@ -112,7 +115,7 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $ordered,
         );
         self::assertCount(
-            $selected ? 12 : 11,
+            $selected ? 13 : 12,
             \array_filter(
                 $operations,
                 static fn (array $op): bool => ($op['kind'] ?? null) === 'tag'
@@ -197,6 +200,72 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             CorsMiddleware::class,
             RequestBodySizeLimitMiddleware::class,
         ], new HttpMiddlewareStackBuilder($tags)->build($http));
+    }
+
+    #[DataProvider('negotiationBoundaryCases')]
+    public function testEnabledNegotiationStrictRejectionUsesOnlySelectedProblemDetailsBoundary(
+        string $mode,
+        bool $selected,
+    ): void {
+        $fixture = SystemEndpointRuntimeFixture::boot(
+            $mode,
+            fn (string $class): object => $this->createStub($class),
+            [
+                'problemDetails' => $selected,
+                'http' => [
+                    'negotiation' => ['enabled' => true, 'strict_accept' => true],
+                ],
+            ],
+        );
+
+        try {
+            $pipeline = $fixture->container->get(Pipeline::class);
+            self::assertInstanceOf(Pipeline::class, $pipeline);
+            $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+            $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
+
+            self::assertSame(
+                $selected
+                    ? [
+                    HttpErrorHandlingMiddleware::class,
+                    RequestBodySizeLimitMiddleware::class,
+                    ContentNegotiationMiddleware::class,
+                ]
+                    : [RequestBodySizeLimitMiddleware::class, ContentNegotiationMiddleware::class],
+                $ids,
+            );
+
+            $request = $fixture->request('GET', '/_alive', headers: ['Accept' => ['application/xml']]);
+
+            if (!$selected) {
+                $this->expectException(NotAcceptableException::class);
+                $this->expectExceptionMessage('CORETSIA_HTTP_NOT_ACCEPTABLE: http-not-acceptable');
+                $fixture->kernel()->handle($request);
+
+                return;
+            }
+
+            $response = $fixture->kernel()->handle($request);
+            self::assertSame(406, $response->getStatusCode());
+            self::assertSame('application/problem+json', $response->getHeaderLine('Content-Type'));
+            self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+            self::assertSame([
+                'status' => 406,
+                'title' => 'Not Acceptable',
+                'type' => 'about:blank',
+            ], \json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR));
+        } finally {
+            $fixture->close();
+        }
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function negotiationBoundaryCases(): iterable
+    {
+        foreach (SystemEndpointRuntimeFixture::modes() as [$mode]) {
+            yield $mode . '-selected' => [$mode, true];
+            yield $mode . '-not-selected' => [$mode, false];
+        }
     }
 
     public function testSelectedProblemBoundaryResolvesThroughCanonicalSourceAndCompiledContainers(): void

@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\Tests\Support;
 
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
+use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Context\ContextKeys;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\Errors\ErrorDescriptor;
@@ -245,6 +246,7 @@ final readonly class SystemEndpointRuntimeFixture
                     ->classService(
                         SystemEndpointRecordingAction::SERVICE_ID,
                         SystemEndpointRecordingAction::class,
+                        [ContainerValueReference::service(ContextAccessorInterface::class)],
                     )
                     ->tag(
                         ReservedTags::HTTP_APP_ACTION,
@@ -941,9 +943,21 @@ final class SystemEndpointRecordingAction
     /** @var list<ServerRequestInterface> */
     public array $requests = [];
 
+    /** @var list<array{present: bool, value: mixed}> */
+    public array $responseFormats = [];
+
+    public function __construct(private readonly ContextAccessorInterface $context)
+    {
+    }
+
     public function __invoke(ServerRequestInterface $request): array
     {
         $this->requests[] = $request;
+        $present = $this->context->has(ContextKeys::HTTP_RESPONSE_FORMAT);
+        $this->responseFormats[] = [
+            'present' => $present,
+            'value' => $present ? $this->context->get(ContextKeys::HTTP_RESPONSE_FORMAT) : null,
+        ];
 
         return ['method' => $request->getMethod()];
     }

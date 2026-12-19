@@ -23,6 +23,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
+use Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware;
 use Coretsia\Platform\Http\Middleware\CorsMiddleware;
 use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
@@ -59,11 +60,12 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         CorsMiddleware::class => ['priority' => 850, 'meta' => ['toggle' => 'http.cors.enabled']],
         RequestBodySizeLimitMiddleware::class => ['priority' => 840, 'meta' => []],
         MethodOverrideMiddleware::class => ['priority' => 830, 'meta' => ['toggle' => 'http.method_override.enabled']],
+        ContentNegotiationMiddleware::class => ['priority' => 820, 'meta' => ['toggle' => 'http.negotiation.enabled']],
         JsonBodyParserMiddleware::class => ['priority' => 810, 'meta' => ['toggle' => 'http.request.json.enabled']],
         FormBodyParserMiddleware::class => ['priority' => 800, 'meta' => ['toggle' => 'http.request.form.enabled']],
     ];
 
-    public function testPackageContributesOnlyElevenCurrentMiddlewareAtExactCanonicalPriorities(): void
+    public function testPackageContributesOnlyTwelveCurrentMiddlewareAtExactCanonicalPriorities(): void
     {
         $operations = self::definitions();
         $actual = [];
@@ -86,7 +88,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         \ksort($expected);
         \ksort($actual);
         self::assertSame($expected, $actual);
-        self::assertCount(11, $actual);
+        self::assertCount(12, $actual);
 
         $priorities = \array_column($actual, 'priority');
         self::assertCount(\count($priorities), \array_unique($priorities));
@@ -126,6 +128,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         self::assertCount(5, $defaultEffective);
         self::assertNotContains(CorsMiddleware::class, $defaultEffective);
         self::assertNotContains(MethodOverrideMiddleware::class, $defaultEffective);
+        self::assertNotContains(ContentNegotiationMiddleware::class, $defaultEffective);
         self::assertNotContains(FormBodyParserMiddleware::class, $defaultEffective);
 
         $registered = [];
@@ -210,6 +213,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
             CorsMiddleware::class,
             RequestBodySizeLimitMiddleware::class,
             MethodOverrideMiddleware::class,
+            ContentNegotiationMiddleware::class,
             JsonBodyParserMiddleware::class,
             FormBodyParserMiddleware::class,
             self::EARLY_RATE_LIMIT,
@@ -225,6 +229,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['https_redirect']['target_authority'] = 'example.test';
         $http['cors']['enabled'] = true;
         $http['method_override']['enabled'] = true;
+        $http['negotiation']['enabled'] = true;
         $http['request']['form']['enabled'] = true;
 
         $stack = new HttpMiddlewareStackBuilder($tags);
@@ -288,6 +293,29 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
 
         self::assertSame($ordered, $stack->build($http));
 
+        $http['negotiation']['enabled'] = false;
+        $withoutNegotiation = \array_values(
+            \array_filter(
+                $ordered,
+                static fn (string $id): bool => $id !== ContentNegotiationMiddleware::class,
+            ),
+        );
+
+        self::assertSame($withoutNegotiation, $stack->build($http));
+
+        $http['middleware']['system_pre'] = [ContentNegotiationMiddleware::class];
+
+        self::assertSame(
+            [...$withoutNegotiation, ContentNegotiationMiddleware::class],
+            $stack->build($http),
+        );
+
+        $http['negotiation']['enabled'] = true;
+
+        self::assertSame($ordered, $stack->build($http));
+
+        $http['middleware']['system_pre'] = [];
+
         $http['request']['form']['enabled'] = false;
 
         self::assertSame(
@@ -322,6 +350,7 @@ final class MiddlewareCatalogPriorityAndSlotLockTest extends TestCase
         $http['https_redirect']['target_authority'] = 'example.test';
         $http['cors']['enabled'] = true;
         $http['method_override']['enabled'] = true;
+        $http['negotiation']['enabled'] = true;
         $http['request']['form']['enabled'] = true;
         $effective = new HttpMiddlewareStackBuilder($tags)->build($http);
 

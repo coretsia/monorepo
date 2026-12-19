@@ -26,6 +26,7 @@ use Coretsia\Contracts\Context\ContextKeys;
 use Coretsia\Contracts\Context\ContextWriterInterface;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
+use Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Contracts\Routing\RouteMatch;
@@ -94,6 +95,7 @@ use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMiddleware;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
 use Coretsia\Platform\Http\MethodOverride\MethodOverridePolicy;
+use Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware;
 use Coretsia\Platform\Http\Middleware\CorsMiddleware;
 use Coretsia\Platform\Http\Middleware\FormBodyParserMiddleware;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
@@ -106,12 +108,14 @@ use Coretsia\Platform\Http\Middleware\RequestContextMiddleware;
 use Coretsia\Platform\Http\Middleware\TraceContextMiddleware;
 use Coretsia\Platform\Http\Middleware\TrustedHostMiddleware;
 use Coretsia\Platform\Http\Middleware\TrustedProxyMiddleware;
+use Coretsia\Platform\Http\Negotiation\ContentNegotiationPolicy;
 use Coretsia\Platform\Http\Observability\HttpAccessLogWriter;
 use Coretsia\Platform\Http\Observability\HttpRequestMetricsRecorder;
 use Coretsia\Platform\Http\Observability\HttpRequestSpanRecorder;
 use Coretsia\Platform\Http\Provider\HttpServiceFactory;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\Proxy\TrustedProxyPolicy;
+use Coretsia\Platform\Http\Query\SingleQueryParameterReader;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use Coretsia\Platform\Http\Response\HttpResponseFinalizer;
 use Coretsia\Platform\Http\Routing\FallbackResponses;
@@ -619,10 +623,12 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             HttpsRedirectPolicy::class,
             CorsPolicy::class,
             MethodOverridePolicy::class,
+            ContentNegotiationPolicy::class,
             TrustedProxyPolicy::class,
             HttpsRedirectMiddleware::class,
             CorsMiddleware::class,
             MethodOverrideMiddleware::class,
+            ContentNegotiationMiddleware::class,
             FormBodyParserMiddleware::class,
             MaintenanceStateStore::class,
             MaintenanceMiddleware::class,
@@ -681,6 +687,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 self::assertNotSame(SecurityHeadersPolicy::class, $operation['serviceId']);
                 self::assertNotSame(HttpsRedirectPolicy::class, $operation['serviceId']);
                 self::assertNotSame(MethodOverridePolicy::class, $operation['serviceId']);
+                self::assertNotSame(ContentNegotiationPolicy::class, $operation['serviceId']);
                 self::assertNotSame(ScopedFileLock::class, $operation['serviceId']);
                 self::assertNotSame(MaintenanceStateStore::class, $operation['serviceId']);
                 self::assertNotContains($operation['serviceId'], self::MAINTENANCE_COMMANDS);
@@ -707,8 +714,8 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             }
         }
 
-        self::assertCount(31, $services);
-        self::assertCount(11, $tags);
+        self::assertCount(33, $services);
+        self::assertCount(12, $tags);
         self::assertCount(3, $cliTags);
         self::assertSame([
             'arguments' => [],
@@ -733,6 +740,22 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         self::assertTrue($graph['services'][HttpExceptionMapper::class]['shared']);
 
         self::assertNotContains(BoundedRequestBodyReader::class, $allServiceIds);
+        self::assertNotContains(SingleQueryParameterReader::class, $allServiceIds);
+        self::assertArrayNotHasKey(SingleQueryParameterReader::class, $graph['services']);
+        self::assertArrayNotHasKey(SingleQueryParameterReader::class, $graph['aliases']);
+        self::assertSame(
+            [HttpExceptionMapper::class],
+            \array_keys(
+                \array_filter(
+                    $allServiceDefinitions,
+                    static fn (array $definition): bool => \is_a(
+                        $definition['class'] ?? $definition['id'],
+                        ExceptionMapperInterface::class,
+                        true,
+                    ),
+                ),
+            ),
+        );
         self::assertNotContains(BadFormException::class, $allServiceIds);
         self::assertNotContains(CorsRequestState::class, $allServiceIds);
         self::assertSame(
@@ -755,6 +778,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 [CorsMiddleware::class, 850, ['toggle' => 'http.cors.enabled']],
                 [RequestBodySizeLimitMiddleware::class, 840, []],
                 [MethodOverrideMiddleware::class, 830, ['toggle' => 'http.method_override.enabled']],
+                [ContentNegotiationMiddleware::class, 820, ['toggle' => 'http.negotiation.enabled']],
                 [JsonBodyParserMiddleware::class, 810, ['toggle' => 'http.request.json.enabled']],
                 [FormBodyParserMiddleware::class, 800, ['toggle' => 'http.request.form.enabled']],
             ],
@@ -995,6 +1019,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 HttpsRedirectPolicy::class => 'httpsRedirect',
                 CorsPolicy::class => 'corsPolicy',
                 MethodOverridePolicy::class => 'methodOverridePolicy',
+                ContentNegotiationPolicy::class => 'contentNegotiationPolicy',
                 TrustedProxyPolicy::class => 'trustedProxy',
             ] as $id => $method
         ) {
@@ -1058,6 +1083,23 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             'kind' => 'service.class',
             'shared' => true,
         ], $services[MethodOverrideMiddleware::class]);
+
+        self::assertSame([
+            'arguments' => [
+                $ref(ContentNegotiationPolicy::class),
+                $ref(ContextWriterInterface::class),
+                $ref(TracerPortInterface::class),
+                $ref(MeterPortInterface::class),
+                $ref(LoggerInterface::class),
+                $config['http']['tracing']['enabled'],
+                $config['http']['metrics']['enabled'],
+                $config['http']['access_log']['enabled'],
+            ],
+            'class' => ContentNegotiationMiddleware::class,
+            'id' => ContentNegotiationMiddleware::class,
+            'kind' => 'service.class',
+            'shared' => true,
+        ], $services[ContentNegotiationMiddleware::class]);
 
         self::assertSame(CorsMiddleware::class, $services[CorsMiddleware::class]['class']);
         self::assertSame([
@@ -1160,6 +1202,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $opposite['http']['https_redirect']['enabled'] = !$httpsRedirectEnabled;
         $opposite['http']['maintenance']['enabled'] = false;
         $opposite['http']['method_override']['enabled'] = !$config['http']['method_override']['enabled'];
+        $opposite['http']['negotiation']['enabled'] = !$config['http']['negotiation']['enabled'];
         $oppositeGraph = self::compiler()->compile(self::definitions($opposite))->toArray();
 
         self::assertSame(\array_keys($graph['services']), \array_keys($oppositeGraph['services']));
@@ -1359,7 +1402,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         }
     }
 
-    #[DataProvider('methodOverrideParticipation')]
+    #[DataProvider('middlewarePolicyParticipation')]
     public function testSourceAndCompiledContainersResolveSharedMethodOverridePolicyAndParticipation(
         bool $enabled,
         bool $manual,
@@ -1556,12 +1599,183 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
     }
 
     /** @return iterable<string, array{bool, bool}> */
-    public static function methodOverrideParticipation(): iterable
+    public static function middlewarePolicyParticipation(): iterable
     {
         yield 'disabled-unselected' => [false, false];
         yield 'disabled-manually-appended' => [false, true];
         yield 'enabled-tagged' => [true, false];
         yield 'enabled-tagged-and-manual-deduplicated' => [true, true];
+    }
+
+    #[DataProvider('middlewarePolicyParticipation')]
+    public function testSourceAndCompiledContainersResolveSharedNegotiationPolicyAndParticipation(
+        bool $enabled,
+        bool $manual,
+    ): void {
+        $config = self::config();
+        $config['http']['negotiation'] = [
+            'enabled' => $enabled,
+            'supported' => ['html', 'json'],
+            'default' => 'html',
+            'allow_query_param' => true,
+            'query_param_name' => '_representation',
+            'strict_accept' => true,
+        ];
+        $config['http']['method_override']['enabled'] = true;
+        $config['http']['context']['enrich']['enabled'] = false;
+        $config['http']['tracing']['enabled'] = false;
+        $config['http']['metrics']['enabled'] = true;
+        $config['http']['access_log']['enabled'] = false;
+        $config['http']['request']['json']['enabled'] = true;
+        $config['http']['request']['form']['enabled'] = true;
+
+        if ($manual) {
+            $config['http']['middleware']['system_pre'] = [ContentNegotiationMiddleware::class];
+        }
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+        $sequences = [];
+
+        foreach ([$source, $compiled] as $container) {
+            $pipeline = $container->get(Pipeline::class);
+            $policy = $container->get(ContentNegotiationPolicy::class);
+            $negotiation = $container->get(ContentNegotiationMiddleware::class);
+            $context = $container->get(ContextStore::class);
+
+            self::assertInstanceOf(Pipeline::class, $pipeline);
+            self::assertInstanceOf(ContentNegotiationPolicy::class, $policy);
+            self::assertInstanceOf(ContentNegotiationMiddleware::class, $negotiation);
+            self::assertInstanceOf(ContextStore::class, $context);
+
+            self::assertSame($policy, $container->get(ContentNegotiationPolicy::class));
+            self::assertSame($negotiation, $container->get(ContentNegotiationMiddleware::class));
+            self::assertSame($context, $container->get(ContextAccessorInterface::class));
+            self::assertSame($context, $container->get(ContextWriterInterface::class));
+            self::assertSame($enabled, $policy->enabled());
+
+            foreach (
+                [
+                    'enabled' => $enabled,
+                    'supported' => ['html', 'json'],
+                    'default' => 'html',
+                    'allowQueryParam' => true,
+                    'queryParamName' => '_representation',
+                    'strictAccept' => true,
+                ] as $property => $expected
+            ) {
+                self::assertSame(
+                    $expected,
+                    new \ReflectionProperty(ContentNegotiationPolicy::class, $property)->getValue($policy),
+                );
+            }
+
+            foreach (
+                [
+                    'policy' => $policy,
+                    'context' => $context,
+                    'tracer' => $container->get(TracerPortInterface::class),
+                    'meter' => $container->get(MeterPortInterface::class),
+                    'logger' => $container->get(LoggerInterface::class),
+                    'tracingEnabled' => false,
+                    'metricsEnabled' => true,
+                    'accessLogEnabled' => false,
+                ] as $property => $expected
+            ) {
+                self::assertSame(
+                    $expected,
+                    new \ReflectionProperty(ContentNegotiationMiddleware::class, $property)->getValue($negotiation),
+                );
+            }
+
+            $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+            $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
+            $sequences[] = $ids;
+
+            $overrideIndex = \array_search(MethodOverrideMiddleware::class, $ids, true);
+            $negotiationIndex = \array_search(ContentNegotiationMiddleware::class, $ids, true);
+            $jsonIndex = \array_search(JsonBodyParserMiddleware::class, $ids, true);
+            $formIndex = \array_search(FormBodyParserMiddleware::class, $ids, true);
+
+            self::assertIsInt($overrideIndex);
+            self::assertIsInt($jsonIndex);
+            self::assertIsInt($formIndex);
+            self::assertTrue($overrideIndex < $jsonIndex);
+            self::assertTrue($jsonIndex < $formIndex);
+
+            $selected = $enabled || $manual;
+            self::assertCount(
+                $selected ? 1 : 0,
+                \array_keys($ids, ContentNegotiationMiddleware::class, true),
+            );
+
+            if ($selected) {
+                self::assertIsInt($negotiationIndex);
+                self::assertSame($negotiation, $middleware[$negotiationIndex]);
+
+                if ($enabled) {
+                    self::assertSame($overrideIndex + 1, $negotiationIndex);
+                    self::assertSame($negotiationIndex + 1, $jsonIndex);
+                } else {
+                    self::assertTrue($formIndex < $negotiationIndex);
+                }
+            } else {
+                self::assertFalse($negotiationIndex);
+            }
+
+            foreach (
+                [
+                    ['_representation=html', 'application/json', 'html'],
+                    ['', 'application/json', 'json'],
+                ] as [$query, $accept, $format]
+            ) {
+                self::assertFalse($context->has(ContextKeys::HTTP_RESPONSE_FORMAT));
+
+                $uri = $this->createStub(UriInterface::class);
+                $uri->method('getQuery')->willReturn($query);
+                $request = $this->createMock(ServerRequestInterface::class);
+                $request->expects($enabled ? self::once() : self::never())
+                    ->method('getUri')->willReturn($uri);
+                $request->expects($enabled && $query === '' ? self::once() : self::never())
+                    ->method('hasHeader')->with('Accept')->willReturn(true);
+                $request->expects($enabled && $query === '' ? self::once() : self::never())
+                    ->method('getHeader')->with('Accept')->willReturn([$accept]);
+                $request->expects(self::never())->method('getQueryParams');
+
+                $response = $this->createStub(ResponseInterface::class);
+                $handler = $this->createMock(RequestHandlerInterface::class);
+                $handler->expects(self::once())
+                    ->method('handle')
+                    ->with(self::identicalTo($request))
+                    ->willReturnCallback(
+                        static function (ServerRequestInterface $request) use (
+                            $context,
+                            $enabled,
+                            $format,
+                            $response,
+                        ): ResponseInterface {
+                            self::assertSame($enabled, $context->has(ContextKeys::HTTP_RESPONSE_FORMAT));
+                            self::assertSame(
+                                $enabled ? $format : null,
+                                $context->get(ContextKeys::HTTP_RESPONSE_FORMAT),
+                            );
+
+                            return $response;
+                        },
+                    );
+
+                self::assertSame($response, $negotiation->process($request, $handler));
+
+                $context->reset();
+                self::assertFalse($context->has(ContextKeys::HTTP_RESPONSE_FORMAT));
+            }
+
+            $runtime = $container->get(KernelRuntimeInterface::class);
+            self::assertInstanceOf(HttpParityKernelRuntime::class, $runtime);
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+        }
+
+        self::assertSame($sequences[0], $sequences[1]);
     }
 
     public function testInvalidSemanticCorsConfigurationFailsDuringPolicyResolutionInBothContainerModes(): void
@@ -1854,6 +2068,24 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 'metricsEnabled',
                 'accessLogEnabled',
             ],
+            ContentNegotiationPolicy::class => [
+                'supported',
+                'enabled',
+                'default',
+                'allowQueryParam',
+                'queryParamName',
+                'strictAccept',
+            ],
+            ContentNegotiationMiddleware::class => [
+                'policy',
+                'context',
+                'tracer',
+                'meter',
+                'logger',
+                'tracingEnabled',
+                'metricsEnabled',
+                'accessLogEnabled',
+            ],
             HttpsRedirectMiddleware::class => [
                 'policy',
                 'responses',
@@ -2053,6 +2285,8 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 CorsMiddleware::class,
                 MethodOverridePolicy::class,
                 MethodOverrideMiddleware::class,
+                ContentNegotiationPolicy::class,
+                ContentNegotiationMiddleware::class,
                 FormBodyParserMiddleware::class,
             ] as $class
         ) {
@@ -2071,7 +2305,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         }
     }
 
-    public function testMethodOverrideServicesHaveExactReadonlyConstructorContracts(): void
+    public function testMethodOverrideAndNegotiationServicesHaveExactReadonlyConstructorContracts(): void
     {
         $expected = [
             MethodOverridePolicy::class => [
@@ -2091,6 +2325,24 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 'meter' => MeterPortInterface::class,
                 'logger' => LoggerInterface::class,
                 'proxyEnabled' => 'bool',
+                'tracingEnabled' => 'bool',
+                'metricsEnabled' => 'bool',
+                'accessLogEnabled' => 'bool',
+            ],
+            ContentNegotiationPolicy::class => [
+                'enabled' => 'bool',
+                'supported' => 'array',
+                'default' => 'string',
+                'allowQueryParam' => 'bool',
+                'queryParamName' => 'string',
+                'strictAccept' => 'bool',
+            ],
+            ContentNegotiationMiddleware::class => [
+                'policy' => ContentNegotiationPolicy::class,
+                'context' => ContextWriterInterface::class,
+                'tracer' => TracerPortInterface::class,
+                'meter' => MeterPortInterface::class,
+                'logger' => LoggerInterface::class,
                 'tracingEnabled' => 'bool',
                 'metricsEnabled' => 'bool',
                 'accessLogEnabled' => 'bool',
@@ -2360,7 +2612,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         }
     }
 
-    #[DataProvider('methodOverrideParticipation')]
+    #[DataProvider('middlewarePolicyParticipation')]
     public function testInvalidMethodOverridePolicyResolutionFollowsMiddlewareParticipation(
         bool $enabled,
         bool $manual,
@@ -2409,6 +2661,62 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 MethodOverridePolicy::class,
                 $reason,
                 'http-method-override-allowed-methods-invalid',
+            );
+
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+        }
+    }
+
+    #[DataProvider('middlewarePolicyParticipation')]
+    public function testInvalidNegotiationPolicyResolutionFollowsMiddlewareParticipation(
+        bool $enabled,
+        bool $manual,
+    ): void {
+        $config = self::config();
+        $config['http']['negotiation']['enabled'] = $enabled;
+        $config['http']['negotiation']['supported'] = ['json', 'json'];
+
+        if ($manual) {
+            $config['http']['middleware']['system_pre'] = [ContentNegotiationMiddleware::class];
+        }
+
+        [$source, $compiled] = self::containers(self::definitions($config), $config);
+
+        foreach (
+            [
+                [$source, 'container-definition-factory-failed'],
+                [$compiled, 'container-compiled-factory-failed'],
+            ] as [$container, $reason]
+        ) {
+            $runtime = $container->get(KernelRuntimeInterface::class);
+            self::assertInstanceOf(HttpParityKernelRuntime::class, $runtime);
+            self::assertSame(0, $runtime->begins);
+            self::assertSame(0, $runtime->completions);
+
+            if ($enabled || $manual) {
+                self::assertPolicyResolutionFails(
+                    $container,
+                    Pipeline::class,
+                    $reason,
+                    'http-negotiation-supported-invalid',
+                );
+            } else {
+                $pipeline = $container->get(Pipeline::class);
+                self::assertInstanceOf(Pipeline::class, $pipeline);
+                self::assertInstanceOf(HttpKernel::class, $container->get(HttpKernelInterface::class));
+
+                $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
+                foreach ($middleware as $instance) {
+                    self::assertNotInstanceOf(ContentNegotiationMiddleware::class, $instance);
+                }
+            }
+
+            self::assertPolicyResolutionFails(
+                $container,
+                ContentNegotiationPolicy::class,
+                $reason,
+                'http-negotiation-supported-invalid',
             );
 
             self::assertSame(0, $runtime->begins);

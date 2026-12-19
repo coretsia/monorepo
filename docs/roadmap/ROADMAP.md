@@ -14,36 +14,37 @@
 
 # Coretsia Framework (Monorepo) — ROADMAP (Non-product doc)
 
-## Рекомендована “канонічна інструкція читання”:
+## Recommended “canonical reading guide”:
 
 - [x] PRELUDE — Repo bootstrap
-- [x] PHASE 0 — SPIKES (Prototype найризиковіших частин)
-- [x] PHASE 1 — CORE (повний core/*: contracts + foundation + kernel)
+- [x] PHASE 0 — SPIKES (Prototype of the riskiest parts)
+- [x] PHASE 1 — CORE (full core/*: contracts + foundation + kernel)
 - [x] PHASE 2 — Mode Infrastructure & CLI
-- [ ] PHASE 3 — RELEASE: micro (перший релізний режим)
+- [ ] PHASE 3 — RELEASE: micro (first release mode)
 - [ ] PHASE 4 — RELEASE: express
 - [ ] PHASE 5 — RELEASE: hybrid
 - [ ] PHASE 6+ — RELEASE: enterprise (extensions)
 
 ---
 
-> Note: .x під-епіки дозволені тільки як розбиття одного епіку без зміни порядку/семантики.  
-> Note: Ця дорожня карта є планом «з нуля»; ідентифікатори в цьому документі є канонічними.
+> Note: .x sub-epics are allowed only as a breakdown of a single epic without changing order/semantics.
+>
+> Note: This roadmap is a plan “from scratch”; identifiers in this document are canonical.
 
 ## [PRELUDE — Repo bootstrap](PRELUDE.md)
 
 ### PRELUDE.10.0 Repo bootstrap (first commit): git hygiene + top-level legal/docs (MUST) [TOOLING]
 ### PRELUDE.20.0 Packaging strategy lock (MUST) [DOC/TOOLING]
-### PRELUDE.30.0 Repo skeleton + базові composer/CI entrypoints (MUST) [TOOLING]
+### PRELUDE.30.0 Repo skeleton + baseline composer/CI entrypoints (MUST) [TOOLING]
 ### PRELUDE.40.0 Phase 0 build order (recommended, NOT a dependency graph) (SHOULD) [DOC]
 ### PRELUDE.50.0 Phase 0 dependency table (SSoT) (MUST) [DOC]
 ### PRELUDE.60.0 Development workflow (Phase 0, canonical commands) (MUST) [DOC]
 
 ---
 
-## [PHASE 0 — SPIKES (Prototype найризиковіших частин)](PHASE-0—SPIKES.md)
+## [PHASE 0 — SPIKES (Prototype of the riskiest parts)](PHASE-0—SPIKES.md)
 
-> Note: PHASE 0 зарезервована для spikes/prototypes.
+> Note: PHASE 0 is reserved for spikes/prototypes.
 
 ### 0.10.0 Spikes boundary decision: tools-only vs devtools package (MUST) [DOC]
 ### 0.20.0 Spikes sandbox scaffolding + CI rails (MUST) [TOOLING]
@@ -62,7 +63,7 @@
 
 ---
 
-## [PHASE 1 — CORE (повний core/*: contracts + foundation + kernel + baseline platform invariants where required)](PHASE-1—CORE.md)
+## [PHASE 1 — CORE (full core/*: contracts + foundation + kernel + baseline platform invariants where required)](PHASE-1—CORE.md)
 
 ### 1.10.0 Tag registry (SSoT): reserved tags + naming rules (MUST) [DOC]
 ### 1.20.0 Config roots registry (SSoT): reserved roots + ownership (MUST) [DOC]
@@ -74,7 +75,6 @@
 ### 1.50.3 DTO No-Logic Gate (MUST) [TOOLING]
 ### 1.50.4 DTO Shape Gate (MUST) [TOOLING]
 ### 1.60.0 Package Compliance Gates (MUST) [TOOLING]
-
 ### 1.70.0 Contracts: Module/Descriptor/Manifest + ModePreset ports (MUST) [CONTRACTS]
 ### 1.80.0 Contracts: Config + Env + source tracking + directives invariants (MUST) [CONTRACTS]
 ### 1.90.0 Contracts: Observability + ErrorDescriptor + Health + Profiling ports (MUST) [CONTRACTS]
@@ -89,7 +89,6 @@
 ### 1.170.0 Contracts: Mail port (MUST) [CONTRACTS]
 ### 1.180.0 Contracts: Secrets port (MUST) [CONTRACTS]
 ### 1.190.0 Cross-cutting baseline runtime invariants + HTTP middleware taxonomy enforcement (MUST) [DOC]
-
 ### 1.200.0 Foundation: DI Container + Tags + DeterministicOrder + Reset orchestration (MUST) [IMPL]
 ### 1.205.0 Foundation: Noop Observability + Logger baseline bindings (MUST) [IMPL]
 ### 1.210.0 Foundation: ContextBag + ContextStore + CorrelationId (MUST) [IMPL]
@@ -99,7 +98,6 @@
 ### 1.250.0 Enhanced Reset Mechanism for Long-Running Services (MUST) [IMPL]
 ### 1.260.0 Runtime drivers & long-running composition matrix (SSoT) (MUST) [DOC]
 ### 1.265.0 Release-line package versioning + publish safety automation (MUST) [TOOLING+DOC]
-
 ### 1.270.0 Kernel: UnitOfWork Shapes Pack (Context + Result + Outcome + SSoT invariants) (MUST) [IMPL+DOC]
 ### 1.275.0 Foundation: Json-like Runtime Value Normalization Primitive (MUST) [IMPL]
 ### 1.277.0 Foundation: Runtime Failure Safety Hardening (MUST) [IMPL]
@@ -113,7 +111,6 @@
 ### 1.340.0 Kernel: RuntimeDriverGuard + Runtime driver matrix E2E locks (MUST) [IMPL+TOOLING]
 ### 1.350.0 Long-Running Runtime: Worker Manager & Application Worker (MUST) [IMPL]
 ### 1.360.0 Framework: AppBuilder + boot smoke suite (MUST) [TOOLING]
-
 ### 1.370.0 Deptrac SSoT Composer Edge Consistency Check (MUST) [TOOLING]
 ### 1.380.0 Atomic Transaction Gate (MUST) [TOOLING]
 ### 1.390.0 Composer Audit Gate (MUST) [TOOLING]
@@ -131,9 +128,9 @@
 
 ---
 
-## [PHASE 3 — RELEASE: micro (перший релізний режим)](PHASE-3—RELEASE-micro.md)
+## [PHASE 3 — RELEASE: micro (first release mode)](PHASE-3—RELEASE-micro.md)
 
-> Мета: повноцінний HTTP runtime + базова observability/errors UX.
+> Goal: full HTTP runtime + baseline observability/errors UX.
 
 ### 3.10.0 Platform errors: ErrorHandler + ExceptionMapper registry (MUST) [IMPL]
 ### 3.20.0 Platform logging (PSR-3) (MUST) [IMPL]
@@ -160,7 +157,7 @@
 
 ## [PHASE 4 — RELEASE: express](PHASE-4—RELEASE-express.md)
 
-> Мета: “web + persistence + IO” (validation/filesystem/db/uploads/migrations).
+> Goal: “web + persistence + IO” (validation/filesystem/db/uploads/migrations).
 
 ### 4.10.0 Platform filesystem + Local driver (MUST) [IMPL]
 ### 4.20.0 Filesystem drivers (S3/FTP/SFTP) (SHOULD) [DOC]
@@ -203,7 +200,7 @@
 
 ## [PHASE 5 — RELEASE: hybrid](PHASE-5—RELEASE-hybrid.md)
 
-> Мета: asynchronous patterns + enterprise-grade features (events/queue/scheduler/cqrs/secrets + enterprise E2E).
+> Goal: asynchronous patterns + enterprise-grade features (events/queue/scheduler/cqrs/secrets + enterprise E2E).
 
 ### 5.10.0 coretsia/auth — Authorization engines: RBAC + REBAC (OPTIONAL) [IMPL]
 ### 5.20.0 Contracts: Events (sync + deferred, UoW-friendly) (MUST) [CONTRACTS]
@@ -311,4 +308,4 @@ See [PERFORMANCE-ROADMAP](PERFORMANCE-ROADMAP.md)
 
 ---
 
-## 🚀 [Додаток A: Ops (Non-SSoT, поза DAG фреймворку)](APPENDIX-A.md)
+## 🚀 [Appendix A: Ops (Non-SSoT, outside the framework DAG)](APPENDIX-A.md)

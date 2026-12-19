@@ -212,6 +212,7 @@ path
 user_agent
 request_id
 path_template
+http_response_format
 ```
 
 `request_id` is an active optional HTTP-owned context key. It represents HTTP request identity independently of the Kernel-owned `correlation_id` and `uow_id`.
@@ -225,10 +226,22 @@ docs/ssot/http-middleware-wiring.md
 
 `path_template` is an active Routing-owned context key. `Coretsia\Platform\Routing\Runtime\CompiledRouter` is its sole authorized runtime writer through `ContextWriterInterface`. It removes the previous value at match start and sets the complete validated declared template only on success, before completion observability. On a non-match the key remains absent. Routing MUST NOT read context, mutate unrelated keys, or introduce context storage or a separate reset lifecycle. Successful canonical Foundation reset clears this key. See `docs/ssot/routing-artifact.md`.
 
+`http_response_format` is an active optional HTTP-owned context key. It represents the preferred response format selected by `Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware`, its sole authorized semantic writer.
+
+The middleware publishes exactly one `json` or `html` value through `ContextWriterInterface` after successful enabled negotiation during the HTTP UnitOfWork and before downstream execution, including application routing. Publication is independent of HTTP request-context enrichment and request identity preparation. Disabled participation, earlier short-circuiting, and canonical strict rejection produce no negotiation context write.
+
+The selected format does not establish the actual response representation or Content-Type. Raw Accept values, raw query values, and arbitrary format categories MUST NOT be stored under this key. Successful canonical Foundation reset clears the selected format.
+
+Its lifecycle, writer ownership, and safe-value requirements are defined by:
+
+```text
+docs/ssot/context-keys.md
+docs/ssot/http-middleware-wiring.md
+```
+
 The reserved future keys are:
 
 ```text
-http_response_format
 actor_id
 tenant_id
 ```
@@ -529,6 +542,8 @@ Both context ports MUST alias the concrete shared Foundation-owned service in so
 Runtime context consumers outside Foundation MUST use `ContextAccessorInterface` for reads and `ContextWriterInterface` for authorized mutations, without concrete store dependencies or downcasting. `KernelRuntime` writes only its base keys, `RequestContextMiddleware` writes only its HTTP enrichment keys, and `CompiledRouter` mutates only `PATH_TEMPLATE`.
 
 `Coretsia\Platform\Http\RequestId\RequestIdPolicy` writes only `REQUEST_ID` through the writer. Its narrowly scoped owner-local read-back is limited to `ContextAccessorInterface::get(ContextKeys::REQUEST_ID)` solely for final-response identity verification. This MUST NOT grant access to unrelated keys, complete snapshots, arbitrary exports, or modification or removal of the selected identifier during verification.
+
+`Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware` consumes the shared writer only and publishes the selected format through exactly one `ContextWriterInterface::set(ContextKeys::HTTP_RESPONSE_FORMAT, $format)` call after successful enabled selection. Its write authority is limited to exact `json` or `html` values under that key. It MUST NOT read, remove, snapshot, clear, or reset context. Foundation retains structural safe-write validation; HTTP retains semantic format validation.
 
 No runtime consumer MAY introduce additional concrete store owners, independent stores, or additional context port implementations or bindings. The canonical port and semantic ownership boundaries are defined by `docs/ssot/context-store.md`.
 

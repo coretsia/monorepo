@@ -16,7 +16,7 @@
 
 `platform/http` is the Kernel-integrated PSR-7/15 HTTP request runtime for Coretsia Framework. It provides a deterministic PSR-15 middleware pipeline, explicit PSR-17 response, stream, server-request, and URI factory selection and readiness contracts, canonical terminal system-endpoint dispatch with safe unmatched responses, HTTP-owned request policies, and final-response completion through the existing Kernel UnitOfWork and Foundation ports.
 
-Scope: explicit target-local HTTP module participation, factory readiness, and conditional Routing artifact readiness, declarative HTTP DI bindings, nine reserved middleware slots, tagged discovery and manual middleware append lists, public PSR-15 Pipeline composition, canonical optional application matching and final dispatch roles, guarded continuation and routing-input protection, conditional request safety, optional HTTP request identity preparation, PSR-15 response decoration, request-local inbound W3C trace context, HTTP error descriptors, independently enabled correlation, request-id, CORS, and security-header response finalization, application-root-local maintenance mode and maintenance CLI commands, optional policy-based HTTPS redirects, deterministic CORS admission and preflight handling, shared bounded request-body admission, independent JSON and URL-encoded form parsing, bounded maintenance-decision, redirect-decision, CORS-decision, system-endpoint-decision, debug-decision, and final-request observability, consumption of Foundation-owned system-route declarations and concrete reserved-path matching, deterministic terminal system-endpoint responses, and guarded development-only diagnostics.
+Scope: explicit target-local HTTP module participation, factory readiness, and conditional Routing artifact readiness, declarative HTTP DI bindings, nine reserved middleware slots, tagged discovery and manual middleware append lists, public PSR-15 Pipeline composition, canonical optional application matching and final dispatch roles, guarded continuation and routing-input protection, conditional request safety, optional HTTP request identity preparation, PSR-15 response decoration, request-local inbound W3C trace context, HTTP error descriptors, independently enabled correlation, request-id, CORS, and security-header response finalization, application-root-local maintenance mode and maintenance CLI commands, optional policy-based HTTPS redirects, deterministic CORS admission and preflight handling, shared bounded request-body admission, deterministic method override, preferred response-format negotiation and authorized context publication, independent JSON and URL-encoded form parsing, bounded maintenance-decision, redirect-decision, CORS-decision, method override decision, content negotiation decision, system-endpoint-decision, debug-decision, and final-request observability, consumption of Foundation-owned system-route declarations and concrete reserved-path matching, deterministic terminal system-endpoint responses, and guarded development-only diagnostics.
 
 Out of scope: SAPI request creation and response emission, a packaged front controller, general application routing, application route admission and authorization, application/distribution Composer installation and DI provider registration, optional backend implementations, exception normalization and HTTP error rendering, Kernel driver-matrix policy, additional reset orchestration, and future HTTP features.
 
@@ -87,9 +87,11 @@ Consumers requiring middleware execution composition may use the explicitly publ
 - `FallbackRouter` for explicit canonical system-endpoint dispatch and endpoint-decision metrics;
 - `FallbackResponses` for deterministic endpoint and unmatched response construction through the selected PSR-17 factories;
 - `DebugRouter`, `DebugGuard`, `DebugHeadersHandler`, `DebugModuleListHandler`, `DebugConfigHandler`, and `DebugCacheHandler` for guarded terminal diagnostics and separate debug-decision observability;
-- eleven implemented `system_pre` middleware registrations and their HTTP-owned request-safety, maintenance, HTTPS redirect, CORS admission, method override, and request-body parsing policies;
+- twelve implemented `system_pre` middleware registrations and their HTTP-owned request-safety, maintenance, HTTPS redirect, CORS admission, method override, content negotiation, and request-body parsing policies;
 - `CorsPolicy` for immutable CORS admission policy and `CorsRequestState` for invocation-local decision handoff between `HttpKernel`, `CorsMiddleware`, and `HttpResponseFinalizer`;
 - `MethodOverridePolicy` for immutable source and target-method validation and `MethodOverrideMiddleware` for earlier-admission preservation and immutable method replacement before matching;
+- `ContentNegotiationPolicy` for immutable deterministic preferred response-format selection and `ContentNegotiationMiddleware` for authorized context publication and independent decision observability;
+- `SingleQueryParameterReader` for shared bounded single-parameter query interpretation by method override and content negotiation;
 - `BoundedRequestBodyReader` for shared bounded PSR-7 body reading and preservation;
 - `UrlEncodedFormDecoder` for deterministic bounded URL-encoded field decoding and nested array construction;
 - `MaintenanceStateStore` and `MaintenanceMessage` for application-root-local maintenance activation and validated public message state;
@@ -97,7 +99,7 @@ Consumers requiring middleware execution composition may use the explicitly publ
 - `RequestIdPolicy` for optional HTTP request identity preparation and owner-local final-response identity verification outside the PSR-15 middleware chain;
 - `SecurityHeadersPolicy` for immutable configured security-header values and deterministic application through `HttpResponseFinalizer`;
 - the four stateless HTTP response-finalization and request-observability services;
-- `HttpExceptionMapper` for the eight HTTP-owned safe failure types through the existing `error.mapper` tag.
+- `HttpExceptionMapper` for the nine HTTP-owned safe failure types through the existing `error.mapper` tag.
 
 The package does not create a separate module resolver, DI layer, middleware registry, exception handler, request context store, or UnitOfWork lifecycle.
 
@@ -267,7 +269,7 @@ After successful runtime construction, application execution errors continue thr
 
 `platform/http` MUST NOT introduce a transport-specific startup error renderer, alternative Throwable normalization, or independent Problem Details rendering.
 
-See [Errors Boundary SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/errors-boundary.md?utm_source=chatgpt.com) and [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md?utm_source=chatgpt.com).
+See [Errors Boundary SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/errors-boundary.md) and [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md).
 
 ### Classic SAPI transport ownership
 
@@ -864,6 +866,14 @@ Baseline defaults include:
         'param_name' => '_method',
         'header_name' => 'X-Http-Method-Override',
     ],
+    'negotiation' => [
+        'enabled' => false,
+        'supported' => ['json', 'html'],
+        'default' => 'json',
+        'allow_query_param' => true,
+        'query_param_name' => '_format',
+        'strict_accept' => false,
+    ],
     'request' => [
         'max_body_bytes' => 1048576,
         'json' => [
@@ -889,8 +899,8 @@ Important config rules:
 - `http.request_id.accept_from_upstream=false` by default; enabling it requires an explicitly trusted ingress boundary.
 - `http.request_id.max_length=128` by default and must be an integer within the inclusive range `26..128`, measured in bytes for accepted upstream identifiers.
 - `http.request_id.enabled` controls request identity preparation and response-header application only. It does not activate middleware, change declarative service registrations, alter middleware ordering, or introduce an additional reset lifecycle.
-- `http.tracing.enabled=true` controls inbound `TraceContextMiddleware` participation, the optional `http.request` span, and the independent `http.cors` and `http.method_override` decision spans.
-- `http.metrics.enabled=true` and `http.access_log.enabled=true` independently control request-level completion observability, HTTPS redirect-decision observations, maintenance-decision observations, CORS-decision observations, method override decision observations, and debug-decision observations. Ordinary system-endpoint counters are controlled only by `http.metrics.enabled`.
+- `http.tracing.enabled=true` controls inbound `TraceContextMiddleware` participation, the optional `http.request` span, and the independent `http.cors`, `http.method_override`, and `http.negotiation` decision spans.
+- `http.metrics.enabled=true` and `http.access_log.enabled=true` independently control request-level completion observability, HTTPS redirect-decision observations, maintenance-decision observations, CORS-decision observations, method override decision observations, content negotiation decision observations, and debug-decision observations. Ordinary system-endpoint counters are controlled only by `http.metrics.enabled`.
 - `http.debug.endpoints.enabled=false` by default; activation does not change middleware participation or declarative service registration.
 - `http.debug.allowlist` defaults to `['127.0.0.1', '::1']` and accepts at most 64 unique canonical IPv4 or IPv6 addresses using the existing trusted-proxy normalization policy. CIDRs, wildcards, hostnames, ports, duplicates, and noncanonical spellings are invalid. An empty list denies all clients.
 - `http.debug.token_sha256=''` by default; a non-empty digest must contain exactly 64 lowercase hexadecimal characters.
@@ -920,15 +930,21 @@ Important config rules:
 - `http.method_override.allowed_methods=['PUT', 'PATCH', 'DELETE']` by default; only unique canonical uppercase values from that set are valid. An empty list denies all override targets.
 - `http.method_override.param_name=_method` by default and must match `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`.
 - `http.method_override.header_name=X-Http-Method-Override` by default and must be a valid ASCII HTTP field-name token of `1..128` bytes.
+- `http.negotiation.enabled=false` by default; enabling it activates tagged content negotiation independently of request-context enrichment and both body parsers.
+- `http.negotiation.supported=['json', 'html']` by default; the configured list must be non-empty, contain unique exact lowercase supported formats, and preserve its declared preference order.
+- `http.negotiation.default=json` by default and must be an exact member of the configured supported-format list.
+- `http.negotiation.allow_query_param=true` by default; an exact supported query format takes precedence over Accept when query participation is enabled.
+- `http.negotiation.query_param_name=_format` by default and must match `\A[A-Za-z_][A-Za-z0-9_-]{0,63}\z`.
+- `http.negotiation.strict_accept=false` by default; malformed or unsuccessful evaluation of present Accept selects the configured default unless strict mode is enabled. Absent Accept selects the configured default independently of strict mode.
 - `http.request.max_body_bytes=1048576` by default; the validated shared byte budget must be from `1` to `16777216`. Request-body size admission and both body parsers consume the same effective value.
 - `http.request.json.enabled=true` enables eligible JSON parsing through `JsonBodyParserMiddleware`; `http.request.json.max_depth=32` by default and must be from `1` to `512`.
 - `http.request.form.enabled=false` by default; enabling it activates eligible URL-encoded form parsing through `FormBodyParserMiddleware` after the JSON parser, independently of JSON and CORS enablement.
 - `http.request.form.max_fields=1024` by default and must be an integer within the inclusive range `1..4096`.
 - `http.request.form.max_depth=16` by default and must be an integer within the inclusive range `1..32`.
-- Unknown configuration keys, invalid values, and reserved `@*` directives are rejected through the existing Phase B configuration rules and canonical `ConfigValidator`. HTTP-owned policies enforce additional semantic header, host, proxy, CORS, HTTPS redirect, and method override constraints. CORS semantic validation and parser constructor validation apply independently of feature enablement. HTTPS redirect and method override policies validate their semantic configuration whenever resolved, independently of their enablement. Selected middleware resolves mandatory shared policies during pipeline construction before HTTP UnitOfWork execution; unselected policies do not require eager resolution solely for semantic validation.
+- Unknown configuration keys, invalid values, and reserved `@*` directives are rejected through the existing Phase B configuration rules and canonical `ConfigValidator`. HTTP-owned policies enforce additional semantic header, host, proxy, CORS, HTTPS redirect, method override, and content negotiation constraints. CORS semantic validation and parser constructor validation apply independently of feature enablement. HTTPS redirect, method override, and content negotiation policies validate their semantic configuration whenever resolved, independently of their enablement. Selected middleware, including explicitly appended disabled middleware, resolves mandatory shared policies during pipeline construction before HTTP UnitOfWork execution; unselected policies do not require eager resolution solely for semantic validation.
 - No `http.middleware.auto.*` flags, optional concrete implementation class defaults, application routing declarations, route-specific middleware selection, or transport adapter configuration belongs to the HTTP middleware composition policy.
 
-The eleven implemented baseline `system_pre` registrations, in canonical priority order, are:
+The twelve implemented baseline `system_pre` registrations, in canonical priority order, are:
 
 - `TraceContextMiddleware` — `940`, `['toggle' => 'http.tracing.enabled']`.
 - `MaintenanceMiddleware` — `910`, `['toggle' => 'http.maintenance.enabled']`.
@@ -939,6 +955,7 @@ The eleven implemented baseline `system_pre` registrations, in canonical priorit
 - `CorsMiddleware` — `850`, `['toggle' => 'http.cors.enabled']`.
 - `RequestBodySizeLimitMiddleware` — `840`, unconditional metadata `[]`.
 - `MethodOverrideMiddleware` — `830`, `['toggle' => 'http.method_override.enabled']`.
+- `ContentNegotiationMiddleware` — `820`, `['toggle' => 'http.negotiation.enabled']`.
 - `JsonBodyParserMiddleware` — `810`, `['toggle' => 'http.request.json.enabled']`.
 - `FormBodyParserMiddleware` — `800`, `['toggle' => 'http.request.form.enabled']`.
 
@@ -1172,7 +1189,7 @@ CORS admission is not authentication, authorization, CSRF protection, or transpo
 
 ### Preflight and final-response application
 
-An admitted preflight constructs a bodyless HTTP `204` response through the selected PSR-17 response and stream factories. It does not execute downstream request-body size admission, method override, JSON parsing, URL-encoded form parsing, application matching, or terminal handling. Applicable outer response decorators retain their ordinary execution semantics.
+An admitted preflight constructs a bodyless HTTP `204` response through the selected PSR-17 response and stream factories. It does not execute downstream request-body size admission, method override, content negotiation, JSON parsing, URL-encoded form parsing, application matching, or terminal handling. Applicable outer response decorators retain their ordinary execution semantics.
 
 Higher-priority maintenance, trusted-host, and HTTPS redirect middleware may return or fail before CORS admission. An earlier `204` response does not establish successful preflight admission.
 
@@ -1202,7 +1219,7 @@ See the [CORS guide](https://github.com/coretsia/monorepo/blob/main/docs/guides/
 
 `MethodOverrideMiddleware` provides opt-in deterministic HTTP method replacement through the mandatory shared immutable `MethodOverridePolicy`.
 
-It participates in `http.middleware.system_pre` at priority `830` with exact metadata `['toggle' => 'http.method_override.enabled']`, after maintenance, trusted ingress, HTTPS redirect, CORS admission, and request-body size admission, and before both body parsers and application matching. Earlier responses and Throwables retain their ordinary precedence.
+It participates in `http.middleware.system_pre` at priority `830` with exact metadata `['toggle' => 'http.method_override.enabled']`, after maintenance, trusted ingress, HTTPS redirect, CORS admission, and request-body size admission, and before content negotiation, both body parsers, and application matching. Earlier responses and Throwables retain their ordinary precedence.
 
 Method override is disabled by default. Declarative registration is independent of enablement. A manually appended disabled middleware delegates the unchanged request without source inspection or decision observations; same-slot tagged and manual participation is deduplicated.
 
@@ -1236,7 +1253,7 @@ Query-based tunneling changes the effective method through a URL parameter and m
 
 Only exact original POST is eligible by default. With `only_if_original_post=false`, the eligible original methods are limited to POST, PUT, PATCH, and DELETE. Ineligible requests do not inspect override sources.
 
-The header source requires exactly one non-empty string field value; repeated, combined, malformed, whitespace-containing, or unsupported values are rejected. The query source consumes only the original encoded URI query, bounded to `8192` bytes and `1024` ampersand-separated segments including empty segments. It decodes inspected names and the selected override value exactly once, rejects duplicate or bracketed override parameters, malformed encoding in inspected names or selected values, and missing or empty selected values. Unrelated parameter values remain undecoded. Neither source reads the request body, parsed-body data, superglobals, or PSR-7 parsed query parameters.
+The header source requires exactly one non-empty string field value; repeated, combined, malformed, whitespace-containing, or unsupported values are rejected. The query source consumes only the original encoded URI query through the package-internal `SingleQueryParameterReader` shared with content negotiation, bounded to `8192` bytes and `1024` ampersand-separated segments including empty segments. It decodes inspected names and the selected override value exactly once, rejects duplicate or bracketed override parameters, malformed encoding in inspected names or selected values, and missing or empty selected values. Unrelated parameter values remain undecoded. Neither source reads the request body, parsed-body data, superglobals, or PSR-7 parsed query parameters.
 
 Accepted target tokens contain only `1..16` ASCII alphabetic bytes and are normalized to uppercase before exact target-allowlist membership. Every present enabled source must be valid. Equal normalized targets produce one decision; conflicting targets or malformed enabled sources fail without implicit precedence. No present enabled source, an ineligible original method, or an accepted target equal to the original method requires no method replacement.
 
@@ -1252,9 +1269,83 @@ Invalid decisions use the existing HTTP-owned mapper and the canonical HTTP `400
 
 Exact configuration, source limits, admission preservation, and immutable replacement rules remain governed by the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#method-override-policy-must), [HTTP Middleware Catalog SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-catalog.md), and [ADR-0045: Method override middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0045-method-override-middleware.md).
 
+## Content negotiation middleware
+
+`ContentNegotiationMiddleware` provides opt-in deterministic preferred response-format selection through the mandatory shared immutable `ContentNegotiationPolicy`.
+
+It participates in `http.middleware.system_pre` at priority `820` with exact metadata `['toggle' => 'http.negotiation.enabled']`, after maintenance, trusted ingress, HTTPS redirect, CORS admission, request-body size admission, and applicable method override, and before both body parsers and application matching. Earlier responses and Throwables retain their ordinary precedence.
+
+Content negotiation is disabled by default. Declarative registration is independent of enablement. A manually appended disabled middleware delegates the unchanged request without source inspection, context publication, or decision observations; same-slot tagged and manual participation is deduplicated.
+
+`HttpServiceProvider` declares the shared policy through `HttpServiceFactory::contentNegotiationPolicy()` and supplies the middleware's mandatory shared context writer and existing observability dependencies. Selected middleware, including disabled manual participation, resolves and validates its policy before HTTP UnitOfWork execution. Source and compiled containers preserve equivalent definitions and shared dependency identities.
+
+### Enablement and supported formats
+
+To enable content negotiation, merge the following values into the target-local `http` configuration subtree, preserving existing application-owned configuration:
+
+```php
+[
+    'negotiation' => [
+        'enabled' => true,
+        'supported' => ['json', 'html'],
+        'default' => 'json',
+        'allow_query_param' => true,
+        'query_param_name' => '_format',
+        'strict_accept' => false,
+    ],
+]
+```
+
+The supported-format list contains only unique exact lowercase `json` and `html` values, in the configured preference order. The configured default must belong to that list.
+
+With the configuration above:
+
+- `?_format=html` selects `html` independently of Accept.
+- `Accept: text/html` selects `html` when no valid supported query selection takes precedence.
+- `Accept: application/json` selects `json` when no valid supported query selection takes precedence.
+- Absent Accept or unsuccessful lenient Accept evaluation selects the configured default when no valid supported query selection takes precedence.
+
+Set `http.negotiation.allow_query_param` to `false` for Accept-only selection, or set `http.negotiation.strict_accept` to `true` to reject malformed or unsuccessful evaluation of present Accept instead of applying lenient fallback.
+
+Set `http.negotiation.enabled` to `false` to disable the feature, including manually appended middleware. Prepare the intended target and restart its runtime after configuration changes. Do not edit package defaults or register another middleware instance.
+
+### Source resolution and format selection
+
+A valid supported query selection takes precedence over Accept. The query source consumes only the original encoded URI query through the bounded package-internal `SingleQueryParameterReader` shared with method override. Disabled query participation does not inspect the URI query.
+
+Query values must exactly match a configured supported format. Absent, malformed, ambiguous, or unsupported query values fall through to Accept evaluation rather than independently causing strict rejection.
+
+Accept evaluation consumes separate PSR-7 header field values within fixed aggregate limits of `128` field values, `8192` bytes including logical comma separators, and `128` comma-separated segments. Media-range parsing preserves quoted parameter semantics and rejects malformed input without partially accepting an invalid collection.
+
+The canonical format candidates are `application/json` without media parameters and `text/html` with UTF-8 charset. JSON structured syntax suffixes, including `application/problem+json`, are not implicit JSON aliases.
+
+Matching exact media types take precedence over type wildcards and global wildcards. Matching media parameters determine specificity within the same media-range category. Equally specific duplicate matching ranges use the lowest quality. A more-specific zero-quality exclusion cannot be overridden by a less-specific wildcard.
+
+The supported format with the highest positive effective quality wins. Equal qualities use the configured supported-format order, independently of header arrival order, the configured default, or cross-candidate specificity.
+
+Absent Accept selects the configured default independently of strict mode. Malformed or unsuccessful evaluation of present Accept selects the default in lenient mode or throws `NotAcceptableException::notAcceptable()` in strict mode.
+
+Canonical strict rejection prevents subsequent body parsing, application matching, action dispatch, and terminal handling. Completed allowed CORS admission remains authoritative for applicable final-response headers.
+
+### Context publication and response representation
+
+After successful enabled selection, `ContentNegotiationMiddleware` publishes exactly one `json` or `html` value through `ContextWriterInterface::set(ContextKeys::HTTP_RESPONSE_FORMAT, $format)` before delegating the unchanged request exactly once.
+
+The existing `http_response_format` key is optional and remains unit-of-work-local. Its sole authorized semantic writer is `ContentNegotiationMiddleware`. Publication is independent of `http.context.enrich.enabled` and HTTP request identity preparation.
+
+Disabled negotiation, earlier short-circuiting, and canonical strict rejection perform no negotiation context write. The middleware does not read, remove, snapshot, clear, or reset context. Successful canonical Kernel-owned reset clears the selected format through the existing Foundation `ContextStore`.
+
+The selected format is a preferred response-format category, not an actual response representation. Negotiation does not convert downstream responses, override explicit application response mapping, change fixed terminal responses, or mutate response status, Content-Type, Vary, headers, or body.
+
+The canonical Problem Details boundary retains its JSON-only rendering contract. Negotiation does not render HTML errors or automatically generate Vary. Response owners remain responsible for applicable cache variation when representations depend on the selected preference.
+
+Canonical strict rejection uses the existing HTTP-owned mapper and the HTTP `406` descriptor. A selected compatible Problem Details boundary renders the normalized response; otherwise the exception propagates through canonical fatal completion. Unexpected request-access, context-publication, and downstream failures retain their original Throwable semantics.
+
+Exact configuration, resource limits, source interpretation, Accept grammar, selection, and publication rules remain governed by the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#content-negotiation-policy-must), [HTTP Middleware Catalog SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-catalog.md), [Context Keys SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-keys.md), [Context Store SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-store.md), and [ADR-0046: Content negotiation middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0046-content-negotiation-middleware.md).
+
 ## Request body admission and parsing
 
-`RequestBodySizeLimitMiddleware` provides unconditional request-body size admission at priority `840`, before method override and both body parsers. It validates applicable Content-Length and Transfer-Encoding constraints and verifies the actual PSR-7 body bytes rather than trusting the declared length.
+`RequestBodySizeLimitMiddleware` provides unconditional request-body size admission at priority `840`, before method override, content negotiation, and both body parsers. It validates applicable Content-Length and Transfer-Encoding constraints and verifies the actual PSR-7 body bytes rather than trusting the declared length.
 
 `BoundedRequestBodyReader` is the shared package-internal implementation used by the size-admission middleware and both body parsers. All three consume the same effective `http.request.max_body_bytes` setting, which defaults to `1048576` bytes.
 
@@ -1510,7 +1601,7 @@ KernelRuntimeInterface::beginUnitOfWork('http')
   -> return finalized ResponseInterface or rethrow primary Throwable
 ```
 
-`HttpKernel` retains the selected request identifier, invocation-local CORS state, response, Throwable, timing token, optional `SpanInterface` handle, and canonical method/status/outcome/duration only in invocation-local variables. HTTP-owned shared runtime services do not retain mutable request-local state. The selected request identifier is stored in the canonical Foundation-owned `ContextStore` until successful UnitOfWork reset. A valid Stopwatch token is stopped at most once; unavailable timing yields a safe integer zero duration.
+`HttpKernel` retains the selected request identifier, invocation-local CORS state, response, Throwable, timing token, optional `SpanInterface` handle, and canonical method/status/outcome/duration only in invocation-local variables. HTTP-owned shared runtime services do not retain mutable request-local state. The selected request identifier and preferred response format, when independently published by their authorized HTTP owners, remain in the canonical Foundation-owned `ContextStore` until successful UnitOfWork reset. A valid Stopwatch token is stopped at most once; unavailable timing yields a safe integer zero duration.
 
 A successfully finalized response with status below `400` is `success`; finalized `400..599` responses are `handled_error`, including normal short-circuits and responses returned by the outer error boundary. An uncaught request identity preparation, CORS state preparation, pipeline, or finalization Throwable is `fatal_error`, with fixed observability status `unknown` even if an intermediate response had been produced. Only the successfully finalized response supplies the final status. HTTP request-level observations use one bounded original transport method classification (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`, `CONNECT`, or `OTHER`), status, outcome, and non-negative duration. Method override does not replace that classification with the effective routing method.
 
@@ -1657,6 +1748,20 @@ Skipped and unexpected failed decisions produce no decision counter or invalid w
 
 Observability failures are independently isolated without retries and cannot replace the override decision, downstream result, or primary Throwable. Exact bounded attributes, labels, warning context, enablement, span lifecycle, noop compatibility, and disclosure requirements remain governed by the [Observability SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/observability.md#http-method-override-observability-policy).
 
+### Content negotiation decisions
+
+Enabled `ContentNegotiationMiddleware` observes preferred response-format decisions independently of HTTP request-level completion.
+
+- `http.tracing.enabled` controls the `http.negotiation` span with completion outcomes `json|html|not_acceptable|failed`.
+- `http.metrics.enabled` controls the `http.negotiation.selected_total` and `http.negotiation.not_acceptable_total` counters for successfully published formats and canonical strict rejections, respectively.
+- `http.access_log.enabled` controls the fixed PSR-3 warning event `http.negotiation.not_acceptable` for canonical strict rejection.
+
+Successful selection observations complete only after successful context publication and before downstream delegation. Unexpected failed decisions, including failed context publication, produce no selection or rejection counter and no canonical rejection warning. Disabled middleware and requests short-circuited before its execution produce no negotiation observations.
+
+Decision observations do not establish the actual response representation, finalized HTTP status, or UnitOfWork outcome. The selected format is not added to HTTP request-level metric labels, span attributes, or access-log fields.
+
+Observability failures are independently isolated without retries and cannot replace the negotiation decision, downstream result, or primary Throwable. Exact bounded attributes, labels, warning context, enablement, span lifecycle, noop compatibility, and disclosure requirements remain governed by the [Observability SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/observability.md#http-content-negotiation-observability-policy).
+
 ### System-endpoint decisions
 
 `FallbackRouter` observes completed claimed terminal endpoint decisions independently of middleware decision observations and final HTTP request completion.
@@ -1708,6 +1813,7 @@ The HTTP-owned `HttpExceptionMapper` implements the existing `ExceptionMapperInt
 - `BodyTooLargeException` to HTTP `413` with `CORETSIA_HTTP_PAYLOAD_TOO_LARGE`;
 - `CorsBlockedException` to HTTP `403` with `CORETSIA_HTTP_CORS_BLOCKED`;
 - `InvalidMethodOverrideException` to HTTP `400` with `CORETSIA_HTTP_METHOD_OVERRIDE_INVALID`;
+- `NotAcceptableException` to HTTP `406` with `CORETSIA_HTTP_NOT_ACCEPTABLE`;
 - `TrustedHostRejectedException` to HTTP `400` with `CORETSIA_HTTP_TRUSTED_HOST_REJECTED`;
 - `IntentionalErrorException` to HTTP `500` with `CORETSIA_HTTP_INTENTIONAL_ERROR`;
 - `DebugForbiddenException` to HTTP `403` with `CORETSIA_HTTP_DEBUG_FORBIDDEN`.
@@ -1718,11 +1824,15 @@ The blocked CORS descriptor uses the fixed reason `http-cors-blocked`, severity 
 
 The invalid method override descriptor uses the fixed reason `http-method-override-invalid`, severity `ErrorSeverity::Error`, HTTP status hint `400`, and empty extensions.
 
-None of these three exceptions accepts caller-provided messages, rejected request data, or previous Throwables. All three mappings reuse the single existing HTTP-owned `HttpExceptionMapper`.
+The not-acceptable descriptor uses the fixed reason `http-not-acceptable`, severity `ErrorSeverity::Error`, HTTP status hint `406`, and empty extensions.
 
-Successfully finalized canonical `400` and `403` responses retain the `handled_error` UnitOfWork outcome. Without a selected compatible HTTP error boundary, the original exceptions propagate through the existing fatal HTTP completion path.
+None of these four exceptions accepts caller-provided messages, rejected request data, or previous Throwables. All four mappings reuse the single existing HTTP-owned `HttpExceptionMapper`.
 
-Unexpected CORS policy, preflight-response construction, method override processing, request-body stream, and stream-factory infrastructure failures are not independently classified as blocked CORS admission, invalid method override, or invalid URL-encoded form input.
+Successfully finalized canonical `400`, `403`, and `406` responses retain the `handled_error` UnitOfWork outcome. Without a selected compatible HTTP error boundary, the original exceptions propagate through the existing fatal HTTP completion path.
+
+Unexpected CORS policy, preflight-response construction, method override processing, content negotiation request-access or context-publication, request-body stream, and stream-factory infrastructure failures are not independently classified as blocked CORS admission, invalid method override, canonical strict negotiation rejection, or invalid URL-encoded form input.
+
+A selected compatible Problem Details boundary renders canonical strict negotiation rejection as HTTP `406` with `Content-Type: application/problem+json` and `Cache-Control: no-store`, independently of the rejected Accept values. It does not select an HTML error representation or repeat content negotiation.
 
 The intentional error descriptor uses the fixed reason `http-intentional-error`, severity `ErrorSeverity::Error`, HTTP status hint `500`, and empty extensions. The intentional exception accepts no caller-provided message, request data, or previous Throwable.
 
@@ -1746,7 +1856,7 @@ Request identity remains separate from generic middleware context enrichment. It
 
 HTTP does not directly execute reset, discover reset tags, retry reset, or remove request identity through `ContextWriterInterface`. A failed reset does not establish successful context cleanup.
 
-Request, response, and exception data must not disclose raw URLs, query strings, headers, cookies, Authorization values, credentials, tokens, payloads, parsed bodies, request-derived identifiers, private context, stack traces, or exception messages through public errors, metrics, access logs, or spans. HTTP emits only safe, bounded maintenance-decision, redirect-decision, CORS-decision, method override decision, system-endpoint-decision, debug-decision, and request-completion fields. Diagnostic responses expose only their explicitly bounded projections. HTTP consumes the shared Redaction ports for diagnostic redaction; canonical PSR-3 Logging retains sink-side admission, redaction, and serialization. HTTP does not instantiate another redactor or depend directly on concrete Redaction or Logging implementation classes.
+Request, response, and exception data must not disclose raw URLs, query strings, headers, cookies, Authorization values, credentials, tokens, payloads, parsed bodies, request-derived identifiers, private context, stack traces, or exception messages through public errors, metrics, access logs, or spans. HTTP emits only safe, bounded maintenance-decision, redirect-decision, CORS-decision, method override decision, content negotiation decision, system-endpoint-decision, debug-decision, and request-completion fields. Diagnostic responses expose only their explicitly bounded projections. HTTP consumes the shared Redaction ports for diagnostic redaction; canonical PSR-3 Logging retains sink-side admission, redaction, and serialization. HTTP does not instantiate another redactor or depend directly on concrete Redaction or Logging implementation classes.
 
 A non-seekable inbound request body must arrive complete and unread from its owning transport adapter; already consumed bytes cannot be recovered by HTTP middleware. Its `tell()` operation must succeed and report offset `0` before reading. A non-zero cursor retains `BodyTooLargeException`; cursor lookup failure uses `RuntimeException('http-request-body-stream-invalid')` before reading or reconstruction.
 
@@ -1760,7 +1870,11 @@ Raw origins, requested header names and values, form field names and values, raw
 
 Method override exceptions, descriptors, and observations must not expose raw or rejected override values, header or query source data, body content, source names, hashes, lengths, or Throwable diagnostics. The original request data is not removed or rewritten to satisfy diagnostic restrictions.
 
-None of these policies introduces additional ContextStore ownership, UnitOfWork lifecycle handling, or reset contributions.
+Content negotiation exceptions, descriptors, normalized error responses, and observations must not expose raw Accept values, raw query values, rejected format tokens, source names, hashes, lengths, or arbitrary Throwable diagnostics.
+
+Content negotiation context publication is restricted to the existing `ContextKeys::HTTP_RESPONSE_FORMAT` key and exact `json` or `html` values through `ContextWriterInterface`. It does not grant context read, removal, snapshot, clearing, or reset authority, or additional diagnostic export permissions.
+
+None of these policies introduces another context store, UnitOfWork lifecycle boundary, or reset contribution.
 
 Application middleware must preserve the canonical routing handoff and protected routing inputs throughout subsequent guarded delegations.
 
@@ -1785,7 +1899,8 @@ This package does not provide:
 - an independent route-specific middleware engine, middleware registration SPI, or replacement application dispatch lifecycle;
 - automatic module activation, Composer installation, arbitrary PSR factory-class configuration, provider scanning, or factory fallbacks;
 - consumer-specific DI provider registration, application target setup, or alternate container compilation;
-- content negotiation, rate limiting, session, authentication, multipart upload, uploaded-file normalization, or debugging middleware;
+- automatic response representation conversion, HTML error rendering, automatic negotiation-based Vary generation, or generic query parsing;
+- rate limiting, session, authentication, multipart upload, uploaded-file normalization, or debugging middleware;
 - maintenance-specific system endpoint implementation, target-specific runtime activation, distributed maintenance-state synchronization, crash-transactional filesystem updates, or CLI and Worker suspension;
 - HSTS, CSP nonce generation, request-dependent security-header values, TLS termination, or transport-level HTTPS enforcement;
 - request identity preparation through PSR-15 middleware, authenticated identity resolution, or automatic upstream trust detection;
@@ -1825,4 +1940,5 @@ This package does not provide:
 - [ADR-0043: Platform HTTP App router middleware and action invoker](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md)
 - [ADR-0044: CORS middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0044-cors-middleware.md)
 - [ADR-0045: Method override middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0045-method-override-middleware.md)
+- [ADR-0046: Content negotiation middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0046-content-negotiation-middleware.md)
 - [Compile-time package dependencies](https://github.com/coretsia/monorepo/blob/main/docs/architecture/DEPENDENCIES.md)

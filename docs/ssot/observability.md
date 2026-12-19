@@ -128,6 +128,7 @@ Rules:
 - `measure` MUST encode the metric family or unit, for example `total` or `duration_ms`.
 - CORS decision metrics use the fixed qualified domain `http.cors`, with `preflight` and `blocked` as their canonical singular operation segments and `total` as the counter measure.
 - Method override decision metrics use the fixed qualified domain `http.method_override`, with `applied` and `invalid` as their canonical operation segments and `total` as the counter measure.
+- Content negotiation decision metrics use the fixed qualified domain `http.negotiation`, with `selected` and `not_acceptable` as their canonical singular operation segments and `total` as the counter measure.
 - Metric names MUST be stable and low-cardinality.
 - Metric names MUST NOT encode request-specific values, identifiers, or raw payload fragments.
 - Runtime metric names emitted through `MeterPortInterface` MUST be registered in the canonical metrics catalog in this document.
@@ -193,6 +194,8 @@ The method/type mapping is canonical:
 | http.cors.blocked_total                  | `platform/http`     | counter | `status`, `outcome`              |
 | http.method_override.applied_total       | `platform/http`     | counter | `outcome`                        |
 | http.method_override.invalid_total       | `platform/http`     | counter | `status`, `outcome`              |
+| http.negotiation.selected_total          | `platform/http`     | counter | `outcome`                        |
+| http.negotiation.not_acceptable_total    | `platform/http`     | counter | `status`, `outcome`              |
 | http.system_endpoint_total               | `platform/http`     | counter | `operation`, `status`, `outcome` |
 | http.debug_total                         | `platform/http`     | counter | `operation`, `outcome`           |
 | routing.match_total                      | `platform/routing`  | counter | `method`, `outcome`              |
@@ -979,6 +982,166 @@ Method override diagnostics MUST NOT contain:
 Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen these exact diagnostic schemas.
 
 No additional method override metric, duration metric, span event, observer registry, ContextStore ownership, shared mutable request state, lifecycle hook, or reset contribution is permitted.
+
+### HTTP content negotiation observability policy
+
+Content negotiation decision observability is owned by `platform/http` through `ContentNegotiationMiddleware`. Exact configuration, source interpretation, format selection, strict rejection, and context publication semantics are governed by `docs/ssot/http-middleware-wiring.md`.
+
+#### Content negotiation span lifecycle
+
+The canonical content negotiation decision span is:
+
+```text
+http.negotiation
+```
+
+When `http.tracing.enabled` is `true`, the middleware MUST attempt to start this span exactly once for each request reaching enabled negotiation execution, before policy resolution, with exactly empty initial attributes `[]`.
+
+The only completion attribute is `outcome`, with exactly the following values:
+
+- `json`: successful context publication of the selected JSON response-format preference;
+- `html`: successful context publication of the selected HTML response-format preference;
+- `not_acceptable`: canonical NotAcceptableException decision produced by negotiation policy;
+- `failed`: unexpected request-access, context-publication, or infrastructure failure.
+
+Successful selection MUST require successful publication of the selected format through `ContextWriterInterface`. A failed context write MUST NOT be classified as `json`, `html`, or `not_acceptable`.
+
+The `not_acceptable` outcome is established only when policy resolution throws the canonical NotAcceptableException.
+
+The span MUST complete before downstream handler invocation or propagation of the primary Throwable.
+
+Span start, completion attribute assignment, and span end MUST be independently observability-isolated. A successfully started span MUST receive exactly one completion attribute assignment attempt and exactly one end attempt, including when completion attribute assignment fails.
+
+The middleware MUST NOT call `recordException()`, add span events, or emit additional span attributes.
+
+Disabled content negotiation middleware and requests short-circuited before negotiation execution MUST NOT produce content negotiation decision spans.
+
+#### Content negotiation decision metrics
+
+The canonical successful-selection metric is:
+
+```text
+http.negotiation.selected_total
+```
+
+This metric is a `counter` and MUST use exactly the following label:
+
+```text
+outcome
+```
+
+Allowed string values are exactly:
+
+- `json`;
+- `html`.
+
+The canonical not-acceptable decision metric is:
+
+```text
+http.negotiation.not_acceptable_total
+```
+
+This metric is a `counter` and MUST use exactly the following labels:
+
+```text
+status
+outcome
+```
+
+Allowed label values are exactly:
+
+- `status`: integer `406`;
+- `outcome`: string `not_acceptable`.
+
+Both counters MUST use an increment value of `1`.
+
+The integer `406` denotes the canonical HTTP hint of NotAcceptableException. It MUST NOT be interpreted as proof that an HTTP `406` response has been rendered or successfully finalized.
+
+When `http.metrics.enabled` is `true`, the applicable counter increment MUST be attempted exactly once per completed successful selection or canonical strict rejection.
+
+Successful selection includes a supported query selection, a supported Accept selection, the configured default selected for absent Accept, and lenient default fallback. The selected counter increment MUST occur only after successful context publication and before downstream delegation.
+
+Failed context publication and unexpected infrastructure failures MUST NOT produce either content negotiation decision counter.
+
+Disabled content negotiation and requests short-circuited before negotiation execution MUST NOT produce content negotiation decision counters.
+
+Counter failures MUST be independently isolated without retries or additional diagnostic emission.
+
+No additional metric label keys are permitted.
+
+#### Not-acceptable decision logging
+
+When `http.access_log.enabled` is `true`, the middleware MUST attempt exactly one PSR-3 `warning` log per canonical strict rejection using the fixed event identifier:
+
+```text
+http.negotiation.not_acceptable
+```
+
+The exact producer-supplied context is:
+
+```php
+['status' => 406, 'outcome' => 'not_acceptable']
+```
+
+The `status` field denotes the canonical exception HTTP hint, not the finalized HTTP response status.
+
+Successful selection, including configured default selection and lenient fallback, disabled participation, and unexpected infrastructure failures MUST NOT produce this warning.
+
+Content negotiation warning logs MUST use the existing PSR-3 logger and remain subject to the canonical logging admission and shared redaction policies defined by `docs/ssot/logging-policy.md` and `docs/ssot/sensitive-data-redaction.md`.
+
+#### Independent enablement and failure isolation
+
+Content negotiation decision tracing, metrics, and logging MUST independently respect `http.tracing.enabled`, `http.metrics.enabled`, and `http.access_log.enabled`.
+
+The middleware MUST consume the canonical tracing, metrics, and logging dependencies, including their existing noop-safe bindings.
+
+Observability enablement MUST NOT control format selection or context publication.
+
+Every observability operation MUST be independently isolated. Failure of a span operation MUST NOT suppress an independently enabled counter increment or warning emission. Failure of a counter increment MUST NOT suppress an independently enabled warning emission.
+
+Observability failures MUST NOT prevent successful context publication or downstream execution, replace a valid negotiation decision, suppress the canonical NotAcceptableException, or alter an unexpected primary Throwable.
+
+Completed decision observations MUST NOT be retried, extended, or reclassified because of subsequent downstream execution, error normalization, response decoration, final-response finalization, or Kernel completion failures.
+
+Observability failures MUST NOT be recursively reported through content negotiation observability sinks.
+
+All decision state and span handles MUST remain invocation-local.
+
+#### Relationship to finalized HTTP request observations
+
+Content negotiation decision observations describe preferred response-format selection and publication or canonical policy rejection.
+
+They do not establish the actual response representation, response `Content-Type`, final HTTP response status, HTTP request outcome, or UnitOfWork outcome.
+
+A successful selection of `json` or `html` does not imply that a corresponding response representation has been produced.
+
+The canonical request metrics `http.request_total` and `http.request_duration_ms`, the `http.request` span, and the `http.request.completed` log event remain coordinated by `HttpKernel` and retain their finalized request outcome semantics.
+
+The selected response format MUST NOT be added to request-level metric labels, span attributes, or access-log fields. Content negotiation MUST NOT alter the canonical bounded classification of the original transport request method.
+
+A completed `not_acceptable` decision does not establish that an HTTP `406` response has been rendered or successfully finalized.
+
+A successfully finalized canonical HTTP `406` response has outcome `handled_error`. An uncaught NotAcceptableException without a selected compatible error boundary retains canonical `fatal_error` semantics and status `unknown`.
+
+Content negotiation observability MUST NOT duplicate HTTP request completion, routing observations, action observations, canonical error normalization, or Kernel lifecycle execution.
+
+#### Content negotiation disclosure policy
+
+Content negotiation observations MUST use only the exact bounded span attributes, metric labels, and producer-supplied warning context defined above.
+
+Content negotiation diagnostics MUST NOT contain:
+
+- raw Accept header values or raw header collections;
+- raw query parameter names, query values, or query strings;
+- rejected format tokens, media-range fragments, or parameter values;
+- raw request paths, URI fragments, cookies, tokens, or payload contents;
+- hashes or lengths derived from request data;
+- request-specific identifiers;
+- Throwable objects, arbitrary exception messages, previous Throwable messages, stack traces, or infrastructure failure diagnostics.
+
+Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen these exact diagnostic schemas.
+
+No additional content negotiation metric, duration metric, span event, observer registry, context storage mechanism, shared mutable request state, lifecycle hook, or reset contribution is permitted.
 
 ### HTTP system endpoint observability policy
 
@@ -1776,6 +1939,7 @@ The following patterns are allowed when a raw value would otherwise be unsafe:
 - `http.action`
 - `http.cors`
 - `http.method_override`
+- `http.negotiation`
 - `routing.match`
 - `cli.command`
 - `error.map`

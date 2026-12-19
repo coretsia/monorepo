@@ -176,7 +176,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         self::assertSame($expected, $actual);
         self::assertNotContains(CorsRequestState::class, \array_column($operations, 'id'));
         self::assertNotContains(CorsRequestState::class, $completionServices);
-        self::assertCount(11, $middlewareTags);
+        self::assertCount(12, $middlewareTags);
         self::assertSame([
             HttpResponseFinalizer::class,
             HttpRequestMetricsRecorder::class,
@@ -186,6 +186,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
 
         $http['request_id']['enabled'] = !$requestIdEnabled;
         $http['method_override']['enabled'] = true;
+        $http['negotiation']['enabled'] = true;
         $opposite = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext(['http' => $http]);
         new RedactionServiceProvider()->define($opposite, $context);
@@ -1560,6 +1561,146 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             );
         } finally {
             $fixture->close();
+        }
+    }
+
+    #[DataProvider('negotiationCompletionCases')]
+    public function testNegotiationDecisionsRemainIndependentOfRequestCompletion(
+        string $mode,
+        string $accept,
+        ?string $format,
+    ): void {
+        $fixture = SystemEndpointRuntimeFixture::boot(
+            $mode,
+            fn (string $class): object => $this->createStub($class),
+            [
+                'httpApp' => true,
+                'recordTracer' => true,
+                'recordMeter' => true,
+                'http' => [
+                    'method_override' => ['enabled' => true],
+                    'negotiation' => ['enabled' => true, 'strict_accept' => true],
+                    'tracing' => ['enabled' => true],
+                    'metrics' => ['enabled' => true],
+                    'access_log' => ['enabled' => true],
+                ],
+            ],
+        );
+
+        try {
+            $request = $fixture->request(
+                'POST',
+                SystemEndpointRecordingRouter::PATH,
+                headers: [
+                    'X-Http-Method-Override' => ['PATCH'],
+                    'Accept' => [$accept],
+                ],
+            );
+            $response = $fixture->kernel()->handle($request);
+            $status = $format === null ? 406 : 200;
+            $outcome = $format === null ? 'handled_error' : 'success';
+
+            self::assertSame($status, $response->getStatusCode());
+            self::assertSame('POST', $request->getMethod());
+            self::assertSame([['POST', 'PATCH']], $fixture->requestProbe->methodReplacements);
+            self::assertSame(
+                $format === null ? [] : [['PATCH', SystemEndpointRecordingRouter::PATH, 'example.test']],
+                $fixture->recordingRouter()->matches,
+            );
+            self::assertSame(
+                $format === null ? [] : [['present' => true, 'value' => $format]],
+                $fixture->recordingAction()->responseFormats,
+            );
+            self::assertSame(
+                $format === null ? 'application/problem+json' : 'application/json',
+                $response->getHeaderLine('Content-Type'),
+            );
+
+            $labels = ['method' => 'POST', 'status' => $status, 'outcome' => $outcome];
+            $tracer = $fixture->recordingTracer();
+            self::assertSame([
+                ['http.request', ['method' => 'POST']],
+            ], $tracer->startsFor('http.request'));
+            self::assertSame([
+                ['http.negotiation', []],
+            ], $tracer->startsFor('http.negotiation'));
+
+            $requestSpans = $tracer->spansFor('http.request');
+            self::assertCount(1, $requestSpans);
+            self::assertSame($labels, $requestSpans[0]->attributes);
+            self::assertSame(1, $requestSpans[0]->endCalls);
+
+            $negotiationSpans = $tracer->spansFor('http.negotiation');
+            self::assertCount(1, $negotiationSpans);
+            self::assertSame(
+                ['outcome' => $format ?? 'not_acceptable'],
+                $negotiationSpans[0]->attributes,
+            );
+            self::assertSame(1, $negotiationSpans[0]->endCalls);
+            self::assertNull($tracer->currentSpan());
+
+            $meter = $fixture->recordingMeter();
+            self::assertSame([
+                ['http.request_total', 1, $labels],
+            ], $meter->incrementsFor('http.request_total'));
+            self::assertSame(
+                $format === null ? [] : [['http.negotiation.selected_total', 1, ['outcome' => $format]]],
+                $meter->incrementsFor('http.negotiation.selected_total'),
+            );
+            self::assertSame(
+                $format === null
+                    ? [['http.negotiation.not_acceptable_total', 1, ['status' => 406, 'outcome' => 'not_acceptable']]]
+                    : [],
+                $meter->incrementsFor('http.negotiation.not_acceptable_total'),
+            );
+
+            $observations = \array_values(
+                \array_filter(
+                    $meter->observations,
+                    static fn (array $entry): bool => $entry[0] === 'http.request_duration_ms',
+                ),
+            );
+            self::assertCount(1, $observations);
+            $duration = $observations[0][1];
+            self::assertIsInt($duration);
+            self::assertSame($labels, $observations[0][2]);
+
+            $logger = $fixture->logger();
+            self::assertSame([
+                [
+                    'info',
+                    'http.request.completed',
+                    [
+                        ...$labels,
+                        'duration_ms' => $duration,
+                        'route_template' => 'unknown',
+                        'correlation_id' => SystemEndpointRuntimeFixture::CORRELATION_ID,
+                    ],
+                ],
+            ], $logger->recordsFor('http.request.completed'));
+            self::assertSame(
+                $format === null
+                    ? [['warning', 'http.negotiation.not_acceptable', ['status' => 406, 'outcome' => 'not_acceptable']]]
+                    : [],
+                $logger->recordsFor('http.negotiation.not_acceptable'),
+            );
+
+            $runtime = $fixture->runtime();
+            self::assertCount(1, $runtime->begins);
+            self::assertCount(1, $runtime->completions);
+            self::assertSame([$runtime->begins[0], $outcome, null], $runtime->completions[0]);
+        } finally {
+            $fixture->close();
+        }
+    }
+
+    /** @return iterable<string, array{string, string, ?string}> */
+    public static function negotiationCompletionCases(): iterable
+    {
+        foreach (SystemEndpointRuntimeFixture::modes() as [$mode]) {
+            yield $mode . '-html' => [$mode, 'text/html', 'html'];
+            yield $mode . '-json' => [$mode, 'application/json', 'json'];
+            yield $mode . '-strict-rejection' => [$mode, 'application/xml', null];
         }
     }
 

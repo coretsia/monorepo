@@ -191,14 +191,17 @@ return [
 
     /*
      * Inbound W3C trace context, request-span, CORS admission-decision,
-     * and method override decision span participation.
+     * method override decision, and content negotiation decision span
+     * participation.
      *
      * TraceContextMiddleware uses the existing propagation port when enabled;
      * the HTTP request span uses the existing tracing port. CorsMiddleware
-     * records the `http.cors` admission-decision span and MethodOverrideMiddleware
-     * records the `http.method_override` decision span through the same tracing
-     * port when enabled. No tracing provider, parent-context registry, exporter,
-     * or reset lifecycle is selected here.
+     * records the `http.cors` admission-decision span, MethodOverrideMiddleware
+     * records the `http.method_override` decision span, and
+     * ContentNegotiationMiddleware records the `http.negotiation`
+     * decision span through the same tracing port when enabled.
+     * No tracing provider, parent-context registry, exporter, or reset
+     * lifecycle is selected here.
      */
     'tracing' => [
         'enabled' => true,
@@ -206,21 +209,21 @@ return [
 
     /*
      * HTTP request-level, CORS admission-decision, HTTPS redirect-decision,
-     * maintenance-decision, method override decision, terminal system-endpoint,
-     * and debug-decision metric recording.
+     * maintenance-decision, method override decision, content negotiation
+     * decision, terminal system-endpoint, and debug-decision metric recording.
      *
      * HttpKernel coordinates request-level metrics using the finalized
      * request outcome through the existing MeterPortInterface, outside
      * the PSR-15 middleware pipeline.
-     * CorsMiddleware, HTTPS redirect, maintenance middleware, and
-     * MethodOverrideMiddleware record their respective completed decisions
-     * independently through the same metrics port.
+     * CorsMiddleware, HTTPS redirect, maintenance middleware,
+     * MethodOverrideMiddleware, and ContentNegotiationMiddleware record their
+     * respective completed decisions independently through the same metrics port.
      * FallbackRouter records completed system-endpoint dispatch decisions
      * independently of finalized request outcomes.
      * DebugRouter records authorized and blocked development diagnostics
      * decisions independently of system-endpoint decisions.
      *
-     * This toggle governs all seven metric boundaries.
+     * This toggle governs all eight metric boundaries.
      */
     'metrics' => [
         'enabled' => true,
@@ -229,16 +232,16 @@ return [
     /*
      * HTTP request completion, CORS blocked-admission warnings,
      * HTTPS redirect-decision, maintenance, invalid method override warnings,
-     * and blocked debug-access logging.
+     * content negotiation rejection warnings, and blocked debug-access logging.
      *
      * Request completion, CORS blocked-admission warning records,
      * redirect-decision, maintenance, invalid method override warning records,
-     * and blocked debug-access records are produced at independent
-     * HTTP-owned observability boundaries.
+     * content negotiation rejection warning records, and blocked debug-access
+     * records are produced at independent HTTP-owned observability boundaries.
      *
      * All use the existing PSR-3 logger and shared redaction boundary;
      * this does not select or require an optional Logging module.
-     * This toggle governs all six logging boundaries, including safe
+     * This toggle governs all seven logging boundaries, including safe
      * maintenance state failure diagnostics.
      */
     'access_log' => [
@@ -447,6 +450,32 @@ return [
         'allowed_methods' => ['PUT', 'PATCH', 'DELETE'],
         'param_name' => '_method',
         'header_name' => 'X-Http-Method-Override',
+    ],
+
+    /*
+     * Optional HTTP response-format selection policy.
+     *
+     * Content negotiation is disabled by default. When enabled, a supported
+     * query format takes precedence over Accept if query selection is enabled.
+     * The supported list defines the order used to resolve equal preferences.
+     * Missing Accept selects the default; unsuccessful Accept selection uses
+     * the default unless strict Accept handling is enabled.
+     *
+     * ContentNegotiationPolicy owns semantic configuration validation and
+     * deterministic selection. ContentNegotiationMiddleware publishes the
+     * selected format through the canonical context writer independently
+     * of request body parsing and request-context enrichment.
+     * Negotiation does not convert responses or mutate response headers.
+     * Decision observability uses the existing HTTP tracing, metrics, and
+     * access-log toggles.
+     */
+    'negotiation' => [
+        'enabled' => false,
+        'supported' => ['json', 'html'],
+        'default' => 'json',
+        'allow_query_param' => true,
+        'query_param_name' => '_format',
+        'strict_accept' => false,
     ],
 
     /*

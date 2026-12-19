@@ -27,6 +27,7 @@ use Coretsia\Platform\Http\HttpsRedirect\HttpsRedirectPolicy;
 use Coretsia\Platform\Http\MethodOverride\MethodOverridePolicy;
 use Coretsia\Platform\Http\Middleware\HttpMiddlewareStackBuilder;
 use Coretsia\Platform\Http\Middleware\Pipeline;
+use Coretsia\Platform\Http\Negotiation\ContentNegotiationPolicy;
 use Coretsia\Platform\Http\Proxy\TrustedProxyPolicy;
 use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
 use Psr\Container\ContainerInterface;
@@ -137,6 +138,26 @@ final class HttpServiceFactory
             self::list($values, 'allowed_methods'),
             self::string($values, 'param_name'),
             self::string($values, 'header_name'),
+        );
+    }
+
+    public static function contentNegotiationPolicy(
+        ConfigRepositoryInterface $config,
+    ): ContentNegotiationPolicy {
+        $root = $config->get('http');
+        if (!\is_array($root)) {
+            throw new \InvalidArgumentException('http-config-invalid');
+        }
+
+        $values = self::section($root, 'negotiation');
+
+        return new ContentNegotiationPolicy(
+            self::boolean($values, 'enabled'),
+            self::list($values, 'supported'),
+            self::string($values, 'default'),
+            self::boolean($values, 'allow_query_param'),
+            self::string($values, 'query_param_name'),
+            self::boolean($values, 'strict_accept'),
         );
     }
 

@@ -710,10 +710,11 @@ path
 user_agent
 ```
 
-Implemented optional HTTP-owned context key:
+Implemented optional HTTP-owned context keys:
 
 ```text
 request_id
+http_response_format
 ```
 
 The sole authorized HTTP runtime writer of `ContextKeys::REQUEST_ID` is:
@@ -723,6 +724,18 @@ Coretsia\Platform\Http\RequestId\RequestIdPolicy
 ```
 
 The policy writes through `ContextWriterInterface` and verifies its own request identity through `ContextAccessorInterface`. Request identity preparation, validation, activation, and response-header application belong to the HTTP runtime owner and are governed by [docs/ssot/http-middleware-wiring.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md).
+
+The sole authorized HTTP runtime writer of `ContextKeys::HTTP_RESPONSE_FORMAT` is:
+
+```text
+Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware
+```
+
+The middleware publishes exactly one `json` or `html` value through `ContextWriterInterface` after successful enabled content negotiation and before downstream execution, independently of request-context enrichment and HTTP request identity preparation.
+
+The middleware MUST NOT read, remove, snapshot, clear, or reset context. The selected format is unit-of-work-local and is cleared by successful canonical Foundation reset.
+
+Foundation retains context storage and structural safe-write validation. HTTP owns semantic format selection and publication, governed by [docs/ssot/context-keys.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-keys.md) and [docs/ssot/http-middleware-wiring.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#content-negotiation-policy-must).
 
 Implemented Routing-owned context key:
 
@@ -735,7 +748,6 @@ path_template
 Reserved future keys:
 
 ```text
-http_response_format
 actor_id
 tenant_id
 ```

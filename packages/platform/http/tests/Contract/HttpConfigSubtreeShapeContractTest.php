@@ -29,6 +29,7 @@ use Coretsia\Kernel\Artifacts\Builders\CompiledConfigBuilder;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Config\ConfigValidator;
 use Coretsia\Platform\Http\Cors\CorsPolicy;
+use Coretsia\Platform\Http\Negotiation\ContentNegotiationPolicy;
 use Coretsia\Platform\Http\Provider\HttpServiceProvider;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,6 +62,7 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'https_redirect',
             'cors',
             'method_override',
+            'negotiation',
             'request',
         ], \array_keys($http));
 
@@ -106,6 +108,14 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
             'param_name' => '_method',
             'header_name' => 'X-Http-Method-Override',
         ], $http['method_override']);
+        self::assertSame([
+            'enabled' => false,
+            'supported' => ['json', 'html'],
+            'default' => 'json',
+            'allow_query_param' => true,
+            'query_param_name' => '_format',
+            'strict_accept' => false,
+        ], $http['negotiation']);
         self::assertSame([
             'enabled' => false,
             'max_fields' => 1024,
@@ -155,7 +165,15 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
         }
 
         foreach (
-            ['maintenance', 'security_headers', 'https_redirect', 'cors', 'method_override', 'debug'] as $section
+            [
+                'maintenance',
+                'security_headers',
+                'https_redirect',
+                'cors',
+                'method_override',
+                'negotiation',
+                'debug',
+            ] as $section
         ) {
             self::assertSame(
                 \array_keys($http[$section]),
@@ -600,6 +618,186 @@ final class HttpConfigSubtreeShapeContractTest extends TestCase
                 $http['method_override']['allowed_methods'] = $methods;
 
                 self::assertTrue(self::validate($http)->isSuccess());
+            }
+        }
+    }
+
+    public function testNegotiationMapAndAllDeclaredKeysAreRequired(): void
+    {
+        $http = self::defaults();
+        unset($http['negotiation']);
+
+        self::assertTrue(self::validate($http)->isFailure());
+
+        foreach ([false, true] as $enabled) {
+            foreach (\array_keys(self::defaults()['negotiation']) as $key) {
+                $http = self::defaults();
+                $http['negotiation']['enabled'] = $enabled;
+                unset($http['negotiation'][$key]);
+
+                self::assertTrue(self::validate($http)->isFailure(), 'negotiation.' . $key);
+            }
+        }
+    }
+
+    public function testNegotiationMapRejectsUnknownKeysAndReservedDirectives(): void
+    {
+        foreach ([false, true] as $enabled) {
+            foreach (['unknown', '@enabled', '@replace', '@append', '@remove', '@prepend', '@merge'] as $key) {
+                $http = self::defaults();
+                $http['negotiation']['enabled'] = $enabled;
+                $http['negotiation'][$key] = [];
+
+                self::assertTrue(self::validate($http)->isFailure(), $key);
+            }
+        }
+    }
+
+    public function testNegotiationSectionMustBeAStrictMap(): void
+    {
+        foreach ([null, false, 'disabled', [], [false]] as $value) {
+            $http = self::defaults();
+            $http['negotiation'] = $value;
+
+            self::assertTrue(self::validate($http)->isFailure());
+        }
+    }
+
+    #[DataProvider('invalidNegotiationValues')]
+    public function testInvalidNegotiationStructuralValuesFailEvenWhenDisabled(
+        string $key,
+        mixed $value,
+    ): void {
+        foreach ([false, true] as $enabled) {
+            $http = self::defaults();
+            $http['negotiation']['enabled'] = $enabled;
+            $http['negotiation'][$key] = $value;
+
+            self::assertTrue(self::validate($http)->isFailure(), $key);
+        }
+    }
+
+    /** @return iterable<string, array{string, mixed}> */
+    public static function invalidNegotiationValues(): iterable
+    {
+        foreach (['enabled', 'allow_query_param', 'strict_accept'] as $key) {
+            foreach ([null, 'true', 'false', 1, 0, 1.0, []] as $index => $value) {
+                yield $key . '-' . $index => [$key, $value];
+            }
+        }
+
+        foreach (
+            [
+                null,
+                false,
+                'json',
+                ['named' => 'json'],
+                [1 => 'html'],
+                ['JSON'],
+                ['HTML'],
+                ['xml'],
+                ['json', 'xml'],
+                [''],
+                [123],
+                [true],
+                [null],
+                [[]],
+            ] as $index => $value
+        ) {
+            yield 'supported-' . $index => ['supported', $value];
+        }
+
+        foreach (['', 'JSON', 'HTML', 'xml', ' json', null, false, 123, []] as $index => $value) {
+            yield 'default-' . $index => ['default', $value];
+        }
+
+        foreach (['', 'two words', "value\t", "value\n", null, false, 123, []] as $index => $value) {
+            yield 'query-param-name-' . $index => ['query_param_name', $value];
+        }
+    }
+
+    public function testNegotiationCanonicalFormatsAndOrdersPassCanonicalValidation(): void
+    {
+        foreach ([false, true] as $enabled) {
+            foreach ([['json'], ['html'], ['json', 'html'], ['html', 'json']] as $supported) {
+                foreach ($supported as $default) {
+                    $http = self::defaults();
+                    $http['negotiation']['enabled'] = $enabled;
+                    $http['negotiation']['supported'] = $supported;
+                    $http['negotiation']['default'] = $default;
+                    $http['negotiation']['allow_query_param'] = false;
+                    $http['negotiation']['strict_accept'] = true;
+
+                    self::assertTrue(self::validate($http)->isSuccess());
+                }
+            }
+        }
+    }
+
+    public function testNegotiationSemanticValidationRemainsOwnedByContentNegotiationPolicy(): void
+    {
+        $invalidPolicies = [
+            'empty-supported' => [
+                ['supported' => []],
+                'http-negotiation-supported-invalid',
+            ],
+            'duplicate-supported' => [
+                ['supported' => ['json', 'json']],
+                'http-negotiation-supported-invalid',
+            ],
+            'default-not-supported' => [
+                ['supported' => ['html']],
+                'http-negotiation-default-invalid',
+            ],
+            'digit-first' => [
+                ['query_param_name' => '1format'],
+                'http-negotiation-query-param-name-invalid',
+            ],
+            'hyphen-first' => [
+                ['query_param_name' => '-format'],
+                'http-negotiation-query-param-name-invalid',
+            ],
+            'brackets' => [
+                ['query_param_name' => '_format[]'],
+                'http-negotiation-query-param-name-invalid',
+            ],
+            'dot' => [
+                ['query_param_name' => '_format.other'],
+                'http-negotiation-query-param-name-invalid',
+            ],
+            'non-ascii' => [
+                ['query_param_name' => "f\xC3\xA9rmat"],
+                'http-negotiation-query-param-name-invalid',
+            ],
+            'too-long' => [
+                ['query_param_name' => \str_repeat('a', 65)],
+                'http-negotiation-query-param-name-invalid',
+            ],
+        ];
+
+        foreach ([false, true] as $enabled) {
+            foreach ($invalidPolicies as $name => [$overrides, $reason]) {
+                $http = self::defaults();
+                $http['negotiation']['enabled'] = $enabled;
+                $http['negotiation'] = \array_replace($http['negotiation'], $overrides);
+
+                self::assertTrue(self::validate($http)->isSuccess(), $name);
+
+                try {
+                    new ContentNegotiationPolicy(
+                        $http['negotiation']['enabled'],
+                        $http['negotiation']['supported'],
+                        $http['negotiation']['default'],
+                        $http['negotiation']['allow_query_param'],
+                        $http['negotiation']['query_param_name'],
+                        $http['negotiation']['strict_accept'],
+                    );
+                    self::fail('Expected ContentNegotiationPolicy semantic validation to reject ' . $name . '.');
+                } catch (\InvalidArgumentException $exception) {
+                    self::assertSame($reason, $exception->getMessage(), $name);
+                    self::assertSame(0, $exception->getCode(), $name);
+                    self::assertNull($exception->getPrevious(), $name);
+                }
             }
         }
     }

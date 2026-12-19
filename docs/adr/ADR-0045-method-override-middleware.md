@@ -47,7 +47,7 @@ Metadata: ['toggle' => 'http.method_override.enabled']
 
 `HttpServiceProvider` declares the contribution through `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`. Foundation `TagRegistry` retains deterministic discovery ordering; HTTP retains effective middleware selection, toggle admission, and manual append deduplication.
 
-Maintenance, trusted-proxy interpretation, request-context enrichment, trusted-host validation, HTTPS redirect at priority `860`, CORS admission at `850`, and unconditional request-body size admission at `840` precede method override. JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching follow it. The priority-`820` ContentNegotiationMiddleware reservation remains unregistered.
+Maintenance, trusted-proxy interpretation, request-context enrichment, trusted-host validation, HTTPS redirect at priority `860`, CORS admission at `850`, and unconditional request-body size admission at `840` precede method override. Content negotiation at `820`, JSON parsing at `810`, URL-encoded form parsing at `800`, and application matching follow it.
 
 Earlier short-circuit responses and Throwables retain their canonical precedence. Method override does not execute on requests that do not reach its middleware.
 
@@ -79,7 +79,11 @@ An empty configured target allowlist denies every override target. Disabling bot
 
 `MethodOverridePolicy` resolves the enabled sources without mutating the request. Header admission consumes the separate PSR-7 field values and rejects ambiguous or malformed representations rather than concatenating, repairing, or partially accepting them.
 
-Query admission uses only the original encoded URI query. Bounded byte and pair limits, one-time URL decoding, exact parameter-name comparison, and duplicate and bracketed-name rejection prevent ambiguous interpretation. Unrelated values remain undecoded; the policy neither reconstructs the query nor consumes parsed query parameters or request-body decoder semantics.
+Query admission uses only the original encoded URI query. `MethodOverridePolicy` reuses the stateless package-internal `SingleQueryParameterReader` shared with content negotiation for query parameter name validation and bounded single-parameter selection. Fixed byte and segment limits, one-time URL decoding, exact parameter-name comparison, and rejection of malformed inspected names, repeated selected parameters, bracketed selected parameter names, and invalid selected values prevent ambiguous interpretation.
+
+An absent query source is represented by the reader's `null` result. Its `false` result causes `InvalidMethodOverrideException::invalid()`. A returned string is subject to the existing method normalization and configured target allowlist.
+
+The shared reader owns bounded query interpretation only. Unrelated values remain undecoded; neither the reader nor the policy reconstructs the query, produces a generic parameter map, consumes parsed query parameters, or reuses request-body decoder semantics. Method override retains its source admission and invalid-source semantics independently of content negotiation.
 
 A valid override token is normalized to its canonical ASCII uppercase representation and checked against the configured target allowlist. Present enabled sources must independently resolve to valid targets. Identical normalized targets establish one decision; conflicting targets or a malformed enabled source cause rejection. Neither source has precedence over the other.
 
@@ -193,7 +197,7 @@ Method override verification must cover:
 
 - exact defaults, mandatory policy configuration, original-method eligibility, supported target normalization, bounded query interpretation, disabled sources, and deterministic source conflict rejection;
 - canonical registration, priority ordering, toggle admission, disabled manual participation, source/compiled definitions, shared policy identity, and semantic validation before HTTP UnitOfWork execution;
-- immutable method replacement, unchanged request contents, earlier-admission preservation, body-parser ordering, actual application matching, and protected routing handoff semantics;
+- immutable method replacement, unchanged request contents, earlier-admission preservation, precedence over content negotiation and both body parsers, actual application matching, and protected routing handoff semantics;
 - canonical exception mapping, optional Problem Details rendering, safe diagnostics, preserved CORS response headers, and original Throwable propagation;
 - exact bounded decision observations, independent enablement, noop compatibility, sink failure isolation, original transport method classification, repeated invocation isolation, and unchanged Kernel completion and reset discipline.
 
@@ -223,3 +227,4 @@ Canonical integration verification must exercise the production middleware, shar
 - [ADR-0041: Platform HTTP runtime pipeline and wiring](./ADR-0041-platform-http-runtime-pipeline-wiring.md)
 - [ADR-0043: Platform HTTP App router middleware and action invoker](./ADR-0043-platform-http-app-router-middleware-action-invoker.md)
 - [ADR-0044: CORS middleware](./ADR-0044-cors-middleware.md)
+- [ADR-0046: Content negotiation middleware](./ADR-0046-content-negotiation-middleware.md)

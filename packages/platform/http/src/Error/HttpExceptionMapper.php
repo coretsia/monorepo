@@ -29,6 +29,7 @@ use Coretsia\Platform\Http\Exception\CorsBlockedException;
 use Coretsia\Platform\Http\Exception\DebugForbiddenException;
 use Coretsia\Platform\Http\Exception\IntentionalErrorException;
 use Coretsia\Platform\Http\Exception\InvalidMethodOverrideException;
+use Coretsia\Platform\Http\Exception\NotAcceptableException;
 use Coretsia\Platform\Http\Exception\TrustedHostRejectedException;
 use Throwable;
 
@@ -62,6 +63,8 @@ final class HttpExceptionMapper implements ExceptionMapperInterface
             $status = 403;
         } elseif ($throwable instanceof InvalidMethodOverrideException) {
             $status = 400;
+        } elseif ($throwable instanceof NotAcceptableException) {
+            $status = 406;
         } else {
             return null;
         }

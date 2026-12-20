@@ -19,6 +19,8 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\Tests\Integration;
 
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
+use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\SpanInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Foundation\Context\ContextStore;
@@ -38,10 +40,15 @@ use Coretsia\Platform\Http\Observability\HttpRequestSpanRecorder;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
 use Coretsia\Platform\Http\Response\HttpResponseFinalizer;
 use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
+use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -57,6 +64,9 @@ final class CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest extends Te
     {
         $fixture = SystemEndpointRuntimeFixture::boot($mode, fn (string $class): object => $this->createStub($class), [
             'problemDetails' => true,
+            'problem_details' => [
+                'renderers' => ['enabled' => ['json' => true, 'html' => false]],
+            ],
             'reporter' => true,
             'http' => [
                 'cors' => [
@@ -412,13 +422,188 @@ final class CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest extends Te
             self::assertSame([], $fixture->recordingMeter()->incrementsFor('http.cors.preflight_total'));
             self::assertSame(
                 [['http.cors.blocked_total', 1, ['status' => 403, 'outcome' => 'blocked']]],
-                $fixture->recordingMeter()->incrementsFor('http.cors.blocked_total')
+                $fixture->recordingMeter()->incrementsFor('http.cors.blocked_total'),
             );
             self::assertSame([
                 ['warning', 'http.cors.blocked', ['operation' => 'simple', 'outcome' => 'blocked', 'status' => 403]],
             ], $fixture->logger()->recordsFor('http.cors.blocked'));
         } finally {
             $fixture->close();
+        }
+    }
+
+    /**
+     * @param list<string> $initialVary
+     */
+    #[DataProvider('dualRendererVaryCases')]
+    public function testDualRendererErrorsMergeVaryBeforeCorsFinalization(
+        string $mode,
+        string $accept,
+        string $contentType,
+        array $initialVary,
+        string $boundaryVary,
+        string $finalVary,
+    ): void {
+        $fixture = SystemEndpointRuntimeFixture::boot($mode, fn (string $class): object => $this->createStub($class), [
+            'problemDetails' => true,
+            'reporter' => true,
+            'http' => [
+                'cors' => [
+                    'enabled' => true,
+                    'allowed_origins' => [self::ORIGIN],
+                    'allowed_methods' => ['GET'],
+                    'allow_credentials' => true,
+                    'exposed_headers' => ['X-Request-Id', 'X-Correlation-Id'],
+                ],
+                'request_id' => ['enabled' => false],
+            ],
+        ]);
+
+        try {
+            $services = $fixture->container;
+            $config = $services->get(ConfigRepositoryInterface::class)->get('http');
+            $stack = $services->get(HttpMiddlewareStackBuilder::class)->build($config);
+            self::assertSame(HttpErrorHandlingMiddleware::class, $stack[0]);
+            $middleware = Pipeline::resolveServices($services, $stack);
+
+            // Only the response factory is replaced to seed Vary before rendering.
+            $responses = $this->createMock(ResponseFactoryInterface::class);
+            $responses->expects(self::once())->method('createResponse')->with(400)->willReturnCallback(
+                static function (int $status) use ($fixture, $initialVary): ResponseInterface {
+                    $response = $fixture->factories()->createResponse($status)->withHeader('Vary', $initialVary);
+                    self::assertInstanceOf(ResponseInterface::class, $response);
+
+                    return $response;
+                },
+            );
+            $middleware[0] = new HttpErrorHandlingMiddleware(
+                $services->get(ErrorHandlerInterface::class),
+                $services->get(ErrorDescriptorToProblemDetailsAdapter::class),
+                $services->get(ProblemDetailsJsonRenderer::class),
+                $services->get(ProblemDetailsHtmlRenderer::class),
+                $services->get(ProblemDetailsRendererSelector::class),
+                $responses,
+                $fixture->factories(),
+                $services->get(MeterPortInterface::class),
+                false,
+            );
+            $rawResponse = null;
+            $outer = $this->createMock(MiddlewareInterface::class);
+            $outer->expects(self::once())->method('process')->willReturnCallback(
+                static function (ServerRequestInterface $request, RequestHandlerInterface $next) use (
+                    &$rawResponse,
+                ): ResponseInterface {
+                    $rawResponse = $next->handle($request);
+
+                    return $rawResponse;
+                },
+            );
+            $terminal = $this->createMock(RequestHandlerInterface::class);
+            $terminal->expects(self::once())->method('handle')->willThrowException(BadJsonException::invalid());
+            $kernel = new HttpKernel(
+                $fixture->runtime(),
+                $services->get(Stopwatch::class),
+                new Pipeline([$outer, ...$middleware], $terminal, false, [], false),
+                $services->get(HttpResponseFinalizer::class),
+                $services->get(HttpRequestMetricsRecorder::class),
+                $services->get(HttpAccessLogWriter::class),
+                $services->get(HttpRequestSpanRecorder::class),
+                $services->get(RequestIdPolicy::class),
+                $services->get(CorsPolicy::class),
+            );
+            $response = $kernel->handle($fixture->request('GET', '/resource', headers: [
+                'Origin' => [self::ORIGIN],
+                'Accept' => [$accept],
+            ]));
+
+            self::assertInstanceOf(ResponseInterface::class, $rawResponse);
+            self::assertSame(400, $rawResponse->getStatusCode());
+            self::assertSame(400, $response->getStatusCode());
+            self::assertSame([
+                'Content-Type' => [$contentType],
+                'Cache-Control' => ['no-store'],
+                'Vary' => [$boundaryVary],
+            ], $rawResponse->getHeaders());
+            self::assertSame([
+                'Content-Type' => [$contentType],
+                'Cache-Control' => ['no-store'],
+                'X-Correlation-Id' => [SystemEndpointRuntimeFixture::CORRELATION_ID],
+                'Access-Control-Allow-Origin' => [self::ORIGIN],
+                'Access-Control-Allow-Credentials' => ['true'],
+                'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
+                'Vary' => [$finalVary],
+                'X-Content-Type-Options' => ['nosniff'],
+                'X-Frame-Options' => ['DENY'],
+                'Referrer-Policy' => ['no-referrer'],
+            ], $response->getHeaders());
+            self::assertSame($rawResponse->getBody(), $response->getBody());
+
+            $body = (string) $response->getBody();
+            if ($contentType === 'application/problem+json') {
+                self::assertSame("{\"status\":400,\"title\":\"Bad Request\",\"type\":\"about:blank\"}\n", $body);
+            } else {
+                self::assertStringContainsString('<h1>400 Bad Request</h1>', $body);
+            }
+            self::assertSame([$body], $fixture->factories()->bodies);
+            self::assertCount(1, $fixture->reporter()->reports);
+            self::assertSame([
+                ['http.request_total', 1, ['method' => 'GET', 'status' => 400, 'outcome' => 'handled_error']],
+            ], $fixture->recordingMeter()->incrementsFor('http.request_total'));
+            self::assertCount(1, $fixture->runtime()->begins);
+            self::assertSame(
+                [[$fixture->runtime()->begins[0], 'handled_error', null]],
+                $fixture->runtime()->completions,
+            );
+            self::assertSame([], $services->get(ContextStore::class)->all());
+        } finally {
+            $fixture->close();
+        }
+    }
+
+    /** @return iterable<string, array{string, string, string, list<string>, string, string}> */
+    public static function dualRendererVaryCases(): iterable
+    {
+        foreach (SystemEndpointRuntimeFixture::modes() as [$mode]) {
+            yield $mode . '-append-json' => [
+                $mode,
+                'application/problem+json',
+                'application/problem+json',
+                ['Accept-Encoding', 'accept-encoding, X-Variant'],
+                'Accept-Encoding, X-Variant, Accept',
+                'Accept-Encoding, X-Variant, Accept, Origin',
+            ];
+            yield $mode . '-append-html' => [
+                $mode,
+                'text/html',
+                'text/html; charset=utf-8',
+                ['Accept-Encoding'],
+                'Accept-Encoding, Accept',
+                'Accept-Encoding, Accept, Origin',
+            ];
+            yield $mode . '-deduplicate' => [
+                $mode,
+                'text/html',
+                'text/html; charset=utf-8',
+                ['aCcEpT, Origin', 'origin, ACCEPT, X-Variant'],
+                'aCcEpT, Origin, X-Variant',
+                'aCcEpT, Origin, X-Variant',
+            ];
+            yield $mode . '-wildcard' => [
+                $mode,
+                'text/html',
+                'text/html; charset=utf-8',
+                ['Accept-Encoding', '*'],
+                '*',
+                '*',
+            ];
+            yield $mode . '-malformed' => [
+                $mode,
+                'application/problem+json',
+                'application/problem+json',
+                ['Accept-Encoding, , Origin'],
+                '*',
+                '*',
+            ];
         }
     }
 

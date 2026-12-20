@@ -204,6 +204,14 @@ The authorized mutation boundaries are:
 
 `RequestIdPolicy` MUST use `ContextAccessorInterface::get()` to read only its own `ContextKeys::REQUEST_ID` for final-response identity verification. It MUST NOT read unrelated keys, read complete snapshots, perform arbitrary exports, or modify or remove the selected request identity during verification. Both dependencies MUST resolve to the same Foundation-owned store. Disabled request identity preparation MUST NOT read or write the key.
 
+`Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector` MUST consume the existing shared `ContextAccessorInterface` binding and MAY read only `ContextKeys::HTTP_RESPONSE_FORMAT` through `get()` for ordinary error representation selection.
+
+The read is authorized only when both ordinary Problem Details renderers are enabled. Single-renderer and status-only selection MUST NOT access context.
+
+The selector MUST NOT receive `ContextWriterInterface`, require concrete `ContextStore`, read unrelated keys, consume complete snapshots, export raw context values, modify or remove context entries, clear or reset context, or retain the selected preference across invocations.
+
+The read authority does not introduce another context port, store, or binding. HTTP remains the semantic owner of `HTTP_RESPONSE_FORMAT`, and Foundation remains the owner of storage, structural safe-write validation, and reset execution.
+
 No consumer MAY register or replace either canonical context port binding or introduce another context reader, writer, or storage implementation for the same runtime boundary.
 
 Runtime packages MUST NOT create independent context stores for the same runtime boundary.
@@ -1084,7 +1092,7 @@ The acceptance scenario with successful canonical reset is:
 
 1. one unit of work starts;
 2. owner code writes safe context keys through `ContextWriterInterface`;
-3. runtime context readers read approved individual keys through `ContextAccessorInterface`, including restricted HTTP owner-local request identity verification;
+3. runtime context readers read approved individual keys through `ContextAccessorInterface`, including restricted HTTP owner-local request identity verification and authorized Problem Details response-format consumption;
 4. the unit of work finishes;
 5. Foundation reset orchestration calls `ContextStore::reset()`;
 6. the next unit of work starts with an empty store except new base keys set by Kernel.
@@ -1268,6 +1276,10 @@ Disabled participation, earlier short-circuiting, and canonical strict rejection
 
 `ContentNegotiationMiddleware` MUST NOT receive context read, removal, snapshot, clearing, or reset authority. The selected value remains subject to canonical UnitOfWork-local reset.
 
+`Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector` consumes the published response-format preference through the existing read-only context port according to the single store rule.
+
+Problem Details owns interpretation of that preference for ordinary error representation selection. It MUST NOT take over HTTP negotiation policy, publish another response-format value, or introduce additional context or reset ownership.
+
 Reserved future context keys do not grant write ownership.
 
 HTTP writers MAY write only safe keys declared in `ContextKeys`, accepted by `ContextStorePolicy`, and assigned to their explicit owner boundary.
@@ -1280,6 +1292,12 @@ The owner-specific HTTP request-id and content negotiation policies are governed
 
 ```text
 docs/ssot/http-middleware-wiring.md
+```
+
+The owner-specific Problem Details response-format consumption policy is governed by:
+
+```text
+docs/ssot/problem-details.md
 ```
 
 HTTP writers MUST NOT write:
@@ -1580,7 +1598,7 @@ When a long-running runtime processes two units of work in the same process:
 1. the first unit of work begins;
 2. Kernel owner code sets `correlation_id`, `uow_id`, and `uow_type` through `ContextWriterInterface`;
 3. optional runtime owners mutate only their declared safe context keys through `ContextWriterInterface`;
-4. runtime context readers access approved keys through `ContextAccessorInterface`; HTTP owner-local request identity verification follows the single store rule;
+4. runtime context readers access approved keys through `ContextAccessorInterface`; HTTP owner-local request identity verification and Problem Details response-format consumption follow the single store rule;
 5. the first unit of work finishes;
 6. reset orchestration discovers `ContextStore` through the effective Foundation reset tag;
 7. `ContextStore::reset()` clears all context;
@@ -1627,6 +1645,7 @@ This SSoT does not define:
 - [Json-like Runtime Values SSoT](./json-like-runtime-values.md)
 - [HTTP Middleware Catalog SSoT](./http-middleware-catalog.md)
 - [HTTP Middleware Wiring SSoT](./http-middleware-wiring.md)
+- [Problem Details SSoT](./problem-details.md) — restricted read-only response-format consumption.
 - [Routing Artifact SSoT](./routing-artifact.md)
 - [Context Lifecycle SSoT](./context-lifecycle.md)
 - [Observability Naming, Metrics Catalog, and Labels Allowlist](./observability.md)

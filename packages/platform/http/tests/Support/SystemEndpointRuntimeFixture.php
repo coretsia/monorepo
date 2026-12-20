@@ -180,6 +180,18 @@ final readonly class SystemEndpointRuntimeFixture
             }
             if ($problemDetails) {
                 $config['problem_details'] = require $packages . '/platform/problem-details/config/problem_details.php';
+
+                $problemDetailsOverrides = $options['problem_details'] ?? [];
+                if ($problemDetailsOverrides !== []) {
+                    $directives = new DirectiveProcessor(
+                        new ConfigNamespaceGuard($kernel['config']['forbidden_top_level_roots']),
+                    );
+                    $config['problem_details'] = new ConfigMerger($directives)->merge(
+                        $config['problem_details'],
+                        $directives->processRootSubtree('problem_details', $problemDetailsOverrides),
+                    );
+                }
+
                 $providers[] = [
                     'platform.problem-details',
                     new ProblemDetailsServiceProvider(),

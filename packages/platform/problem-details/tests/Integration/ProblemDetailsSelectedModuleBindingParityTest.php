@@ -19,8 +19,10 @@ declare(strict_types=1);
 namespace Coretsia\Platform\ProblemDetails\Tests\Integration;
 
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
+use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
@@ -57,7 +59,9 @@ use Coretsia\Platform\Errors\Provider\ErrorsServiceProvider;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -195,6 +199,14 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
                     $selected,
                     \in_array(ProblemDetailsJsonRenderer::class, $container->serviceIds(), true),
                 );
+                self::assertSame(
+                    $selected,
+                    \in_array(ProblemDetailsHtmlRenderer::class, $container->serviceIds(), true),
+                );
+                self::assertSame(
+                    $selected,
+                    \in_array(ProblemDetailsRendererSelector::class, $container->serviceIds(), true),
+                );
 
                 $registrations = $container->get(TagRegistry::class)->all(
                     ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
@@ -210,10 +222,52 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
                 $middleware = $container->get(HttpErrorHandlingMiddleware::class);
                 self::assertInstanceOf(HttpErrorHandlingMiddleware::class, $middleware);
                 self::assertSame($middleware, $container->get(HttpErrorHandlingMiddleware::class));
+
+                $jsonRenderer = $container->get(ProblemDetailsJsonRenderer::class);
+                $htmlRenderer = $container->get(ProblemDetailsHtmlRenderer::class);
+                $selector = $container->get(ProblemDetailsRendererSelector::class);
+                $context = $container->get(ContextAccessorInterface::class);
+                $meter = $container->get(MeterPortInterface::class);
+
+                self::assertInstanceOf(ProblemDetailsJsonRenderer::class, $jsonRenderer);
+                self::assertInstanceOf(ProblemDetailsHtmlRenderer::class, $htmlRenderer);
+                self::assertInstanceOf(ProblemDetailsRendererSelector::class, $selector);
+                self::assertInstanceOf(ContextAccessorInterface::class, $context);
+                self::assertInstanceOf(MeterPortInterface::class, $meter);
+
+                self::assertSame('application/problem+json', $jsonRenderer->contentType());
+                self::assertSame('text/html; charset=utf-8', $htmlRenderer->contentType());
+                self::assertTrue($selector->canVaryByAccept());
+
+                self::assertSame($jsonRenderer, $container->get(ProblemDetailsJsonRenderer::class));
+                self::assertSame($htmlRenderer, $container->get(ProblemDetailsHtmlRenderer::class));
+                self::assertSame($selector, $container->get(ProblemDetailsRendererSelector::class));
+                self::assertSame($context, $container->get(ContextAccessorInterface::class));
+                self::assertSame($meter, $container->get(MeterPortInterface::class));
+
                 self::assertSame(
-                    'application/problem+json',
-                    $container->get(ProblemDetailsJsonRenderer::class)->contentType(),
+                    $context,
+                    new \ReflectionProperty(ProblemDetailsRendererSelector::class, 'context')->getValue($selector),
                 );
+
+                foreach (
+                    [
+                        'errorHandler' => $handler,
+                        'adapter' => $container->get(ErrorDescriptorToProblemDetailsAdapter::class),
+                        'jsonRenderer' => $jsonRenderer,
+                        'htmlRenderer' => $htmlRenderer,
+                        'selector' => $selector,
+                        'responses' => $container->get(ResponseFactoryInterface::class),
+                        'streams' => $container->get(StreamFactoryInterface::class),
+                        'meter' => $meter,
+                        'metricsEnabled' => false,
+                    ] as $property => $expected
+                ) {
+                    self::assertSame(
+                        $expected,
+                        new \ReflectionProperty(HttpErrorHandlingMiddleware::class, $property)->getValue($middleware),
+                    );
+                }
             }
         }
     }
@@ -226,11 +280,13 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
         $operations = $set->toDescriptorStream();
 
         self::assertSame([
+            ContextAccessorInterface::class,
             ErrorHandlerInterface::class,
+            MeterPortInterface::class,
             ResponseFactoryInterface::class,
             StreamFactoryInterface::class,
         ], $set->requiredServiceIds());
-        self::assertCount(4, $operations);
+        self::assertCount(6, $operations);
         $tags = \array_values(
             \array_filter(
                 $operations,
@@ -246,17 +302,24 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
                 'tag' => ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE,
             ],
         ], $tags);
+        $classServiceIds = [];
         foreach ($operations as $operation) {
             if ($operation['kind'] !== 'service.class') {
                 continue;
             }
-            self::assertContains($operation['id'], [
-                ErrorDescriptorToProblemDetailsAdapter::class,
-                ProblemDetailsJsonRenderer::class,
-                HttpErrorHandlingMiddleware::class,
-            ]);
+
+            $classServiceIds[] = $operation['id'];
+            self::assertSame($operation['id'], $operation['class']);
             self::assertTrue($operation['shared']);
         }
+
+        self::assertSame([
+            ErrorDescriptorToProblemDetailsAdapter::class,
+            ProblemDetailsJsonRenderer::class,
+            ProblemDetailsHtmlRenderer::class,
+            ProblemDetailsRendererSelector::class,
+            HttpErrorHandlingMiddleware::class,
+        ], $classServiceIds);
     }
 
     /**
@@ -336,7 +399,7 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
         return [
             'foundation' => require \dirname(__DIR__, 4) . '/core/foundation/config/foundation.php',
             'errors' => require \dirname(__DIR__, 4) . '/platform/errors/config/errors.php',
-            'problem_details' => [],
+            'problem_details' => require \dirname(__DIR__, 2) . '/config/problem_details.php',
         ];
     }
 

@@ -77,9 +77,17 @@ An exact supported query value wins without reading Accept. Disabled query parti
 
 ### Decision 4: Resolve Accept through bounded media-range evaluation
 
-Accept evaluation consumes separate PSR-7 header field values within fixed aggregate field-count, byte, and segment limits. Each field value is tokenized independently, preserving quoted parameter semantics without allowing quoted strings or quoted-pair sequences to cross field boundaries. Malformed media ranges or exceeded limits invalidate the complete Accept decision; syntactically valid unsupported ranges do not invalidate other ranges.
+`ContentNegotiationPolicy` delegates bounded media-range parsing and candidate-quality evaluation to the shared stateless `Coretsia\Foundation\Http\Negotiation\AcceptMediaTypeSelector` mechanism.
 
-The supported selection categories match `application/json` without media parameters and `text/html` with UTF-8 charset. Exact media types and matching wildcards participate according to the canonical candidate and parameter matching rules. Structured syntax suffixes, including `application/problem+json`, are not implicit JSON aliases.
+Foundation owns aggregate field-count, byte, and segment limits, token and quoted-parameter processing, media-range specificity, integer quality evaluation, and ordered candidate selection. Each field value is tokenized independently without allowing quoted strings or quoted-pair sequences to cross field boundaries. Malformed media ranges or exceeded limits invalidate the complete Accept decision; syntactically valid unsupported ranges do not invalidate other ranges.
+
+HTTP retains ownership of PSR-7 header access, trusted candidate definitions, configured supported-format order, query precedence, default selection, and strict rejection. The Foundation mechanism does not consume PSR-7 messages or implement semantic HTTP negotiation.
+
+The HTTP policy supplies trusted candidates in the configured supported-format order: `json` matches `application/json` without media parameters and `html` matches `text/html` with `charset=utf-8`.
+
+Exact media types and matching wildcards participate according to the canonical candidate and parameter matching rules. Structured syntax suffixes, including `application/problem+json`, are not implicit JSON aliases.
+
+Problem Details independently supplies its actual error representation candidates to the same Foundation mechanism. Those candidate definitions do not alter HTTP-owned preferred response-format selection semantics.
 
 Each supported candidate derives its effective integer quality from the most specific matching ranges. Exact media types take precedence over type wildcards and global wildcards; matching media parameters resolve specificity within the same media-range category. Equally specific duplicate matching ranges use the lowest quality.
 
@@ -99,6 +107,8 @@ Publication is independent of HTTP request-context enrichment, request identity 
 
 The middleware receives no context read, removal, snapshot, clearing, or reset authority. The policy does not access ContextStore. Both existing context ports retain the same shared Foundation-owned store, and Foundation retains structural safe-write validation without implementing HTTP format semantics.
 
+`Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector` is an authorized read-only consumer of the published preference when both ordinary error renderers are enabled. It consumes the same effective shared context accessor without acquiring publication, mutation, storage, or reset ownership. Its read authority is governed by `docs/ssot/context-keys.md`, `docs/ssot/context-store.md`, and `docs/ssot/problem-details.md`.
+
 No raw Accept or query values, arbitrary format categories, request metadata, new ContextKeys, or request handoff attributes are introduced by negotiation.
 
 ### Decision 6: Keep preferred format selection separate from response representation
@@ -107,7 +117,13 @@ Successful publication precedes exactly one downstream delegation of the unchang
 
 The selected format does not override explicit application action response mapping, change fixed terminal responses, construct representations, or mutate response status, headers, Content-Type, Vary, or body.
 
-Problem Details retains its canonical JSON-only rendering contract independently of the negotiated preference or rejected Accept values. Negotiation does not introduce an HTML error renderer or a Problem Details format selector.
+Problem Details owns ordinary error representation selection independently of HTTP negotiation execution.
+
+When both ordinary error renderers are enabled, an exact canonical response-format context preference takes precedence over bounded Accept fallback. When only one ordinary renderer is enabled, that renderer is selected without reading the context preference or Accept. When both are disabled, an ordinary status-only response is constructed.
+
+Canonical renderer availability, selection, actual representation candidates, public disclosure, emergency fallback, and representation-dependent Vary policy remain governed by `docs/ssot/problem-details.md`.
+
+Content negotiation middleware does not render Problem Details, select its ordinary renderer, or perform response mutation on its behalf.
 
 Response owners producing representations based on the negotiated preference remain responsible for applicable HTTP cache variation. The middleware does not generate Vary automatically or duplicate existing response-finalization policies.
 
@@ -119,7 +135,22 @@ The existing `HttpExceptionMapper` maps the exception to the canonical safe desc
 
 Canonical strict rejection propagates the original exception without context publication or downstream delegation. Unexpected PSR-7 and context writer failures retain their original Throwable identity and classification; context publication occurs outside the policy-rejection catch scope. A failed write does not establish a successful selection or canonical strict-rejection decision.
 
-Canonical error normalization and reporting belong to `platform/errors`. The selected compatible Problem Details boundary owns HTTP adaptation and canonical `406` problem JSON rendering. Without that boundary, the original exception propagates through canonical fatal HTTP completion.
+Canonical error normalization and reporting belong to `platform/errors`. The selected compatible Problem Details boundary owns adaptation of the canonical HTTP `406` hint and ordinary error presentation according to `docs/ssot/problem-details.md`.
+
+Canonical strict rejection occurs without successful response-format context publication. In the absence of a canonical context preference, Problem Details must not repeat Accept evaluation for the adapted `406` status.
+
+For ordinary absent-context HTTP `406` responses:
+
+- both ordinary renderers enabled: JSON;
+- JSON-only mode: JSON;
+- HTML-only mode: HTML;
+- both ordinary renderers disabled: status-only response.
+
+The adapted HTTP status remains `406` for every successfully constructed ordinary response, independently of its representation.
+
+This ordinary absent-context selection policy is distinct from fixed emergency JSON fallback. Normalization, adaptation, required metadata validation, or rendering failure retains the fixed emergency HTTP `500` JSON response independently of ordinary renderer availability.
+
+Without a selected compatible error boundary, the original exception propagates through canonical fatal HTTP completion.
 
 Completed allowed CORS admission remains available to the existing response finalizer, including when strict negotiation rejection is rendered through the selected canonical error boundary.
 
@@ -149,7 +180,7 @@ Kernel retains UnitOfWork begin, completion, context lifecycle, and reset orches
 
 - opt-in preferred response-format selection is bounded and deterministic before application matching;
 - shared query interpretation preserves distinct source-admission and rejection semantics without generic query parsing;
-- specificity, explicit exclusion, and configured-order tie-breaks produce a single deterministic Accept selection;
+- shared Foundation Accept evaluation preserves specificity, explicit exclusion, and caller-supplied candidate-order tie-breaks without duplicating media-range parsing across HTTP and Problem Details;
 - preceding request admission and method override decisions remain authoritative;
 - the existing context writer and key expose a bounded preference without another request handoff or storage mechanism;
 - strict rejection reuses canonical error normalization and optional rendering while keeping decision observability independent of request completion;
@@ -181,9 +212,11 @@ Absent Accept does not express an unacceptable representation. Invalid query sel
 
 Early negotiation could replace established admission precedence. Negotiating after matching or body parsing would delay canonical strict rejection and publication of the preferred format. The canonical priority preserves the required execution boundaries.
 
-### Automatically adapt responses or render HTML Problem Details
+### Automatically convert responses or render Problem Details inside negotiation middleware
 
-Preferred format selection is not representation ownership. Automatically converting action responses, terminal responses, or canonical problem JSON would change existing response contracts and create another rendering mechanism.
+Preferred format selection is not representation ownership. Automatically converting application responses, fixed terminal responses, or public error representations inside negotiation middleware would bypass their semantic owners and duplicate presentation policy.
+
+Problem Details consumes the canonical preference through its own renderer selection policy, independently of application response mapping and terminal response construction.
 
 ### Add a separate mapper, context store, or observer pipeline
 
@@ -191,7 +224,9 @@ The existing HTTP mapper and canonical error flow provide the required classific
 
 ## Non-goals
 
-This decision does not introduce request-body content negotiation, generic query parsing, arbitrary representation categories, automatic response conversion, HTML error rendering, automatic Vary generation, an alternate configuration engine, additional exception mapping or observability infrastructure, context keys, request handoff attributes, application authorization, or lifecycle ownership.
+This decision does not introduce request-body content negotiation, generic query parsing, arbitrary representation categories, automatic response conversion, error rendering inside negotiation middleware, automatic Vary generation by negotiation middleware, an alternate configuration engine, additional exception mapping or observability infrastructure, context keys, request handoff attributes, application authorization, or lifecycle ownership.
+
+Ordinary Problem Details representation selection and rendering remain independently owned by Problem Details.
 
 ## Verification evidence
 
@@ -202,7 +237,7 @@ Content negotiation verification must cover:
 - canonical registration, priority ordering, toggle admission, disabled manual participation, same-slot deduplication, shared policy and context identity, and source/compiled container parity;
 - preservation of earlier admission and method override decisions, precedence over subsequent body parsing, authorized context publication, and visibility through actual application routing and action dispatch;
 - original request and downstream response preservation, explicit response mapping, and fixed terminal response behavior;
-- canonical HTTP `406` descriptor and selected Problem Details rendering, original Throwable propagation without that boundary, infrastructure failure classification, and allowed CORS response finalization;
+- canonical HTTP `406` descriptor, absent-context ordinary JSON, HTML and status-only presentation across all renderer availability combinations, fixed emergency JSON independence, absence of repeated Accept evaluation, original Throwable propagation without the selected boundary, infrastructure failure classification, and allowed CORS response finalization;
 - exact bounded decision observations, independent enablement, noop-safe bindings, failure isolation, disclosure protection, and unchanged request-level completion;
 - repeated-request context isolation and canonical Kernel after-UoW and reset behavior.
 

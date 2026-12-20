@@ -176,13 +176,19 @@ The exception message MUST be exactly `CORETSIA_HTTP_INTENTIONAL_ERROR: http-int
 
 The HTTP provider MUST contribute this mapper through `ReservedTags::ERROR_MAPPER` (`error.mapper`) at priority `100` with empty metadata. The canonical error handler owns normalization, shared redaction, and eligible reporting according to [Errors Boundary SSoT](./errors-boundary.md).
 
-When `platform.problem-details` is explicitly selected in the HTTP target, its canonical outer error boundary MUST adapt the normalized descriptor through the RFC9457 Problem Details pipeline. A successfully constructed error response MUST use HTTP status `500`, `Content-Type: application/problem+json`, `Cache-Control: no-store`, and the following exact JSON body followed by one LF:
+When `platform.problem-details` is explicitly selected in the HTTP target, its canonical outer error boundary MUST adapt the normalized descriptor to the safe public Problem Details model. A successfully constructed ordinary error response MUST use HTTP status `500` and `Cache-Control: no-store`.
+
+Ordinary renderer availability and selection MUST follow [Problem Details SSoT](./problem-details.md). The selected renderer determines the representation Content-Type and body. When both ordinary renderers are disabled, the ordinary response MUST retain status `500` with an empty body, no Content-Type or Content-Encoding, and `Content-Length: 0`.
+
+When the JSON renderer is selected, the ordinary error response MUST use `Content-Type: application/problem+json` and the following exact JSON body followed by one LF:
 
 ```text
 {"status":500,"title":"Internal Server Error","type":"about:blank"}
 ```
 
-Only those three RFC7807-compatible public members are allowed. The exception code, reason, trace, request data, and configuration MUST NOT appear in the public representation.
+The JSON representation MUST contain only those three RFC7807-compatible public members. The HTML representation MUST contain only the canonical public status and title within its fixed escaped document structure. The exception code, reason, trace, request data, and configuration MUST NOT appear in any public error representation.
+
+An ordinary status `500` response MUST NOT be classified as an emergency response solely because of its status. The fixed emergency JSON response MUST remain available independently of ordinary renderer enablement.
 
 Without the selected Problem Details boundary, the original intentional Throwable MUST propagate through the canonical HTTP execution and completion boundary. HTTP MUST NOT synthesize a replacement error renderer. Error normalization, emergency response behavior, and original Throwable preservation remain governed by [Problem Details SSoT](./problem-details.md) and [Errors Boundary SSoT](./errors-boundary.md).
 
@@ -286,13 +292,19 @@ The existing `HttpExceptionMapper` contribution through `error.mapper` at priori
 - `httpStatus`: integer `403`;
 - `extensions`: `[]`.
 
-The canonical error handler MUST own normalization, redaction, and eligible reporting. The explicitly selected Problem Details boundary MUST render the normal RFC9457 response with HTTP status `403`, `Content-Type: application/problem+json`, `Cache-Control: no-store`, and exactly the following JSON body followed by one LF:
+The canonical error handler MUST own normalization, redaction, and eligible reporting. The explicitly selected Problem Details boundary MUST adapt the normalized descriptor according to [Problem Details SSoT](./problem-details.md). A successfully constructed ordinary error response MUST use HTTP status `403` and `Cache-Control: no-store`, independently of ordinary renderer availability.
+
+When the HTML renderer is selected, the canonical deterministic HTML representation MUST use `Content-Type: text/html; charset=utf-8`. When both ordinary renderers are disabled, the ordinary response MUST retain status `403` with an empty body, no Content-Type or Content-Encoding, and `Content-Length: 0`.
+
+When the JSON renderer is selected, the ordinary error response MUST use `Content-Type: application/problem+json` and exactly the following JSON body followed by one LF:
 
 ```json
 {"status":403,"title":"Forbidden","type":"about:blank"}
 ```
 
-The public response MUST NOT disclose the internal code, reason, guard decision details, credentials, configuration, or request data. Existing error-boundary failure and original Throwable preservation policies remain applicable. No alternative mapper or renderer is permitted.
+The public response MUST NOT disclose the internal code, reason, guard decision details, credentials, configuration, or request data in any representation. The eligible development environment MUST NOT expand the public error disclosure contract.
+
+Error-boundary failures MUST follow the fixed emergency JSON HTTP `500` and original Throwable preservation policies defined by [Problem Details SSoT](./problem-details.md), independently of ordinary renderer availability. No alternative mapper or renderer is permitted.
 
 ### Diagnostic response contracts
 
@@ -433,7 +445,7 @@ handled_error
 fatal_error
 ```
 
-A successfully finalized HTTP `200` response has outcome `success`. A successfully finalized HTTP `403`, `404`, `501`, `503`, or rendered HTTP `500` response has outcome `handled_error`.
+A successfully finalized HTTP `200` response has outcome `success`. A successfully finalized HTTP `403`, `404`, `501`, `503`, or `500` response has outcome `handled_error`, independently of whether the response contains a rendered representation, an empty body, or the fixed emergency JSON body.
 
 An uncaught failure during request preparation, pipeline execution, response finalization, or final response status validation has outcome `fatal_error` with status `unknown`.
 

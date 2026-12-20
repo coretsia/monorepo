@@ -129,7 +129,7 @@ final class CorsBlockedOriginTriggersCanonicalErrorFlowTest extends TestCase
                 self::assertCount(1, $reports);
                 self::assertSame(
                     [['error.map_total', 1, ['operation' => 'map', 'outcome' => 'ok']]],
-                    $fixture->recordingMeter()->incrementsFor('error.map_total')
+                    $fixture->recordingMeter()->incrementsFor('error.map_total'),
                 );
                 [$descriptor, $context] = $reports[0];
                 self::assertDescriptor($descriptor);
@@ -143,7 +143,7 @@ final class CorsBlockedOriginTriggersCanonicalErrorFlowTest extends TestCase
                 // not only the raw rejected inputs. Also check literal private fragments.
                 $export = \json_encode(
                     [$descriptor->toArray(), $context->toArray(), $response->getHeaders()],
-                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES
+                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
                 ) . (string) $response->getBody();
                 foreach (
                     [
@@ -445,7 +445,11 @@ final class CorsBlockedOriginTriggersCanonicalErrorFlowTest extends TestCase
             'Content-Type' => ['application/problem+json'],
             'Cache-Control' => ['no-store'],
             'X-Correlation-Id' => [SystemEndpointRuntimeFixture::CORRELATION_ID],
-            'Vary' => [$preflight ? 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers' : 'Origin'],
+            'Vary' => [
+                $preflight
+                    ? 'Accept, Origin, Access-Control-Request-Method, Access-Control-Request-Headers'
+                    : 'Accept, Origin',
+            ],
             'X-Content-Type-Options' => ['nosniff'],
             'X-Frame-Options' => ['DENY'],
             'Referrer-Policy' => ['no-referrer'],
@@ -487,7 +491,7 @@ final class CorsBlockedOriginTriggersCanonicalErrorFlowTest extends TestCase
         $labels = ['method' => $method, 'status' => $status, 'outcome' => $outcome];
         self::assertSame(
             [['http.request_total', 1, $labels]],
-            $fixture->recordingMeter()->incrementsFor('http.request_total')
+            $fixture->recordingMeter()->incrementsFor('http.request_total'),
         );
         $observations = \array_values(
             \array_filter(

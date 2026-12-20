@@ -73,6 +73,8 @@ This package provides the baseline runtime mechanisms used by higher-level packa
 - Canonical deterministic ordering rule: `priority DESC, id ASC`.
 - Canonical versioned system-route declarations through `SystemRouteTable`.
 - Stateless concrete reserved-path normalization and matching through `ReservedPathMatcher`.
+- Stateless bounded Accept media-range evaluation through `AcceptMediaTypeSelector`.
+- Stateless deterministic Vary-header field-value merging through `VaryHeaderMerger`.
 - Foundation runtime context storage through `ContextStore`.
 - Immutable context snapshots through `ContextBag`.
 - Fail-closed context safe-write validation against the public `Coretsia\Contracts\Context\ContextKeys` registry.
@@ -122,6 +124,76 @@ Canonical requirements are governed by:
 
 - [System Route Table SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/system-route-table.md)
 - [Reserved Path Matching SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/reserved-path-matching.md)
+
+## Accept media-range evaluation
+
+Foundation provides `Coretsia\Foundation\Http\Negotiation\AcceptMediaTypeSelector` as a shared stateless mechanism for bounded, representation-neutral Accept media-range evaluation.
+
+The canonical static API is:
+
+```php
+public static function select(array $fieldValues, array $candidates): ?string
+```
+
+The caller supplies individual Accept field values and an ordered trusted candidate map. Each candidate is identified by a non-empty string key and contains exactly:
+
+- `type`: a concrete lowercase media-type token without wildcards;
+- `subtype`: a concrete lowercase media-subtype token without wildcards;
+- `parameters`: a map of fixed string media-parameter values with lowercase parameter names, excluding `q`.
+
+The evaluator owns:
+
+- admission of at most 128 header field values;
+- admission of at most 8192 logical header bytes, including inter-field commas;
+- admission of at most 128 comma-separated segments, including empty segments;
+- ASCII admission, token validation, quoted-string and quoted-pair processing, and media-parameter validation;
+- independent parsing of header field values without allowing quoted strings or quoted pairs to cross field boundaries;
+- integer quality evaluation in the inclusive `0..1000` range;
+- exact media-type, subtype wildcard, global wildcard, and matching media-parameter specificity;
+- case-insensitive charset comparison and byte-exact comparison of other media-parameter values.
+
+Media-type specificity takes precedence over the number of matching media parameters. The minimum quality of equally specific matching ranges determines the candidate quality. Only candidates with positive quality are eligible. Caller-supplied candidate order resolves equal positive candidate qualities.
+
+The mechanism returns the selected candidate identifier or `null` for malformed or oversized Accept input, invalid candidate definitions, or the absence of a positive-quality candidate.
+
+The mechanism MUST NOT define response-format defaults, query selection, strict negotiation rejection, renderer availability, structured-syntax suffix aliases, context publication, or HTTP error presentation policy.
+
+HTTP and Problem Details consume this mechanism independently. Each semantic owner supplies its own trusted candidate definitions and interprets the selection result according to its own policy.
+
+## Vary-header merging
+
+Foundation provides `Coretsia\Foundation\Http\Header\VaryHeaderMerger` as a shared stateless mechanism for deterministic Vary field-value merging.
+
+The canonical static API is:
+
+```php
+public static function merge(?array $fieldValues, array $requiredHeaders): string
+```
+
+The caller supplies `null` for an absent Vary header or the actual field-value array for a present header, together with a non-empty ordered list of required header names.
+
+The mechanism owns:
+
+- comma-separated field-value parsing;
+- SP/HTAB trimming and HTTP header-name token validation;
+- case-insensitive deduplication;
+- preservation of first-occurrence casing and existing dimension order;
+- deterministic appending of missing required dimensions in caller-supplied order;
+- canonical `', '` separation;
+- fail-closed wildcard handling.
+
+An existing wildcard, malformed field value, present empty field-value array, or invalid required-header list produces exactly `*`.
+
+The mechanism does not determine which Vary dimensions are required. CORS policy, representation selection, cache-control policy, PSR message access, response mutation, and final-response completion remain responsibilities of the corresponding platform owners.
+
+Both HTTP mechanisms are stateless and require no container registration, runtime configuration, PSR HTTP message dependencies, context access, observability services, or lifecycle participation.
+
+Foundation does not own HTTP middleware execution, request processing, semantic content negotiation, transport handling, response construction, or rendering.
+
+Canonical owner-specific policies are governed by:
+
+- [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md)
+- [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md)
 
 ## Scoped filesystem locking
 
@@ -734,6 +806,8 @@ Coretsia\Platform\Http\Middleware\ContentNegotiationMiddleware
 The middleware publishes exactly one `json` or `html` value through `ContextWriterInterface` after successful enabled content negotiation and before downstream execution, independently of request-context enrichment and HTTP request identity preparation.
 
 The middleware MUST NOT read, remove, snapshot, clear, or reset context. The selected format is unit-of-work-local and is cleared by successful canonical Foundation reset.
+
+`Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector` is an authorized read-only consumer of `ContextKeys::HTTP_RESPONSE_FORMAT` through `ContextAccessorInterface::get()` when both ordinary error renderers are enabled. It MUST NOT mutate context, access unrelated keys, consume snapshots, or retain the selected value across invocations. Error representation selection remains owned by Problem Details and is governed by [docs/ssot/problem-details.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md).
 
 Foundation retains context storage and structural safe-write validation. HTTP owns semantic format selection and publication, governed by [docs/ssot/context-keys.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-keys.md) and [docs/ssot/http-middleware-wiring.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#content-negotiation-policy-must).
 

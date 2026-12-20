@@ -19,6 +19,8 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\Tests\Integration;
 
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Foundation\Context\ContextStore;
+use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
@@ -28,7 +30,9 @@ use Coretsia\Platform\Http\Middleware\Pipeline;
 use Coretsia\Platform\Http\Provider\HttpServiceFactory;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -132,8 +136,12 @@ final class HttpEarlyShortCircuitPostDecoratorsTest extends TestCase
             $errorHandler,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         );
         $services = [HttpErrorHandlingMiddleware::class => $boundary];
         foreach (['system', 'app', 'route'] as $post) {

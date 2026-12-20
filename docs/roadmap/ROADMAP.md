@@ -20,7 +20,7 @@
 - [x] PHASE 0 — SPIKES (Prototype of the riskiest parts)
 - [x] PHASE 1 — CORE (full core/*: contracts + foundation + kernel)
 - [x] PHASE 2 — Mode Infrastructure & CLI
-- [ ] PHASE 3 — RELEASE: micro (first release mode)
+- [x] PHASE 3 — RELEASE: micro (first release mode)
 - [ ] PHASE 4 — RELEASE: express
 - [ ] PHASE 5 — RELEASE: hybrid
 - [ ] PHASE 6+ — RELEASE: enterprise (extensions)

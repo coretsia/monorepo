@@ -182,51 +182,52 @@ The method/type mapping is canonical:
 - `MeterPortInterface::increment(...)` MUST be used only with `counter` metrics.
 - `MeterPortInterface::observe(...)` MUST be used only with `observe` metrics.
 
-| Metric name                              | Owner               | Type    | Labels                           |
-|------------------------------------------|---------------------|---------|----------------------------------|
-| http.request_total                       | `platform/http`     | counter | `method`, `status`, `outcome`    |
-| http.request_duration_ms                 | `platform/http`     | observe | `method`, `status`, `outcome`    |
-| http.action_total                        | `platform/http-app` | counter | `method`, `status`, `outcome`    |
-| http.action_duration_ms                  | `platform/http-app` | observe | `method`, `status`, `outcome`    |
-| http.https_redirect_total                | `platform/http`     | counter | `outcome`                        |
-| http.maintenance_total                   | `platform/http`     | counter | `outcome`                        |
-| http.cors.preflight_total                | `platform/http`     | counter | `outcome`                        |
-| http.cors.blocked_total                  | `platform/http`     | counter | `status`, `outcome`              |
-| http.method_override.applied_total       | `platform/http`     | counter | `outcome`                        |
-| http.method_override.invalid_total       | `platform/http`     | counter | `status`, `outcome`              |
-| http.negotiation.selected_total          | `platform/http`     | counter | `outcome`                        |
-| http.negotiation.not_acceptable_total    | `platform/http`     | counter | `status`, `outcome`              |
-| http.system_endpoint_total               | `platform/http`     | counter | `operation`, `status`, `outcome` |
-| http.debug_total                         | `platform/http`     | counter | `operation`, `outcome`           |
-| routing.match_total                      | `platform/routing`  | counter | `method`, `outcome`              |
-| routing.match_duration_ms                | `platform/routing`  | observe | `method`, `outcome`              |
-| cli.command_total                        | `platform/cli`      | counter | `operation`, `outcome`           |
-| cli.command_duration_ms                  | `platform/cli`      | observe | `operation`, `outcome`           |
-| error.map_total                          | `platform/errors`   | counter | `operation`, `outcome`           |
-| error.map_duration_ms                    | `platform/errors`   | observe | `operation`, `outcome`           |
-| foundation.reset_total                   | `core/foundation`   | counter | `outcome`                        |
-| foundation.reset_duration_ms             | `core/foundation`   | observe | `outcome`                        |
-| kernel.uow_total                         | `core/kernel`       | counter | `operation`, `outcome`           |
-| kernel.uow_duration_ms                   | `core/kernel`       | observe | `operation`, `outcome`           |
-| kernel.modules_resolve_total             | `core/kernel`       | counter | `operation`, `outcome`           |
-| kernel.modules_resolve_duration_ms       | `core/kernel`       | observe | `operation`, `outcome`           |
-| kernel.operation_total                   | `core/kernel`       | counter | `operation`, `outcome`           |
-| kernel.operation_duration_ms             | `core/kernel`       | observe | `operation`, `outcome`           |
-| kernel.config_merge_total                | `core/kernel`       | counter | `outcome`                        |
-| kernel.config_merge_duration_ms          | `core/kernel`       | observe | `outcome`                        |
-| kernel.config_explain_total              | `core/kernel`       | counter | `outcome`                        |
-| kernel.config_explain_duration_ms        | `core/kernel`       | observe | `outcome`                        |
-| kernel.artifacts_write_total             | `core/kernel`       | counter | `outcome`                        |
-| kernel.artifacts_write_duration_ms       | `core/kernel`       | observe | `outcome`                        |
-| kernel.fingerprint_calculate_total       | `core/kernel`       | counter | `outcome`                        |
-| kernel.fingerprint_calculate_duration_ms | `core/kernel`       | observe | `outcome`                        |
-| kernel.container_compile_total           | `core/kernel`       | counter | `outcome`                        |
-| kernel.container_compile_duration_ms     | `core/kernel`       | observe | `outcome`                        |
-| kernel.cache_verify_total                | `core/kernel`       | counter | `outcome`                        |
-| kernel.cache_verify_duration_ms          | `core/kernel`       | observe | `outcome`                        |
-| worker.process_total                     | `platform/worker`   | counter | `status`                         |
-| worker.task_total                        | `platform/worker`   | counter | `operation`, `outcome`           |
-| worker.task_duration_ms                  | `platform/worker`   | observe | `operation`, `outcome`           |
+| Metric name                              | Owner                      | Type    | Labels                           |
+|------------------------------------------|----------------------------|---------|----------------------------------|
+| http.request_total                       | `platform/http`            | counter | `method`, `status`, `outcome`    |
+| http.request_duration_ms                 | `platform/http`            | observe | `method`, `status`, `outcome`    |
+| http.action_total                        | `platform/http-app`        | counter | `method`, `status`, `outcome`    |
+| http.action_duration_ms                  | `platform/http-app`        | observe | `method`, `status`, `outcome`    |
+| http.https_redirect_total                | `platform/http`            | counter | `outcome`                        |
+| http.maintenance_total                   | `platform/http`            | counter | `outcome`                        |
+| http.cors.preflight_total                | `platform/http`            | counter | `outcome`                        |
+| http.cors.blocked_total                  | `platform/http`            | counter | `status`, `outcome`              |
+| http.method_override.applied_total       | `platform/http`            | counter | `outcome`                        |
+| http.method_override.invalid_total       | `platform/http`            | counter | `status`, `outcome`              |
+| http.negotiation.selected_total          | `platform/http`            | counter | `outcome`                        |
+| http.negotiation.not_acceptable_total    | `platform/http`            | counter | `status`, `outcome`              |
+| http.error_render_total                  | `platform/problem-details` | counter | `status`, `outcome`              |
+| http.system_endpoint_total               | `platform/http`            | counter | `operation`, `status`, `outcome` |
+| http.debug_total                         | `platform/http`            | counter | `operation`, `outcome`           |
+| routing.match_total                      | `platform/routing`         | counter | `method`, `outcome`              |
+| routing.match_duration_ms                | `platform/routing`         | observe | `method`, `outcome`              |
+| cli.command_total                        | `platform/cli`             | counter | `operation`, `outcome`           |
+| cli.command_duration_ms                  | `platform/cli`             | observe | `operation`, `outcome`           |
+| error.map_total                          | `platform/errors`          | counter | `operation`, `outcome`           |
+| error.map_duration_ms                    | `platform/errors`          | observe | `operation`, `outcome`           |
+| foundation.reset_total                   | `core/foundation`          | counter | `outcome`                        |
+| foundation.reset_duration_ms             | `core/foundation`          | observe | `outcome`                        |
+| kernel.uow_total                         | `core/kernel`              | counter | `operation`, `outcome`           |
+| kernel.uow_duration_ms                   | `core/kernel`              | observe | `operation`, `outcome`           |
+| kernel.modules_resolve_total             | `core/kernel`              | counter | `operation`, `outcome`           |
+| kernel.modules_resolve_duration_ms       | `core/kernel`              | observe | `operation`, `outcome`           |
+| kernel.operation_total                   | `core/kernel`              | counter | `operation`, `outcome`           |
+| kernel.operation_duration_ms             | `core/kernel`              | observe | `operation`, `outcome`           |
+| kernel.config_merge_total                | `core/kernel`              | counter | `outcome`                        |
+| kernel.config_merge_duration_ms          | `core/kernel`              | observe | `outcome`                        |
+| kernel.config_explain_total              | `core/kernel`              | counter | `outcome`                        |
+| kernel.config_explain_duration_ms        | `core/kernel`              | observe | `outcome`                        |
+| kernel.artifacts_write_total             | `core/kernel`              | counter | `outcome`                        |
+| kernel.artifacts_write_duration_ms       | `core/kernel`              | observe | `outcome`                        |
+| kernel.fingerprint_calculate_total       | `core/kernel`              | counter | `outcome`                        |
+| kernel.fingerprint_calculate_duration_ms | `core/kernel`              | observe | `outcome`                        |
+| kernel.container_compile_total           | `core/kernel`              | counter | `outcome`                        |
+| kernel.container_compile_duration_ms     | `core/kernel`              | observe | `outcome`                        |
+| kernel.cache_verify_total                | `core/kernel`              | counter | `outcome`                        |
+| kernel.cache_verify_duration_ms          | `core/kernel`              | observe | `outcome`                        |
+| worker.process_total                     | `platform/worker`          | counter | `status`                         |
+| worker.task_total                        | `platform/worker`          | counter | `operation`, `outcome`           |
+| worker.task_duration_ms                  | `platform/worker`          | observe | `operation`, `outcome`           |
 
 Reset metric names and reset metric labels remain unchanged by the reset observability safety policy.
 
@@ -1143,6 +1144,94 @@ Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen t
 
 No additional content negotiation metric, duration metric, span event, observer registry, context storage mechanism, shared mutable request state, lifecycle hook, or reset contribution is permitted.
 
+### HTTP error-render observability policy
+
+HTTP error-render observability is owned by `platform/problem-details` through `HttpErrorHandlingMiddleware`.
+
+Canonical error normalization, descriptor redaction, reporting, renderer availability, error representation selection, and emergency response semantics are governed by `docs/ssot/problem-details.md` and the corresponding error-boundary SSoTs.
+
+#### Error-render metrics
+
+The canonical error-render metric is:
+
+```text
+http.error_render_total
+```
+
+This metric is a `counter` and MUST use exactly the following labels:
+
+```text
+status
+outcome
+```
+
+Allowed label values are exactly:
+
+- `status`: integer in the inclusive `400..599` range, representing the actual constructed ordinary error response status;
+- `outcome`: string `json` or `html`, representing the actual successfully rendered ordinary response body.
+
+The counter MUST use an increment value of `1`.
+
+When `problem_details.metrics.enabled` is `true`, exactly one counter increment MUST be attempted for each successfully constructed ordinary JSON or HTML error response.
+
+The counter increment MUST occur only after successful canonical error normalization, public-model adaptation, required Allow-header validation, selected rendering, response and stream construction, required immutable header mutations, and response body replacement.
+
+Successful renderer selection or body serialization alone does not establish a completed error-render event.
+
+The following cases MUST NOT produce an error-render counter increment:
+
+- disabled error-render metrics;
+- successful downstream response pass-through;
+- ordinary status-only responses when both ordinary renderers are disabled;
+- fixed emergency JSON responses;
+- failed response, stream, header, or body construction.
+
+An ordinary normalized HTTP `500` response is eligible for the counter when an ordinary JSON or HTML representation is successfully constructed. Its status alone MUST NOT classify it as an emergency response.
+
+Ordinary status-only responses are non-rendering events. No `none`, `disabled`, `status_only`, `failed`, or emergency outcome is admitted.
+
+#### Independent enablement and failure isolation
+
+Error-render metrics are controlled exclusively by `problem_details.metrics.enabled`, which defaults to `false`.
+
+The middleware MUST consume the existing effective `MeterPortInterface` binding, including Foundation noop behavior.
+
+Metric enablement MUST NOT control canonical error handling, reporting eligibility, status adaptation, renderer availability, renderer selection, public disclosure, or response construction.
+
+Counter failures MUST be isolated from the already constructed response. They MUST NOT change the resulting status, headers, body, original error classification, or subsequent HTTP processing.
+
+Counter failures MUST NOT trigger another increment attempt, error normalization, error report, rendering pass, or diagnostic event.
+
+No additional error-render span, duration metric, log event, exporter, observability backend, mutable registry, or reset contribution is permitted.
+
+#### Relationship to finalized HTTP request observations
+
+Error-render observations describe successfully constructed ordinary error representations. They do not establish the finalized HTTP response status, HTTP request completion outcome, or UnitOfWork outcome.
+
+The `json` and `html` error-render outcomes MUST NOT replace or reinterpret content negotiation decision outcomes or finalized HTTP request outcomes.
+
+The canonical request metrics `http.request_total` and `http.request_duration_ms`, the `http.request` span, and the `http.request.completed` log event remain coordinated by `HttpKernel` and retain their finalized request outcome semantics.
+
+Ordinary status-only error responses remain eligible for canonical HTTP request completion observations. A successfully finalized status-only error response retains the same HTTP request outcome semantics as a successfully finalized rendered error response.
+
+An error-render event completed before subsequent HTTP finalization MUST NOT be retried or reclassified because of response finalization or Kernel completion failures.
+
+#### Error-render disclosure policy
+
+Error-render metrics MUST contain only the exact bounded `status` and `outcome` labels defined above.
+
+The actual rendered representation MUST determine the `outcome` value. A raw context preference or Accept value MUST NOT be exported as an independent diagnostic value.
+
+Error-render observations MUST NOT contain:
+
+- raw Accept values, media-range fragments, query values, or request payloads;
+- raw context values or request-specific identifiers;
+- descriptor messages, codes, severity, or extension values;
+- Throwable objects, exception messages, stack traces, or rejected metadata;
+- hashes or lengths derived from request or diagnostic data.
+
+Generic safe-pattern allowances and shared redaction mechanisms MUST NOT widen this exact metric schema.
+
 ### HTTP system endpoint observability policy
 
 System-endpoint decision observability is owned by `platform/http` through `FallbackRouter` at the terminal dispatch boundary, not an HTTP middleware. Terminal behavior is defined by [HTTP System Endpoints SSoT](./http-system-endpoints.md).
@@ -1187,7 +1276,7 @@ handled_error
 fatal_error
 ```
 
-Endpoint-decision outcomes MUST NOT replace or reinterpret finalized HTTP request outcomes. A successfully finalized `501` or rendered `500` response retains outcome `handled_error`. A completed endpoint decision MUST NOT be invalidated or reclassified by subsequent middleware response decoration, response finalization, or HTTP request completion failures.
+Endpoint-decision outcomes MUST NOT replace or reinterpret finalized HTTP request outcomes. A successfully finalized `501` or `500` response retains outcome `handled_error`, independently of ordinary renderer availability, response representation, or the absence of a rendered body. A completed endpoint decision MUST NOT be invalidated or reclassified by subsequent middleware response decoration, response finalization, or HTTP request completion failures.
 
 System-endpoint decision labels MUST NOT contain raw paths, query strings, headers, credentials, request or correlation identifiers, Throwable messages, configuration, environment values, or backend availability data.
 
@@ -2007,6 +2096,7 @@ This document does not add reset logging payload fields beyond the reset summary
 - [SSoT Index](./INDEX.md)
 - [HTTP System Endpoints SSoT](./http-system-endpoints.md) — terminal system-endpoint behavior and endpoint-decision measurement boundary.
 - [HTTP Middleware Wiring SSoT](./http-middleware-wiring.md) — CORS admission, invocation-local decision handoff, and canonical final-response application.
+- [Problem Details SSoT](./problem-details.md) — canonical public error representations, renderer selection, and completed error-render metric boundary.
 - [Observability and errors](./observability-and-errors.md) — reset observability safety policy, sanitized reset exception recording, and summary-only reset logs/metrics/spans.
 - [Routing Artifact SSoT](./routing-artifact.md) — canonical matching and owner-artifact lifecycle.
 - [Logging Policy SSoT](./logging-policy.md) — PSR-3 sink admission and enrichment.

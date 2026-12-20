@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Http\Response;
 
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
+use Coretsia\Foundation\Http\Header\VaryHeaderMerger;
 use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Cors\CorsRequestState;
 use Coretsia\Platform\Http\RequestId\RequestIdPolicy;
@@ -215,75 +216,24 @@ final readonly class HttpResponseFinalizer
             }
         }
 
-        return $this->finalizeVary($response, CorsPolicy::varyHeaders($operation));
+        /** @var non-empty-list<string> $requiredHeaders */
+        $requiredHeaders = CorsPolicy::varyHeaders($operation);
+
+        return $this->finalizeVary($response, $requiredHeaders);
     }
 
     /**
-     * @param list<string> $requiredHeaders
+     * @param non-empty-list<string> $requiredHeaders
      */
     private function finalizeVary(
         ResponseInterface $response,
         array $requiredHeaders,
     ): ResponseInterface {
-        $varyHeaders = [];
-        $seen = [];
+        $values = $response->hasHeader('Vary')
+            ? $response->getHeader('Vary')
+            : null;
 
-        if ($response->hasHeader('Vary')) {
-            $values = $response->getHeader('Vary');
-            if ($values === []) {
-                return $this->setWildcardVary($response);
-            }
-
-            foreach ($values as $value) {
-                if (!\is_string($value)) {
-                    return $this->setWildcardVary($response);
-                }
-
-                foreach (\explode(',', $value) as $item) {
-                    $name = \trim($item, " \t");
-                    if ($name === '*') {
-                        return $this->setWildcardVary($response);
-                    }
-
-                    if (
-                        $name === ''
-                        || \preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $name) !== 1
-                    ) {
-                        return $this->setWildcardVary($response);
-                    }
-
-                    $normalized = \strtolower($name);
-                    if (isset($seen[$normalized])) {
-                        continue;
-                    }
-
-                    $seen[$normalized] = true;
-                    $varyHeaders[] = $name;
-                }
-            }
-        }
-
-        foreach ($requiredHeaders as $name) {
-            $normalized = \strtolower($name);
-            if (isset($seen[$normalized])) {
-                continue;
-            }
-
-            $seen[$normalized] = true;
-            $varyHeaders[] = $name;
-        }
-
-        $finalized = $response->withHeader('Vary', \implode(', ', $varyHeaders));
-        if (!$finalized instanceof ResponseInterface) {
-            throw new \RuntimeException('http-cors-response-invalid');
-        }
-
-        return $finalized;
-    }
-
-    private function setWildcardVary(ResponseInterface $response): ResponseInterface
-    {
-        $finalized = $response->withHeader('Vary', '*');
+        $finalized = $response->withHeader('Vary', VaryHeaderMerger::merge($values, $requiredHeaders));
         if (!$finalized instanceof ResponseInterface) {
             throw new \RuntimeException('http-cors-response-invalid');
         }

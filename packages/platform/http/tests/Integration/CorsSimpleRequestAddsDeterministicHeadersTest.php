@@ -440,7 +440,7 @@ final class CorsSimpleRequestAddsDeterministicHeadersTest extends TestCase
                         'simple',
                         'Accept-Encoding, X-Mode, Origin',
                     ],
-                    ['GET', ['Origin' => ['https://blocked.example.test']], 403, [], 'simple', 'Origin'],
+                    ['GET', ['Origin' => ['https://blocked.example.test']], 403, [], 'simple', 'Accept, Origin'],
                     [
                         'OPTIONS',
                         ['Origin' => [self::ORIGIN], 'Access-Control-Request-Method' => ['POST']],

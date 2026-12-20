@@ -1,7 +1,7 @@
 {
   "name": "coretsia/platform-problem-details",
   "type": "library",
-  "description": "Coretsia HTTP Problem Details runtime package: safe error descriptor adaptation, deterministic RFC 9457 JSON rendering, and PSR-15 middleware.",
+  "description": "Coretsia HTTP Problem Details runtime package: safe error descriptor adaptation, deterministic RFC 9457 JSON rendering, deterministic HTML error rendering, renderer selection, and PSR-15 middleware.",
   "keywords": [
     "coretsia",
     "php",

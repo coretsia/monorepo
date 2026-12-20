@@ -501,6 +501,82 @@ Only configuration roots declared by the installed packages are loaded. Kernel d
 
 The supported package-owned roots and their schemas remain defined by their owning packages. See Configuration Roots SSoT.
 
+### HTTP error rendering configuration
+
+The shipped Web and API targets use the canonical Errors and Problem Details integration for downstream HTTP error normalization and public presentation.
+
+Both ordinary Problem Details renderers are enabled by default, independently of the selected HTTP target. Error-render metrics are disabled by default.
+
+The canonical `problem_details` configuration defaults are:
+
+```php
+return [
+    'renderers' => [
+        'enabled' => [
+            'json' => true,
+            'html' => true,
+        ],
+    ],
+    'metrics' => [
+        'enabled' => false,
+    ],
+];
+```
+
+Application-owned target-local overrides may be declared independently through:
+
+```text
+apps/web/config/problem_details.php
+apps/api/config/problem_details.php
+```
+
+Each root-specific file returns only the `problem_details` subtree.
+
+For example, to select JSON-only ordinary error rendering for the API target:
+
+```php
+return [
+    'renderers' => [
+        'enabled' => [
+            'json' => true,
+            'html' => false,
+        ],
+    ],
+    'metrics' => [
+        'enabled' => false,
+    ],
+];
+```
+
+The ordinary renderer combinations are:
+
+- JSON and HTML enabled: select the ordinary representation through the canonical context preference or bounded Accept fallback.
+- Only JSON enabled: return ordinary errors as `application/problem+json`, independently of context or Accept preferences.
+- Only HTML enabled: return ordinary errors as `text/html; charset=utf-8`, independently of context or Accept preferences.
+- Both disabled: retain the adapted HTTP error status and applicable validated Allow header, with an empty body, no Content-Type or Content-Encoding, and `Content-Length: 0`.
+
+When both renderers are enabled, an exact canonical `http_response_format` context preference takes precedence over Accept. An unexpected non-null context value selects JSON without Accept evaluation.
+
+When the context preference is absent, Problem Details uses bounded Accept evaluation against its actual JSON and HTML representations, except for an adapted HTTP `406`, which selects JSON without Accept evaluation. Missing, malformed, unsupported, oversized, or entirely excluded Accept input falls back to JSON.
+
+Context-access and Accept-access or evaluation failures also select JSON without changing the adapted HTTP status.
+
+HTTP content negotiation is disabled by default. When enabled through the target-local `http.negotiation` configuration, it may publish a preferred format through the canonical context key using an admitted query selection, Accept evaluation, or the configured default.
+
+For example, with HTTP negotiation and its default query-parameter participation enabled, `?_format=html` selects the preferred HTML format when `html` is supported. Problem Details consumes that preference when both ordinary renderers are enabled.
+
+The preferred format is not itself an actual response Content-Type and does not override explicit application response mapping, fixed terminal responses, or ordinary renderer availability.
+
+The built-in HTML error-page template and public JSON schema are fixed. Neither representation exposes public diagnostics in any environment, including `local` and `dev`.
+
+Renderer flags do not disable canonical error normalization, mandatory redaction, reporting eligibility, status adaptation, Allow-header validation, or middleware participation. The fixed emergency JSON `500` response remains available independently of ordinary renderer enablement.
+
+The optional `problem_details.metrics.enabled` flag controls completed ordinary JSON and HTML error-render observations only. Ordinary status-only responses and fixed emergency responses do not emit the error-render counter.
+
+Prepare and restart the affected target after changing effective configuration. These settings do not control runtime module selection or the consumer-owned startup failure response mechanism.
+
+Exact error presentation requirements are governed by the [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md), while preferred-format negotiation and final-response completion are governed by the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md).
+
 ### Configuration precedence
 
 Configuration may be organized into the following application-owned layers:
@@ -1258,9 +1334,13 @@ The main startup status categories are:
 
 These startup responses are distinct from canonical application execution errors.
 
-Application errors are handled by the existing Errors and Problem Details runtime modules through the canonical HTTP pipeline. The application error response uses the existing `application/problem+json` contract.
+Application errors are handled by the existing Errors and Problem Details runtime modules through the canonical HTTP pipeline. Successfully adapted ordinary errors use the selected enabled JSON or HTML representation, or a status-only response when both ordinary renderers are disabled. The fixed emergency JSON response remains part of the canonical runtime error-boundary failure policy.
 
-When Composer autoloading, runtime artifacts, or PSR-17 factories are unavailable, the shared bootstrap cannot rely on the normal HTTP runtime error pipeline. The application therefore retains its fixed native SAPI emergency response mechanism.
+When Composer autoloading, runtime artifacts, or PSR-17 factories are unavailable, the shared bootstrap cannot rely on the normal HTTP runtime error pipeline. The application therefore retains its separate fixed native SAPI emergency response mechanism.
+
+`StartupFailureResponder` owns this consumer-level presentation boundary. It selects its fixed HTML response with `Content-Type: text/html; charset=utf-8` for the Web target and its fixed JSON response with `Content-Type: application/json` for the API target.
+
+Startup failure presentation is independent of `problem_details` renderer and metric configuration, HTTP content negotiation, and the canonical response-format context preference. It does not invoke Problem Details renderers or initiate another canonical error normalization and reporting pass.
 
 A correctly prepared shipped application must execute its application-owned home route and return HTTP 200.
 

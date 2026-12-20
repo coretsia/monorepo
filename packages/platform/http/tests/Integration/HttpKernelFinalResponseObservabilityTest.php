@@ -59,7 +59,9 @@ use Coretsia\Platform\Http\Tests\Support\SystemEndpointRecordingRouter;
 use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
@@ -537,6 +539,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         string $failureKind,
         int $expectedStatus,
         bool $requestIdEnabled,
+        string $format,
     ): void {
         $failure = match ($failureKind) {
             'bad-form' => BadFormException::invalid(),
@@ -586,13 +589,6 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             });
         $terminal = $this->createMock(RequestHandlerInterface::class);
         $terminal->expects(self::once())->method('handle')->willThrowException($failure);
-        $boundary = new HttpErrorHandlingMiddleware(
-            $errors,
-            new ErrorDescriptorToProblemDetailsAdapter(),
-            new ProblemDetailsJsonRenderer(),
-            $responseFactories,
-            $streams,
-        );
         $labels = ['method' => $method, 'status' => $expectedStatus, 'outcome' => 'handled_error'];
         $counters = [];
         $observations = [];
@@ -601,7 +597,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         $startedSpans = [];
 
         $meter = $this->createMock(MeterPortInterface::class);
-        $meter->expects(self::once())->method('increment')
+        $meter->expects(self::exactly($failureKind === 'emergency' ? 1 : 2))->method('increment')
             ->willReturnCallback(
                 static function (string $name, int $delta, array $values) use (&$counters): void {
                     $counters[] = [$name, $delta, $values];
@@ -613,6 +609,18 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
                     $observations[] = [$name, $duration, $values];
                 },
             );
+
+        $boundary = new HttpErrorHandlingMiddleware(
+            $errors,
+            new ErrorDescriptorToProblemDetailsAdapter(),
+            new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), $format === 'json', $format === 'html'),
+            $responseFactories,
+            $streams,
+            $meter,
+            true,
+        );
 
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::never())->method('warning');
@@ -657,7 +665,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             )->handle($request),
         );
         $expectedHeaders = [
-            'Content-Type' => 'application/problem+json',
+            'Content-Type' => $format === 'html' ? 'text/html; charset=utf-8' : 'application/problem+json',
             'Cache-Control' => 'no-store',
             'X-Correlation-Id' => self::CORRELATION,
         ];
@@ -667,8 +675,12 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         }
 
         self::assertTrue($headers === $expectedHeaders, 'problem-details-response-headers-mismatch');
+        $expectedCounters = $failureKind === 'emergency' ? [] : [
+            ['http.error_render_total', 1, ['status' => $expectedStatus, 'outcome' => $format]],
+        ];
+        $expectedCounters[] = ['http.request_total', 1, $labels];
         self::assertTrue(
-            $counters === [['http.request_total', 1, $labels]],
+            $counters === $expectedCounters,
             'problem-details-counter-mismatch',
         );
 
@@ -712,22 +724,30 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
             'problem-details-span-attributes-mismatch',
         );
         self::assertCount(1, $publicBodies);
-        $public = \json_decode($publicBodies[0], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame($expectedStatus, $public['status']);
-        self::assertSame(['status', 'title', 'type'], \array_keys($public));
+        if ($format === 'html') {
+            $title = $expectedStatus === 413 ? 'Content Too Large' : 'Bad Request';
+            self::assertStringContainsString("<h1>{$expectedStatus} {$title}</h1>", $publicBodies[0]);
+        } else {
+            $public = \json_decode($publicBodies[0], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($expectedStatus, $public['status']);
+            self::assertSame(['status', 'title', 'type'], \array_keys($public));
+        }
         self::assertFalse(\str_contains($publicBodies[0], 'private-primary-error'));
     }
 
-    /** @return iterable<string, array{string, int, bool}> */
+    /** @return iterable<string, array{string, int, bool, string}> */
     public static function realProblemDetailsCases(): iterable
     {
         foreach ([false, true] as $enabled) {
             $suffix = $enabled ? '-request-id-enabled' : '-request-id-disabled';
 
-            yield 'mapped-json-400' . $suffix => ['bad-json', 400, $enabled];
-            yield 'mapped-form-400' . $suffix => ['bad-form', 400, $enabled];
-            yield 'mapped-payload-413' . $suffix => ['body-too-large', 413, $enabled];
-            yield 'emergency-500' . $suffix => ['emergency', 500, $enabled];
+            yield 'mapped-json-400' . $suffix => ['bad-json', 400, $enabled, 'json'];
+            yield 'mapped-form-400' . $suffix => ['bad-form', 400, $enabled, 'json'];
+            yield 'mapped-payload-413' . $suffix => ['body-too-large', 413, $enabled, 'json'];
+            yield 'emergency-500' . $suffix => ['emergency', 500, $enabled, 'json'];
+            yield 'mapped-json-400-html' . $suffix => ['bad-json', 400, $enabled, 'html'];
+            yield 'mapped-form-400-html' . $suffix => ['bad-form', 400, $enabled, 'html'];
+            yield 'mapped-payload-413-html' . $suffix => ['body-too-large', 413, $enabled, 'html'];
         }
     }
 

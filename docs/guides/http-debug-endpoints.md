@@ -30,7 +30,7 @@ HTTP debug endpoints are disabled by default. They are available only when all o
 - `platform.http` and `platform.problem-details` are enabled in the target's runtime `ModulePlan`. Installing the Problem Details package alone is not sufficient.
 - `http.debug.endpoints.enabled` is `true`.
 
-The selected Problem Details boundary provides canonical forbidden-response rendering. Redaction is a required runtime dependency of HTTP and participates in the existing module dependency closure.
+The selected Problem Details boundary provides canonical forbidden-error adaptation and presentation according to `docs/ssot/problem-details.md`. Redaction is a required runtime dependency of HTTP and participates in the existing module dependency closure.
 
 The target must already have a working HTTP runtime with its selected driver and compatible PSR-7/17 factories. Debug activation does not select a transport or install a factory implementation.
 
@@ -243,7 +243,13 @@ Check the effective runtime environment, selected modules, activation flag, orig
 
 ### 6.2 Forbidden `403`
 
-An enabled, eligible, recognized endpoint denied by the operation, client IP, token, or config-key policy returns a canonical RFC9457 Problem Details response (`Content-Type: application/problem+json`, `Cache-Control: no-store`). Its public body contains only the fixed safe problem members; it does not reveal which authorization condition failed.
+An enabled, eligible, recognized endpoint denied by the operation, client IP, token, or config-key policy enters the canonical forbidden-error path. A successfully constructed ordinary error response has HTTP status `403` and `Cache-Control: no-store`.
+
+The selected Problem Details boundary determines the public representation according to ordinary renderer availability and the canonical selection policy in `docs/ssot/problem-details.md`. JSON uses the canonical safe problem members, HTML uses only the canonical status and title, and disabling both ordinary renderers produces a status-only response with an empty body, no Content-Type or Content-Encoding, and `Content-Length: 0`.
+
+No representation reveals which authorization condition failed. Neither HTML rendering nor the `local` or `dev` environment authorizes public error diagnostics, credentials, or internal denial details. The fixed emergency JSON `500` response remains available independently of ordinary renderer availability.
+
+When the JSON renderer is selected, the ordinary `403` response uses `Content-Type: application/problem+json` and the following body, followed by one LF:
 
 ```json
 {"status":403,"title":"Forbidden","type":"about:blank"}

@@ -127,8 +127,12 @@ use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
 use Coretsia\Platform\HttpApp\Middleware\ActionDispatchMiddleware;
 use Coretsia\Platform\HttpApp\Middleware\RouterMiddleware;
 use Coretsia\Platform\HttpApp\Provider\HttpAppServiceProvider;
+use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -1980,6 +1984,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             $plan = $enabled ? self::httpAppPlan() : self::plan();
             if ($enabled) {
                 $config['errors'] = require __DIR__ . '/../../../errors/config/errors.php';
+                $config['problem_details'] = require __DIR__ . '/../../../problem-details/config/problem_details.php';
                 $config['http_app'] = require __DIR__ . '/../../../http-app/config/http_app.php';
             }
             $set = self::definitions($config, httpApp: $enabled);
@@ -2005,8 +2010,57 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 $middleware = new \ReflectionProperty(Pipeline::class, 'middleware')->getValue($pipeline);
                 $ids = \array_map(static fn (object $instance): string => $instance::class, $middleware);
                 $sequences[] = $ids;
+
+                foreach (
+                    [
+                        ErrorDescriptorToProblemDetailsAdapter::class,
+                        ProblemDetailsJsonRenderer::class,
+                        ProblemDetailsHtmlRenderer::class,
+                        ProblemDetailsRendererSelector::class,
+                        HttpErrorHandlingMiddleware::class,
+                    ] as $id
+                ) {
+                    self::assertSame(
+                        $enabled,
+                        \in_array($id, $container->serviceIds(), true),
+                    );
+                }
+
                 if ($enabled) {
                     self::assertSame(HttpErrorHandlingMiddleware::class, $ids[0]);
+                    $errorMiddleware = $container->get(HttpErrorHandlingMiddleware::class);
+                    $selector = $container->get(ProblemDetailsRendererSelector::class);
+
+                    self::assertSame($errorMiddleware, $middleware[0]);
+                    self::assertInstanceOf(ProblemDetailsRendererSelector::class, $selector);
+                    self::assertTrue($selector->canVaryByAccept());
+
+                    foreach (
+                        [
+                            'adapter' => ErrorDescriptorToProblemDetailsAdapter::class,
+                            'jsonRenderer' => ProblemDetailsJsonRenderer::class,
+                            'htmlRenderer' => ProblemDetailsHtmlRenderer::class,
+                            'selector' => ProblemDetailsRendererSelector::class,
+                            'meter' => MeterPortInterface::class,
+                        ] as $property => $serviceId
+                    ) {
+                        self::assertSame(
+                            $container->get($serviceId),
+                            new \ReflectionProperty(HttpErrorHandlingMiddleware::class, $property)
+                                ->getValue($errorMiddleware),
+                        );
+                    }
+
+                    self::assertSame(
+                        $container->get(ContextAccessorInterface::class),
+                        new \ReflectionProperty(ProblemDetailsRendererSelector::class, 'context')
+                            ->getValue($selector),
+                    );
+                    self::assertFalse(
+                        new \ReflectionProperty(HttpErrorHandlingMiddleware::class, 'metricsEnabled')
+                            ->getValue($errorMiddleware),
+                    );
+
                     self::assertContains(RouterMiddleware::class, $ids);
                     self::assertSame(ActionDispatchMiddleware::class, $ids[\count($ids) - 1]);
                 } else {
@@ -2016,6 +2070,110 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 }
             }
             self::assertSame($sequences[0], $sequences[1]);
+        }
+    }
+
+    public function testSystemEndpointFixturePreservesProblemDetailsDefaultsOverridesAndModuleIsolation(): void
+    {
+        $defaults = require __DIR__ . '/../../../problem-details/config/problem_details.php';
+
+        $overrides = [
+            'renderers' => [
+                'enabled' => [
+                    'html' => false,
+                ],
+            ],
+            'metrics' => [
+                'enabled' => true,
+            ],
+        ];
+
+        $expectedOverrides = [
+            'metrics' => [
+                'enabled' => true,
+            ],
+            'renderers' => [
+                'enabled' => [
+                    'html' => false,
+                    'json' => true,
+                ],
+            ],
+        ];
+
+        foreach (
+            [
+                [
+                    ['problemDetails' => true],
+                    $defaults,
+                ],
+                [
+                    [
+                        'problemDetails' => true,
+                        'problem_details' => $overrides,
+                    ],
+                    $expectedOverrides,
+                ],
+                [
+                    ['problem_details' => $overrides],
+                    null,
+                ],
+            ] as [$options, $expectedConfig]
+        ) {
+            foreach (['source', 'compiled'] as $mode) {
+                $fixture = SystemEndpointRuntimeFixture::boot(
+                    $mode,
+                    fn (string $class): object => $this->createStub($class),
+                    $options,
+                );
+
+                try {
+                    $container = $fixture->container;
+                    $repository = $container->get(ConfigRepositoryInterface::class);
+                    $selected = $expectedConfig !== null;
+
+                    self::assertSame($selected, $repository->has('problem_details'));
+                    self::assertSame($expectedConfig, $repository->get('problem_details'));
+                    self::assertSame(
+                        $selected,
+                        $container->get(ModulePlan::class)->hasEnabledModule('platform.problem-details'),
+                    );
+
+                    foreach (
+                        [
+                            ErrorDescriptorToProblemDetailsAdapter::class,
+                            ProblemDetailsJsonRenderer::class,
+                            ProblemDetailsHtmlRenderer::class,
+                            ProblemDetailsRendererSelector::class,
+                            HttpErrorHandlingMiddleware::class,
+                        ] as $id
+                    ) {
+                        self::assertSame(
+                            $selected,
+                            \in_array($id, $container->serviceIds(), true),
+                        );
+                    }
+
+                    if (!$selected) {
+                        continue;
+                    }
+
+                    $selector = $container->get(ProblemDetailsRendererSelector::class);
+                    $middleware = $container->get(HttpErrorHandlingMiddleware::class);
+
+                    self::assertSame(
+                        $expectedConfig['renderers']['enabled']['json']
+                        && $expectedConfig['renderers']['enabled']['html'],
+                        $selector->canVaryByAccept(),
+                    );
+                    self::assertSame(
+                        $expectedConfig['metrics']['enabled'],
+                        new \ReflectionProperty(HttpErrorHandlingMiddleware::class, 'metricsEnabled')
+                            ->getValue($middleware),
+                    );
+                } finally {
+                    $fixture->close();
+                }
+            }
         }
     }
 

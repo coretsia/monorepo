@@ -91,14 +91,34 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
     private const string REJECTED = 'http.negotiation.not_acceptable_total';
     private const string WARNING = 'http.negotiation.not_acceptable';
 
+    /** @var array<string, array{bool, bool, bool}> */
+    private const array RENDERER_CASES = [
+        'selected' => [true, true, true],
+        'json-only' => [true, true, false],
+        'html-only' => [true, false, true],
+        'status-only' => [true, false, false],
+        'fatal' => [false, true, true],
+    ];
+
     #[DataProvider('rejectionCases')]
     public function testStrictRejectionUsesOnlyTheCanonicalSelectedOrFatalErrorFlow(
         string $mode,
         bool $selected,
         array $accept,
         string $parser,
+        bool $jsonEnabled,
+        bool $htmlEnabled,
     ): void {
-        $fixture = $this->boot($mode, $selected);
+        $fixture = $this->boot($mode, $selected, [
+            'problem_details' => [
+                'renderers' => [
+                    'enabled' => [
+                        'json' => $jsonEnabled,
+                        'html' => $htmlEnabled,
+                    ],
+                ],
+            ],
+        ]);
         try {
             $this->assertCanonicalComposition($fixture, $selected);
             $request = $this->rejectedRequest($fixture, $accept, $parser);
@@ -110,7 +130,7 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
 
             if ($selected) {
                 $response = $kernel->handle($request);
-                self::assertProblem($response, 406, 'Not Acceptable');
+                self::assertProblem($response, 406, 'Not Acceptable', $jsonEnabled, $htmlEnabled);
                 self::assertSame([406], $fixture->factories()->statuses);
                 self::assertSame([(string) $response->getBody()], $fixture->factories()->bodies);
                 $descriptor = self::assertReported($fixture);
@@ -155,11 +175,11 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
         }
     }
 
-    /** @return iterable<string, array{string, bool, list<string>, string}> */
+    /** @return iterable<string, array{string, bool, list<string>, string, bool, bool}> */
     public static function rejectionCases(): iterable
     {
         foreach (SystemEndpointRuntimeFixture::modes() as [$mode]) {
-            foreach ([true, false] as $selected) {
+            foreach (self::RENDERER_CASES as $configuration => [$selected, $jsonEnabled, $htmlEnabled]) {
                 foreach (
                     [
                         'unsupported' => ['application/' . self::PRIVATE_ACCEPT],
@@ -170,11 +190,13 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
                     ] as $name => $accept
                 ) {
                     foreach (['json', 'form'] as $parser) {
-                        yield $mode . '-' . ($selected ? 'selected' : 'fatal') . '-' . $name . '-' . $parser => [
+                        yield $mode . '-' . $configuration . '-' . $name . '-' . $parser => [
                             $mode,
                             $selected,
                             $accept,
                             $parser,
+                            $jsonEnabled,
+                            $htmlEnabled,
                         ];
                     }
                 }
@@ -320,10 +342,33 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
         }
     }
 
-    #[DataProviderExternal(SystemEndpointRuntimeFixture::class, 'modes')]
-    public function testStrictRejectionNeverCallsWriterOrDownstreamAndNeverMutatesRequest(string $mode): void
+    /** @return iterable<string, array{string, bool, bool, bool}> */
+    public static function boundaryReadCases(): iterable
     {
-        $fixture = $this->boot($mode, false);
+        foreach (SystemEndpointRuntimeFixture::modes() as [$mode]) {
+            foreach (self::RENDERER_CASES as $name => [$selected, $jsonEnabled, $htmlEnabled]) {
+                yield $mode . '-' . $name => [$mode, $selected, $jsonEnabled, $htmlEnabled];
+            }
+        }
+    }
+
+    #[DataProvider('boundaryReadCases')]
+    public function testStrictRejectionNeverCallsWriterOrDownstreamAndNeverMutatesRequest(
+        string $mode,
+        bool $selected,
+        bool $jsonEnabled,
+        bool $htmlEnabled,
+    ): void {
+        $fixture = $this->boot($mode, $selected, [
+            'problem_details' => [
+                'renderers' => [
+                    'enabled' => [
+                        'json' => $jsonEnabled,
+                        'html' => $htmlEnabled,
+                    ],
+                ],
+            ],
+        ]);
         try {
             $writer = $this->createMock(ContextWriterInterface::class);
             $writer->expects(self::never())->method('set');
@@ -344,11 +389,56 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
             }
             $handler = $this->createMock(RequestHandlerInterface::class);
             $handler->expects(self::never())->method('handle');
-            try {
-                $middleware->process($request, $handler);
-                self::fail('Strict rejection must not delegate.');
-            } catch (NotAcceptableException $failure) {
-                self::assertCanonicalException($failure);
+            if ($selected) {
+                $boundary = $fixture->container->get(HttpErrorHandlingMiddleware::class);
+                self::assertInstanceOf(HttpErrorHandlingMiddleware::class, $boundary);
+
+                $next = $this->createMock(RequestHandlerInterface::class);
+                $next->expects(self::once())->method('handle')->with(self::identicalTo($request))
+                    ->willReturnCallback(
+                        static fn (ServerRequestInterface $request): ResponseInterface => $middleware->process(
+                            $request,
+                            $handler,
+                        ),
+                    );
+
+                $response = $boundary->process($request, $next);
+
+                self::assertSame(406, $response->getStatusCode());
+                self::assertSame([406], $fixture->factories()->statuses);
+                self::assertSame(
+                    match (true) {
+                        $jsonEnabled => 'application/problem+json',
+                        $htmlEnabled => 'text/html; charset=utf-8',
+                        default => '',
+                    },
+                    $response->getHeaderLine('Content-Type'),
+                );
+                self::assertSame(
+                    $jsonEnabled && $htmlEnabled ? 'Accept' : '',
+                    $response->getHeaderLine('Vary'),
+                );
+                self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+
+                if (!$jsonEnabled && !$htmlEnabled) {
+                    self::assertSame('', (string) $response->getBody());
+                    self::assertSame('0', $response->getHeaderLine('Content-Length'));
+                } else {
+                    self::assertNotSame('', (string) $response->getBody());
+                }
+
+                self::assertCount(1, $fixture->reporter()->reports);
+                self::assertDescriptor($fixture->reporter()->reports[0][0]);
+            } else {
+                try {
+                    $middleware->process($request, $handler);
+                    self::fail('Strict rejection must not delegate.');
+                } catch (NotAcceptableException $failure) {
+                    self::assertCanonicalException($failure);
+                }
+
+                self::assertSame([], $fixture->reporter()->reports);
+                self::assertSame([], $fixture->factories()->statuses);
             }
 
             self::assertDecision($fixture, 'not_acceptable');
@@ -883,25 +973,56 @@ final class StrictAcceptTriggersCanonicalErrorFlowTest extends TestCase
         self::assertSame([], $fixture->recordingTracer()->startsFor('error.map'));
     }
 
-    private static function assertProblem(ResponseInterface $response, int $status, string $title): void
-    {
+    private static function assertProblem(
+        ResponseInterface $response,
+        int $status,
+        string $title,
+        bool $jsonEnabled = true,
+        bool $htmlEnabled = true,
+    ): void {
+        $representationHeaders = match (true) {
+            $jsonEnabled => ['Content-Type' => ['application/problem+json']],
+            $htmlEnabled => ['Content-Type' => ['text/html; charset=utf-8']],
+            default => ['Content-Length' => ['0']],
+        };
+
         self::assertSame($status, $response->getStatusCode());
         self::assertSame([
-            'Content-Type' => ['application/problem+json'],
+            ...$representationHeaders,
             'Cache-Control' => ['no-store'],
             'X-Correlation-Id' => [SystemEndpointRuntimeFixture::CORRELATION_ID],
             'Access-Control-Allow-Origin' => [self::ORIGIN],
             'Access-Control-Allow-Credentials' => ['true'],
             'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
-            'Vary' => ['Origin'],
+            'Vary' => [$jsonEnabled && $htmlEnabled ? 'Accept, Origin' : 'Origin'],
             'X-Content-Type-Options' => ['nosniff'],
             'X-Frame-Options' => ['DENY'],
             'Referrer-Policy' => ['no-referrer'],
         ], $response->getHeaders());
-        self::assertSame(
-            \json_encode(['status' => $status, 'title' => $title, 'type' => 'about:blank'], JSON_THROW_ON_ERROR) . "\n",
-            (string) $response->getBody(),
-        );
+
+        $expected = match (true) {
+            $jsonEnabled => \json_encode(
+                ['status' => $status, 'title' => $title, 'type' => 'about:blank'],
+                JSON_THROW_ON_ERROR,
+            ) . "\n",
+            $htmlEnabled => <<<HTML
+                <!doctype html>
+                <html lang="en">
+                <head>
+                    <meta charset="utf-8">
+                    <title>Error {$status} - {$title}</title>
+                </head>
+                <body>
+                    <main>
+                        <h1>{$status} {$title}</h1>
+                    </main>
+                </body>
+                </html>
+                HTML . "\n",
+            default => '',
+        };
+
+        self::assertSame($expected, (string) $response->getBody());
     }
 
     private static function assertNoDispatch(SystemEndpointRuntimeFixture $fixture, bool $selected): void

@@ -432,7 +432,17 @@ The allowed-method list is a non-empty list of at most nine exact declared metho
 
 `HttpAppProblemMapper` contributes exactly one `ReservedTags::ERROR_MAPPER` (`error.mapper`) tag, priority `800`, metadata `[]`. It maps only the two routing exceptions to canonical `ErrorDescriptor` values with `ErrorSeverity::Error`, fixed code and reason, HTTP status `404` or `405`, and respectively empty extensions or the single validated `allowed_methods` extension. It returns null for other throwables.
 
-The mandatory outer Problem Details middleware invokes the canonical ErrorHandler once for a caught downstream failure. Errors owns normalization, shared redaction, and eligible reporting. Problem Details independently validates required 405 metadata and owns construction of the HTTP `Allow` header by joining the admitted methods with `, ` (for example, `GET, POST`). The public JSON contains only `status`, `title`, and `type`, not `allowed_methods`. Invalid required 405 metadata produces the canonical emergency 500 without Allow; arbitrary descriptor extensions are not public header values. HttpApp does not render errors or normalize/report them a second time.
+The mandatory outer Problem Details middleware invokes the canonical ErrorHandler once for a caught downstream failure. Errors owns normalization, shared redaction, and eligible reporting.
+
+Problem Details owns HTTP status adaptation and ordinary error presentation. Application routing errors retain their adapted HTTP `404` or `405` status and use the configured enabled JSON or HTML representation according to the canonical renderer selection policy. When both ordinary renderers are disabled, the successfully adapted error response retains its HTTP status without rendering a public body.
+
+Problem Details independently validates required 405 metadata and owns construction of the HTTP `Allow` header by joining the admitted methods with `, ` (for example, `GET, POST`). Validated Allow metadata remains applicable independently of ordinary renderer availability.
+
+The public JSON contains only `status`, `title`, and `type`. The fixed HTML representation contains only the canonical escaped status and title. The `allowed_methods` metadata does not become part of either rendered body.
+
+Invalid required 405 metadata produces the canonical emergency JSON `500` without Allow, independently of ordinary renderer enablement. Arbitrary descriptor extensions are not public header values.
+
+HttpApp does not select an error renderer, render errors, or normalize/report them a second time. Public error representation, renderer availability, and emergency fallback remain governed by the [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md).
 
 `HttpAppDispatchException` represents fixed safe handler, argument, response-mapping, route-state, routing-input, and route-middleware failures. Its custom state and message contain only a closed admitted reason token. Missing configured bindings remain canonical graph failures; unmapped actions and unavailable or incompatible instances remain dispatch failures.
 

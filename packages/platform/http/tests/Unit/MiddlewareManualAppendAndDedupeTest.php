@@ -27,6 +27,7 @@ use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionSet;
+use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
@@ -57,7 +58,9 @@ use Coretsia\Platform\HttpApp\Response\ActionResponseMapper;
 use Coretsia\Platform\HttpApp\Routing\RouteDispatchState;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
@@ -684,8 +687,12 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
                 $errors,
                 new ErrorDescriptorToProblemDetailsAdapter(),
                 new ProblemDetailsJsonRenderer(),
+                new ProblemDetailsHtmlRenderer(),
+                new ProblemDetailsRendererSelector(new ContextStore(), true, false),
                 $responses,
                 $streams,
+                new NoopMeter(),
+                false,
             ),
             RouterMiddleware::class => new RouterMiddleware($router),
             ActionDispatchMiddleware::class => new ActionDispatchMiddleware(

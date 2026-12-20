@@ -142,7 +142,11 @@ This guarantee applies to the successfully constructed runtime handler. Pre-cont
 
 ### `platform/problem-details`
 
-`platform/problem-details` owns HTTP Problem Details adaptation and deterministic JSON rendering. RFC9457 is the normative response format, with RFC7807-compatible `type`, `title`, and `status` baseline members.
+`platform/problem-details` owns HTTP Problem Details adaptation, the immutable public presentation model, ordinary renderer selection, deterministic JSON and HTML rendering, ordinary status-only responses, validated Allow-header materialization, and the fixed emergency JSON response.
+
+The canonical JSON representation follows RFC9457 with RFC7807-compatible `type`, `title`, and `status` members. The HTML representation consumes only the canonical public status and title. Ordinary status-only presentation preserves the adapted HTTP error status without rendering a public body.
+
+Exact representation, renderer availability, selection, serialization, response-header, and disclosure requirements are governed by [Problem Details SSoT](./problem-details.md).
 
 It MUST consume the canonical format-neutral `ErrorDescriptor` and treat `ErrorDescriptor.httpStatus` only as a transport status hint. Integer hints in `400..599` are accepted; null or out-of-range hints MUST fall back to HTTP `500`. Public titles MUST be derived exclusively from the resulting status through the fixed canonical status/title mapping.
 
@@ -166,9 +170,35 @@ with priority:
 1000
 ```
 
-Package installation alone MUST NOT activate `HttpErrorHandlingMiddleware`. The selected module contributes one existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` tag registration at priority `1000`, with metadata `[]` until `platform/http` defines a normative schema. `platform/http` remains the semantic owner of middleware execution, slot ordering, metadata semantics, and the HTTP pipeline. `platform/problem-details` MUST NOT introduce a competing tag or pipeline owner.
+Package installation alone MUST NOT activate `HttpErrorHandlingMiddleware`. The selected module contributes one existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` tag registration at priority `1000`, with metadata exactly `[]`. `platform/http` remains the semantic owner of middleware execution, slot ordering, metadata semantics, and the HTTP pipeline. `platform/problem-details` MUST NOT introduce a competing tag or pipeline owner.
 
-For each caught downstream `Throwable`, `HttpErrorHandlingMiddleware` MUST invoke the canonical `ErrorHandlerInterface::handle()` exactly once and adapt only the returned `ErrorDescriptor`. Generated responses MUST use `application/problem+json` and MUST NOT forward descriptor messages or extensions, raw Throwable data, request payloads, `detail`, `instance`, or runtime diagnostics. Handler, adapter, or renderer failure MUST select the fixed safe HTTP `500` fallback when a response can be constructed; failed response or stream construction MUST preserve the original downstream `Throwable`. No second mapper, reporter, redactor, ContextStore owner, UnitOfWork lifecycle, logs, metrics, spans, or reset hooks may be introduced.
+For each caught downstream `Throwable`, `HttpErrorHandlingMiddleware` MUST invoke the canonical `ErrorHandlerInterface::handle()` exactly once and adapt only the returned immutable `ErrorDescriptor`.
+
+`platform/errors` remains the sole owner of canonical normalization, mandatory descriptor redaction, and eligible error reporting. Problem Details MUST NOT introduce another handler, mapper registry, reporter, redactor, or normalization pass.
+
+After successful public-model adaptation and required Allow-header validation, the middleware MUST select the ordinary error representation according to the configured renderer availability and the canonical Problem Details selection policy.
+
+Ordinary error presentation supports:
+
+- JSON with `Content-Type: application/problem+json`;
+- HTML with `Content-Type: text/html; charset=utf-8`;
+- status-only responses with an empty body and no representation Content-Type when both ordinary renderers are disabled.
+
+Renderer availability MUST NOT change canonical normalization, mandatory redaction, reporting eligibility, status adaptation, or required Allow-header validation.
+
+Every ordinary public representation MUST remain safe by construction. Descriptor messages, codes, severity, arbitrary extensions, raw Throwable data, request payloads, `detail`, `instance`, stack traces, and runtime diagnostics MUST NOT enter public output.
+
+For HTTP `405`, the separately validated `extensions.allowed_methods` list MUST be used only to derive the HTTP `Allow` header value according to `docs/ssot/problem-details.md`. The derived Allow value remains the sole descriptor-extension-derived response header value. The list MUST NOT enter either rendered body.
+
+The fixed emergency JSON HTTP `500` response MUST remain available independently of ordinary renderer availability. Handler, adapter, required Allow-header validation, or renderer failure MUST retain that fixed response without retrying normalization, adaptation, rendering, redaction, or reporting.
+
+Failure of response creation, stream creation, header mutation, response-interface validation, or body replacement MUST preserve the original downstream `Throwable`.
+
+`ProblemDetailsRendererSelector` MAY read only `ContextKeys::HTTP_RESPONSE_FORMAT` through the existing shared `ContextAccessorInterface` binding, exclusively when both ordinary renderers are enabled and an error representation must be selected. The package MUST NOT acquire context mutation, concrete ContextStore, UnitOfWork, or reset ownership.
+
+The only package-owned render metric is `http.error_render_total`, governed by `docs/ssot/observability.md`. It MUST be attempted only for successfully constructed ordinary JSON or HTML error responses when enabled. Status-only responses, fixed emergency responses, downstream pass-through, and failed response construction MUST NOT produce this metric.
+
+No additional logging, tracing, error reporting, observability backend, context storage, UnitOfWork lifecycle, or reset hook may be introduced.
 
 This is runtime policy, not a `core/contracts` dependency.
 
@@ -249,7 +279,9 @@ The stable normalization point remains:
 ErrorDescriptor
 ```
 
-Transport-specific representations MUST be derived from the canonical descriptor and MUST NOT become an alternative internal error model.
+Ordinary transport-specific error presentation MUST be derived from the canonical descriptor and MUST NOT become an alternative internal error model.
+
+Fixed emergency responses governed by the applicable transport failure policy MAY be constructed independently of successful descriptor normalization or adaptation. They MUST NOT expose arbitrary diagnostic data or introduce another normalization pipeline.
 
 ## Mapper discovery
 
@@ -389,7 +421,9 @@ Runtime adapters MUST preserve the canonical descriptor semantics.
 
 HTTP adapters MAY render the canonical `ErrorDescriptor` into transport-specific output without introducing another Throwable normalization pipeline.
 
-The selected `platform.problem-details` HTTP adapter MUST follow the RFC9457/RFC7807 compatibility, status-hint, safe fallback, and disclosure policy defined above. No HTTP adapter may expose raw Throwable data or arbitrary descriptor extensions.
+The selected `platform.problem-details` HTTP adapter MUST follow the canonical public-model, RFC9457 JSON compatibility, deterministic HTML rendering, renderer availability, status-only presentation, status-hint, safe emergency fallback, and disclosure policies governed by `docs/ssot/problem-details.md`.
+
+Ordinary presentation selection MUST remain independent of canonical Throwable normalization and reporting ownership. No HTTP adapter may expose raw Throwable data or arbitrary descriptor extensions.
 
 ### CLI adapter policy
 
@@ -584,7 +618,7 @@ This SSoT does not define:
 - concrete HTTP middleware class shape;
 - concrete CLI renderer;
 - concrete worker failure renderer;
-- problem-details JSON field formatting;
+- problem-details representation selection and formatting;
 - logging backend implementation;
 - tracing backend implementation;
 - metrics backend implementation;
@@ -594,6 +628,8 @@ This SSoT does not define:
 ## Cross-references
 
 - [ErrorDescriptor SSoT](./error-descriptor.md)
+- [Problem Details SSoT](./problem-details.md) — canonical HTTP public-model adaptation, renderer selection, error response construction, and emergency fallback.
+- [Context Keys SSoT](./context-keys.md) — authorized response-format preference consumption.
 - [Observability and Errors SSoT](./observability-and-errors.md)
 - [Observability Naming, Metrics Catalog, and Labels Allowlist](./observability.md)
 - [Tag Registry](./tags.md)

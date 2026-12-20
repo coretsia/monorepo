@@ -381,7 +381,8 @@ final class CorsPreflightReturns204WithDeterministicHeadersTest extends TestCase
                 ->handle($this->preflight($fixture));
             self::assertSame($status, $response->getStatusCode());
             self::assertGrants($response, []);
-            self::assertSame([self::VARY], $response->getHeader('Vary'));
+            $vary = $scenario === 'host' ? 'Accept, ' . self::VARY : self::VARY;
+            self::assertSame([$vary], $response->getHeader('Vary'));
             self::assertFalse(\in_array(204, $fixture->factories()->statuses, true));
             if ($scenario === 'redirect') {
                 self::assertSame(['https://secure.example.test/resource'], $response->getHeader('Location'));

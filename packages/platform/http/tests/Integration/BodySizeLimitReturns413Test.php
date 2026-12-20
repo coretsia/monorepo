@@ -28,6 +28,7 @@ use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Id\UlidGenerator;
+use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
@@ -44,7 +45,9 @@ use Coretsia\Platform\Http\Response\HttpResponseFinalizer;
 use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -168,8 +171,12 @@ final class BodySizeLimitReturns413Test extends TestCase
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         );
 
         $pipeline = new Pipeline(
@@ -214,8 +221,8 @@ final class BodySizeLimitReturns413Test extends TestCase
             'http.request.completed',
             self::callback(
                 static fn (array $context): bool => $context['method'] === 'POST'
-                && $context['status'] === 413
-                && $context['outcome'] === 'handled_error',
+                    && $context['status'] === 413
+                    && $context['outcome'] === 'handled_error',
             ),
         );
 

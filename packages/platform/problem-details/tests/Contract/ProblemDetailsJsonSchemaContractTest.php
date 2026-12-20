@@ -18,12 +18,16 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\ProblemDetails\Tests\Contract;
 
+use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Observability\Errors\ErrorDescriptor;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\ProblemDetails;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -107,13 +111,25 @@ final class ProblemDetailsJsonSchemaContractTest extends TestCase
         new ProblemDetails($status);
     }
 
-    public function testHttpResponseStatusMatchesPublicJsonStatusWithoutDisclosingRequestOrThrowable(): void
+    /** @return iterable<string, array{string}> */
+    public static function renderedFormats(): iterable
     {
+        yield 'json' => ['json'];
+        yield 'html' => ['html'];
+    }
+
+    #[DataProvider('renderedFormats')]
+    public function testHttpResponseStatusMatchesPublicRepresentationWithoutDisclosingRequestOrThrowable(
+        string $format,
+    ): void {
         $primary = new \RuntimeException('SYNTHETIC_THROWABLE_PRIVATE');
         $request = $this->createMock(ServerRequestInterface::class);
         $request->expects(self::never())->method('getBody');
         $request->expects(self::never())->method('getParsedBody');
         $request->expects(self::never())->method('getHeaders');
+        $request->expects(self::never())->method('hasHeader');
+        $request->expects(self::never())->method('getHeader');
+        $request->expects(self::never())->method('getHeaderLine');
         $downstream = $this->createMock(RequestHandlerInterface::class);
         $downstream->expects(self::once())->method('handle')->with(self::identicalTo($request))
             ->willThrowException($primary);
@@ -130,7 +146,16 @@ final class ProblemDetailsJsonSchemaContractTest extends TestCase
 
         $response = $this->createMock(ResponseInterface::class);
         $response->method('getStatusCode')->willReturn(429);
-        $response->expects(self::exactly(2))->method('withHeader')->willReturnSelf();
+        $headers = [];
+        $response->expects(self::exactly(2))->method('withHeader')
+            ->willReturnCallback(static function (
+                string $name,
+                string $value,
+            ) use (&$headers, $response): ResponseInterface {
+                $headers[] = [$name, $value];
+
+                return $response;
+            });
         $response->expects(self::once())->method('withBody')->willReturnSelf();
         $responses = $this->createMock(ResponseFactoryInterface::class);
         $responses->expects(self::once())->method('createResponse')->with(429)->willReturn($response);
@@ -150,20 +175,68 @@ final class ProblemDetailsJsonSchemaContractTest extends TestCase
             },
         );
 
+        $context = $this->createMock(ContextAccessorInterface::class);
+        $context->expects(self::never())->method('get');
+        $context->expects(self::never())->method('has');
+
         $actual = new HttpErrorHandlingMiddleware(
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(
+                $context,
+                $format === 'json',
+                $format === 'html',
+            ),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         )->process($request, $downstream);
 
         self::assertSame($response, $actual);
         self::assertIsString($body);
         self::assertSame(429, $actual->getStatusCode());
-        self::assertSame(\json_decode($body, true, flags: \JSON_THROW_ON_ERROR)['status'], $actual->getStatusCode());
-        self::assertSame("{\"status\":429,\"title\":\"Too Many Requests\",\"type\":\"about:blank\"}\n", $body);
-        self::assertSame('application/problem+json', new ProblemDetailsJsonRenderer()->contentType());
+        if ($format === 'json') {
+            self::assertSame(
+                \json_decode($body, true, flags: \JSON_THROW_ON_ERROR)['status'],
+                $actual->getStatusCode(),
+            );
+            self::assertSame("{\"status\":429,\"title\":\"Too Many Requests\",\"type\":\"about:blank\"}\n", $body);
+            self::assertSame('application/problem+json', new ProblemDetailsJsonRenderer()->contentType());
+            self::assertSame([
+                ['Content-Type', 'application/problem+json'],
+                ['Cache-Control', 'no-store'],
+            ], $headers);
+        } else {
+            $expected = <<<HTML
+                <!doctype html>
+                <html lang="en">
+                <head>
+                    <meta charset="utf-8">
+                    <title>Error 429 - Too Many Requests</title>
+                </head>
+                <body>
+                    <main>
+                        <h1>429 Too Many Requests</h1>
+                    </main>
+                </body>
+                </html>
+                HTML . "\n";
+
+            self::assertSame($expected, $body);
+            self::assertSame('text/html; charset=utf-8', new ProblemDetailsHtmlRenderer()->contentType());
+            self::assertSame([
+                ['Content-Type', 'text/html; charset=utf-8'],
+                ['Cache-Control', 'no-store'],
+            ], $headers);
+        }
+
+        self::assertSame(
+            ['status' => 429, 'title' => 'Too Many Requests', 'type' => 'about:blank'],
+            new ProblemDetails(429)->toArray(),
+        );
         self::assertStringNotContainsString('SYNTHETIC_', $body);
     }
 

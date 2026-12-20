@@ -363,16 +363,16 @@ final class BadFormTriggersCanonicalErrorFlowTest extends TestCase
             self::assertSame([400], $fixture->factories()->statuses);
             self::assertSame(
                 [
-                'Access-Control-Allow-Origin' => [self::ORIGIN],
-                'Access-Control-Allow-Credentials' => ['true'],
-                'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
-            ],
+                    'Access-Control-Allow-Origin' => [self::ORIGIN],
+                    'Access-Control-Allow-Credentials' => ['true'],
+                    'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
+                ],
                 \array_intersect_key(
                     $response->getHeaders(),
                     \array_fill_keys(CorsPolicy::RESPONSE_HEADER_NAMES, true),
                 ),
             );
-            self::assertSame('Origin', $response->getHeaderLine('Vary'));
+            self::assertSame('Accept, Origin', $response->getHeaderLine('Vary'));
             $this->assertReported($fixture, 'CORETSIA_HTTP_BAD_FORM', 'http-bad-form', 400, $payload, [self::FORM]);
             self::assertCompletion($fixture, 'POST', 400, 'handled_error');
         } finally {
@@ -420,12 +420,12 @@ final class BadFormTriggersCanonicalErrorFlowTest extends TestCase
             self::assertSame([''], $fixture->factories()->bodies);
             self::assertSame(
                 [
-                'Access-Control-Allow-Origin' => [self::ORIGIN],
-                'Access-Control-Allow-Credentials' => ['true'],
-                'Access-Control-Allow-Methods' => ['POST'],
-                'Access-Control-Allow-Headers' => ['content-type'],
-                'Access-Control-Max-Age' => ['600'],
-            ],
+                    'Access-Control-Allow-Origin' => [self::ORIGIN],
+                    'Access-Control-Allow-Credentials' => ['true'],
+                    'Access-Control-Allow-Methods' => ['POST'],
+                    'Access-Control-Allow-Headers' => ['content-type'],
+                    'Access-Control-Max-Age' => ['600'],
+                ],
                 \array_intersect_key(
                     $response->getHeaders(),
                     \array_fill_keys(CorsPolicy::RESPONSE_HEADER_NAMES, true),
@@ -657,12 +657,13 @@ final class BadFormTriggersCanonicalErrorFlowTest extends TestCase
         self::assertSame([
             'Content-Type' => ['application/problem+json'],
             'Cache-Control' => ['no-store'],
+            ...($cors ? [] : ['Vary' => ['Accept']]),
             'X-Correlation-Id' => [SystemEndpointRuntimeFixture::CORRELATION_ID],
             ...($cors ? [
                 'Access-Control-Allow-Origin' => [self::ORIGIN],
                 'Access-Control-Allow-Credentials' => ['true'],
                 'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
-                'Vary' => ['Origin'],
+                'Vary' => ['Accept, Origin'],
             ] : []),
             'X-Content-Type-Options' => ['nosniff'],
             'X-Frame-Options' => ['DENY'],
@@ -751,7 +752,7 @@ final class BadFormTriggersCanonicalErrorFlowTest extends TestCase
         $labels = ['method' => $method, 'status' => $status, 'outcome' => $outcome];
         self::assertSame(
             [['http.request_total', 1, $labels]],
-            $fixture->recordingMeter()->incrementsFor('http.request_total')
+            $fixture->recordingMeter()->incrementsFor('http.request_total'),
         );
         $observations = \array_values(
             \array_filter(

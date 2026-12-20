@@ -79,8 +79,9 @@ final class ErrorRouteTriggersCanonicalErrorFlowTest extends TestCase
                     ),
                 );
 
-                // Reporter evidence distinguishes canonical normalization from
-                // the emergency response, whose public bytes may be identical.
+                // Reporter evidence proves canonical normalization. The Accept
+                // Vary dimension below additionally proves ordinary rendering,
+                // whose public bytes may otherwise match the emergency response.
                 $reports = $fixture->reporter()->reports;
                 self::assertCount(1, $reports);
                 self::assertIntentionalDescriptor($reports[0][0]);
@@ -91,6 +92,7 @@ final class ErrorRouteTriggersCanonicalErrorFlowTest extends TestCase
                 self::assertSame([
                     'Content-Type' => ['application/problem+json'],
                     'Cache-Control' => ['no-store'],
+                    'Vary' => ['Accept'],
                     'X-Correlation-Id' => [SystemEndpointRuntimeFixture::CORRELATION_ID],
                     'X-Content-Type-Options' => ['nosniff'],
                     'X-Frame-Options' => ['DENY'],
@@ -110,7 +112,7 @@ final class ErrorRouteTriggersCanonicalErrorFlowTest extends TestCase
                 self::assertCount(1, $fixture->runtime()->begins);
                 self::assertSame(
                     [[$fixture->runtime()->begins[0], 'handled_error', null]],
-                    $fixture->runtime()->completions
+                    $fixture->runtime()->completions,
                 );
                 self::assertSame([
                     [
@@ -150,7 +152,7 @@ final class ErrorRouteTriggersCanonicalErrorFlowTest extends TestCase
                     self::assertCount(1, $fixture->runtime()->begins);
                     self::assertSame(
                         [[$fixture->runtime()->begins[0], 'fatal_error', $failure]],
-                        $fixture->runtime()->completions
+                        $fixture->runtime()->completions,
                     );
                 }
 

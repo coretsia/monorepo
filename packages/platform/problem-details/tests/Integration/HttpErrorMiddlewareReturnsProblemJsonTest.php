@@ -20,9 +20,13 @@ namespace Coretsia\Platform\ProblemDetails\Tests\Integration;
 
 use Coretsia\Contracts\Observability\Errors\ErrorDescriptor;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Foundation\Context\ContextStore;
+use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -323,8 +327,12 @@ final class HttpErrorMiddlewareReturnsProblemJsonTest extends TestCase
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         );
     }
 

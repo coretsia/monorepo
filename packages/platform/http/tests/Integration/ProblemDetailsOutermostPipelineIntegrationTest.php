@@ -26,6 +26,7 @@ use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Context\ContextStore;
 use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
@@ -61,7 +62,9 @@ use Coretsia\Platform\Http\Tests\Support\SystemEndpointRuntimeFixture;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -274,6 +277,7 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
         $config = [
             'foundation' => require \dirname(__DIR__, 4) . '/core/foundation/config/foundation.php',
             'http' => $http,
+            'problem_details' => require \dirname(__DIR__, 4) . '/platform/problem-details/config/problem_details.php',
         ];
         $paths = new RuntimePathContext('/test', '/test/var/cache');
         $plan = new ModulePlan('web', [], [], [], []);
@@ -364,8 +368,12 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $handler,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         );
         $terminal = $this->createMock(RequestHandlerInterface::class);
         $terminal->expects(self::once())->method('handle')->willThrowException($throwable);
@@ -429,8 +437,12 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $factories,
             $streams,
+            new NoopMeter(),
+            false,
         );
         $request = $this->createStub(ServerRequestInterface::class);
         self::assertSame($response, $this->pipeline(true, $boundary, $terminal)->handle($request));
@@ -463,8 +475,12 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $streams,
+            new NoopMeter(),
+            false,
         );
         try {
             $this->pipeline(true, $boundary, $terminal)->handle($this->createStub(ServerRequestInterface::class));
@@ -542,6 +558,12 @@ final class ProblemDetailsOutermostPipelineIntegrationTest extends TestCase
             'foundation' => require \dirname(__DIR__, 4) . '/core/foundation/config/foundation.php',
             'http' => $http,
         ];
+        if ($selected) {
+            $config['problem_details'] = require \dirname(
+                __DIR__,
+                4,
+            ) . '/platform/problem-details/config/problem_details.php';
+        }
         $definitions = new ContainerDefinitionBuilder();
         $context = new ContainerDefinitionContext($config);
         new FoundationServiceProvider()->define($definitions, $context);

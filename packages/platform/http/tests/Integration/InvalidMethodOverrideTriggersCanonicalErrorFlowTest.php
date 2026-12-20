@@ -693,7 +693,7 @@ final class InvalidMethodOverrideTriggersCanonicalErrorFlowTest extends TestCase
             'Access-Control-Allow-Origin' => [self::ORIGIN],
             'Access-Control-Allow-Credentials' => ['true'],
             'Access-Control-Expose-Headers' => ['x-correlation-id, x-request-id'],
-            'Vary' => ['Origin'],
+            'Vary' => ['Accept, Origin'],
             'X-Content-Type-Options' => ['nosniff'],
             'X-Frame-Options' => ['DENY'],
             'Referrer-Policy' => ['no-referrer'],

@@ -57,7 +57,9 @@ use Coretsia\Platform\HttpApp\Provider\HttpAppServiceProvider;
 use Coretsia\Platform\HttpApp\Routing\RouteDispatchState;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use Coretsia\Platform\Routing\Observability\RoutingMatchObserver;
 use Coretsia\Platform\Routing\Runtime\CompiledRouter;
 use Coretsia\Platform\Routing\Runtime\CompiledRouteTable;
@@ -566,8 +568,12 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
             $handler,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector(new ContextStore(), true, false),
             $responses,
             $this->createStub(StreamFactoryInterface::class),
+            new NoopMeter(),
+            false,
         );
     }
 

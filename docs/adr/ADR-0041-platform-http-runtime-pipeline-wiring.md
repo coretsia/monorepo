@@ -131,7 +131,15 @@ Before immutable method replacement, the middleware requires target-method membe
 
 Canonical pipeline resolution validates the mandatory policy before HTTP UnitOfWork execution, including explicitly appended disabled middleware. Unselected policies remain lazily resolved when no selected middleware or explicitly resolved service requires them. Source and compiled containers preserve equivalent definitions and shared dependency identities.
 
-Successful negotiation selects a preferred response format without changing the request, constructing a response, or changing downstream response representation. Explicit application response mapping, terminal response construction, and canonical JSON Problem Details rendering retain their respective ownership. Negotiation does not mutate response headers or automatically generate Vary; response owners remain responsible for applicable cache variation when representations depend on the selected preference.
+`ContentNegotiationPolicy` delegates bounded media-range evaluation to Foundation `AcceptMediaTypeSelector` while retaining HTTP ownership of trusted candidate definitions, query precedence, supported-format order, default behavior, and strict rejection.
+
+Successful negotiation selects and publishes a preferred response format without changing the request, constructing a response, or converting downstream responses.
+
+Explicit application response mapping and fixed terminal response construction retain their respective ownership.
+
+The selected Problem Details boundary independently owns ordinary JSON, HTML, and status-only error presentation according to `docs/ssot/problem-details.md`. Its renderer selector consumes the canonical response-format preference through the shared read-only context port when both ordinary renderers are enabled.
+
+Content negotiation does not select the Problem Details renderer directly, mutate response headers, or generate Vary. Problem Details owns its applicable representation-dependent Accept Vary dimension; HTTP owns CORS-required Vary dimensions and canonical final-response application.
 
 `JsonBodyParserMiddleware` and `FormBodyParserMiddleware` participate independently at priorities `810` and `800`, controlled by their respective `http.request.json.enabled` and `http.request.form.enabled` settings.
 
@@ -152,6 +160,8 @@ Missing required outermost participation or incompatible resolved role identity 
 Without HttpApp, canonical error-boundary declaration validation remains applicable, but participation is optional and the HttpApp-specific resolved error-boundary identity check does not apply.
 
 When downstream handling returns a response normally, entered post decorators unwind in the order `route_post`, `app_post`, `system_post`, and the selected error boundary passes the result through. If a request-phase middleware short-circuits, those already-entered decorators still run; a post decorator that itself short-circuits is decorated only by wrappers already entered outside it. If downstream handling throws, ordinary post decorators are not assumed to receive a response. A selected outermost Problem Details boundary may convert the Throwable after the decorators unwind without a response; that generated response proceeds directly to `HttpKernel` completion, not through a second decorator pass.
+
+Ordinary JSON, HTML, status-only, and fixed emergency responses returned by the selected canonical error boundary all follow the same HttpKernel completion path. Ordinary renderer availability changes public presentation only; it does not change outermost middleware placement, canonical error normalization, or HTTP response-finalization ownership.
 
 For targets without HttpApp, absence of the selected Problem Details module permits ordinary HTTP composition without this error boundary. Composer installation alone does not activate the contribution. `platform/http` propagates uncaught Throwables without creating another `ErrorHandlerInterface`, mapper registry, renderer, redactor, or emergency response policy. Canonical normalization and public HTTP adaptation retain their existing independent owners.
 
@@ -215,6 +225,16 @@ Missing, invalid, or substituted enabled request identity causes deterministic f
 
 After successful identity-header finalization, the finalizer consumes the invocation-local `CorsRequestState` supplied by `HttpKernel`, removes owned CORS response headers, applies eligible admitted headers, and merges Vary when CORS is enabled.
 
+`CorsPolicy::varyHeaders()` owns selection of CORS-required Vary dimensions. `HttpResponseFinalizer` reads the existing PSR-7 Vary field values and delegates field-value evaluation and merging to the shared Foundation `VaryHeaderMerger` mechanism.
+
+The finalizer supplies null for an absent Vary header or the actual field-value array for a present header, together with the ordered required CORS dimensions. The shared mechanism owns token validation, case-insensitive deduplication, first-occurrence casing, deterministic append order, wildcard preservation, and malformed-input fail-closed behavior.
+
+The HTTP finalizer owns immutable application of the merged value and validates the resulting response interface. It does not maintain another Vary parser or merger.
+
+Problem Details independently consumes the same Foundation mechanism for its representation-dependent Accept dimension. CORS finalization preserves that dimension when applicable and appends missing CORS-required dimensions without repeating renderer selection or error rendering.
+
+Foundation does not own CORS policy, representation selection, cache-control policy, PSR response mutation, or HTTP final-response completion.
+
 The exact response-finalization sequence is correlation-header application, request-id verification and application, CORS response-header application and Vary merging, and configured security-header application.
 
 Each stage consumes the response returned by the preceding successful immutable mutation. Disabled identity-header application must not bypass applicable CORS or security-header finalization.
@@ -225,7 +245,9 @@ CORS finalization consumes the completed admission decision without independentl
 
 `SecurityHeadersPolicy` is an immutable shared configuration dependency registered through canonical Foundation declarative DI independently of feature enablement. It owns validated security-header values and their application order; response mutation belongs exclusively to `HttpResponseFinalizer`.
 
-Enabled response-header finalization policies apply according to their respective eligibility requirements to normally returned responses, request-phase and post-decorator short-circuit responses, HTTPS redirects, returned maintenance responses, admitted CORS preflight responses, mapped Problem Details responses, and emergency responses returned by the selected outermost error boundary.
+Enabled response-header finalization policies apply according to their respective eligibility requirements to normally returned responses, request-phase and post-decorator short-circuit responses, HTTPS redirects, returned maintenance responses, admitted CORS preflight responses, ordinary JSON, HTML and status-only Problem Details responses, and fixed emergency responses returned by the selected outermost error boundary.
+
+An empty error body or absent representation Content-Type does not bypass applicable response-header finalization or canonical HTTP request completion.
 
 When CORS is enabled, only a completed allowed admission decision grants owned CORS response headers. Allowed non-preflight admission remains applicable to canonical error responses returned after admission. An admitted preflight grants its headers only when the returned response retains status `204`.
 
@@ -353,7 +375,7 @@ This owner-local guard avoids a generic `RuntimeEntrypointGuard`, a new `Runtime
 
 ### Decision 10: Preserve error, security, and state ownership boundaries
 
-HTTP-owned exceptions, including bad-body, invalid-JSON, trusted-host, invalid method override, and strict content negotiation failures, are classified by the single shared `HttpExceptionMapper` contribution through `ReservedTags::ERROR_MAPPER` and the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical handler and renderer; unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
+HTTP-owned exceptions, including bad-body, invalid-JSON, trusted-host, invalid method override, and strict content negotiation failures, are classified by the single shared `HttpExceptionMapper` contribution through `ReservedTags::ERROR_MAPPER` and the contracts-level `ExceptionMapperInterface`. That does not make `platform/http` a second error-normalization owner. A selected outermost Problem Details middleware remains responsible for converting captured Throwables into safe HTTP responses through the canonical error handler, public-model adaptation, ordinary renderer selection, and fixed emergency response policy. Unhandled failures retain their original Throwable precedence through `HttpKernel` completion.
 
 `HttpKernel`, `Pipeline`, the stack builder, `RequestIdPolicy`, `SecurityHeadersPolicy`, `HttpsRedirectPolicy`, `HttpsRedirectMiddleware`, `MaintenanceMiddleware`, `MaintenanceStateStore`, `MethodOverridePolicy`, `MethodOverrideMiddleware`, `ContentNegotiationPolicy`, `ContentNegotiationMiddleware`, and the dedicated finalization services have no shared mutable request state or additional `kernel.reset` registrations. Optional logging, metrics, span, and timer failures are isolated from the HTTP result and from Kernel completion precedence. Raw request values, credentials, exception diagnostics, route parameters, and arbitrary runtime context must not be exported into metric labels, access logs, public error bodies, or span attributes merely because they were visible during request processing.
 
@@ -732,9 +754,13 @@ Integration verification must cover security headers on normal, request-phase an
 
 HTTPS redirect verification must cover canonical priority and conditional participation, same-slot deduplication, trusted and untrusted proxy handoff, independence from ContextStore enrichment, explicit target authority validation, method and status policy, encoded Location safety, downstream execution semantics, bounded redirect-decision observability, and independent observability failure isolation.
 
-CORS integration verification must cover canonical priority and conditional participation, original-method admission, deterministic preflight construction, higher-priority short-circuit precedence, invocation-local decision handoff isolation, canonical error responses after completed allowed admission, exact immutable response-finalization ordering, and independently isolated decision observability.
+CORS integration verification must cover canonical priority and conditional participation, original-method admission, deterministic preflight construction, higher-priority short-circuit precedence, invocation-local decision handoff isolation, canonical ordinary JSON, HTML and status-only error responses after completed allowed admission, shared Foundation Vary merging, preservation of applicable representation-dependent Accept dimensions, exact immutable response-finalization ordering, and independently isolated decision observability.
 
 Method override verification must cover canonical priority and conditional participation, source and compiled policy identity and resolution, earlier-admission preservation, immutable method replacement before matching, canonical invalid-decision handling, original transport method classification, and independently isolated decision observability according to `docs/ssot/http-middleware-wiring.md` and `docs/ssot/observability.md`.
+
+Content negotiation verification must cover canonical priority and conditional participation, shared Foundation Accept evaluation, HTTP-owned candidate definitions and source precedence, authorized response-format publication, strict HTTP `406` rejection, independent Problem Details renderer availability, and preserved application and terminal response ownership.
+
+Canonical error-boundary integration verification must establish that ordinary JSON, HTML, status-only, and fixed emergency responses retain the same outermost middleware participation, canonical final-response mutation, HTTP request completion, original-Throwable precedence, and Kernel-owned reset behavior independently of ordinary renderer configuration.
 
 Shared request-body verification must cover byte-budget enforcement, bounded stream reads, seekable cursor restoration, complete unread non-seekable body admission, fail-closed cursor lookup, byte-equivalent stream reconstruction, and caller-specific infrastructure failure classification.
 

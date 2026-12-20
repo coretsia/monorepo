@@ -130,9 +130,11 @@ correlation header
 
 Each mutation consumes the preceding successful response. Failure stops subsequent mutations and follows the existing fatal HTTP completion boundary outside the pipeline. The policy preserves unrelated response data and does not promise transport-specific wire-header ordering.
 
-`CorsPolicy` owns the required Vary dimensions; `HttpResponseFinalizer` owns response-dependent merging. Completed non-preflight decisions vary on Origin. Completed preflight decisions vary on Origin, Access-Control-Request-Method, and Access-Control-Request-Headers. Undecided original OPTIONS requests use the conservative preflight profile; other undecided requests use the non-preflight profile without establishing admission.
+`CorsPolicy` owns the required CORS Vary dimensions; `HttpResponseFinalizer` owns PSR-7 header access and immutable application of the merged value. Completed non-preflight decisions vary on Origin. Completed preflight decisions vary on Origin, Access-Control-Request-Method, and Access-Control-Request-Headers. Undecided original OPTIONS requests use the conservative preflight profile; other undecided requests use the non-preflight profile without establishing admission.
 
-Vary merging preserves valid existing tokens and first-occurrence order, deduplicates case-insensitively, and appends missing dimensions in canonical order. An existing wildcard or malformed Vary produces the fixed `Vary: *` representation. Disabled CORS supplies no state to the finalizer and leaves existing CORS headers and Vary unaffected.
+The finalizer delegates field-value evaluation and merging to Foundation `VaryHeaderMerger`, supplying null for an absent Vary header or the actual field-value array for a present header, together with the required CORS dimensions. The shared mechanism preserves valid existing tokens, including an applicable Problem Details Accept dimension, and first-occurrence order, deduplicates case-insensitively, and appends missing dimensions in the supplied order. An existing wildcard or malformed Vary produces the fixed `Vary: *` representation.
+
+Disabled CORS supplies no state to the finalizer. It performs no CORS-owned header application, removal, or Vary mutation. Representation-dependent Vary dimensions remain owned by their response producers according to their applicable policies, including `docs/ssot/problem-details.md`.
 
 ### Decision 7: Reuse canonical exception mapping and optional HTTP error rendering
 

@@ -46,7 +46,8 @@ final class ProblemDetailsModuleComposerMetadataContractTest extends TestCase
         self::assertSame('Apache-2.0', $composer['license']);
         self::assertSame(
             'Coretsia HTTP Problem Details runtime package: safe error descriptor adaptation, '
-            . 'deterministic RFC 9457 JSON rendering, and PSR-15 middleware.',
+            . 'deterministic RFC 9457 JSON rendering, deterministic HTML error rendering, '
+            . 'renderer selection, and PSR-15 middleware.',
             $composer['description'],
         );
         self::assertSame([
@@ -158,7 +159,7 @@ final class ProblemDetailsModuleComposerMetadataContractTest extends TestCase
             self::assertDoesNotMatchRegularExpression('/\bPsr\\\\Log\\\\/', $code);
         }
 
-        self::assertSame(6, $count);
+        self::assertSame(8, $count);
     }
 
     /**

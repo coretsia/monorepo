@@ -18,7 +18,9 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\ProblemDetails\Tests\Contract;
 
+use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
+use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
@@ -33,7 +35,10 @@ use Coretsia\Kernel\Container\ContainerCompiler;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
@@ -47,10 +52,13 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
         $reference = static fn (string $id): array => ContainerValueReference::service($id)->toArray();
 
         self::assertSame([
+            ContextAccessorInterface::class,
             ErrorHandlerInterface::class,
+            MeterPortInterface::class,
             ResponseFactoryInterface::class,
             StreamFactoryInterface::class,
         ], $set->requiredServiceIds());
+        self::assertCount(6, $operations);
         self::assertSame([
             [
                 'arguments' => [],
@@ -67,12 +75,34 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
                 'shared' => true,
             ],
             [
+                'arguments' => [],
+                'class' => ProblemDetailsHtmlRenderer::class,
+                'id' => ProblemDetailsHtmlRenderer::class,
+                'kind' => 'service.class',
+                'shared' => true,
+            ],
+            [
+                'arguments' => [
+                    $reference(ContextAccessorInterface::class),
+                    true,
+                    true,
+                ],
+                'class' => ProblemDetailsRendererSelector::class,
+                'id' => ProblemDetailsRendererSelector::class,
+                'kind' => 'service.class',
+                'shared' => true,
+            ],
+            [
                 'arguments' => [
                     $reference(ErrorHandlerInterface::class),
                     $reference(ErrorDescriptorToProblemDetailsAdapter::class),
                     $reference(ProblemDetailsJsonRenderer::class),
+                    $reference(ProblemDetailsHtmlRenderer::class),
+                    $reference(ProblemDetailsRendererSelector::class),
                     $reference(ResponseFactoryInterface::class),
                     $reference(StreamFactoryInterface::class),
+                    $reference(MeterPortInterface::class),
+                    false,
                 ],
                 'class' => HttpErrorHandlingMiddleware::class,
                 'id' => HttpErrorHandlingMiddleware::class,
@@ -89,8 +119,8 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
         ], $operations);
 
         self::assertSame('http.middleware.system_pre', ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE);
-        self::assertSame([], $operations[3]['meta']);
-        self::assertSame([], \array_intersect(['owner', 'path', 'mode'], \array_keys($operations[3]['meta'])));
+        self::assertSame([], $operations[5]['meta']);
+        self::assertSame([], \array_intersect(['owner', 'path', 'mode'], \array_keys($operations[5]['meta'])));
         self::assertSame(
             1,
             \count(
@@ -117,15 +147,56 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
         self::assertStringContainsString('## Slot: `http.middleware.system_pre`', $catalog);
     }
 
-    public function testSourceAndCompiledGraphsRetainTheSameProblemDetailsDeclarations(): void
+    /**
+     * @return iterable<string, array{bool, bool, bool}>
+     */
+    public static function enablementConfigurations(): iterable
     {
-        $providerSet = self::definitions();
-        $source = new ContainerBuilder(['problem_details' => []]);
+        foreach ([false, true] as $jsonEnabled) {
+            foreach ([false, true] as $htmlEnabled) {
+                foreach ([false, true] as $metricsEnabled) {
+                    yield \sprintf(
+                        'json-%d-html-%d-metrics-%d',
+                        (int) $jsonEnabled,
+                        (int) $htmlEnabled,
+                        (int) $metricsEnabled,
+                    ) => [$jsonEnabled, $htmlEnabled, $metricsEnabled];
+                }
+            }
+        }
+    }
+
+    #[DataProvider('enablementConfigurations')]
+    public function testSourceAndCompiledGraphsRetainTheSameProblemDetailsDeclarations(
+        bool $jsonEnabled,
+        bool $htmlEnabled,
+        bool $metricsEnabled,
+    ): void {
+        $config = self::config();
+        $config['problem_details']['renderers']['enabled']['json'] = $jsonEnabled;
+        $config['problem_details']['renderers']['enabled']['html'] = $htmlEnabled;
+        $config['problem_details']['metrics']['enabled'] = $metricsEnabled;
+
+        $baseline = self::definitions();
+        $providerSet = self::definitions($config);
+
+        $expected = $baseline->toDescriptorStream();
+        $expected[3]['arguments'][1] = $jsonEnabled;
+        $expected[3]['arguments'][2] = $htmlEnabled;
+        $expected[4]['arguments'][8] = $metricsEnabled;
+
+        self::assertSame($expected, $providerSet->toDescriptorStream());
+        self::assertSame($baseline->requiredServiceIds(), $providerSet->requiredServiceIds());
+        self::assertCount(6, $providerSet->toDescriptorStream());
+
+        $source = new ContainerBuilder($config);
         $source->applyDefinitions($providerSet);
         $sourceIds = $source->serviceIds();
         $ids = [
             ErrorDescriptorToProblemDetailsAdapter::class,
             ProblemDetailsJsonRenderer::class,
+            ProblemDetailsHtmlRenderer::class,
+            ProblemDetailsRendererSelector::class,
             HttpErrorHandlingMiddleware::class,
         ];
         foreach ($ids as $id) {
@@ -178,7 +249,7 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
     public function testProviderDescriptionsAreDeterministicAndContainNoRuntimeObjects(): void
     {
         $first = self::definitions();
-        $second = self::definitions(['problem_details' => ['unexpected' => 'ignored']]);
+        $second = self::definitions(self::config());
         self::assertSame($first->toDescriptorStream(), $second->toDescriptorStream());
         self::assertSame($first->requiredServiceIds(), $second->requiredServiceIds());
         self::assertSame(
@@ -193,12 +264,25 @@ final class ProblemDetailsProviderDefinitionsParityTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $config
+     * @return array<string, mixed>
      */
-    private static function definitions(array $config = ['problem_details' => []]): ContainerDefinitionSet
+    private static function config(): array
+    {
+        return [
+            'problem_details' => require \dirname(__DIR__, 2) . '/config/problem_details.php',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed>|null $config
+     */
+    private static function definitions(?array $config = null): ContainerDefinitionSet
     {
         $definitions = new ContainerDefinitionBuilder();
-        new ProblemDetailsServiceProvider()->define($definitions, new ContainerDefinitionContext($config));
+        new ProblemDetailsServiceProvider()->define(
+            $definitions,
+            new ContainerDefinitionContext($config ?? self::config()),
+        );
 
         return $definitions->build();
     }

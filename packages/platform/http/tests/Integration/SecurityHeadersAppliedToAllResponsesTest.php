@@ -58,7 +58,9 @@ use Coretsia\Platform\Http\SecurityHeaders\SecurityHeadersPolicy;
 use Coretsia\Platform\ProblemDetails\Adapter\ErrorDescriptorToProblemDetailsAdapter;
 use Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware;
 use Coretsia\Platform\ProblemDetails\Provider\ProblemDetailsServiceProvider;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsHtmlRenderer;
 use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsJsonRenderer;
+use Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -191,8 +193,12 @@ final class SecurityHeadersAppliedToAllResponsesTest extends TestCase
             $errors,
             new ErrorDescriptorToProblemDetailsAdapter(),
             new ProblemDetailsJsonRenderer(),
+            new ProblemDetailsHtmlRenderer(),
+            new ProblemDetailsRendererSelector($context, true, false),
             $problemFactory,
             $streams,
+            new NoopMeter(),
+            false,
         );
 
         $redirect = \in_array($case, ['redirect', 'redirect-failure'], true);
@@ -247,7 +253,10 @@ final class SecurityHeadersAppliedToAllResponsesTest extends TestCase
             $definitions = new ContainerDefinitionBuilder();
             new ProblemDetailsServiceProvider()->define(
                 $definitions,
-                new ContainerDefinitionContext(['http' => $http]),
+                new ContainerDefinitionContext([
+                    'http' => $http,
+                    'problem_details' => require __DIR__ . '/../../../problem-details/config/problem_details.php',
+                ]),
             );
             foreach ($definitions->build()->toDescriptorStream() as $operation) {
                 if (($operation['kind'] ?? null) === 'tag') {

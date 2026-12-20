@@ -1024,7 +1024,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/platform/problem-details",
-                "reference": "2ed3bb47b9ce53206b17453b41cb6e9408b1559b"
+                "reference": "a528806fb6d98008d3276b7b7fa13679ce4a9e3e"
             },
             "require": {
                 "coretsia/core-contracts": "^0.16.0",
@@ -1073,7 +1073,7 @@
                     "role": "Creator and Lead Developer"
                 }
             ],
-            "description": "Coretsia HTTP Problem Details runtime package: safe error descriptor adaptation, deterministic RFC 9457 JSON rendering, and PSR-15 middleware.",
+            "description": "Coretsia HTTP Problem Details runtime package: safe error descriptor adaptation, deterministic RFC 9457 JSON rendering, deterministic HTML error rendering, renderer selection, and PSR-15 middleware.",
             "homepage": "https://coretsia.dev/",
             "keywords": [
                 "coretsia",

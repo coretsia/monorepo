@@ -29083,41 +29083,49 @@ composer: "coretsia/platform-problem-details"
 kind: runtime
 module_id: "platform.problem-details"
 
-goal: "Додати deterministic HTML error pages + selector (json/html), інтегрований з `http.response.format` (preferred) і fallback на Accept (redacted)."
+goal: "Додати deterministic HTML error pages + renderer selector (json/html), використовуючи канонічний ProblemDetails, ContextKeys::HTTP_RESPONSE_FORMAT та bounded Accept evaluation."
 provides:
-- "Deterministic escaped HTML renderer (no view engine) + minimal error pages"
-- "Renderer selector: prefer `ContextKeys::HTTP_RESPONSE_FORMAT`, fallback Accept (never printed)"
-- "No secrets/PII/stacktrace in HTML by default; JSON RFC7807 unchanged"
+- "Deterministic escaped HTML renderer consuming the existing safe-by-construction ProblemDetails model"
+- "Renderer selector: prefer ContextKeys::HTTP_RESPONSE_FORMAT, fallback to shared bounded Accept evaluation"
+- "Independently configurable JSON and HTML error renderers with explicit status-only behavior when both are disabled"
+- "Shared Foundation Accept media-range evaluation reused by HTTP negotiation and Problem Details"
+- "Shared Foundation Vary-header merging reused by HTTP response finalization and Problem Details"
+- "Fixed emergency JSON 500 fallback independent of ordinary renderer enablement"
+- "No public diagnostics, secrets, PII, or stack traces in any environment; RFC9457 JSON representation unchanged"
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: "docs/adr/ADR-XXXX-problem-details-html-renderer-error-pages.md"
-ssot_refs: []
+adr: "docs/adr/ADR-0040-platform-problem-details-http-adaptation.md"
+ssot_refs:
+- "docs/ssot/problem-details.md"
+- "docs/ssot/http-middleware-wiring.md"
+- "docs/ssot/context-keys.md"
+- "docs/ssot/context-store.md"
+- "docs/ssot/middleware-context-keys-map.md"
+- "docs/ssot/observability.md"
+- "docs/ssot/errors-boundary.md"
 ---
 
-- [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to consume `SensitiveDataRedactorInterface` for rendered diagnostics and local debug pages.
-- [ ] update `3.180.0 ProblemDetails HTML renderer + error pages` to reuse the `ErrorDescriptor` already returned by the canonical `ErrorHandlerInterface` in the existing HTTP error middleware, without another mapping pass when selecting HTML.
-
-- [ ] Pre-stable versioning discipline (MUST):
-  - [ ] preserve all existing schema, SSoT, and ADR versions at `1`
-  - [ ] update existing versioned baselines in place without appending new version snapshots
-  - [ ] preserve synthetic version-transition fixtures where applicable
-  - [ ] MUST NOT document this internal implementation constraint in project documentation
-- [ ] Constructor dependency discipline (MUST):
-  - [ ] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
-  - [ ] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
-  - [ ] update all affected production DI definitions and existing test construction sites
-  - [ ] preserve existing constructor dependency contracts unrelated to this epic
-- [ ] Pre-stable documentation discipline (MUST):
-  - [ ] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
-  - [ ] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
-  - [ ] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
-  - [ ] MUST NOT retain superseded and replacement implementations as parallel documentation
-  - [ ] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
-  - [ ] preserve unrelated valid requirements and normative references
-  - [ ] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
+- [x] Pre-stable versioning discipline (MUST):
+  - [x] preserve all existing schema, SSoT, and ADR versions at `1`
+  - [x] update existing versioned baselines in place without appending new version snapshots
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Pre-stable documentation discipline (MUST):
+  - [x] documents with `pre-stable` or `pre-accepted` status and all other current-state project documentation MUST describe only the current canonical implementation
+  - [x] replace superseded behavior, architecture decisions, contracts, examples, and implementation descriptions in place
+  - [x] remove obsolete requirements, references, diagrams, and descriptions of unsupported behavior
+  - [x] MUST NOT retain superseded and replacement implementations as parallel documentation
+  - [x] MUST NOT introduce migration guidance, legacy compatibility descriptions, or historical implementation notes for unreleased behavior
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents in project documentation
 
 ### Dependencies (MUST)
 
@@ -29127,9 +29135,18 @@ ssot_refs: []
   - Baseline `platform/problem-details` exists and provides JSON renderer and HTTP error handling middleware.
 
 - Required deliverables (exact paths):
-  - `packages/platform/problem-details/src/Http/Middleware/HttpErrorHandlingMiddleware.php` — existing middleware to be updated
-  - `packages/platform/problem-details/src/Renderer/ProblemDetailsJsonRenderer.php` — existing JSON renderer used via selector
-  - `packages/platform/problem-details/config/problem_details.php` — config file to extend
+  - `packages/platform/problem-details/src/ProblemDetails.php` — existing safe-by-construction public representation
+  - `packages/platform/problem-details/src/Adapter/ErrorDescriptorToProblemDetailsAdapter.php` — existing status adaptation and validated Allow-header materialization
+  - `packages/platform/problem-details/src/Http/Middleware/HttpErrorHandlingMiddleware.php` — existing canonical outer error boundary
+  - `packages/platform/problem-details/src/Renderer/ProblemDetailsJsonRenderer.php` — existing JSON renderer, unchanged
+  - `packages/platform/problem-details/src/Provider/ProblemDetailsServiceProvider.php` — existing declarative DI owner
+  - `packages/platform/problem-details/config/problem_details.php` — existing configuration defaults
+  - `packages/platform/problem-details/config/rules.php` — existing strict configuration rules
+  - `packages/platform/http/src/Negotiation/ContentNegotiationPolicy.php` — existing bounded Accept evaluation source to be reused through Foundation
+  - `packages/platform/http/src/Response/HttpResponseFinalizer.php` — existing Vary field-value evaluation and merging source to be reused through Foundation
+  - `packages/core/foundation/src/Provider/FoundationServiceProvider.php` — existing context accessor and noop meter bindings, unchanged
+  - `docs/ssot/problem-details.md` — existing canonical HTTP error presentation policy
+  - `docs/adr/ADR-0040-platform-problem-details-http-adaptation.md` — existing architecture decision
 
 - Required config roots/keys:
   - `problem_details.*` — baseline config root exists
@@ -29140,10 +29157,13 @@ ssot_refs: []
 
 - Required config roots registry:
   - `problem_details` MUST already be reserved in `docs/ssot/config-roots.md` with owner `platform/problem-details`.
-  - This epic extends the existing root with additional renderer settings only; it does not introduce a new root.
+  - This epic extends the existing root with ordinary renderer enablement and owner-specific render metric settings; it does not introduce a new root.
 
 - Required tags:
-  - N/A (wired by `platform/http` stack; this epic changes internal selection only)
+  - Existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` (`http.middleware.system_pre`)
+  - Preserve the canonical `HttpErrorHandlingMiddleware::class` service id, priority `1000`, and metadata `[]`
+  - Tag ownership and effective outermost middleware placement remain governed by `platform/http`
+  - No new tags are introduced
 
 - Required contracts / ports:
   - `Psr\Http\Server\MiddlewareInterface`
@@ -29153,10 +29173,16 @@ ssot_refs: []
   - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
   - `Coretsia\Contracts\Context\ContextAccessorInterface`
   - `Coretsia\Contracts\Context\ContextKeys`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Psr\Http\Message\ResponseFactoryInterface`
+  - `Psr\Http\Message\StreamFactoryInterface`
+  - `Psr\Http\Server\RequestHandlerInterface`
 
 - tighten to cemented APIs
   - `Coretsia\Contracts\Context\ContextAccessorInterface::get(string $key): mixed` MUST be used without a default param.
-  - Missing key handling MUST remain non-throwing for this epic’s runtime path.
+  - Missing `ContextKeys::HTTP_RESPONSE_FORMAT` MUST be handled through the existing Foundation context accessor semantics returning `null`.
+  - Only the exact string values `json` and `html` are admitted as canonical selected preferences.
+  - Context reads MUST NOT require concrete `ContextStore`, a default argument to `get()`, a context snapshot, or context mutation authority.
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -29168,29 +29194,62 @@ Forbidden:
 - `platform/http` (wired via tags; no compile-time dep)
 - `platform/errors`
 - `integrations/*`
+- `platform/redaction`
+- `core/kernel`
+- Concrete logging, tracing, and metrics implementations
 
-#### Uses ports (API surface, NOT deps) (optional)
+#### Runtime-only dependencies (MUST)
+
+- [x] preserve the existing required `core.foundation` and `platform.errors` runtime modules
+- [x] preserve the existing direct Composer requirements
+- [x] consume `ErrorHandlerInterface` supplied by `platform.errors`
+- [x] consume `ContextAccessorInterface` and `MeterPortInterface` through the canonical effective container bindings
+- [x] preserve transitive `platform.redaction` participation through `platform.errors`
+- [x] MUST NOT add a direct Composer or runtime-module dependency on `platform/http`, `platform/redaction`, or `platform/metrics`
+- [x] MUST NOT change the canonical layered dependency matrix or Deptrac allowlist
+
+#### Cross-package modification boundary (MUST)
+
+- [x] `core/foundation` changes are limited to extracting and documenting shared stateless Accept media-range evaluation and Vary-header merging mechanisms
+- [x] `platform/http` production changes are limited to delegating existing Accept evaluation and Vary-header merging to the corresponding shared Foundation mechanisms
+- [x] preserve existing HTTP response finalization, CORS eligibility, Vary ordering, wildcard handling, and transport failure semantics
+- [x] preserve HTTP-owned negotiation enablement, query precedence, supported formats, default selection, strict rejection, context publication, metrics, spans, and logging
+- [x] preserve public HTTP negotiation behavior and constructor signatures
+- [x] existing cross-package tests and documentation MAY be updated only where required by the new Problem Details constructor, configuration, renderer selection, or presentation contract
+- [x] MUST NOT introduce new package dependency relationships or another HTTP negotiation policy in Foundation
+
+#### Uses ports (API surface, NOT deps) (MUST)
 
 - PSR:
   - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Server\RequestHandlerInterface`
   - `Psr\Http\Message\ServerRequestInterface`
   - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Log\LoggerInterface` (optional)
+  - `Psr\Http\Message\ResponseFactoryInterface`
+  - `Psr\Http\Message\StreamFactoryInterface`
 - Contracts:
   - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Context\ContextKeys`
   - `Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface`
   - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
 - Foundation stable APIs:
-  - `Coretsia\Contracts\Context\ContextKeys`
+  - Existing declarative container definition APIs
+  - Existing `StableJsonEncoder`, consumed by the unchanged JSON renderer
+  - Shared `AcceptMediaTypeSelector`
+  - Shared `VaryHeaderMerger`
 
 ### Entry points / integration points (MUST)
 
 - CLI:
   - N/A
 - HTTP:
-  - middleware (existing): `\Coretsia\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware::class` (updated to select renderer)
+  - middleware (existing): `\Coretsia\Platform\ProblemDetails\Http\Middleware\HttpErrorHandlingMiddleware::class`
+  - preserve the existing canonical outermost Throwable boundary
+  - select the public renderer only after catching a downstream Throwable and completing canonical error normalization
 - Kernel hooks/tags:
-  - N/A
+  - existing `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` contribution at priority `1000`, metadata `[]`
+  - no new lifecycle hooks, tags, or reset registrations
 - Artifacts:
   - N/A
 
@@ -29198,51 +29257,767 @@ Forbidden:
 
 #### Creates
 
-- [ ] `packages/platform/problem-details/src/Renderer/ProblemDetailsHtmlRenderer.php` — deterministic escaped HTML
-- [ ] `packages/platform/problem-details/src/Renderer/ProblemDetailsRendererSelector.php` — selects json/html
-- [ ] `packages/platform/problem-details/src/Security/HtmlEscaper.php` — minimal escaper helper
+- [x] `packages/core/foundation/src/Http/Negotiation/AcceptMediaTypeSelector.php` — shared bounded Accept evaluation mechanism
+  - [x] final stateless utility with no runtime service dependencies or mutable state
+  - [x] expose `public static function select(array $fieldValues, array $candidates): ?string`
+  - [x] accept an ordered trusted candidate map keyed by non-empty string candidate identifiers
+  - [x] each candidate MUST have exactly `type`, `subtype`, and `parameters` members
+  - [x] `type` and `subtype` MUST be concrete lowercase media-type tokens without wildcards
+  - [x] `parameters` MUST be a string-keyed map of fixed media-parameter values with lowercase parameter names
+  - [x] candidate media parameters MUST NOT contain `q`
+  - [x] raw Accept values MUST NOT influence trusted candidate definitions
+  - [x] return the selected candidate identifier or `null` when no positive-quality candidate is available
+  - [x] extract the existing Accept parsing and candidate-quality evaluation from HTTP `ContentNegotiationPolicy`
+  - [x] preserve the existing resource limits exactly:
+    - [x] maximum `128` header field values
+    - [x] maximum `8192` logical header bytes, including inter-field comma accounting
+    - [x] maximum `128` comma-separated segments, including empty segments
+  - [x] preserve existing ASCII admission, token validation, quoted-string and quoted-pair processing, and media-parameter validation
+  - [x] preserve existing handling of multiple header fields without joining unbounded input
+  - [x] quoted strings and quoted pairs MUST NOT cross header field boundaries
+  - [x] preserve the existing integer quality representation `0..1000` and accepted q-value grammar
+  - [x] malformed or oversized Accept input MUST return `null` without exposing rejected values
+  - [x] derive candidate quality from its most specific matching media ranges
+  - [x] preserve exact media-type, subtype wildcard, global wildcard, media-parameter specificity, and minimum quality for equally specific matching ranges
+  - [x] a media-range parameter MUST match the corresponding candidate parameter; an unparameterized matching range remains eligible
+  - [x] preserve case-insensitive charset comparison and existing media-type normalization semantics
+  - [x] compare other media-parameter values byte-for-byte
+  - [x] compare media-type specificity and matching parameter count as separate ordered criteria
+  - [x] media-type specificity MUST take precedence over parameter count independently of the number of candidate parameters
+  - [x] preserve existing equally specific range handling and minimum-quality selection
+  - [x] `q=0` MUST exclude the corresponding candidate according to the existing specificity rules
+  - [x] caller-supplied candidate order resolves equal positive candidate qualities
+  - [x] MUST NOT define application response-format defaults, query selection, strict rejection, renderer enablement, or HTTP error presentation policy
+  - [x] MUST NOT depend on PSR-7 messages, platform packages, context ports, configuration, logging, metrics, tracing, or container services
+  - [x] MUST NOT retain or export raw Accept values, parsed ranges, hashes, lengths, or diagnostic payloads
+  - [x] Context keys, spans, metrics, logs, tags, and reset discipline: N/A
+
+- [x] `packages/core/foundation/src/Http/Header/VaryHeaderMerger.php` — shared deterministic Vary-header merging
+  - [x] final stateless utility with no service dependencies or mutable state
+  - [x] expose `public static function merge(?array $fieldValues, array $requiredHeaders): string`
+  - [x] accept `null` for an absent Vary header and the actual field-value array for a present header
+  - [x] accept a non-empty trusted list of required header names
+  - [x] extract the existing Vary field-value parsing and merging mechanism from `HttpResponseFinalizer`
+  - [x] preserve the distinction between an absent header and a present empty field-value array
+  - [x] preserve existing comma-separated token parsing and SP/HTAB trimming
+  - [x] preserve existing token validation
+  - [x] preserve case-insensitive deduplication, first-occurrence casing, and deterministic ordering
+  - [x] append missing required header dimensions in caller-supplied order
+  - [x] return exactly `*` for existing wildcard or malformed Vary field values
+  - [x] return the canonical merged value using `, ` as the separator
+  - [x] MUST NOT consume PSR-7 messages or construct, mutate, or finalize HTTP responses
+  - [x] MUST NOT own CORS policy, content negotiation, renderer selection, or cache-control policy
+  - [x] MUST NOT depend on platform packages, context, configuration, or observability services
+  - [x] Context keys, spans, metrics, logs, tags, and reset discipline: N/A
+
+- [x] `packages/platform/problem-details/src/Renderer/ProblemDetailsHtmlRenderer.php` — deterministic escaped HTML
+  - [x] final stateless renderer consuming the existing immutable `ProblemDetails` model
+  - [x] expose `render(ProblemDetails $problem): string`
+  - [x] expose `contentType(): string`
+  - [x] declare `CONTENT_TYPE = 'text/html; charset=utf-8'`
+  - [x] consume only `ProblemDetails::status()` and `ProblemDetails::title()`
+  - [x] use the existing canonical title mapping indirectly through `ProblemDetails`; MUST NOT maintain another status/title table
+  - [x] render one fixed minimal HTML5 document containing the canonical status and title
+  - [x] use exactly the following document structure, indentation, element order, and LF line endings:
+    ```html
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>Error {status} - {title}</title>
+    </head>
+    <body>
+        <main>
+            <h1>{status} {title}</h1>
+        </main>
+    </body>
+    </html>
+    ```
+  - [x] `{status}` and `{title}` denote escaped dynamic values from the existing public model
+  - [x] emit exactly one final LF after the closing html element
+  - [x] escape all dynamically inserted text using `htmlspecialchars()` with explicit `ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5`, `UTF-8`, and double encoding enabled
+  - [x] keep escaping private to the renderer; MUST NOT introduce a generic escaping service
+  - [x] emit deterministic UTF-8 bytes, LF line endings, no BOM, and exactly one final LF
+  - [x] identical public models MUST produce identical HTML bytes
+  - [x] MUST NOT consume `ErrorDescriptor`, Throwable, request, environment, debug configuration, redactor, ContextAccessor, clock, or random source
+  - [x] MUST NOT render scripts, inline event handlers, external resources, view-engine templates, diagnostic fields, or arbitrary HTML
+  - [x] Context keys, spans, metrics, logs, tags, and reset discipline: N/A
+
+- [x] `packages/platform/problem-details/src/Renderer/ProblemDetailsRendererSelector.php` — immutable renderer selection policy
+  - [x] final readonly class
+  - [x] require explicit constructor parameters:
+    - [x] `ContextAccessorInterface $context`
+    - [x] `bool $jsonEnabled`
+    - [x] `bool $htmlEnabled`
+  - [x] expose `select(ServerRequestInterface $request, int $status): ?string`
+  - [x] return exactly `json`, `html`, or `null`
+  - [x] `null` MUST represent intentionally disabled ordinary public-body rendering only
+  - [x] expose `canVaryByAccept(): bool`, returning `true` only when both ordinary renderers are enabled
+  - [x] when both renderers are disabled, return `null` without reading context or request headers
+  - [x] when only JSON is enabled, return `json` without reading context or request headers
+  - [x] when only HTML is enabled, return `html` without reading context or request headers
+  - [x] a disabled renderer MUST NOT be selected by context or Accept
+  - [x] when both renderers are enabled, read only `ContextKeys::HTTP_RESPONSE_FORMAT` through `ContextAccessorInterface::get()`
+  - [x] exact canonical `json` or `html` context values take precedence over Accept
+  - [x] a valid context preference MUST prevent any Accept-header read
+  - [x] unexpected non-null context values MUST select `json` without coercion or normalization
+  - [x] missing context values MUST fall back to bounded Accept selection except for HTTP `406`
+  - [x] when both renderers are enabled and status is `406` without a canonical context preference, select `json` without another Accept evaluation
+  - [x] the absent-context `406` policy applies independently of the origin of the HTTP status
+  - [x] read only the original request's `Accept` field values through PSR-7 `hasHeader()` and `getHeader()`
+  - [x] MUST NOT consume `getHeaderLine()`, parsed query parameters, raw query strings, request bodies, cookies, or unrelated headers
+  - [x] delegate all Accept media-range parsing and quality evaluation to shared Foundation `AcceptMediaTypeSelector`
+  - [x] evaluate the actual Problem Details representations in fixed order:
+    - [x] `json`: `application/problem+json`, without media parameters
+    - [x] `html`: `text/html`, with `charset=utf-8`
+  - [x] equal positive preferences MUST select `json`
+  - [x] when both renderers are enabled, missing, malformed, unsupported, oversized, or entirely excluded Accept values MUST select `json`
+  - [x] fallback selection MUST NOT introduce arbitrary structured-syntax suffix matching or another application/json alias policy
+  - [x] context-access or Accept-read failures MUST safely select `json` when both renderers are enabled, without replacing the original downstream error status
+  - [x] MUST NOT throw a new negotiation exception, change the HTTP status, normalize a Throwable, or render a response
+  - [x] MUST NOT write, remove, snapshot, clear, or reset context
+  - [x] MUST NOT record logs, spans, or metrics
+  - [x] Reset discipline: N/A; no mutable selection state
 
 Docs:
-- [ ] `docs/guides/error-pages.md` — how to enable HTML + safety notes
+- [x] `docs/guides/error-pages.md` — public HTTP error-page configuration and safe usage
+  - [x] document independent renderer enablement through `problem_details.renderers.enabled.json` and `problem_details.renderers.enabled.html`
+  - [x] document both-enabled, JSON-only, HTML-only, and status-only configurations
+  - [x] document that both ordinary renderers are enabled by default
+  - [x] document canonical context preference and bounded Accept fallback
+  - [x] document the difference between selected preferred format and actual public error representation
+  - [x] document deterministic JSON and HTML examples
+  - [x] document that the built-in HTML error-page template is fixed, available in every environment, and not configurable or replaceable through application configuration
+  - [x] document enabled-renderer selection, absent-context `406`, and status-only behavior
+  - [x] document the fixed emergency JSON `500` response as independent of ordinary renderer enablement
+  - [x] document that neither JSON nor HTML permits public diagnostics in any environment
+  - [x] document error-render metric enablement through `problem_details.metrics.enabled`
+  - [x] reference authoritative Problem Details, HTTP negotiation, context, and observability SSoTs
+  - [x] MUST NOT introduce migration guidance, implementation history, or another normative policy owner
 
 Tests:
-- [ ] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
-- [ ] `packages/platform/problem-details/tests/Contract/ProblemDetailsHtmlDeterministicContractTest.php`
-- [ ] `packages/platform/problem-details/tests/Contract/HtmlRendererDeterministicBytesContractTest.php`
-- [ ] `packages/platform/problem-details/tests/Integration/FormatSelectionPrefersContextKeyOverAcceptTest.php`
+- [x] `packages/core/foundation/tests/Unit/AcceptMediaTypeSelectorTest.php`
+  - [x] verify ordered candidate selection, exact media types, wildcards, quality ordering, specificity, explicit exclusions, and equal-quality tie-breaking
+  - [x] verify media parameters, charset comparison, quoted values, escaped quotes, quoted commas, and multiple header fields
+  - [x] verify media-type specificity remains dominant when candidates contain multiple matching media parameters
+  - [x] verify generic media-parameter subset matching and byte-exact non-charset parameter comparison
+  - [x] verify malformed-input rejection and exact resource-limit boundaries
+  - [x] verify distinct `application/json` and `application/problem+json` candidates without implicit suffix matching
+  - [x] verify deterministic repeated selection and absence of retained input state
+  - [x] verify null results without diagnostic disclosure
+
+- [x] `packages/core/foundation/tests/Unit/VaryHeaderMergerTest.php`
+  - [x] verify absent Vary and present empty field-value array semantics
+  - [x] verify single and multiple header field values
+  - [x] verify comma-separated tokens and SP/HTAB trimming
+  - [x] verify case-insensitive deduplication and first-occurrence casing
+  - [x] verify deterministic required-header append order
+  - [x] verify preservation of wildcard Vary
+  - [x] verify malformed values and invalid tokens produce exactly `*`
+  - [x] verify repeated merging is deterministic and retains no state
+
+- [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsHtmlDeterministicContractTest.php`
+  - [x] verify exact canonical HTML bytes for representative `400`, `403`, `404`, `405`, `406`, `500`, `503`, and non-standard error statuses
+  - [x] verify fixed content type, UTF-8 HTML document structure, LF line endings, no BOM, and exactly one final LF
+  - [x] verify deterministic repeated rendering across distinct equivalent `ProblemDetails` instances
+  - [x] verify that renderer input is restricted to the existing public model
+  - [x] verify that no diagnostic or request-derived values can enter rendered HTML
+  - [x] verify immutable/stateless renderer behavior
+
+- [x] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
+  - [x] verify HTML selection from Accept when both renderers are enabled and no canonical format is present
+  - [x] verify HTML-only rendering despite conflicting JSON context or Accept preferences
+  - [x] verify JSON-only rendering despite conflicting HTML context or Accept preferences
+  - [x] verify ordinary status-only responses when both renderers are disabled
+  - [x] verify one canonical ErrorHandler invocation per caught Throwable
+  - [x] verify actual HTTP status, canonical HTML body, exact content type, `Cache-Control: no-store`, and applicable `Vary: Accept`
+  - [x] verify valid `405` Allow-header materialization independently of selected renderer
+  - [x] verify status-only responses preserve adapted status, validated Allow, no-store, an empty body, and `Content-Length: 0`
+  - [x] verify status-only responses remove factory-supplied Content-Type and Content-Encoding
+  - [x] verify no renderer invocation occurs when both renderers are disabled
+  - [x] verify Vary Accept addition only for ordinary dual-renderer responses
+  - [x] verify existing Vary dimensions, case-insensitive duplicates, wildcard, and malformed input handling
+  - [x] verify emergency JSON remains available when JSON rendering is disabled and when both renderers are disabled
+  - [x] verify malformed 405 metadata retains the fixed emergency JSON 500 response without Allow
+  - [x] verify ordinary downstream response pass-through
+  - [x] verify no fallback normalization or rendering retry
+  - [x] verify transport failures preserve the original downstream Throwable
+  - [x] verify disabled, recording, noop, and throwing meter behavior
+  - [x] verify status-only responses and fixed emergency responses do not increment `http.error_render_total`
+
+- [x] `packages/platform/problem-details/tests/Integration/FormatSelectionPrefersContextKeyOverAcceptTest.php`
+  - [x] verify both directions of context preference over conflicting Accept values
+  - [x] verify no Accept reads after a valid context selection
+  - [x] verify all four ordinary renderer enablement combinations
+  - [x] verify JSON-only and HTML-only selection without context or header reads
+  - [x] verify both-disabled selection returns null without context or header reads
+  - [x] verify disabled renderers cannot be selected regardless of context or Accept
+  - [x] verify `canVaryByAccept()` is true only when both renderers are enabled
+  - [x] verify absent, null, invalid, and throwing context accessor behavior
+  - [x] verify fallback Accept quality, specificity, wildcards, multiple fields, exclusions, malformed input, and resource limits
+  - [x] verify independent failures of `hasHeader('Accept')` and `getHeader('Accept')` safely select JSON in dual-renderer mode
+  - [x] verify failed Accept reads do not initiate another header-read attempt, negotiation rejection, or diagnostic emission
+  - [x] verify exact actual-candidate semantics for `application/problem+json` and `text/html`
+  - [x] verify missing-context HTTP `406` selects JSON without Accept evaluation when both renderers are enabled
+  - [x] verify HTTP `406` uses the sole enabled renderer in single-renderer modes
+  - [x] verify HTTP `406` returns null selection when both ordinary renderers are disabled
+  - [x] verify context-selected HTML remains eligible for a downstream application-generated `406`
+  - [x] verify no request mutation, context writes, diagnostic emission, or retained selection state
+
+- [x] `packages/platform/http/tests/Integration/ProblemDetailsHtmlRuntimeIntegrationTest.php`
+  - [x] execute the canonical HTTP pipeline in source and compiled container modes
+  - [x] verify canonical default configuration enables both ordinary renderers
+  - [x] exercise all four renderer configuration combinations in source and compiled containers
+  - [x] verify status-only responses retain canonical error normalization, reporting eligibility, HTTP status, and finalization
+  - [x] verify status-only responses do not invoke either renderer or emit render metrics
+  - [x] verify fixed emergency JSON behavior independently of ordinary renderer enablement
+  - [x] verify HTML fallback when negotiation is disabled or has not executed
+  - [x] verify successful negotiation context publication controls downstream error representation
+  - [x] verify query-selected negotiation preference is consumed without reparsing the query in Problem Details
+  - [x] verify application 404/405 error flow through the canonical outer error boundary
+  - [x] verify actual CORS, Vary, security-header, and response identity finalization
+  - [x] verify exactly one canonical ErrorHandler invocation per caught Throwable
+  - [x] verify one mandatory descriptor redaction pass for successfully normalized representative Throwables
+  - [x] verify configured reporting eligibility remains unchanged without another reporting pass
+  - [x] verify sequential HTML and JSON requests through the same shared runtime services
+  - [x] verify canonical UnitOfWork reset clears the previous response-format preference
+  - [x] verify request-level observability remains independent of selected error representation
+  - [x] verify `http.error_render_total` records only its owner-specific completed render outcome
 
 #### Modifies
 
-- [ ] `packages/platform/problem-details/src/Renderer/ProblemDetailsJsonRenderer.php` — unchanged, but used via selector
-- [ ] `packages/platform/problem-details/src/Http/Middleware/HttpErrorHandlingMiddleware.php` — updated to use selector
-- [ ] `packages/platform/problem-details/config/problem_details.php` — add/extend html renderer settings
-- [ ] `packages/platform/problem-details/README.md` — selector rules + negotiation integration
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-problem-details-html-renderer-error-pages.md`
+- [x] `packages/platform/http/src/Negotiation/ContentNegotiationPolicy.php` — reuse shared Accept evaluation
+  - [x] replace the existing private Accept parser and candidate-quality implementation with delegation to Foundation `AcceptMediaTypeSelector`
+  - [x] construct the existing candidate order from the already validated supported-format list
+  - [x] preserve the existing `application/json` candidate without media parameters
+  - [x] preserve the existing `text/html` candidate with UTF-8 charset
+  - [x] preserve all existing constructor parameters, public methods, config validation, query precedence, default behavior, and strict Accept rejection
+  - [x] remove relocated Accept constants and parsing helpers from this class
+  - [x] MUST NOT retain a second parser, compatibility implementation, or duplicated Accept resource limits
+  - [x] MUST NOT change `ContentNegotiationMiddleware`, HTTP negotiation observations, or context publication semantics
+  - [x] Context keys, spans, metrics, logs, tags, and reset discipline: unchanged
 
-#### Package skeleton (if type=package)
+- [x] `packages/platform/http/src/Response/HttpResponseFinalizer.php` — reuse shared Vary-header merging
+  - [x] delegate existing Vary field-value evaluation and merging to Foundation `VaryHeaderMerger`
+  - [x] preserve existing PSR-7 header access and immutable response mutation ownership
+  - [x] preserve distinction between absent and present Vary headers
+  - [x] preserve existing CORS-required header dimensions and ordering
+  - [x] preserve wildcard and malformed-input fail-safe behavior
+  - [x] preserve existing response-interface validation and failure semantics
+  - [x] remove relocated Vary token parsing, deduplication, and wildcard-selection logic
+  - [x] MUST NOT introduce a second Vary parser or merger
+  - [x] MUST NOT change the public API, constructor, finalization order, or CORS enablement semantics
+  - [x] Context keys, spans, metrics, logs, tags, and reset discipline: unchanged
 
-N/A (package `platform/problem-details` already exists; this epic adds HTML renderer slice only)
+- [x] `packages/platform/problem-details/config/problem_details.php`
+  - [x] return only the existing `problem_details` configuration subtree
+  - [x] declare `renderers.enabled.json = true`
+  - [x] declare `renderers.enabled.html = true`
+  - [x] declare `metrics.enabled = false`
+  - [x] allow independent enablement and disablement of ordinary JSON and HTML rendering
+  - [x] both disabled renderer flags select ordinary status-only error responses
+  - [x] renderer enablement MUST NOT disable the existing fixed emergency JSON 500 response
+  - [x] MUST NOT introduce configurable titles, disclosure settings, environment-derived values, renderer class names, or redaction overrides
+  - [x] MUST NOT control runtime module activation or middleware registration
+
+- [x] `packages/platform/problem-details/config/rules.php`
+  - [x] preserve `schemaVersion = 1`, `configRoot = 'problem_details'`, and `additionalKeys = false`
+  - [x] declare required `renderers` and `metrics` map subtrees
+  - [x] declare a required `renderers.enabled` map
+  - [x] enforce `additionalKeys = false` for every declared map
+  - [x] declare required boolean keys `renderers.enabled.json`, `renderers.enabled.html`, and `metrics.enabled`
+  - [x] admit all four boolean renderer enablement combinations
+  - [x] reject unknown keys, missing required keys, and invalid value types
+  - [x] reject configurable titles, debug, public detail, stacktrace, emergency-response overrides, and redaction override settings
+  - [x] use the existing declarative Kernel ConfigValidator rules format
+  - [x] MUST NOT add a custom validator, executable callback, or second configuration policy engine
+
+- [x] `packages/platform/problem-details/src/Provider/ProblemDetailsServiceProvider.php`
+  - [x] preserve the existing declarative provider contract
+  - [x] read the validated `problem_details` subtree through `ContainerDefinitionContext::configRoot('problem_details')`
+  - [x] pass `renderers.enabled.json`, `renderers.enabled.html`, and `metrics.enabled` as explicit validated boolean constructor arguments
+  - [x] inject both renderer enablement flags into `ProblemDetailsRendererSelector`
+  - [x] renderer enablement MUST control invocation and public presentation only
+  - [x] preserve the same five shared class-service declarations for every renderer enablement combination
+  - [x] MUST NOT conditionally remove renderer services, the selector, or the canonical error middleware from the declarative service graph
+  - [x] require existing services:
+    - [x] `ErrorHandlerInterface::class`
+    - [x] `ContextAccessorInterface::class`
+    - [x] `MeterPortInterface::class`
+    - [x] `ResponseFactoryInterface::class`
+    - [x] `StreamFactoryInterface::class`
+  - [x] declare exactly five package-owned shared class services:
+    - [x] `ErrorDescriptorToProblemDetailsAdapter::class`
+    - [x] `ProblemDetailsJsonRenderer::class`
+    - [x] `ProblemDetailsHtmlRenderer::class`
+    - [x] `ProblemDetailsRendererSelector::class`
+    - [x] `HttpErrorHandlingMiddleware::class`
+  - [x] supply all service dependencies through canonical `ContainerValueReference::service()` references
+  - [x] inject the effective shared context accessor into `ProblemDetailsRendererSelector`
+  - [x] inject both existing/new renderer instances, the selector, and effective meter into `HttpErrorHandlingMiddleware`
+  - [x] preserve exactly one `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` registration for the canonical middleware service, priority `1000`, metadata `[]`
+  - [x] preserve source and compiled container definition parity
+  - [x] MUST NOT register another redactor, context store, meter implementation, transport factory, renderer registry, or fallback service
+  - [x] MUST NOT read the optional `http` configuration root or require `platform.http` runtime participation
+  - [x] MUST NOT add runtime closures, service locators, or imperative container graphs
+  - [x] Context writes, spans, metrics emission, logs, and reset discipline: N/A
+
+- [x] `packages/platform/problem-details/src/Http/Middleware/HttpErrorHandlingMiddleware.php`
+  - [x] preserve the canonical PSR-15 middleware identity and existing outermost placement
+  - [x] require explicit non-optional constructor parameters:
+    - [x] `ErrorHandlerInterface $errorHandler`
+    - [x] `ErrorDescriptorToProblemDetailsAdapter $adapter`
+    - [x] `ProblemDetailsJsonRenderer $jsonRenderer`
+    - [x] `ProblemDetailsHtmlRenderer $htmlRenderer`
+    - [x] `ProblemDetailsRendererSelector $selector`
+    - [x] `ResponseFactoryInterface $responses`
+    - [x] `StreamFactoryInterface $streams`
+    - [x] `MeterPortInterface $meter`
+    - [x] `bool $metricsEnabled`
+  - [x] successful downstream responses MUST pass through unchanged
+  - [x] pass the original request into the existing private error-response construction path only after catching a downstream Throwable
+  - [x] initialize the existing fixed emergency state: status `500`, canonical JSON emergency bytes, JSON content type, and no Allow value
+  - [x] distinguish emergency fallback from successfully adapted ordinary status-only responses using invocation-local construction state
+  - [x] MUST NOT infer emergency fallback solely from status `500` or a null selected renderer
+  - [x] invoke the existing `ErrorHandlerInterface::handle($primary)` exactly once per caught downstream Throwable
+  - [x] preserve canonical descriptor normalization, mandatory redaction, and configured reporting through the existing error handler
+  - [x] consume only the returned immutable `ErrorDescriptor` through `ErrorDescriptorToProblemDetailsAdapter`
+  - [x] invoke the existing adapter `map()` exactly once after successful normalization
+  - [x] invoke existing `allowHeader()` validation exactly once after successful public-model adaptation
+  - [x] preserve the status-only `ProblemDetails` constructor, canonical status/title mapping, and fixed public schema
+  - [x] preserve strict Allow-header validation independently of renderer availability
+  - [x] MUST NOT construct or invoke another ErrorHandler, mapper, redactor, or reporter
+  - [x] MUST NOT treat already-redacted descriptor values as authorized public output
+  - [x] select ordinary representation using the original request and adapted HTTP status
+  - [x] when selection returns `json`, invoke only the existing `ProblemDetailsJsonRenderer`
+  - [x] when selection returns `html`, invoke only `ProblemDetailsHtmlRenderer`
+  - [x] both renderers MUST consume the same existing safe-by-construction `ProblemDetails` model
+  - [x] preserve exact existing RFC9457 JSON renderer bytes and content type
+  - [x] obtain the selected content type from the invoked renderer
+  - [x] when selection returns `null`, construct an ordinary status-only response using an empty body and no representation content type
+  - [x] MUST NOT invoke either renderer for an ordinary status-only response
+  - [x] MUST NOT maintain another status/title mapping or public error representation model
+  - [x] MUST NOT expose descriptor messages, codes, severity, arbitrary extensions, Throwable messages, stack traces, request data, or diagnostic context
+  - [x] MUST NOT introduce local/debug disclosure handling
+  - [x] commit adapted status, body, content type, selected format, and Allow value together only after all required ordinary adaptation and rendering operations succeed
+  - [x] preserve the fixed emergency JSON 500 response when normalization, adaptation, Allow validation, or rendering fails
+  - [x] construct the emergency response exclusively from the existing fixed emergency JSON bytes
+  - [x] MUST NOT invoke the JSON or HTML renderer to construct the emergency response
+  - [x] preserve emergency JSON availability independently of ordinary renderer enablement
+  - [x] MUST NOT interpret ordinary status-only selection as an adaptation or rendering failure
+  - [x] use only the existing injected PSR response and stream factories
+  - [x] preserve `Cache-Control: no-store` for all generated error responses
+  - [x] apply the selected renderer content type to ordinary rendered error responses
+  - [x] apply the fixed canonical JSON content type to emergency responses
+  - [x] for ordinary status-only responses:
+    - [x] construct an empty stream through the existing stream factory
+    - [x] remove factory-supplied `Content-Type` and `Content-Encoding` headers
+    - [x] set `Content-Length` to exactly `0`
+    - [x] preserve the adapted status and applicable validated Allow header
+  - [x] add the fixed `Accept` dimension to Vary only for ordinary responses when both renderers are enabled
+  - [x] delegate Vary field-value merging to Foundation `VaryHeaderMerger`
+  - [x] preserve existing Vary dimensions, wildcard handling, case-insensitive deduplication, and deterministic ordering
+  - [x] MUST NOT implement private Vary token parsing or another merging mechanism
+  - [x] MUST NOT add representation-dependent Vary to single-renderer, status-only, or fixed emergency responses
+  - [x] leave HTTP-owned CORS Vary merging, security headers, identity headers, and final-response completion to the existing HTTP finalizer
+  - [x] preserve validated `Allow` for every ordinary HTTP `405` response, including JSON, HTML, and status-only responses
+  - [x] remove any factory-supplied Allow header from every other generated response, including emergency `500`
+  - [x] preserve original-Throwable precedence if response creation, stream creation, header mutation, or body replacement fails
+  - [x] MUST NOT return a partially constructed response
+  - [x] Metrics:
+    - [x] when enabled, attempt exactly one `http.error_render_total` increment for a successfully constructed ordinary JSON or HTML error response
+    - [x] use exactly integer `status` and `outcome = json|html` labels
+    - [x] record the actual successfully rendered representation, not the raw context preference
+    - [x] increment only after the response body and required headers have been successfully applied
+    - [x] meter failures MUST NOT modify or invalidate the constructed response
+    - [x] no render metric for successful downstream pass-through, ordinary status-only responses, emergency fallback, or failed transport construction
+    - [x] MUST NOT introduce a `none` outcome or another metric label value for intentionally disabled rendering
+  - [x] Context keys: read indirectly through `ProblemDetailsRendererSelector` only
+  - [x] Context writes: N/A
+  - [x] Spans and logs: N/A; preserve existing canonical error and HTTP observations
+  - [x] MUST NOT perform another redaction, error mapping, reporting, or rendering pass
+  - [x] Reset discipline: N/A; all response construction state remains invocation-local
+
+- [x] `packages/platform/problem-details/composer.json`
+  - [x] update the package description to include deterministic HTML error rendering and renderer selection
+  - [x] preserve package identity, namespaces, PHP constraint, existing release-line constraints, module dependencies, providers, config root, and PSR requirements
+  - [x] MUST NOT add new Composer dependencies or runtime module requirements
+
+Tests:
+- [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsConfigRulesContractTest.php`
+  - [x] replace exact empty defaults and rules assertions with the canonical `renderers.enabled.json`, `renderers.enabled.html`, and `metrics.enabled` shape
+  - [x] verify exact enabled renderer defaults and disabled metric default
+  - [x] verify all four renderer enablement combinations pass existing declarative configuration validation
+  - [x] verify strict boolean validation and required nested keys
+  - [x] preserve schema version `1` and canonical root/path ownership assertions
+  - [x] verify boolean types, required keys, strict nested shape, unknown-key rejection, and continued rejection of disclosure settings
+
+- [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsProviderDefinitionsParityTest.php`
+  - [x] update exact required-service ids, five class-service descriptors, constructor argument references, and operation count
+  - [x] update all fixture configuration inputs to use canonical defaults
+  - [x] verify both renderer flags and the metric flag are reflected deterministically in declarative constructor arguments
+  - [x] verify all four renderer enablement combinations preserve the same class-service ids, required ports, and middleware tag
+  - [x] verify renderer disablement does not remove canonical service declarations or error-boundary participation
+  - [x] preserve exactly one middleware tag and source/compiled descriptor parity
+
+- [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsModuleComposerMetadataContractTest.php`
+  - [x] update the exact Composer description assertion
+  - [x] preserve all package identity, dependency, module, provider, release-line, and namespace assertions
+
+- [x] `packages/platform/problem-details/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [x] update the package-owned class-service and production-source file assertions
+  - [x] include both renderers and the selector in immutability and no-reset verification
+  - [x] permit `ContextAccessorInterface` and `ContextKeys` only in their authorized selector/DI boundaries
+  - [x] permit `MeterPortInterface` only in middleware and provider wiring
+  - [x] preserve prohibitions on context writes, direct context-store access, reporting, logging, tracing, reset, and direct output
+  - [x] verify noop and throwing metric emission cannot invalidate an ordinary error response
+
+- [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsJsonSchemaContractTest.php`
+  - [x] update direct middleware construction with all explicit dependencies
+  - [x] preserve the existing immutable public schema and exact JSON bytes
+  - [x] verify HTML selection cannot expand the public `ProblemDetails` schema
+
+- [x] `packages/platform/problem-details/tests/Integration/HttpErrorMiddlewareReturnsProblemJsonTest.php`
+  - [x] update the middleware construction fixture with explicit selector, HTML renderer, meter, and metrics flag
+  - [x] preserve all existing JSON behavior, handler invocation count, emergency fallback, transport failures, and Allow validation tests
+
+- [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsNeverExposesDescriptorMessageTest.php`
+  - [x] replace empty configuration assertions with the exact new strict configuration shape
+  - [x] update both direct middleware construction sites
+  - [x] extend repeated disclosure tests to JSON, HTML, and status-only response modes
+  - [x] verify already-redacted descriptor messages and arbitrary extensions remain unauthorized public output
+  - [x] verify status-only responses retain no diagnostic payload in their body
+  - [x] verify local and debug environments do not enable alternative disclosure behavior
+  - [x] verify descriptor messages, extensions, raw request data, credentials, stack traces, and synthetic private values remain absent
+  - [x] preserve emergency JSON disclosure protection
+
+- [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsSelectedModuleBindingParityTest.php`
+  - [x] replace the empty `problem_details` fixture subtree with canonical defaults
+  - [x] update required-service ids, class-service assertions, operation count, and selected/unselected service presence
+  - [x] verify HTML renderer and selector are explicitly registered and resolved as shared module-owned services only for the selected module
+  - [x] verify effective shared context accessor and meter injection in source and compiled containers
+  - [x] preserve module dependency closure and missing PSR factory rejection
+
+- [x] `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+  - [x] preserve existing canonical `problem_details` defaults loading for selected targets
+  - [x] support explicit test-local Problem Details configuration overrides through the existing configuration merge mechanism
+  - [x] preserve actual production renderer defaults when no explicit test-local override is supplied
+  - [x] allow tests whose contract is specifically JSON-only behavior to disable HTML explicitly
+  - [x] MUST NOT silently replace production dual-renderer defaults with a global JSON-only test default
+  - [x] preserve identical effective configuration in source and compiled container modes
+  - [x] MUST NOT implicitly enable Problem Details in an unselected target
+
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] provide canonical `problem_details` configuration whenever the Problem Details provider participates
+  - [x] verify the updated Problem Details service graph and unchanged canonical outer middleware identity
+  - [x] preserve unselected-module isolation and existing HTTP negotiation service contracts
+
+- [x] `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
+  - [x] exercise canonical strict rejection under all four ordinary renderer enablement combinations
+  - [x] verify absent-context `406` uses canonical JSON when JSON rendering is enabled
+  - [x] verify absent-context `406` uses HTML in HTML-only mode without changing rejection status or reevaluating Accept
+  - [x] verify absent-context `406` becomes status-only when both ordinary renderers are disabled
+  - [x] verify dual-renderer responses retain the Accept Vary dimension through canonical CORS finalization
+  - [x] preserve existing exact descriptor, reporting, negotiation observation, CORS, and reset assertions
+  - [x] verify no second strict negotiation attempt or additional rejection event
+
+- [x] `packages/platform/http/tests/Integration/AccessLogDoesNotLeakHeadersCookiesOrBodyTest.php`
+  - [x] update direct middleware construction with explicit renderer selection and meter dependencies
+  - [x] preserve access-log disclosure assertions
+
+- [x] `packages/platform/http/tests/Integration/AliveEndpointBypassesMaintenanceTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve canonical liveness and maintenance bypass behavior
+
+- [x] `packages/platform/http/tests/Integration/BadJsonTriggersCanonicalErrorFlowTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve canonical bad JSON normalization and JSON response assertions
+
+- [x] `packages/platform/http/tests/Integration/BodySizeLimitReturns413Test.php`
+  - [x] update direct middleware construction
+  - [x] preserve early body-size rejection and canonical 413 behavior
+
+- [x] `packages/platform/http/tests/Integration/HttpEarlyShortCircuitPostDecoratorsTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve existing short-circuit and response decorator assertions
+
+- [x] `packages/platform/http/tests/Integration/HttpKernelFinalResponseObservabilityTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve finalized HTTP request metric, span, outcome, and access-log semantics
+  - [x] verify renderer outcomes do not replace HTTP request outcomes
+
+- [x] `packages/platform/http/tests/Integration/MaintenanceEnabledReturns503ForNonBypassedRoutesTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve maintenance response and canonical error-boundary behavior
+
+- [x] `packages/platform/http/tests/Integration/ProblemDetailsOutermostPipelineIntegrationTest.php`
+  - [x] update all three direct middleware construction sites
+  - [x] supply canonical Problem Details configuration to the existing declarative provider fixture
+  - [x] preserve canonical service identity, priority `1000`, empty metadata, and actual outermost execution
+
+- [x] `packages/platform/http/tests/Integration/RequestIdLifecycleIntegrationTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve request identity finalization and UnitOfWork lifecycle assertions
+
+- [x] `packages/platform/http/tests/Integration/SecurityHeadersAppliedToAllResponsesTest.php`
+  - [x] update direct middleware construction
+  - [x] supply canonical Problem Details configuration to the existing provider definitions fixture
+  - [x] preserve security-header finalization for ordinary and error responses
+
+- [x] `packages/platform/http/tests/Unit/MiddlewareManualAppendAndDedupeTest.php`
+  - [x] update the explicit middleware service construction fixture
+  - [x] preserve canonical service identity, ordering, and deduplication semantics
+
+- [x] `packages/platform/http-app/tests/Integration/MatchedRouteMiddlewareAndActionDispatchTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve canonical route middleware and action dispatch error flow
+
+- [x] `packages/platform/http-app/tests/Integration/NotFound405GoThroughCanonicalErrorFlowTest.php`
+  - [x] update direct middleware construction
+  - [x] provide canonical Problem Details configuration to all existing provider composition fixtures
+  - [x] preserve one canonical ErrorHandler invocation and one mandatory descriptor redaction pass
+  - [x] preserve valid and invalid 405 Allow-header behavior
+  - [x] verify renderer selection does not introduce another error mapping pass
+
+- [x] `packages/platform/http-app/tests/Integration/RouteSpecificMiddlewareExecutionTest.php`
+  - [x] update direct middleware construction
+  - [x] preserve canonical route-specific middleware execution and error-boundary behavior
+
+- [x] `packages/platform/http/tests/Integration/CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest.php`
+  - [x] explicitly configure JSON-only rendering for existing CORS-specific request-read and exact-header assertions
+  - [x] verify dual-renderer error responses merge Accept with existing Vary dimensions and CORS-required dimensions
+  - [x] preserve exact admitted CORS headers, wildcard handling, original response body, and request completion assertions
+
+- [x] `packages/platform/http/tests/Integration/CorsBlockedOriginTriggersCanonicalErrorFlowTest.php`
+  - [x] update exact ordinary error response headers to account for Accept Vary under the canonical dual-renderer defaults
+  - [x] preserve simple and preflight CORS rejection semantics and required Vary dimensions
+
+- [x] `packages/platform/http/tests/Integration/CorsSimpleRequestAddsDeterministicHeadersTest.php`
+  - [x] update the ordinary blocked-origin error response Vary expectation to `Accept, Origin` under the canonical dual-renderer defaults
+  - [x] preserve existing successful response Vary expectations, CORS decisions, invocation-local state, and reset assertions
+
+- [x] `packages/platform/http/tests/Integration/CorsPreflightReturns204WithDeterministicHeadersTest.php`
+  - [x] update the trusted-host rejection Vary expectation to include Accept before the existing preflight-required dimensions under the canonical dual-renderer defaults
+  - [x] preserve existing maintenance, HTTPS redirect, successful preflight, and other pass-through response Vary expectations
+
+- [x] `packages/platform/http/tests/Integration/BadFormTriggersCanonicalErrorFlowTest.php`
+  - [x] update exact ordinary error response Vary assertions to include the Accept dimension under dual-renderer configuration
+  - [x] preserve canonical form-error classification, status, descriptor, reporting, and CORS behavior
+
+- [x] `packages/platform/http/tests/Integration/InvalidMethodOverrideTriggersCanonicalErrorFlowTest.php`
+  - [x] update exact ordinary error response Vary assertions under dual-renderer configuration
+  - [x] preserve canonical invalid-method-override descriptor, response status, reporting, and CORS behavior
+
+- [x] `packages/platform/http/tests/Integration/ErrorRouteTriggersCanonicalErrorFlowTest.php`
+  - [x] update exact ordinary error response headers to include `Vary: Accept` under canonical dual-renderer defaults
+  - [x] preserve exact JSON bytes and canonical reporting assertions
+  - [x] distinguish ordinary normalized status `500` responses from fixed emergency fallback responses
+
+Docs:
+- [x] `docs/ssot/problem-details.md`
+  - [x] update the canonical implementation boundary and ownership flow
+  - [x] define the two supported public representations, independent renderer enablement, and exact selection precedence
+  - [x] define ordinary status-only responses when both renderers are disabled
+  - [x] define single-renderer behavior independently of context and Accept preferences
+  - [x] define exact dual-renderer fallback and absent-context `406` behavior
+  - [x] define fixed emergency JSON availability independently of ordinary renderer enablement
+  - [x] document shared Foundation Accept evaluation and actual representation candidates
+  - [x] replace the empty configuration baseline with the strict canonical configuration shape
+  - [x] update required service bindings and declarative provider responsibilities
+  - [x] preserve the existing immutable public model, status/title mapping, JSON bytes, and Allow-header validation
+  - [x] define deterministic minimal HTML bytes and escaping requirements
+  - [x] define selected content type, status-only response headers and empty body, no-store, and applicable Vary policy
+  - [x] define shared Foundation Vary-header merging and prohibit duplicated merging logic
+  - [x] define the render metric as applicable only to successfully constructed ordinary JSON or HTML responses
+  - [x] preserve failure precedence, emergency JSON 500, and original-Throwable propagation
+  - [x] define the authorized read-only response-format context access
+  - [x] define the owner-specific render metric and its failure isolation
+  - [x] preserve closed disclosure policy in every environment
+  - [x] update deterministic examples, enforcement rails, and non-goals
+  - [x] remove superseded JSON-only, empty-configuration, no-selector, no-context-read, and no-metrics restrictions
+
+- [x] `docs/adr/ADR-0040-platform-problem-details-http-adaptation.md`
+  - [x] preserve ADR identity, owner, status, and `adrVersion = 1`
+  - [x] update existing Decisions 3, 4, 6, 7, 8, and 9 to describe the current JSON/HTML implementation
+  - [x] preserve the canonical ErrorHandler, existing public model, status adaptation, Allow validation, and target-local module activation decisions
+  - [x] document shared Accept evaluator reuse without an additional renderer interface or registry
+  - [x] update deterministic failure precedence and emergency JSON fallback
+  - [x] document independent ordinary renderer enablement and all four configuration combinations
+  - [x] distinguish status-only ordinary responses from fixed emergency JSON responses
+  - [x] document shared Foundation Vary-header merging without introducing another HTTP finalizer
+  - [x] replace superseded configuration, context, and observability restrictions
+  - [x] update consequences, rejected alternatives, non-goals, and related references
+  - [x] MUST NOT create another ADR or retain alternative unreleased architectures
+
+- [x] `docs/adr/ADR-0046-content-negotiation-middleware.md`
+  - [x] distinguish shared Accept evaluation mechanics from HTTP-owned negotiation policy
+  - [x] document the Problem Details consumer of the canonical response-format preference
+  - [x] remove the obsolete JSON-only Problem Details restriction
+  - [x] preserve strict negotiation rejection and canonical descriptor status `406`
+  - [x] delegate strict-rejection public representation to the configured Problem Details renderer availability
+  - [x] distinguish ordinary absent-context `406` representation from emergency JSON fallback
+  - [x] preserve application and terminal response mapping ownership
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] replace the obsolete JSON-only error representation restriction in the negotiation decision
+  - [x] preserve HTTP pipeline ownership, outermost middleware placement, context publication, and response finalization
+  - [x] document Foundation Vary-header merging reuse while preserving HTTP ownership of CORS-required dimensions and response mutation
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] document delegation of bounded Accept media-range evaluation to the shared Foundation mechanism
+  - [x] preserve HTTP negotiation candidate semantics, query precedence, defaults, strict rejection, and context publication
+  - [x] replace the JSON-only Problem Details restriction with a normative reference to `docs/ssot/problem-details.md`
+  - [x] preserve canonical final-response completion and strict rejection semantics
+  - [x] document shared Foundation Vary field-value evaluation and merging
+  - [x] preserve HTTP-owned CORS-required dimensions, finalization order, and failure semantics
+  - [x] document canonical `406` status independently of configured ordinary error representation
+  - [x] preserve the applicability of existing final-response completion to ordinary status-only error responses
+
+- [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] remove the obsolete requirement that negotiation cannot affect JSON-only Problem Details rendering
+  - [x] document the canonical independently owned Problem Details renderer selection
+  - [x] preserve middleware ownership, slot, priority, and activation policy
+
+- [x] `docs/ssot/context-keys.md`
+  - [x] authorize ProblemDetailsRendererSelector as a read-only consumer of `HTTP_RESPONSE_FORMAT`
+  - [x] preserve HTTP ownership, exact canonical values, sole semantic writer, and UnitOfWork reset
+  - [x] distinguish actual error-render outcome metrics from forbidden raw context-value export
+
+- [x] `docs/ssot/context-store.md`
+  - [x] document the narrowly scoped `ContextAccessorInterface::get(ContextKeys::HTTP_RESPONSE_FORMAT)` read authority
+  - [x] preserve existing shared store identity, mutation restrictions, and reset ownership
+  - [x] MUST NOT introduce another context port or storage implementation
+
+- [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] update the canonical Problem Details middleware row to describe indirect read-only `http_response_format` consumption through the selector
+  - [x] remove unsupported correlation-id, request-id, and UoW-id read allowances from that row
+  - [x] preserve zero context writes and the sole negotiation writer
+
+- [x] `docs/ssot/observability.md`
+  - [x] register `http.error_render_total` with owner `platform/problem-details`, type `counter`, and labels `status`, `outcome`
+  - [x] define integer status `400..599` and exact actual-render outcomes `json|html`
+  - [x] define enablement through `problem_details.metrics.enabled`
+  - [x] define successful ordinary response construction as the metric emission boundary
+  - [x] define disabled, emergency, pass-through, transport failure, and meter failure behavior
+  - [x] define ordinary status-only responses as non-rendering events excluded from `http.error_render_total`
+  - [x] preserve existing HTTP request completion metrics for status-only error responses
+  - [x] preserve request-level outcome semantics and existing HTTP negotiation metrics
+  - [x] MUST NOT introduce new label keys or export raw context values
+
+- [x] `docs/ssot/errors-boundary.md`
+  - [x] describe deterministic JSON and HTML rendering through the existing Problem Details adaptation boundary
+  - [x] preserve canonical normalization, mandatory descriptor redaction, and eligible reporting ownership
+  - [x] replace the unconditional JSON content-type requirement with the canonical renderer enablement and selected representation policy
+  - [x] document status-only ordinary error responses when both renderers are disabled
+  - [x] preserve the fixed emergency JSON response independently of ordinary rendering
+  - [x] allow only the documented owner-specific render metric and read-only format access
+  - [x] preserve emergency JSON and original-Throwable precedence
+
+- [x] `docs/ssot/error-descriptor.md`
+  - [x] distinguish canonical descriptor-to-public-model adaptation from ordinary JSON, HTML, and status-only presentation
+  - [x] preserve the existing format-neutral descriptor schema and HTTP status-hint contract
+  - [x] preserve owner-specific 405 Allow-header metadata admission independently of ordinary renderer availability
+  - [x] apply existing public disclosure prohibitions to every Problem Details representation
+  - [x] delegate renderer selection, public representation, and emergency response policy to `docs/ssot/problem-details.md`
+  - [x] MUST NOT introduce HTTP representation selection or rendering ownership into `core/contracts`
+
+- [x] `docs/ssot/http-system-endpoints.md`
+  - [x] qualify JSON-specific Problem Details examples and content-type assumptions according to the canonical renderer selection policy
+  - [x] preserve fixed terminal responses, endpoint admission, and safe disclosure boundaries
+
+- [x] `docs/ssot/http-app-dispatch.md`
+  - [x] document that application 404/405 errors use an enabled Problem Details representation or a status-only response when both ordinary renderers are disabled
+  - [x] preserve canonical error normalization, status adaptation, Allow-header validation, and outermost error-boundary participation
+
+- [x] `docs/guides/http-debug-endpoints.md`
+  - [x] clarify that denied recognized endpoint operations use the canonical safe error representation
+  - [x] preserve the JSON example as a JSON-renderer example
+  - [x] MUST NOT imply authorization of diagnostic disclosure through HTML or local/debug environments
+
+- [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] document shared Foundation Vary-header merging in Decision 6
+  - [x] preserve CORS ownership of required Vary dimensions and HTTP ownership of response mutation
+  - [x] preserve applicable Problem Details Accept dimensions, wildcard handling, malformed-input behavior, and disabled CORS semantics
+  - [x] preserve ADR identity, owner, status, and `adrVersion = 1`
+
+- [x] `packages/core/foundation/README.md`
+  - [x] document the shared stateless Accept media-range evaluator and its public mechanism boundary
+  - [x] document the shared stateless Vary-header merger and its public mechanism boundary
+  - [x] distinguish generic Vary field-value merging from platform-owned response mutation and cache-control policy
+  - [x] distinguish generic bounded evaluation from platform-owned semantic negotiation and rendering
+  - [x] MUST NOT introduce HTTP middleware, request processing, transport, or rendering ownership into Foundation
+
+- [x] `packages/platform/http/README.md`
+  - [x] update negotiation documentation to describe shared Accept media-range evaluator reuse
+  - [x] document shared Foundation Vary-header merging reuse
+  - [x] preserve HTTP ownership of CORS-required Vary dimensions and response finalization
+  - [x] remove obsolete JSON-only Problem Details requirements
+  - [x] preserve canonical strict rejection status and qualify public error representation examples according to Problem Details renderer configuration
+  - [x] preserve HTTP configuration, context publication, and final-response ownership
+
+- [x] `packages/platform/http-app/README.md`
+  - [x] clarify application error rendering through the canonical selected Problem Details representation
+  - [x] preserve existing JSON public schema and validated Allow-header semantics
+
+- [x] `packages/applications/skeleton/README.md`
+  - [x] document canonical dual-renderer defaults, preferred format selection, and independently configurable JSON and HTML rendering
+  - [x] document status-only behavior when both ordinary renderers are disabled
+  - [x] preserve the distinct consumer-owned startup failure presentation boundary
+
+- [x] `packages/platform/problem-details/README.md`
+  - [x] update package scope, runtime responsibilities, declarative DI, configuration, and renderer selection
+  - [x] document deterministic JSON and HTML examples
+  - [x] document both-enabled, JSON-only, HTML-only, and status-only configuration examples
+  - [x] document the fixed emergency JSON fallback independently of ordinary renderer enablement
+  - [x] document shared Accept evaluation and Vary-header merging ownership
+  - [x] document that status-only responses preserve canonical normalization, reporting eligibility, status adaptation, and Allow-header validation
+  - [x] document closed disclosure policy independently of environment
+  - [x] document read-only context access, render metrics, and no reset/state ownership
+  - [x] preserve error handling, Allow validation, emergency fallback, and module activation contracts
+  - [x] remove obsolete empty configuration, JSON-only rendering, no-context-read, and no-metrics requirements
 
 #### Configuration (keys + defaults)
 
-- [ ] Files:
-  - [ ] `packages/platform/problem-details/config/problem_details.php`
-- [ ] Keys (dot):
-  - [ ] `problem_details.renderers.enabled.json` = true
-  - [ ] `problem_details.renderers.enabled.html` = true
-  - [ ] `problem_details.html.title_prefix` = 'Error'
-  - [ ] `problem_details.html.show_detail` = false
-  - [ ] `problem_details.html.show_detail_in_local` = true
-- [ ] Rules:
-  - [ ] (existing rules policy) config shape enforced by package rules (if present)
+- [x] Files:
+  - [x] `packages/platform/problem-details/config/problem_details.php`
+  - [x] `packages/platform/problem-details/config/rules.php`
+- [x] Keys (dot):
+  - [x] `problem_details.renderers.enabled.json` = true
+  - [x] `problem_details.renderers.enabled.html` = true
+  - [x] `problem_details.metrics.enabled` = false
+- [x] Rules:
+  - [x] preserve `schemaVersion = 1`
+  - [x] strict declared configuration keys and nested map shapes
+  - [x] all enabled values MUST be booleans
+  - [x] admit all four ordinary renderer enablement combinations
+  - [x] reject unknown keys at all levels
+  - [x] both disabled renderer flags select ordinary status-only responses
+  - [x] preserve fixed emergency JSON response availability independently of ordinary renderer enablement
+  - [x] MUST NOT support configurable HTML titles, public details, local/debug disclosure, renderer class names, emergency-response overrides, or redaction overrides
+- [x] Ownership:
+  - [x] configuration controls ordinary renderer availability and render metrics only
+  - [x] runtime module selection and canonical middleware participation remain independent
+  - [x] no new config root is introduced
 
 #### Wiring / DI tags (when applicable)
 
-- Tags introduced (this epic is the OWNER):
+- Tags introduced:
   - N/A
-- ServiceProvider wiring evidence:
-  - N/A (selection is internal to `platform/problem-details`; outer wiring handled by `platform/http`)
+- [x] Existing tag contribution (MUST):
+  - [x] `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`
+  - [x] canonical `HttpErrorHandlingMiddleware::class` service id
+  - [x] priority `1000`
+  - [x] metadata `[]`
+  - [x] preserve `platform/http` ownership of slot semantics and actual outermost execution
+- [x] ServiceProvider wiring evidence (MUST):
+  - [x] `packages/platform/problem-details/src/Provider/ProblemDetailsServiceProvider.php`
+  - [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsProviderDefinitionsParityTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsSelectedModuleBindingParityTest.php`
+  - [x] `packages/platform/http/tests/Integration/ProblemDetailsHtmlRuntimeIntegrationTest.php`
+- [x] consume the existing effective shared context accessor and meter services
+- [x] wire both renderers and the selector through canonical declarative definitions
+- [x] preserve source/compiled parity and selected/unselected module isolation
+- [x] MUST NOT introduce new aliases, tags, optional fallback dependencies, or another service registry
 
 #### Artifacts / outputs (if applicable)
 
@@ -29252,85 +30027,199 @@ N/A
 
 #### Context & UoW
 
-- [ ] Context reads:
-  - [ ] `ContextKeys::HTTP_RESPONSE_FORMAT` (preferred) — no writes
-- [ ] Context writes (safe only):
+- [x] Context reads:
+  - [x] authorized consumer: `ProblemDetailsRendererSelector`
+  - [x] key: `ContextKeys::HTTP_RESPONSE_FORMAT` (`http_response_format`)
+  - [x] use only `ContextAccessorInterface::get(string $key): mixed`
+  - [x] admit only exact canonical `json` or `html` values
+  - [x] read only when both ordinary renderers are enabled and an error representation must be selected
+  - [x] MUST NOT read context in single-renderer or status-only modes
+  - [x] MUST NOT consume unrelated context keys, context snapshots, request identifiers, or diagnostic payloads
+- [x] Context writes:
   - N/A
-- [ ] Reset discipline:
-  - N/A
+  - [x] preserve `ContentNegotiationMiddleware` as the sole authorized semantic writer of `HTTP_RESPONSE_FORMAT`
+- [x] UnitOfWork and reset discipline:
+  - [x] no package-owned UnitOfWork lifecycle or reset registrations
+  - [x] renderers, selector, and error boundary MUST NOT retain request-local selection state
+  - [x] preserve canonical Foundation context reset after UnitOfWork completion
+  - [x] verify sequential requests through the same shared services cannot reuse a previous request's selected format
 
 #### Observability (policy-compliant)
 
-- [ ] Metrics:
-  - [ ] `http.error_render_total` (labels: `status`, `outcome=json|html`)
-- [ ] Logs:
-  - [ ] redaction applied; no secrets/PII/raw payloads
+- [x] Metrics:
+  - [x] owner: `platform/problem-details`
+  - [x] emitter: `HttpErrorHandlingMiddleware`
+  - [x] metric: `http.error_render_total`
+  - [x] type: counter
+  - [x] increment: `1`
+  - [x] labels:
+    - [x] `status`: actual constructed ordinary error response status, integer `400..599`
+    - [x] `outcome`: exactly `json` or `html`, representing the actual rendered body
+  - [x] enabled exclusively by `problem_details.metrics.enabled`
+  - [x] emit after successful ordinary JSON or HTML response construction
+  - [x] no emission for ordinary status-only responses, downstream pass-through, emergency responses, or failed transport construction
+  - [x] preserve existing HTTP request completion observations for status-only error responses
+  - [x] isolate meter failures from the constructed response
+  - [x] reuse the effective canonical `MeterPortInterface` binding, including Foundation noop behavior
+  - [x] MUST NOT alter existing canonical error mapping, negotiation, or HTTP request metrics
+  - [x] MUST NOT export raw Accept, context preference values as independent diagnostic labels, descriptor data, identifiers, or payloads
+- [x] Spans:
+  - N/A
+  - [x] preserve existing canonical error and HTTP runtime spans
+- [x] Logs:
+  - N/A
+  - [x] preserve existing canonical error reporting and HTTP logging boundaries
+  - [x] MUST NOT add another error-render logging pass or rejected-input diagnostics
 
 #### Errors
 
-N/A (uses existing error handling contract; no new exception types required)
+- [x] reuse the existing canonical `ErrorHandlerInterface` normalization and reporting boundary
+- [x] no new exception types or error mappers are introduced
+- [x] preserve existing descriptor-to-status adaptation and strict 405 Allow-header validation
+- [x] renderer selection MUST NOT introduce another HTTP error or initiate strict Accept rejection
+- [x] optional selection-input failures in dual-renderer mode MUST safely fall back to JSON without changing the adapted status
+- [x] single-renderer and status-only modes MUST bypass context and Accept evaluation
+- [x] intentionally disabled ordinary body rendering MUST NOT be classified as an error or initiate emergency response construction
+- [x] normalization, adaptation, or rendering failure MUST retain the fixed emergency JSON 500 response independently of ordinary renderer enablement
+- [x] transport construction failure MUST preserve the original downstream Throwable
+- [x] MUST NOT retry normalization, adaptation, rendering, redaction, or reporting
 
 #### Security / Redaction
 
-- [ ] MUST NOT leak:
-  - [ ] secrets/PII in HTML, stacktrace in prod, raw Accept header
-- [ ] Allowed:
-  - [ ] deterministic minimal fields only; HTML escaped
+- [x] canonical descriptor redaction remains owned by `platform/errors` through the existing shared redaction boundary
+- [x] public output MUST remain safe by construction independently of redaction results
+- [x] Allowed:
+  - [x] JSON: existing exact canonical `status`, `title`, and `type` members
+  - [x] HTML: canonical status and title from the existing `ProblemDetails` model
+  - [x] Status-only: adapted HTTP status and empty response body
+  - [x] validated HTTP `Allow` header for ordinary status `405` responses independently of public body rendering
+- [x] HTML dynamic text MUST be escaped with the fixed UTF-8 HTML escaping policy
+- [x] raw Accept values MAY be consumed only during bounded selection and MUST NOT be retained or exported
+- [x] MUST NOT publish descriptor messages, codes, severity, arbitrary extensions, raw exceptions, stack traces, request data, correlation identifiers, credentials, secrets, PII, or diagnostic values
+- [x] MUST NOT expose public detail, instance, custom titles, or debug information in any environment, including `local` and `dev`
+- [x] MUST NOT introduce another sensitive-key classifier, redactor, hashing mechanism, configurable disclosure policy, or diagnostic rendering layer
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `N/A`
-- [ ] If `kernel.reset` used → `N/A`
-- [ ] If metrics/spans/logs exist → `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
-- [ ] If redaction exists → `packages/platform/problem-details/tests/Contract/ProblemDetailsHtmlDeterministicContractTest.php`
+- [x] Shared bounded Accept evaluation:
+  - [x] `packages/core/foundation/tests/Unit/AcceptMediaTypeSelectorTest.php`
+  - [x] `packages/platform/http/tests/Unit/NegotiationPolicyDeterministicSelectionTest.php`
+- [x] Shared deterministic Vary-header merging:
+  - [x] `packages/core/foundation/tests/Unit/VaryHeaderMergerTest.php`
+  - [x] `packages/platform/http/tests/Contract/CorsHeadersDeterministicOrderContractTest.php`
+  - [x] `packages/platform/http/tests/Integration/CorsAllowedOriginProblemDetailsResponseHasCorsHeadersTest.php`
+- [x] Ordinary renderer enablement and status-only behavior:
+  - [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsConfigRulesContractTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/FormatSelectionPrefersContextKeyOverAcceptTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
+  - [x] `packages/platform/http/tests/Integration/ProblemDetailsHtmlRuntimeIntegrationTest.php`
+- [x] Context reads and selection precedence:
+  - [x] `packages/platform/problem-details/tests/Integration/FormatSelectionPrefersContextKeyOverAcceptTest.php`
+- Context writes:
+  - N/A; no new writer is introduced
+- [x] UnitOfWork isolation and canonical context reset:
+  - [x] `packages/platform/http/tests/Integration/ProblemDetailsHtmlRuntimeIntegrationTest.php`
+- [x] Metrics and noop/failure isolation:
+  - [x] `packages/platform/problem-details/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
+  - [x] `packages/platform/http/tests/Integration/ProblemDetailsHtmlRuntimeIntegrationTest.php`
+- [x] Public disclosure restrictions and canonical redaction reuse:
+  - [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsHtmlDeterministicContractTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsNeverExposesDescriptorMessageTest.php`
+  - [x] `packages/platform/http-app/tests/Integration/NotFound405GoThroughCanonicalErrorFlowTest.php`
+- [x] Strict configuration validation:
+  - [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsConfigRulesContractTest.php`
+- [x] Source/compiled DI parity and selected-module isolation:
+  - [x] `packages/platform/problem-details/tests/Contract/ProblemDetailsProviderDefinitionsParityTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsSelectedModuleBindingParityTest.php`
+  - [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+- [x] Failure precedence and emergency JSON fallback:
+  - [x] `packages/platform/problem-details/tests/Integration/HttpErrorMiddlewareReturnsProblemJsonTest.php`
+  - [x] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
+  - [x] `packages/platform/http/tests/Integration/StrictAcceptTriggersCanonicalErrorFlowTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/problem-details/tests/Contract/ProblemDetailsHtmlDeterministicContractTest.php`
-  - [ ] `packages/platform/problem-details/tests/Contract/HtmlRendererDeterministicBytesContractTest.php`
-- Integration:
-  - [ ] `packages/platform/problem-details/tests/Integration/AcceptHtmlReturnsTextHtmlErrorPageTest.php`
-  - [ ] `packages/platform/problem-details/tests/Integration/FormatSelectionPrefersContextKeyOverAcceptTest.php`
-- Gates/Arch:
-  - [ ] deptrac green
+- [x] reuse `packages/platform/http/tests/Support/SystemEndpointRuntimeFixture.php`
+- [x] reuse existing PSR request, response, stream, and transport fixtures
+- [x] reuse existing source/compiled container test infrastructure
+- [x] reuse existing recording, noop, and throwing observability fixtures
+- [x] reuse existing canonical ErrorHandler and redaction fixtures
+- [x] update every affected middleware construction site with explicit dependencies
+- [x] MUST NOT introduce a competing HTTP runtime, container, context store, error handler, redactor, or test-only compatibility constructor
 
 ### DoD (MUST)
 
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] JSON RFC7807 unchanged
-- [ ] HTML deterministic + escaped
-- [ ] No secrets/PII in HTML or logs
-- [ ] Docs updated:
-  - [ ] `packages/platform/problem-details/README.md`
-  - [ ] `docs/guides/error-pages.md`
-- [ ] Renderer selection inputs (MUST)
-  - [ ] Renderer selection MUST:
-    - [ ] Prefer `ContextKeys::HTTP_RESPONSE_FORMAT` (read-only)
-    - [ ] Fallback to `Accept` header ONLY for selection, never printed/logged
-    - [ ] Never include raw Accept in ErrorDescriptor/logs/metrics (hash/len only)
-  - [ ] No compile-time dependency on `platform/http` is introduced by this: it reads only ContextStore/ContextAccessor port.
-- [ ] What problem this epic solves:
-  - [ ] Додає deterministic HTML error pages (без view engine) і selector рендерера (json/html).
-  - [ ] Інтегрується з negotiation через `ContextKeys::HTTP_RESPONSE_FORMAT` (preferred) і fallback на Accept (якщо negotiation вимкнено).
-- [ ] Non-goals / out of scope:
-  - [ ] Не додає темізацію/брендинг (мінімальний HTML).
-  - [ ] Не робить side-effects або extra logging з payload.
-- [ ] Cutline impact: none
-- [ ] Phase 0 integration lock (MUST):
-  - [ ] Renderer selection MUST:
-    - [ ] prefer `ContextKeys::HTTP_RESPONSE_FORMAT`,
-    - [ ] fallback: Accept header (redacted; never printed).
-  - [ ] Redaction policy:
-    - [ ] no secrets/PII in HTML, no stacktrace in prod.
+- [x] Deliverables complete (creates+modifies), paths exact
+- [x] Preconditions satisfied (no forward references)
+- [x] deps/forbidden respected (deptrac; no cycles)
+- [x] Verification tests present where applicable
+- [x] Existing RFC9457 JSON representation with RFC7807-compatible members remains byte-for-byte unchanged
+- [x] Fixed emergency JSON 500 representation remains byte-for-byte unchanged
+- [x] All four ordinary renderer enablement combinations are supported and verified
+- [x] Both ordinary renderers are enabled by canonical defaults
+- [x] Disabled renderers cannot be selected by context or Accept
+- [x] Ordinary status-only responses preserve adapted status, validated Allow, canonical error handling, and empty response bodies
+- [x] Fixed emergency JSON availability is independent of ordinary renderer enablement
+- [x] Ordinary status-only responses do not emit error-render metrics
+- [x] HTML deterministic, escaped, and derived exclusively from the existing safe public model
+- [x] No secrets, PII, diagnostic messages, stack traces, or arbitrary descriptor fields in JSON or HTML
+- [x] Exactly one canonical ErrorHandler invocation per caught downstream Throwable, preserving mandatory descriptor redaction and configured reporting eligibility without another reporting pass
+- [x] Exactly one existing descriptor-to-ProblemDetails adaptation per successfully normalized Throwable
+- [x] Shared Accept evaluation has one canonical implementation reused by HTTP negotiation and Problem Details
+- [x] Shared Vary-header merging has one canonical implementation reused by HTTP response finalization and Problem Details
+- [x] Existing CORS Vary merging, wildcard handling, deterministic header ordering, and finalization failure semantics remain unchanged
+- [x] Existing HTTP negotiation behavior, constructor contract, and observability remain unchanged
+- [x] Validated Allow semantics preserved independently of selected renderer
+- [x] Original-Throwable precedence and emergency response failure isolation preserved
+- [x] All introduced constructor parameters are explicitly supplied in production definitions and test construction sites
+- [x] Canonical source/compiled service parity and selected/unselected module behavior verified
+- [x] Strict configuration shape verified through the existing Kernel ConfigValidator
+- [x] Read-only response-format context access and sequential UnitOfWork isolation verified
+- [x] Owner-specific render metric verified with recording, noop, disabled, and throwing meters
+- [x] Docs updated:
+  - [x] all documentation deliverables listed in `Creates` and `Modifies` are complete
+  - [x] `docs/ssot/problem-details.md` describes the single canonical current public error representation policy
+  - [x] `docs/adr/ADR-0040-platform-problem-details-http-adaptation.md` is updated in place
+  - [x] `docs/adr/ADR-0046-content-negotiation-middleware.md` describes shared Accept evaluation and canonical format-preference consumption
+  - [x] canonical metric catalog and context read ownership are updated
+  - [x] no superseded JSON-only, empty configuration, or incompatible context/observability restrictions remain
+  - [x] no new ADR, migration guidance, or historical implementation description is introduced
+- [x] Renderer selection inputs (MUST):
+  - [x] both disabled ordinary renderers select status-only responses without context or Accept evaluation
+  - [x] exactly one enabled renderer selects that renderer without context or Accept evaluation
+  - [x] disabled renderers MUST NOT be selected through context or Accept
+  - [x] dual-renderer mode prefers the exact canonical `ContextKeys::HTTP_RESPONSE_FORMAT` value
+  - [x] valid context preference suppresses fallback Accept evaluation
+  - [x] absent context permits shared bounded Accept evaluation, except for status `406`
+  - [x] missing-context status `406` selects JSON in dual-renderer mode without reevaluating Accept
+  - [x] invalid context or failed selection inputs select JSON in dual-renderer mode without changing the adapted error status
+  - [x] absent, malformed, oversized, unsupported, or entirely excluded Accept selects JSON in dual-renderer mode
+  - [x] equal positive fallback representation qualities select JSON
+  - [x] raw Accept, hashes, lengths, rejected context values, and parsed ranges MUST NOT reach descriptors, public responses, logs, spans, or metrics
+  - [x] consume only the contracts-level `ContextAccessorInterface`; MUST NOT access concrete ContextStore
+  - [x] no PHP source, Composer, or runtime-module dependency on `platform/http` is introduced
+- [x] What problem this epic solves:
+  - [x] Додає deterministic HTML error pages без view engine та без розширення існуючої публічної моделі помилки.
+  - [x] Забезпечує незалежне конфігураційне керування JSON та HTML рендерерами зі збереженням канонічної обробки помилок при вимкненні обох.
+  - [x] Перевикористовує існуючі механізми Accept evaluation та Vary-header merging без їх дублювання між пакетами.
+  - [x] Інтегрує вибір рендерера з канонічним `ContextKeys::HTTP_RESPONSE_FORMAT`.
+  - [x] Використовує спільний bounded Accept evaluation у dual-renderer mode за відсутності значення канонічного response-format context key, незалежно від причини його відсутності, за винятком адаптованого HTTP статусу `406`. За відсутності Accept або при невдалому читанні чи оцінюванні вхідних даних обирає JSON.
+  - [x] Зберігає єдиний канонічний ланцюжок нормалізації, редагізації, адаптації та HTTP error handling.
+- [x] Non-goals / out of scope:
+  - [x] Не додає темізацію, брендинг, view engine, локалізацію або конфігуровані заголовки.
+  - [x] Не додає public detail, instance, debug pages, stacktrace або environment-derived disclosure.
+  - [x] Не створює другого Accept parser, Vary-header merger, ErrorHandler, ErrorDescriptor, adapter, redactor або renderer registry.
+  - [x] Не вводить окремий status-only renderer, додаткову модель помилки або альтернативний error-handling pipeline.
+  - [x] Не змінює application response mapping, fixed terminal responses або consumer-owned startup failure presentation.
+  - [x] Не додає логування, спани, mutable request state, lifecycle hooks або reset-сервіси.
+- [x] Cutline impact: none
+- [x] Phase 0 integration lock (MUST):
+  - [x] preserve canonical context keys, writer ownership, UnitOfWork lifecycle, and reset orchestration
+  - [x] preserve existing ErrorHandler normalization, mandatory redaction, and reporting contracts
+  - [x] preserve the existing safe-by-construction ProblemDetails public model
+  - [x] renderer selection MUST consume only the authorized canonical response-format preference and shared bounded Accept evaluation
+  - [x] MUST NOT introduce new context keys, tags, exception contracts, redaction contracts, or runtime dependency relationships
+  - [x] no secrets, PII, public diagnostic payloads, or stack traces in any environment

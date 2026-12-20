@@ -621,13 +621,17 @@ For a logical Unix timestamp of `1700000000`, the ping response body is:
 
 Each claimed ping request obtains its timestamp exactly once through the injected `Psr\Clock\ClockInterface::now()->getTimestamp()` call. The dispatcher does not cache timestamps, construct its own clock, or derive time from request data.
 
-When `platform.problem-details` is explicitly selected, a successfully constructed response from the canonical outer error boundary uses HTTP `500` with `Content-Type: application/problem+json` and `Cache-Control: no-store`.
+When `platform.problem-details` is explicitly selected, a successfully adapted ordinary response from the canonical outer error boundary uses HTTP `500` and `Cache-Control: no-store`.
 
-The exact public JSON body is followed by one LF:
+The ordinary representation follows the configured Problem Details renderer availability and selection policy. When JSON is selected, the response uses `Content-Type: application/problem+json` and the following exact public JSON body followed by one LF:
 
 ```json
 {"status":500,"title":"Internal Server Error","type":"about:blank"}
 ```
+
+When HTML is selected, the response uses the fixed deterministic HTML error page with `Content-Type: text/html; charset=utf-8`. When both ordinary renderers are disabled, the response retains status `500` with an empty body, no Content-Type or Content-Encoding, and `Content-Length: 0`.
+
+The fixed emergency JSON `500` response remains available independently of ordinary renderer availability. An ordinary normalized status `500` does not by itself establish emergency fallback.
 
 The public representation does not disclose the exception code, reason, trace, request data, or configuration.
 
@@ -672,11 +676,15 @@ An ineligible request remains unmatched. An eligible recognized operation must b
 
 The client identity is resolved through the existing trusted-proxy policy. An untrusted immediate peer must have a canonical `REMOTE_ADDR` in the exact debug IP allowlist; forwarded metadata cannot authorize that peer. A configured trusted immediate peer requires enabled proxy processing and a valid canonical `client_ip` from the canonical trusted-proxy request attribute. That client IP must match the allowlist. Missing or invalid peer/client identity, disabled trusted-proxy processing for a trusted peer, and missing trusted-proxy client metadata deny access.
 
-Denied recognized eligible operations throw the fixed `DebugForbiddenException`; the selected canonical error boundary renders the normal forbidden response with status `403`, `Content-Type: application/problem+json`, `Cache-Control: no-store`, and the following exact JSON body followed by one LF:
+Denied recognized eligible operations throw the fixed `DebugForbiddenException`; the selected canonical error boundary constructs the ordinary forbidden response with status `403` and `Cache-Control: no-store` according to the configured Problem Details renderer availability and selection policy.
+
+When JSON is selected, the response uses `Content-Type: application/problem+json` and the following exact JSON body followed by one LF:
 
 ```json
 {"status":403,"title":"Forbidden","type":"about:blank"}
 ```
+
+When HTML is selected, the forbidden response uses the fixed escaped HTML representation. When both ordinary renderers are disabled, it retains status `403` without a public response body. Renderer selection does not grant additional diagnostic disclosure permissions.
 
 The public response contains no internal guard reason, token, digest, or request diagnostics. Canonical error-boundary failure handling remains applicable.
 
@@ -1199,7 +1207,7 @@ When CORS is enabled, `HttpKernel` prepares a fresh invocation-local `CorsReques
 
 `CorsMiddleware` records completed decisions and removes the internal handoff attribute before downstream application processing. `HttpKernel` retains the same state object for final-response application.
 
-The CORS middleware does not mutate Access-Control response headers or Vary. `HttpResponseFinalizer` exclusively owns those mutations after the entire pipeline returns.
+The CORS middleware does not mutate Access-Control response headers or Vary. `HttpResponseFinalizer` exclusively owns CORS-required response-header mutations after the entire pipeline returns. Other response owners may contribute their applicable representation-dependent Vary dimensions before HTTP finalization.
 
 The finalizer removes existing owned CORS response headers and applies only the completed allowed decision. Non-preflight grants remain applicable to canonical error responses returned after successful admission. Preflight grants apply only when the returned response retains status `204`.
 
@@ -1207,7 +1215,11 @@ Undecided and blocked requests receive no owned CORS grants. Vary merging remain
 
 Completed non-preflight decisions vary on Origin. Completed preflight decisions vary on Origin, Access-Control-Request-Method, and Access-Control-Request-Headers. Undecided original OPTIONS requests use the conservative preflight Vary profile; other undecided requests use the Origin profile.
 
-Existing valid Vary tokens retain their first-occurrence order and are deduplicated case-insensitively. An existing wildcard or malformed Vary value produces the fixed `Vary: *` representation.
+`HttpResponseFinalizer` delegates Vary field-value validation and merging to Foundation `Coretsia\Foundation\Http\Header\VaryHeaderMerger::merge()`, supplying the actual existing Vary field-value array or `null` for an absent header, together with the HTTP-owned required CORS dimensions.
+
+Existing valid Vary tokens retain their first-occurrence casing and order and are deduplicated case-insensitively. Missing required dimensions are appended in the supplied order. An existing wildcard or malformed Vary value, including a present empty field-value array, produces the fixed `Vary: *` representation.
+
+The shared Foundation mechanism preserves applicable Problem Details Accept dimensions together with other valid existing dimensions. HTTP retains ownership of CORS dimension selection, response mutation, finalization order, and failure semantics.
 
 Disabled CORS performs no CORS-owned response-header removal, application, or Vary mutation.
 
@@ -1265,7 +1277,7 @@ Accepted target tokens contain only `1..16` ASCII alphabetic bytes and are norma
 
 Successful method replacement uses exactly one immutable `withMethod()` call and delegates once. The URI, request target, headers, query parameters, server parameters, cookies, attributes, uploaded files, parsed body, and body stream remain intact; the configured override header and encoded query parameter are not removed or rewritten. The effective method is used by downstream middleware and application matching; `HttpKernel` retains original transport method classification for request-level spans, counters, and access logs. No new routing handoff, ContextStore access, reset contribution, or UnitOfWork ownership is introduced.
 
-Invalid decisions use the existing HTTP-owned mapper and the canonical HTTP `400` descriptor. A selected compatible Problem Details boundary renders the normalized response; otherwise the exception propagates through canonical fatal completion. Unexpected infrastructure failures and downstream Throwables retain their original classification.
+Invalid decisions use the existing HTTP-owned mapper and the canonical HTTP `400` descriptor. A selected compatible Problem Details boundary adapts the descriptor and constructs an ordinary JSON, HTML, or status-only error response according to its configured renderer availability and selection policy; otherwise the exception propagates through canonical fatal completion. Unexpected infrastructure failures and downstream Throwables retain their original classification.
 
 Exact configuration, source limits, admission preservation, and immutable replacement rules remain governed by the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#method-override-policy-must), [HTTP Middleware Catalog SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-catalog.md), and [ADR-0045: Method override middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0045-method-override-middleware.md).
 
@@ -1315,7 +1327,11 @@ A valid supported query selection takes precedence over Accept. The query source
 
 Query values must exactly match a configured supported format. Absent, malformed, ambiguous, or unsupported query values fall through to Accept evaluation rather than independently causing strict rejection.
 
-Accept evaluation consumes separate PSR-7 header field values within fixed aggregate limits of `128` field values, `8192` bytes including logical comma separators, and `128` comma-separated segments. Media-range parsing preserves quoted parameter semantics and rejects malformed input without partially accepting an invalid collection.
+`ContentNegotiationPolicy` delegates bounded Accept media-range parsing and candidate-quality evaluation to Foundation `Coretsia\Foundation\Http\Negotiation\AcceptMediaTypeSelector::select()`, supplying separate PSR-7 header field values and the ordered candidate map derived from the validated supported-format list.
+
+The shared Foundation evaluator owns the fixed aggregate limits of `128` field values, `8192` bytes including logical comma separators, and `128` comma-separated segments including empty segments. Media-range parsing preserves quoted parameter semantics and rejects malformed input without partially accepting an invalid collection.
+
+HTTP retains ownership of candidate definitions, query precedence, configured defaults, strict rejection, and canonical response-format publication.
 
 The canonical format candidates are `application/json` without media parameters and `text/html` with UTF-8 charset. JSON structured syntax suffixes, including `application/problem+json`, are not implicit JSON aliases.
 
@@ -1337,9 +1353,15 @@ Disabled negotiation, earlier short-circuiting, and canonical strict rejection p
 
 The selected format is a preferred response-format category, not an actual response representation. Negotiation does not convert downstream responses, override explicit application response mapping, change fixed terminal responses, or mutate response status, Content-Type, Vary, headers, or body.
 
-The canonical Problem Details boundary retains its JSON-only rendering contract. Negotiation does not render HTML errors or automatically generate Vary. Response owners remain responsible for applicable cache variation when representations depend on the selected preference.
+The canonical `ProblemDetailsRendererSelector` is an authorized read-only consumer of the published response-format preference when both ordinary error renderers are enabled. Problem Details independently owns ordinary renderer availability, representation selection, bounded Accept fallback, status-only responses, and its applicable representation-dependent Accept Vary dimension.
 
-Canonical strict rejection uses the existing HTTP-owned mapper and the HTTP `406` descriptor. A selected compatible Problem Details boundary renders the normalized response; otherwise the exception propagates through canonical fatal completion. Unexpected request-access, context-publication, and downstream failures retain their original Throwable semantics.
+HTTP negotiation does not directly select a Problem Details renderer, construct error responses, override renderer availability, or generate representation-dependent Vary on behalf of response owners.
+
+The exact error representation policy is governed by the [Problem Details SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/problem-details.md).
+
+Canonical strict rejection uses the existing HTTP-owned mapper and the HTTP `406` descriptor without publishing a successful response-format preference. A selected compatible Problem Details boundary constructs the normalized ordinary response according to its configured renderer availability; otherwise the exception propagates through canonical fatal completion.
+
+Problem Details does not repeat strict negotiation. Unexpected request-access, context-publication, and downstream failures retain their original Throwable semantics.
 
 Exact configuration, resource limits, source interpretation, Accept grammar, selection, and publication rules remain governed by the [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md#content-negotiation-policy-must), [HTTP Middleware Catalog SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-catalog.md), [Context Keys SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-keys.md), [Context Store SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/context-store.md), and [ADR-0046: Content negotiation middleware](https://github.com/coretsia/monorepo/blob/main/docs/adr/ADR-0046-content-negotiation-middleware.md).
 
@@ -1830,9 +1852,15 @@ None of these four exceptions accepts caller-provided messages, rejected request
 
 Successfully finalized canonical `400`, `403`, and `406` responses retain the `handled_error` UnitOfWork outcome. Without a selected compatible HTTP error boundary, the original exceptions propagate through the existing fatal HTTP completion path.
 
+Canonical final-response completion remains applicable to ordinary JSON, HTML, and status-only error responses. HTTP request outcomes and request-completion observations remain independent of the selected error representation and Problem Details render-metric enablement.
+
 Unexpected CORS policy, preflight-response construction, method override processing, content negotiation request-access or context-publication, request-body stream, and stream-factory infrastructure failures are not independently classified as blocked CORS admission, invalid method override, canonical strict negotiation rejection, or invalid URL-encoded form input.
 
-A selected compatible Problem Details boundary renders canonical strict negotiation rejection as HTTP `406` with `Content-Type: application/problem+json` and `Cache-Control: no-store`, independently of the rejected Accept values. It does not select an HTML error representation or repeat content negotiation.
+A selected compatible Problem Details boundary preserves the canonical strict negotiation rejection as an ordinary HTTP `406` response with `Cache-Control: no-store` after successful normalization and adaptation.
+
+Without a canonical response-format context preference, dual-renderer mode selects JSON without evaluating Accept again. JSON-only mode selects JSON, HTML-only mode selects HTML, and disabling both ordinary renderers produces a status-only response with an empty body.
+
+The selected ordinary representation does not change the adapted `406` status or initiate another negotiation decision. The fixed emergency JSON `500` fallback remains governed independently by the canonical Problem Details failure policy.
 
 The intentional error descriptor uses the fixed reason `http-intentional-error`, severity `ErrorSeverity::Error`, HTTP status hint `500`, and empty extensions. The intentional exception accepts no caller-provided message, request data, or previous Throwable.
 
@@ -1899,7 +1927,7 @@ This package does not provide:
 - an independent route-specific middleware engine, middleware registration SPI, or replacement application dispatch lifecycle;
 - automatic module activation, Composer installation, arbitrary PSR factory-class configuration, provider scanning, or factory fallbacks;
 - consumer-specific DI provider registration, application target setup, or alternate container compilation;
-- automatic response representation conversion, HTML error rendering, automatic negotiation-based Vary generation, or generic query parsing;
+- automatic response representation conversion, independent HTML error rendering, representation-dependent Vary generation on behalf of response owners, or generic query parsing;
 - rate limiting, session, authentication, multipart upload, uploaded-file normalization, or debugging middleware;
 - maintenance-specific system endpoint implementation, target-specific runtime activation, distributed maintenance-state synchronization, crash-transactional filesystem updates, or CLI and Worker suspension;
 - HSTS, CSP nonce generation, request-dependent security-header values, TLS termination, or transport-level HTTPS enforcement;

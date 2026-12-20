@@ -50,7 +50,7 @@ Application route matching, middleware admission, and action execution MUST form
 - `platform/http` owns global middleware composition, the reusable public PSR-15 `Pipeline`, continuation enforcement, HTTP entrypoint readiness, PSR-17 bindings, the terminal system-endpoint fallback, and HTTP request finalization.
 - `platform/http-app` owns the application matching contribution, routing handoff, route-specific middleware admission, explicit action resolution and invocation, action response mapping, application 404/405 exception mapping, and action observations.
 - `platform/errors` owns canonical error normalization, mandatory descriptor redaction, and eligible reporting.
-- `platform/problem-details` owns the canonical outer HTTP error boundary, public Problem Details rendering, and validated Allow-header materialization.
+- `platform/problem-details` owns the canonical outer HTTP error boundary, ordinary error representation selection, public JSON and HTML rendering, ordinary status-only presentation, and validated Allow-header materialization.
 - Kernel owns effective target composition, production graph completeness, UnitOfWork and reset orchestration.
 
 HttpApp MUST consume the effective `RouterInterface` and the explicitly public HTTP `Pipeline` composition API. It MUST NOT consume HTTP-internal stack builders, runtime factories, entrypoint guards, fallback implementations, or HttpKernel internals.
@@ -689,7 +689,13 @@ The descriptor uses the exception's fixed error code and reason as `code` and `m
 
 The existing `ErrorDescriptor` field set, extension resource bounds, semantic-key rejection, and safe derivation requirements remain authoritative. Canonical error mapping, redaction, reconstruction, and eligible reporting belong to the existing ErrorHandler.
 
-For each caught downstream Throwable, the outer Problem Details boundary MUST invoke the effective `ErrorHandlerInterface::handle()` exactly once, without retrying normalization, adaptation, or rendering. Only `platform/problem-details` admits the exact `allowed_methods` extension for HTTP `405` and constructs the validated `Allow` header by joining the ordered list with `', '`. The public JSON retains exactly `status`, `title`, and `type`. Missing or invalid required 405 metadata produces the fixed safe emergency 500 response without Allow; arbitrary extension publication or arbitrary header mapping is forbidden. See [ErrorDescriptor SSoT](./error-descriptor.md) and [Problem Details SSoT](./problem-details.md).
+For each caught downstream Throwable, the outer Problem Details boundary MUST invoke the effective `ErrorHandlerInterface::handle()` exactly once, without retrying normalization, adaptation, or rendering.
+
+After successful canonical normalization and public-model adaptation, ordinary application route-miss and method-mismatch responses MUST retain HTTP status `404` and `405`, respectively. The outer boundary MUST select the enabled ordinary JSON or HTML representation according to [Problem Details SSoT](./problem-details.md), or construct an ordinary status-only response when both renderers are disabled. HttpApp MUST NOT perform independent error representation selection or rendering.
+
+Only `platform/problem-details` admits the exact `allowed_methods` extension for HTTP `405` and constructs the validated `Allow` header by joining the ordered list with `', '`. Required Allow-header validation and materialization MUST remain independent of ordinary renderer availability, including status-only presentation.
+
+The public JSON retains exactly `status`, `title`, and `type`. The public HTML contains only the canonical status and title within its fixed escaped document structure. A status-only response contains no public body. Missing or invalid required 405 metadata produces the fixed safe emergency 500 JSON response without Allow, independently of ordinary renderer availability. Arbitrary extension publication or arbitrary header mapping is forbidden. See [ErrorDescriptor SSoT](./error-descriptor.md) and [Problem Details SSoT](./problem-details.md).
 
 ### Dispatch failures
 

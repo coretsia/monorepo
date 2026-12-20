@@ -569,7 +569,7 @@ Method-list semantics remain owner-defined. `ErrorDescriptor` does not perform H
 
 Canonical error normalization and mandatory shared redaction remain owned by `platform/errors`.
 
-HTTP `Allow` header admission and materialization are owned by [Problem Details SSoT](./problem-details.md). The `allowed_methods` extension MUST NOT be published as a public Problem Details JSON member or interpreted as authorization for arbitrary descriptor-to-header mapping.
+HTTP `Allow` header admission and materialization are owned by [Problem Details SSoT](./problem-details.md). The `allowed_methods` extension MUST NOT be published in any public Problem Details representation or interpreted as authorization for arbitrary descriptor-to-header mapping.
 
 ## Extensions payload constraints
 
@@ -946,7 +946,7 @@ Transport-specific output MUST NOT become the canonical descriptor shape.
 
 ### HTTP
 
-The canonical HTTP Problem Details adapter derives a safe RFC9457 representation with the RFC7807-compatible baseline defined by [Problem Details SSoT](./problem-details.md).
+The canonical HTTP Problem Details adapter derives the immutable public `ProblemDetails` model from the HTTP status hint. Ordinary RFC9457 JSON rendering, deterministic HTML rendering, status-only presentation, renderer selection, and fixed emergency response behavior are governed by [Problem Details SSoT](./problem-details.md).
 
 The canonical adaptation uses:
 
@@ -958,9 +958,9 @@ type → about:blank
 
 For a descriptor with `httpStatus = 405`, the canonical HTTP adapter consumes only the exact `extensions.allowed_methods` member to derive the HTTP `Allow` header under the owner-defined method-list admission policy.
 
-This protocol metadata is consumed separately from the public Problem Details model and JSON representation.
+This protocol metadata is consumed separately from the public Problem Details model and independently of ordinary renderer availability.
 
-Descriptor `code`, `message`, `severity`, `schemaVersion`, and `extensions` MUST NOT be published as public Problem Details JSON members.
+Descriptor `code`, `message`, `severity`, `schemaVersion`, and `extensions` MUST NOT be published in any public Problem Details representation.
 
 No arbitrary descriptor-to-header mapping is permitted.
 
@@ -1038,7 +1038,7 @@ This SSoT does not define:
 
 - concrete exception mapper classes;
 - mapper registry implementation;
-- HTTP problem-details JSON formatting;
+- HTTP problem-details representation selection and formatting;
 - CLI output formatting;
 - worker failure formatting;
 - localization;

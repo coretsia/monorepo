@@ -408,7 +408,11 @@ Earlier short-circuit responses and Throwables MUST prevent content negotiation 
 
 Successful enabled negotiation MUST publish exactly one `json` or `html` value under `ContextKeys::HTTP_RESPONSE_FORMAT` through the shared `ContextWriterInterface` before downstream execution, independently of HTTP context enrichment.
 
-The selected format represents a preferred response-format category. Content negotiation MUST NOT alter explicit application response mapping, fixed terminal response behavior, or canonical JSON-only Problem Details rendering.
+The selected format represents a preferred response-format category, not the actual response representation. Content negotiation MUST NOT alter explicit application response mapping or fixed terminal response behavior.
+
+Ordinary Problem Details renderer selection remains independently owned by `platform/problem-details`. When both ordinary renderers are enabled, `ProblemDetailsRendererSelector` consumes the canonical response-format preference through the shared read-only context port, with bounded Accept fallback according to `docs/ssot/problem-details.md`. When only one ordinary renderer is enabled, it is selected without reading context or Accept; when both are disabled, the ordinary error response is status-only.
+
+Content negotiation MUST NOT directly select a Problem Details renderer, construct an error response, or override ordinary renderer availability.
 
 Content negotiation MUST NOT mutate the request or response, generate Vary automatically, read ContextStore, or introduce additional lifecycle ownership. Successful canonical Foundation reset clears the selected response format.
 
@@ -937,7 +941,7 @@ http.middleware.system_pre
 
 with exact priority `1000` and metadata `[]`. The tag identifier is `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE`. This priority is reserved for the selected outermost error boundary, outside all HTTP response decorators. `platform/http` remains the owner of middleware execution, pipeline ordering, and tag metadata semantics defined by `docs/ssot/http-middleware-wiring.md`. Package installation alone MUST NOT activate `HttpErrorHandlingMiddleware`.
 
-Problem Details participation remains optional for HTTP targets without HttpApp.
+Problem Details participation remains optional for HTTP targets without HttpApp. Ordinary renderer enablement MUST NOT change target-local module activation, canonical middleware registration, or its actual outermost participation. The fixed emergency JSON response remains independent of ordinary renderer availability according to `docs/ssot/problem-details.md`.
 
 Effective selection of `platform.http-app` requires the canonical `platform/problem-details` runtime dependency and actual outermost error-boundary participation.
 

@@ -26,26 +26,95 @@ use PHPUnit\Framework\TestCase;
 
 final class ProblemDetailsConfigRulesContractTest extends TestCase
 {
-    public function testDefaultsAndRulesHaveTheExactStrictEmptyBaseline(): void
+    public function testDefaultsAndRulesHaveTheExactStrictBaseline(): void
     {
         $root = \dirname(__DIR__, 2);
         self::assertFileExists($root . '/config/problem_details.php');
         self::assertFileExists($root . '/config/rules.php');
-        self::assertSame([], require $root . '/config/problem_details.php');
+        self::assertSame([
+            'renderers' => [
+                'enabled' => [
+                    'json' => true,
+                    'html' => true,
+                ],
+            ],
+            'metrics' => [
+                'enabled' => false,
+            ],
+        ], self::defaults());
         self::assertSame([
             'schemaVersion' => 1,
             'configRoot' => 'problem_details',
             'additionalKeys' => false,
-            'keys' => [],
+            'keys' => [
+                'renderers' => [
+                    'required' => true,
+                    'type' => 'map',
+                    'additionalKeys' => false,
+                    'keys' => [
+                        'enabled' => [
+                            'required' => true,
+                            'type' => 'map',
+                            'additionalKeys' => false,
+                            'keys' => [
+                                'json' => [
+                                    'required' => true,
+                                    'type' => 'bool',
+                                ],
+                                'html' => [
+                                    'required' => true,
+                                    'type' => 'bool',
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+                'metrics' => [
+                    'required' => true,
+                    'type' => 'map',
+                    'additionalKeys' => false,
+                    'keys' => [
+                        'enabled' => [
+                            'required' => true,
+                            'type' => 'bool',
+                        ],
+                    ],
+                ],
+            ],
         ], require $root . '/config/rules.php');
         self::assertFileDoesNotExist($root . '/config/problem-details.php');
 
         $ruleset = self::ruleset();
         self::assertSame('problem_details', $ruleset->root());
         self::assertSame(1, $ruleset->schemaVersion());
-        $result = new ConfigValidator()->validate(['problem_details' => []], [$ruleset]);
+        $result = new ConfigValidator()->validate(['problem_details' => self::defaults()], [$ruleset]);
         self::assertTrue($result->isSuccess());
         self::assertSame([], $result->violations());
+    }
+
+    public function testCanonicalKernelValidatorAcceptsAllRendererAndMetricEnablementCombinations(): void
+    {
+        $validator = new ConfigValidator();
+        $ruleset = self::ruleset();
+
+        foreach ([false, true] as $jsonEnabled) {
+            foreach ([false, true] as $htmlEnabled) {
+                foreach ([false, true] as $metricsEnabled) {
+                    $config = self::defaults();
+                    $config['renderers']['enabled']['json'] = $jsonEnabled;
+                    $config['renderers']['enabled']['html'] = $htmlEnabled;
+                    $config['metrics']['enabled'] = $metricsEnabled;
+
+                    $result = $validator->validate(
+                        ['problem_details' => $config],
+                        [$ruleset],
+                    );
+
+                    self::assertTrue($result->isSuccess());
+                    self::assertSame([], $result->violations());
+                }
+            }
+        }
     }
 
     /**
@@ -64,12 +133,21 @@ final class ProblemDetailsConfigRulesContractTest extends TestCase
         yield 'renderer selection' => ['renderer_type'];
         yield 'exception mapping' => ['exception_mapper'];
         yield 'redaction override' => ['redaction'];
+        yield 'custom title' => ['title'];
+        yield 'title prefix' => ['title_prefix'];
+        yield 'html settings' => ['html'];
+        yield 'html template' => ['template'];
+        yield 'public detail' => ['public_detail'];
+        yield 'renderer class' => ['renderer_class'];
+        yield 'emergency response' => ['emergency_response'];
+        yield 'redactor' => ['redactor'];
     }
 
     #[DataProvider('forbiddenKeys')]
     public function testCanonicalKernelValidatorRejectsAnyUndeclaredDisclosureOrRendererKey(string $key): void
     {
-        $config = ['problem_details' => [$key => 'SYNTHETIC_PRIVATE']];
+        $config = ['problem_details' => self::defaults()];
+        $config['problem_details'][$key] = 'SYNTHETIC_PRIVATE';
         $result = new ConfigValidator()->validate($config, [self::ruleset()]);
 
         self::assertTrue($result->isFailure());
@@ -79,6 +157,118 @@ final class ProblemDetailsConfigRulesContractTest extends TestCase
         self::assertSame($key, $violation->path());
         self::assertSame('unknown-key', $violation->reason());
         self::assertSame('declared-key', $violation->expected());
+        self::assertStringNotContainsString(
+            'SYNTHETIC_PRIVATE',
+            \json_encode($result->toArray(), \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, mixed, string, string}>
+     */
+    public static function invalidConfigurations(): iterable
+    {
+        $mapPaths = [
+            '',
+            'renderers',
+            'renderers.enabled',
+            'metrics',
+        ];
+
+        $booleanPaths = [
+            'renderers.enabled.json',
+            'renderers.enabled.html',
+            'metrics.enabled',
+        ];
+
+        foreach ([...$mapPaths, ...$booleanPaths] as $path) {
+            $name = $path === '' ? 'root' : $path;
+
+            yield $name . ' missing' => [$path, null, 'required', 'present'];
+        }
+
+        foreach ($mapPaths as $path) {
+            $name = $path === '' ? 'root' : $path;
+
+            foreach ([null, false, 1, 'SYNTHETIC_PRIVATE', [true]] as $index => $value) {
+                yield $name . ' invalid map ' . $index => [
+                    $path,
+                    $value,
+                    'type',
+                    'map',
+                ];
+            }
+        }
+
+        foreach ($booleanPaths as $path) {
+            foreach ([null, 0, 1, 'true', 'false', [], ['value' => true]] as $index => $value) {
+                yield $path . ' invalid boolean ' . $index => [
+                    $path,
+                    $value,
+                    'type',
+                    'bool',
+                ];
+            }
+        }
+
+        foreach (
+            [
+                'renderers.unknown',
+                'renderers.enabled.unknown',
+                'metrics.unknown',
+                'renderers.title',
+                'renderers.show_detail',
+                'renderers.enabled.renderer_class',
+                'renderers.enabled.debug',
+                'metrics.emergency_response',
+                'metrics.redaction',
+            ] as $path
+        ) {
+            yield $path . ' unknown key' => [
+                $path,
+                'SYNTHETIC_PRIVATE',
+                'unknown-key',
+                'declared-key',
+            ];
+        }
+    }
+
+    #[DataProvider('invalidConfigurations')]
+    public function testCanonicalKernelValidatorRejectsInvalidRequiredKeysAndNestedShapes(
+        string $path,
+        mixed $value,
+        string $reason,
+        string $expected,
+    ): void {
+        $config = ['problem_details' => self::defaults()];
+        $segments = \explode(
+            '.',
+            $path === '' ? 'problem_details' : 'problem_details.' . $path,
+        );
+        $key = \array_pop($segments);
+
+        $node = &$config;
+        foreach ($segments as $segment) {
+            $node = &$node[$segment];
+        }
+
+        if ($reason === 'required') {
+            unset($node[$key]);
+        } else {
+            $node[$key] = $value;
+        }
+        unset($node);
+
+        $result = new ConfigValidator()->validate($config, [self::ruleset()]);
+
+        self::assertTrue($result->isFailure());
+        self::assertCount(1, $result->violations());
+
+        $violation = $result->violations()[0];
+        self::assertSame('problem_details', $violation->root());
+        self::assertSame($path, $violation->path());
+        self::assertSame($reason, $violation->reason());
+        self::assertSame($expected, $violation->expected());
         self::assertStringNotContainsString(
             'SYNTHETIC_PRIVATE',
             \json_encode($result->toArray(), \JSON_THROW_ON_ERROR),
@@ -112,6 +302,17 @@ final class ProblemDetailsConfigRulesContractTest extends TestCase
                 . '`packages/platform/problem-details/config/rules.php` |',
             ),
         );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function defaults(): array
+    {
+        $defaults = require \dirname(__DIR__, 2) . '/config/problem_details.php';
+        self::assertIsArray($defaults);
+
+        return $defaults;
     }
 
     private static function ruleset(): ConfigRuleset

@@ -126,10 +126,10 @@ When `platform.http-app` participates in the effective target module plan, canon
 - `docs/ssot/uow-and-reset-contracts.md` and `docs/ssot/uow-outcome-policy.md` own Kernel UnitOfWork and completion contracts. HTTP consumes those contracts without implementing its own hooks or reset orchestration.
 - `docs/ssot/context-keys.md` owns the canonical context key registry and writer ownership. `docs/ssot/context-store.md` owns shared context access, controlled mutation through the contracts-level ports, and structural safe-write validation.
 - `docs/ssot/context-lifecycle.md` owns context lifetime and canonical reset boundaries. `docs/ssot/time-ids-and-duration.md` owns Foundation identifier generation and correlation id semantics.
-- This document owns HTTP-specific request-id configuration, trusted ingress requirements, identifier selection and validation, maintenance runtime-state consumption and execution policy, HTTPS redirect execution policy, CORS admission, invocation-local CORS decision handoff, and canonical response-header application, including CORS header ownership and Vary merging.
+- This document owns HTTP-specific request-id configuration, trusted ingress requirements, identifier selection and validation, maintenance runtime-state consumption and execution policy, HTTPS redirect execution policy, CORS admission, invocation-local CORS decision handoff, and canonical response-header application, including ownership of CORS-required Vary dimensions. Foundation owns the shared Vary field-value parsing and merging mechanism.
 - This document owns shared bounded PSR-7 request-body reading, canonical HTTP request-body admission, JSON and URL-encoded form-parser integration semantics, and the HTTP-owned URL-encoded decoding policy. Concrete native input-stream acquisition and host request construction remain consumer-owned.
 - This document owns HTTP method override configuration, original-method eligibility, deterministic source interpretation, earlier-admission preservation, and immutable request method replacement. Method override decision observability remains governed by `docs/ssot/observability.md`.
-- This document owns HTTP content negotiation configuration, shared bounded query interpretation, deterministic Accept evaluation, preferred response-format selection, strict rejection, and authorized context publication. Context ownership and lifecycle remain governed by `docs/ssot/context-keys.md`, `docs/ssot/context-store.md`, and `docs/ssot/context-lifecycle.md`. Content negotiation decision observability remains governed by `docs/ssot/observability.md`.
+- This document owns HTTP content negotiation configuration, shared bounded query interpretation, trusted HTTP response-format candidate definitions, preferred response-format selection, strict rejection, and authorized context publication. Foundation owns the shared bounded Accept media-range parsing and quality evaluation mechanism. Context ownership and lifecycle remain governed by `docs/ssot/context-keys.md`, `docs/ssot/context-store.md`, and `docs/ssot/context-lifecycle.md`. Content negotiation decision observability remains governed by `docs/ssot/observability.md`.
 - This document owns package-specific HTTP exception mappings through `HttpExceptionMapper`. The canonical ErrorDescriptor shape is governed by `docs/ssot/error-descriptor.md`; canonical error normalization, reporting, adaptation, and rendering remain owned by their respective runtime packages.
 - `docs/ssot/artifacts-and-fingerprint.md` owns Kernel-generated artifact and fingerprint exclusion policy. Maintenance runtime state MUST remain independent of generated artifacts.
 - `docs/ssot/observability.md` owns canonical metric and span names, allowed labels, and disclosure policy. `docs/ssot/problem-details.md` owns canonical error response adaptation and rendering.
@@ -1293,7 +1293,11 @@ Finalization MUST NOT re-read request Origin, method, or requested headers, re-e
 - `simple`: `['Origin']`;
 - `preflight`: `['Origin', 'Access-Control-Request-Method', 'Access-Control-Request-Headers']`.
 
-`HttpResponseFinalizer` exclusively owns response-dependent Vary merging.
+`HttpResponseFinalizer` owns immutable response mutation for the HTTP-owned CORS Vary dimensions.
+
+`Coretsia\Foundation\Http\Header\VaryHeaderMerger` owns the shared deterministic Vary field-value evaluation and merging mechanism. It does not own CORS admission, required Vary dimension selection, cache-control policy, PSR response access, or response mutation.
+
+Problem Details independently uses the same mechanism for its owner-specific Accept Vary dimension according to `docs/ssot/problem-details.md`.
 
 A completed decision MUST use its recorded operation, including completed blocked decisions.
 
@@ -1303,20 +1307,31 @@ An undecided Vary profile MUST NOT establish successful admission.
 
 For every enabled CORS finalization, the finalizer MUST merge Vary after owned CORS header removal and applicable grant-header application.
 
-Existing Vary field values MUST be processed as comma-separated field-name lists in their original field-value and item order.
+The finalizer MUST obtain existing Vary field values through PSR-7 header access. An absent Vary header MUST be represented by null; a present Vary header MUST be represented by its actual field-value array.
 
-The finalizer MUST:
+The finalizer MUST delegate merging to:
 
+`VaryHeaderMerger::merge($fieldValues, $requiredHeaders)`
+
+The required-header list MUST be supplied by `CorsPolicy::varyHeaders()` according to the completed decision or conservative undecided-operation policy.
+
+The shared Foundation mechanism MUST:
+
+- process comma-separated field-name lists in their original field-value and item order;
 - preserve the spelling and first-occurrence order of valid existing tokens;
 - trim only surrounding ASCII space and tab;
 - validate the complete ASCII HTTP field-name token grammar;
 - deduplicate tokens case-insensitively;
 - append missing required dimensions in their canonical order;
-- replace Vary through one immutable `withHeader('Vary', ...)` operation using `, ` as the token separator.
+- return the merged field value using `, ` as the token separator.
 
-An existing wildcard token `*` MUST remain authoritative, with the final representation exactly `Vary: *`.
+An existing wildcard token `*` MUST remain authoritative, with the merged field value exactly `*`.
 
-A present Vary header with no values, a non-string field value, an empty list item, or an invalid field-name token MUST produce the same fixed fail-safe `Vary: *` representation.
+A present Vary header with no values, a non-string field value, an empty list item, an invalid field-name token, or an invalid required-header list MUST produce the same fixed fail-safe field value `*`.
+
+The finalizer MUST apply the returned field value through exactly one immutable `withHeader('Vary', ...)` operation and validate that the result implements `ResponseInterface`.
+
+The finalizer MUST preserve existing valid Vary dimensions, including an Accept dimension contributed by the selected Problem Details boundary, before appending missing CORS-required dimensions. It MUST NOT implement another Vary parser or merger.
 
 A disabled CORS policy MUST cause no CORS-owned header reads, removals, applications, or Vary mutations by the finalizer.
 
@@ -1562,7 +1577,7 @@ An invalid decision MUST NOT invoke the downstream handler.
 
 Unexpected PSR-7 and infrastructure failures MUST retain their original Throwable classification. Downstream responses and Throwables MUST propagate unchanged and MUST NOT be reclassified as method override decisions.
 
-An explicitly selected compatible Problem Details boundary owns normalized HTTP error response rendering. Without that boundary, the original exception MUST follow canonical fatal HTTP completion.
+An explicitly selected compatible Problem Details boundary owns normalized HTTP error adaptation and ordinary error presentation according to the configured renderer availability and selection policy defined by `docs/ssot/problem-details.md`. Ordinary presentation MAY produce JSON, HTML, or a status-only response. Without that boundary, the original exception MUST follow canonical fatal HTTP completion.
 
 Completed decision observations MUST follow the exact span, counter, warning, enablement, lifecycle, and disclosure contracts defined by `docs/ssot/observability.md`.
 
@@ -1666,6 +1681,14 @@ An absent Accept header MUST select the configured default independently of stri
 
 A present Accept header MUST be evaluated as one ordered media-range collection across all returned PSR-7 header field values.
 
+`ContentNegotiationPolicy` MUST delegate bounded media-range parsing and candidate-quality evaluation to `Coretsia\Foundation\Http\Negotiation\AcceptMediaTypeSelector::select()`.
+
+The HTTP policy MUST supply the individual Accept field values and an ordered trusted candidate map derived from the validated supported-format list.
+
+The shared Foundation mechanism owns the resource limits, field-value admission, media-range grammar, parameter parsing, specificity, integer quality evaluation, and ordered candidate selection defined below.
+
+HTTP retains ownership of PSR-7 access, candidate definitions, query precedence, default selection, and strict rejection. The policy MUST NOT maintain another Accept parser, duplicate resource-limit implementation, or compatibility evaluation path.
+
 The policy MUST NOT use `getHeaderLine()` to collapse unbounded input.
 
 The complete Accept collection MUST remain within the following fixed limits:
@@ -1696,7 +1719,7 @@ Media types, subtypes, and parameter names MUST satisfy the complete ASCII HTTP 
 
 Media types and parameter names MUST be interpreted case-insensitively.
 
-The policy MUST support:
+The shared Accept evaluation mechanism MUST support:
 
 - exact media types;
 - type wildcards in the form `type/*`;
@@ -1733,10 +1756,28 @@ Signed values, exponent notation, omitted leading digits, excess decimal precisi
 
 ### Canonical format candidates
 
-The canonical response-format selection categories are:
+The HTTP policy MUST construct the ordered trusted candidate map from the validated `http.negotiation.supported` list.
 
-- `json`: `application/json` without media parameters;
-- `html`: `text/html` with UTF-8 charset.
+The canonical candidate definitions are:
+
+```php
+[
+    'json' => [
+        'type' => 'application',
+        'subtype' => 'json',
+        'parameters' => [],
+    ],
+    'html' => [
+        'type' => 'text',
+        'subtype' => 'html',
+        'parameters' => ['charset' => 'utf-8'],
+    ],
+]
+```
+
+Only configured supported formats MUST be supplied to the shared Foundation evaluator, preserving their configured order.
+
+These definitions represent HTTP-owned preferred response-format categories. They MUST NOT be replaced by Problem Details actual error representation candidates.
 
 A media range otherwise matching the HTML candidate MUST match when it has no media parameters or exactly one `charset` parameter whose decoded value equals `UTF-8` case-insensitively.
 
@@ -1750,7 +1791,7 @@ The mapping defines preferred response-format selection categories only. It does
 
 ### Candidate quality and deterministic selection
 
-Each configured supported format MUST derive its effective quality only from matching media ranges and matching media parameters.
+The shared Foundation evaluator MUST derive each supplied candidate's effective quality only from matching media ranges and matching media parameters.
 
 Matching range specificity MUST be evaluated in the following descending order:
 
@@ -1766,7 +1807,9 @@ When multiple matching ranges have equal highest specificity, the lowest quality
 
 A quality of zero MUST explicitly exclude the candidate. A less-specific wildcard MUST NOT revive a candidate excluded by a more-specific range.
 
-The policy MUST select the configured supported candidate having the highest positive effective quality.
+The shared evaluator MUST return the supplied candidate identifier having the highest positive effective quality, or null when no positive-quality candidate is selected or Accept input is invalid.
+
+The HTTP policy MUST consume the selected identifier as the preferred response format. A null evaluation result for a present Accept header MUST be interpreted according to the HTTP-owned lenient fallback or strict rejection policy.
 
 Equal positive qualities MUST be resolved exclusively through the configured `http.negotiation.supported` order. Header arrival order, the configured default, and media-range specificity MUST NOT introduce additional cross-candidate tie-break rules.
 
@@ -1817,6 +1860,10 @@ Content negotiation publication MUST remain independent of `http.context.enrich.
 
 The policy MUST NOT access ContextStore. The middleware MUST consume only its mandatory `ContextWriterInterface` dependency for the authorized publication and MUST NOT read, remove, clear, snapshot, or reset context.
 
+`ProblemDetailsRendererSelector` is an independently owned read-only consumer of `ContextKeys::HTTP_RESPONSE_FORMAT` through the existing effective `ContextAccessorInterface` binding, exclusively when both ordinary error renderers are enabled.
+
+This read authority MUST NOT transfer context publication, semantic HTTP negotiation, context storage, or reset ownership to Problem Details.
+
 Canonical strict rejection MUST NOT write the response format or invoke the downstream handler.
 
 Successful selection observations MUST complete only after successful context publication and before downstream delegation.
@@ -1833,7 +1880,15 @@ Explicit application action response mapping remains governed by `docs/ssot/http
 
 Content negotiation MUST NOT override an explicitly selected application response mapping, convert downstream responses, or mutate response status, headers, Content-Type, Vary, or body.
 
-The canonical Problem Details boundary retains its JSON-only rendering contract independently of the selected response-format preference or the rejected Accept values, according to `docs/ssot/problem-details.md`.
+The selected canonical Problem Details boundary owns ordinary JSON, HTML, and status-only public error presentation according to `docs/ssot/problem-details.md`.
+
+Problem Details renderer availability and selection remain independent of HTTP negotiation middleware participation and configuration.
+
+When both ordinary error renderers are enabled, an exact canonical response-format context preference takes precedence over bounded Accept fallback. Single-renderer and status-only selection MUST bypass context and Accept evaluation.
+
+HTTP content negotiation MUST NOT select the Problem Details renderer directly, construct error representations, repeat error normalization, or control ordinary renderer availability.
+
+Problem Details independently owns its applicable Accept Vary dimension. HTTP retains ownership of CORS-required Vary dimensions and canonical final-response completion.
 
 Content negotiation MUST NOT generate Vary automatically. Response owners that produce representations based on the negotiated preference remain responsible for applicable HTTP cache variation.
 
@@ -1857,7 +1912,20 @@ Unexpected PSR-7 access failures, context writer failures, and other infrastruct
 
 Downstream execution MUST occur outside negotiation decision exception handling and observability scope.
 
-An explicitly selected compatible Problem Details boundary owns canonical normalized HTTP `406` error response rendering. Without that boundary, the original exception MUST follow canonical fatal HTTP completion.
+An explicitly selected compatible Problem Details boundary owns adaptation of the canonical HTTP `406` descriptor and ordinary public error presentation.
+
+For canonical strict rejection without a published response-format context preference, the ordinary response MUST retain the adapted HTTP `406` status. Its representation MUST follow Problem Details renderer availability:
+
+- both ordinary renderers enabled: JSON without another Accept evaluation;
+- JSON-only mode: JSON;
+- HTML-only mode: HTML;
+- both ordinary renderers disabled: status-only response.
+
+The ordinary absent-context HTTP `406` response MUST NOT be classified as an emergency response solely because of its status or null renderer selection.
+
+Normalization, adaptation, required metadata validation, or rendering failure remains governed by the fixed emergency JSON HTTP `500` policy in `docs/ssot/problem-details.md`, independently of ordinary renderer availability.
+
+Without the selected compatible error boundary, the original exception MUST follow canonical fatal HTTP completion.
 
 Decision span lifecycle, counter semantics, warning events, exact bounded outcomes, independent enablement, failure isolation, and disclosure requirements MUST follow `docs/ssot/observability.md`.
 
@@ -2513,6 +2581,10 @@ KernelRuntimeInterface::beginUnitOfWork('http')
 
 A response returned by the selected outermost error boundary is a completed pipeline response and MUST pass through the same `HttpResponseFinalizer` and request-level observability sequence as any normally returned or short-circuit response.
 
+This requirement applies equally to ordinary JSON responses, ordinary HTML responses, ordinary status-only responses, and fixed emergency responses.
+
+The absence of a public response body or representation Content-Type MUST NOT bypass applicable identity-header, CORS, Vary, security-header, HTTP request completion, or Kernel lifecycle processing.
+
 Responses returned by successful application action dispatch or ordinary global and route-specific middleware short-circuits remain ordinary completed global Pipeline responses.
 
 The invocation-local application Pipeline MUST NOT perform independent HTTP response finalization, request-level completion observability, UnitOfWork begin or completion, or reset execution.
@@ -2526,6 +2598,10 @@ Method override decisions are observed independently by `MethodOverrideMiddlewar
 Content negotiation decisions are observed independently by `ContentNegotiationMiddleware` according to `docs/ssot/observability.md`. Preferred response-format selection and canonical strict rejection MUST NOT establish the actual response representation, final HTTP status, or UnitOfWork outcome.
 
 The selected format MUST NOT be added to canonical HTTP request-level metric labels, span attributes, or access-log fields. Negotiation MUST NOT alter original transport method classification, duplicate request-level completion observations, or introduce another lifecycle boundary.
+
+Problem Details render observations remain independently owned by `platform/problem-details` according to `docs/ssot/observability.md`. Successfully constructed ordinary JSON or HTML error-render outcomes MUST NOT replace finalized HTTP request outcomes or negotiation decision outcomes.
+
+Ordinary status-only responses remain subject to canonical HTTP request completion observations despite producing no error-render counter increment.
 
 Ordinary terminal system-endpoint decisions are observed by `FallbackRouter` through the canonical meter port. `DebugRouter` separately observes completed eligible debug decisions through `http.debug_total` and the fixed blocked warning `http.debug.blocked`, with independent metric and logging enablement and failure isolation. Both policies are governed by `docs/ssot/http-system-endpoints.md` and `docs/ssot/observability.md`. These decisions MUST NOT establish the final HTTP status or request outcome, replace request-level observability, or introduce another lifecycle boundary. Debug decisions MUST NOT be duplicated through `http.system_endpoint_total`.
 
@@ -2589,7 +2665,7 @@ These services MUST NOT become PSR-15 response decorators, create a parallel pos
 - Maintenance, trusted-host, HTTPS redirect, and other preceding middleware MAY return or fail before CORS admission executes. When CORS is enabled, such paths MUST leave the invocation-local admission state undecided and MUST NOT establish CORS grants. When CORS is disabled, no invocation-local CORS state is created.
 - An admitted CORS preflight MUST return without invoking downstream request middleware or terminal handling. Already entered outer response decorators retain ordinary response-unwind behavior and MUST preserve bodyless `204` semantics unless replacing the response status.
 - Completed allowed non-preflight CORS admission MUST survive downstream Throwable propagation and canonical conversion by the selected outermost error boundary. The existing finalizer MUST consume that same invocation-local decision.
-- When CORS is enabled, blocked or undecided admission MUST NOT grant owned Access-Control response headers. A successfully constructed allowed preflight decision MUST NOT grant preflight headers on a final response whose status is not `204`. Disabled CORS MUST NOT remove or apply owned Access-Control response headers or mutate Vary.
+- When CORS is enabled, blocked or undecided admission MUST NOT grant owned Access-Control response headers. A successfully constructed allowed preflight decision MUST NOT grant preflight headers on a final response whose status is not `204`. Disabled CORS MUST NOT cause the finalizer to remove or apply owned Access-Control response headers or mutate Vary. Independently owned Vary dimensions already present on the returned pipeline response MUST remain unaffected by disabled CORS.
 - Response-finalization failures, including CORS failures, occur outside the selected pipeline error boundary and MUST preserve the existing HttpKernel fatal completion path.
 - Successful application route matching MUST delegate through the remaining global middleware rather than short-circuiting with the action response from the app slot.
 - Selected route-specific middleware MAY return an ordinary short-circuit response before action terminal entry. The action and subsequent middleware MUST NOT execute. Already entered global and route-specific decorators retain their ordinary response-unwind behavior.
@@ -2672,7 +2748,7 @@ Response hardening verification MUST cover independent feature enablement, manda
 
 CORS verification MUST cover exact configuration defaults and semantic limits, source/compiled shared-policy identity, canonical registration and toggle metadata, original-method admission, exact preflight and non-preflight decisions, disabled manual participation, and invocation-local handoff isolation.
 
-CORS response verification MUST exercise the production `HttpResponseFinalizer` and establish deterministic immutable mutation ordering, canonical owned-header removal and replacement, exact admitted grant headers, cache-correct Vary merging, higher-priority short-circuit precedence, canonical handled-error responses after completed admission, and fatal completion on response-finalization failure.
+CORS response verification MUST exercise the production `HttpResponseFinalizer` and establish deterministic immutable mutation ordering, canonical owned-header removal and replacement, exact admitted grant headers, shared Foundation Vary merging, preservation of representation-dependent Accept Vary dimensions, higher-priority short-circuit precedence, canonical ordinary JSON, HTML and status-only handled-error responses after completed admission, and fatal completion on response-finalization failure.
 
 CORS observability verification MUST establish exact bounded span, metric, and warning arguments, independent enablement, noop compatibility, isolated sink failures, completed-decision measurement boundaries, and independence from finalized HTTP request observations.
 
@@ -2688,13 +2764,15 @@ Method override error-flow verification MUST exercise the existing HTTP-owned ma
 
 Method override observability verification MUST establish exact bounded span, metric, and warning arguments, independent enablement, noop-safe bindings, isolated observability failures, original transport method classification, and complete rejected-data disclosure protection.
 
-Content negotiation policy verification MUST cover exact configuration defaults and structural and semantic validation, shared bounded query interpretation, query precedence, disabled source participation, absent and present Accept distinctions, media-range and parameter grammar, exact resource limits, integer quality evaluation, specificity, zero-quality exclusion, duplicate-range minimum quality, configured-order tie-breaks, lenient fallback, and canonical strict rejection.
+Content negotiation policy verification MUST cover exact configuration defaults and structural and semantic validation, shared bounded query interpretation, query precedence, disabled source participation, absent and present Accept distinctions, delegation to the shared Foundation Accept evaluator, canonical HTTP candidate definitions, media-range and parameter grammar, exact resource limits, integer quality evaluation, specificity, zero-quality exclusion, duplicate-range minimum quality, configured-order tie-breaks, lenient fallback, and canonical strict rejection.
 
 Content negotiation composition verification MUST establish canonical slot and priority ordering, source/compiled container parity, mandatory shared policy and context writer identity, semantic validation of selected middleware dependencies before HTTP UnitOfWork execution, disabled tagged and manual participation, same-slot deduplication, preservation of earlier admission and method override decisions, and precedence over subsequent request-body parsing.
 
 Content negotiation context verification MUST establish exactly one authorized format publication, independence from HTTP context enrichment, selected format visibility through actual application routing and action dispatch, unchanged request and downstream response identity at the negotiation boundary, preservation of explicit application response mapping and terminal response behavior, and unchanged Kernel-owned reset and repeated-request isolation.
 
-Content negotiation error-flow verification MUST exercise the existing HTTP-owned mapper and selected canonical Problem Details boundary, establish exact normalized HTTP `406` descriptors and JSON responses, preserve completed allowed CORS admission and original Throwable propagation without that boundary, and verify infrastructure failure classification and unchanged canonical HTTP completion.
+Content negotiation error-flow verification MUST exercise the existing HTTP-owned mapper and selected canonical Problem Details boundary, establish exact normalized HTTP `406` descriptors independently of renderer availability, verify absent-context ordinary JSON, HTML and status-only responses across all four renderer enablement combinations, and distinguish ordinary rejection responses from fixed emergency JSON fallback.
+
+Verification MUST establish absence of repeated Accept evaluation, preservation of completed allowed CORS admission, applicable Accept and CORS Vary merging, original Throwable propagation without the selected boundary, infrastructure failure classification, and unchanged canonical HTTP request completion and Kernel-owned reset behavior.
 
 Content negotiation observability verification MUST establish exact bounded span, metric, and warning arguments, successful context publication as the selected-counter boundary, independent enablement, noop-safe bindings, isolated observability failures, unchanged request-level completion observations, and complete rejected-data disclosure protection.
 

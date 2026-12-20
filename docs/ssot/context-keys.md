@@ -382,6 +382,10 @@ The HTTP owner-local read-back of `REQUEST_ID` for final-response identity verif
 
 The `http_response_format` context key MUST NOT be used as a metric label key. Its selected value MUST NOT be added to HTTP request-level metric labels, span attributes, or access-log fields. Independent negotiation decision observations use only the bounded outcomes and metric-specific labels defined by `docs/ssot/observability.md`.
 
+The `platform/problem-details` counter `http.error_render_total` records the actual successfully constructed ordinary error representation using the bounded `outcome` values `json` or `html`. This outcome represents completed rendering, not an export of the response-format context value.
+
+The response-format context value MUST NOT be exported as an independent diagnostic field or metric dimension. Ordinary status-only and fixed emergency responses MUST NOT produce an error-render counter increment.
+
 Raw `path`, raw query, headers, cookies, Authorization values, tokens, session ids, and payloads MUST NOT be exported even if a future owner accidentally attempts to write them.
 
 Diagnostic paths are structural safe paths, not raw user-controlled key/value payloads.
@@ -494,6 +498,22 @@ Publication is independent of optional HTTP context enrichment. Disabled partici
 
 The selected format is a preferred response-format category, not an actual response representation.
 
+`Coretsia\Platform\ProblemDetails\Renderer\ProblemDetailsRendererSelector`, owned by `platform/problem-details`, is an authorized read-only consumer of `ContextKeys::HTTP_RESPONSE_FORMAT`.
+
+The selector MUST use only:
+
+```php
+ContextAccessorInterface::get(ContextKeys::HTTP_RESPONSE_FORMAT)
+```
+
+This read is permitted only when both ordinary Problem Details renderers are enabled and an error representation must be selected.
+
+Only exact string values `json` and `html` are admitted as canonical preferences. Missing, unexpected, or inaccessible values are handled according to the Problem Details renderer selection policy.
+
+The selector MUST NOT read this key in single-renderer or status-only modes. It MUST NOT read unrelated context keys, mutate or remove context values, consume snapshots, clear or reset context, or retain the selected value across requests.
+
+This read authority does not change HTTP ownership of the key, its sole semantic writer, or UnitOfWork-local reset requirements.
+
 Raw Accept values, raw query values, and arbitrary format categories MUST NOT be stored under this key.
 
 Successful canonical Foundation reset MUST clear `http_response_format` together with all other unit-of-work-local context keys after eligible after-UoW lifecycle handling.
@@ -502,6 +522,12 @@ The owner-specific negotiation policy is governed by:
 
 ```text
 docs/ssot/http-middleware-wiring.md
+```
+
+The owner-specific Problem Details renderer selection policy is governed by:
+
+```text
+docs/ssot/problem-details.md
 ```
 
 HTTP writers MUST NOT write:
@@ -588,6 +614,7 @@ This SSoT does not define:
 - [Config and env SSoT](./config-and-env.md)
 - [HTTP Middleware Catalog SSoT](./http-middleware-catalog.md)
 - [HTTP Middleware Wiring SSoT](./http-middleware-wiring.md)
+- [Problem Details SSoT](./problem-details.md) — authorized read-only response-format consumption and error representation selection.
 - [Routing Artifact SSoT](./routing-artifact.md)
 - [Observability Naming, Metrics Catalog, and Labels Allowlist](./observability.md)
 - [Observability and Errors SSoT](./observability-and-errors.md)

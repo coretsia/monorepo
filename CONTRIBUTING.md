@@ -23,12 +23,14 @@ This repository is **SSoT-first**, **deterministic-by-default**, and **boundary-
   - `packages/applications/skeleton/` — `coretsia/skeleton`
 - `tools/**` — gates, generators, CI rails, and tooling support
 - `var/**` — mutable/generated repository workspace state
-- `docs/**` — SSoT (`docs/ssot/**`) + task-first roadmap (`docs/roadmap/**`)
+- `docs/**` — canonical documentation authoring tree, including SSoT (`docs/ssot/**`) and the monorepo-only roadmap (`docs/roadmap/**`)
 
 ## Ground rules (SSoT, MUST)
 
 - If a change affects **architecture**, **invariants**, **public surfaces**, **runtime behavior**, or **determinism**, you **MUST** update the relevant SSoT docs under `docs/ssot/**`.
-- If a change introduces/modifies a deliverable set for a phase/epic, you **MUST** update the roadmap under `docs/roadmap/**`.
+- Code, public contract, and corresponding documentation changes **MUST** be included in the same change set where applicable.
+- Documentation changes **MUST** be authored in the monorepo. The `coretsia/docs` repository is a read-only publication mirror and **MUST NOT** receive direct documentation edits.
+- If a change introduces/modifies a planned deliverable set, you **MUST** update the roadmap under `docs/roadmap/**`.
 - Compile-time dependencies **MUST** remain deptrac-enforceable. Avoid cross-layer coupling by design (no “it’s convenient” exceptions).
 
 ## Community RFCs and design proposals
@@ -162,6 +164,10 @@ Rules (summary):
 - Version source of truth is the monorepo git tag: `vMAJOR.MINOR.PATCH`.
 - Release notes source is `CHANGELOG.md` (must contain `## vMAJOR.MINOR.PATCH` section).
 - Publishing is source-only for current development release lines (no built artifacts).
+- Package split repositories and `coretsia/docs` are synchronized through the shared split publication workflow.
+- Documentation-only changes synchronize on monorepo `main` without creating a production release tag.
+- Released documentation **MUST** inherit the same immutable monorepo release tag as the published packages.
+- Documentation publication follows `docs/architecture/PACKAGING.md`.
 - Packagist publishing must be automatic via GitHub integration (no manual “Update” step for normal releases).
 
 ## Commit messages (MUST)
@@ -182,7 +188,7 @@ Examples:
 
 ## Pull request expectations
 
-- Keep changes scoped to one concern/epic where possible.
+- Keep changes scoped to one concern where possible.
 - If you touch invariants or public shapes, include:
   - SSoT updates (`docs/ssot/**`)
   - contract/locks where applicable

@@ -15,8 +15,7 @@
 # ADR-0010: Sensitive data redaction boundary
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/redaction
 ```
 

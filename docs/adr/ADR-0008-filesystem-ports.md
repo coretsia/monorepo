@@ -15,8 +15,7 @@
 # ADR-0008: Filesystem ports
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

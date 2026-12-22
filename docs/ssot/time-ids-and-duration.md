@@ -15,8 +15,6 @@
 # Time, IDs, and Duration SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/foundation
 ```
 

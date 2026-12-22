@@ -274,6 +274,7 @@ jobs:
                   [$splitOwner, $splitRepoName] = $repoParts;
 
                   $include[] = [
+                      "kind" => "package",
                       "package_id" => $id,
                       "prefix" => rtrim($pathPrefix, "/"),
                       "split_repo" => $splitRepo,
@@ -289,6 +290,14 @@ jobs:
                   fwrite(STDERR, "Split publish allowlist is empty\n");
                   exit(1);
               }
+
+              $include[] = [
+                  "kind" => "docs",
+                  "target_id" => "docs",
+                  "split_repo" => "coretsia/docs",
+                  "split_owner" => "coretsia",
+                  "split_repo_name" => "docs",
+              ];
 
               echo json_encode(
                   ["include" => $include],
@@ -310,7 +319,7 @@ jobs:
             ci/split-plan.sha256
 
   publish:
-    name: "split publish / ${{ matrix.package_id }}"
+    name: "split publish / ${{ matrix.target_id || matrix.package_id }}"
     runs-on: ubuntu-latest
     needs:
       - prepare
@@ -338,6 +347,7 @@ jobs:
           persist-credentials: false
 
       - name: "Validate package composer identity"
+        if: ${{ matrix.kind == 'package' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -363,6 +373,8 @@ jobs:
 
       - name: "Create split branch"
         shell: bash
+        env:
+          SPLIT_KIND: ${{ matrix.kind }}
         run: |
           set -euo pipefail
 
@@ -370,9 +382,23 @@ jobs:
 
           git branch -D "${SPLIT_BRANCH}" 2>/dev/null || true
 
-          git subtree split \
-            --prefix="${PREFIX}" \
-            -b "${SPLIT_BRANCH}"
+          case "${SPLIT_KIND}" in
+            package)
+              git subtree split \
+                --prefix="${PREFIX}" \
+                -b "${SPLIT_BRANCH}"
+              ;;
+            docs)
+              SOURCE_COMMIT="$(git rev-parse HEAD)"
+              SPLIT_COMMIT="$(bash .github/scripts/split-docs.sh "${SOURCE_COMMIT}")"
+
+              git branch "${SPLIT_BRANCH}" "${SPLIT_COMMIT}"
+              ;;
+            *)
+              echo "Unsupported split target kind: ${SPLIT_KIND}" >&2
+              exit 1
+              ;;
+          esac
 
           echo "SPLIT_BRANCH=${SPLIT_BRANCH}" >> "${GITHUB_ENV}"
 

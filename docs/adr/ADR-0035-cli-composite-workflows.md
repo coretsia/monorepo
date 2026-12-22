@@ -15,8 +15,7 @@
 # ADR-0035: CLI Composite Workflows and Deterministic Suggestions
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/cli
 ```
 

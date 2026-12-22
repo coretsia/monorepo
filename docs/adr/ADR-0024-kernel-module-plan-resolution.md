@@ -15,8 +15,7 @@
 # ADR-0024: Kernel module plan resolution
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

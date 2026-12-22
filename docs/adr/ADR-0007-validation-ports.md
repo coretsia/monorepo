@@ -15,8 +15,7 @@
 # ADR-0007: Validation ports
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0006: Reset interface and UoW hooks
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

@@ -338,6 +338,6 @@ This document does not define:
 
 - [Runtime Drivers SSoT](../ssot/runtime-drivers.md)
 - [ADR-0027: Runtime driver resolution and compatibility matrix](../adr/ADR-0027-runtime-driver-resolution.md)
-- [Kernel Public API evidence](../../packages/core/kernel/PUBLIC_API.md)
+- Kernel Public API evidence: `packages/core/kernel/PUBLIC_API.md` (monorepo)
 - [Worker Architecture](./worker.md)
 - [ADR-0020: Kernel runtime UnitOfWork SPI](../adr/ADR-0020-kernel-runtime-uow-spi.md)

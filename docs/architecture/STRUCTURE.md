@@ -40,7 +40,7 @@
 - Special public distributions are:
   - `packages/framework/` → `coretsia/framework`
   - `packages/applications/skeleton/` → `coretsia/skeleton`
-- For every publishable product, Composer identity MUST be read from its `composer.json` `name`; filesystem layout MUST NOT be used as the universal package-name source of truth.
+- For every publishable Composer product, Composer identity MUST be read from its `composer.json` `name`; filesystem layout MUST NOT be used as the universal package-name source of truth.
 - Slug uniqueness policy (single-choice):
   - slug MUST be unique within one layer
   - slug MAY repeat across layers (uniqueness is ensured by the `<layer>-` prefix in the composer name)
@@ -154,11 +154,12 @@ php tools/build/installation_catalog.php --check
 
 ---
 
-## 1) Final monorepo structure (publishable products + tooling)
+## 1) Final monorepo structure (publishable products + documentation + tooling)
 
 Canonical repository ownership:
 
 - `packages/**` — publishable Composer products.
+- `docs/**` — canonical documentation authoring tree; only the allowlisted projection is published to `coretsia/docs`.
 - `tools/**` — repository machinery: gates, generators, CI rails, architecture/testing support, and developer tooling.
 - `var/**` — mutable/generated repository workspace state; never publishable package content.
 - `composer.json` — the sole monorepo developer workspace manifest.
@@ -253,9 +254,47 @@ coretsia/
 │   └── cs/
 │
 ├── docs/
+│   ├── adr/
+│   ├── architecture/
+│   ├── assets/
+│   ├── guides/
+│   ├── ops/
+│   ├── roadmap/
+│   ├── ssot/
+│   └── README.md
 ├── .github/
-└── .githooks/
+├── .githooks/
+├── LICENSE
+├── NOTICE
+└── SECURITY.md
 ```
+
+### 1.1. Derived documentation repository
+
+The monorepo `docs/` directory is the single authoring source of truth. The separate `coretsia/docs` repository is a read-only publication mirror, not a Composer product. Its layout is derived from the explicit publication allowlist in [PACKAGING.md](./PACKAGING.md#127-documentation-split-publishing-must).
+
+```text
+coretsia/docs (repository root)
+├── adr/
+├── architecture/
+├── guides/
+├── ops/
+├── ssot/
+├── README.md
+├── LICENSE
+├── NOTICE
+└── SECURITY.md
+```
+
+Publication boundary:
+
+- Regular non-executable Markdown files under the five allowlisted documentation directories are projected without the leading `docs/` prefix.
+- `docs/README.md` becomes the published root `README.md`.
+- The canonical monorepo root `LICENSE`, `NOTICE`, and `SECURITY.md` retain their root paths and exact committed bytes.
+- `docs/assets/**`, `docs/roadmap/**`, all other non-allowlisted documentation entries, package sources, repository tooling, and workspace state remain outside the documentation projection.
+- Documentation source-path references identify monorepo paths, not paths inside the derived repository. Inspect them at the corresponding monorepo release tag, or at `main` for development documentation.
+
+Documentation changes MUST be authored in the monorepo. The derived repository follows monorepo main synchronization and release-tag propagation under the canonical publication rules in `docs/architecture/PACKAGING.md`.
 
 ---
 

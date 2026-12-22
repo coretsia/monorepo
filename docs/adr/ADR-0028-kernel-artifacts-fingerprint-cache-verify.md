@@ -15,8 +15,7 @@
 # ADR-0028: Kernel Artifacts, Fingerprint, and Cache Verification
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

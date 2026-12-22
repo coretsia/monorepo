@@ -15,8 +15,7 @@
 # ADR-0034: CLI Tag-First Command Catalog and Kernel Operations Consumption
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/cli
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0022: UnitOfWork result and outcome policy
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

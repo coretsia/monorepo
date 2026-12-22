@@ -15,8 +15,7 @@
 # ADR-0037: Platform logging PSR-3 backend and sink safety
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/logging
 ```
 

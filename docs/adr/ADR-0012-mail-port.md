@@ -15,8 +15,7 @@
 # ADR-0012: Mail port
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0013: Secrets port
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

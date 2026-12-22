@@ -15,8 +15,7 @@
 # ADR-0015: ContextBag, ContextStore, and CorrelationId
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

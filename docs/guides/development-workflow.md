@@ -100,8 +100,12 @@ Rationale: `composer ci` runs the canonical rails in a fixed order (including `s
 ### 3.2 Make changes
 
 - edit code / docs,
+- keep code, affected public contracts, and corresponding SSoT, ADR, or guide changes in the same change set where applicable,
+- author all documentation changes in the monorepo; do not commit directly to `coretsia/docs`,
 - keep changes minimal and reproducible,
 - avoid introducing new workflow entrypoints in docs.
+
+Documentation-only changes are synchronized to `coretsia/docs` through normal monorepo main publication. Main synchronization is not a production release and does not create a release tag.
 
 ### 3.3 Pre-commit sanity
 

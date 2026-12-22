@@ -30,9 +30,9 @@ use RuntimeException;
 final class SkeletonHttpTransportE2ETest extends TestCase
 {
     private const string NYHOLM_PSR7_VERSION = SkeletonHttpConsumerFixture::DEFAULT_NYHOLM_VERSION;
-    private const string GUZZLE_PSR7_VERSION = '3.6.1';
-    private const string LAMINAS_DIACTOROS_VERSION = '3.10.1';
-    private const string SLIM_PSR7_VERSION = '1.8.2';
+    private const string GUZZLE_PSR7_VERSION = '3.7.0';
+    private const string LAMINAS_DIACTOROS_VERSION = '3.10.2';
+    private const string SLIM_PSR7_VERSION = '1.9.0';
 
     private const array IMPLEMENTATIONS = [
         'nyholm' => ['nyholm/psr7', self::NYHOLM_PSR7_VERSION, 'Nyholm\\Psr7\\Request'],

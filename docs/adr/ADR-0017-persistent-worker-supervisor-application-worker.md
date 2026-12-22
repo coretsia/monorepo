@@ -15,8 +15,7 @@
 # ADR-0017: Persistent worker supervisor and application worker
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/worker
 ```
 

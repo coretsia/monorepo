@@ -20,15 +20,19 @@ This guide defines the canonical (single-choice) release procedure for the Coret
 
 ### Version source of truth
 
-- The git tag is the single source of truth for the released version.
+- The monorepo git tag is the single source of truth for released code and documentation versions.
 - Tags MUST use semantic versioning format: `vMAJOR.MINOR.PATCH` (example: `v1.2.3`).
-- Per-package independent versions MUST NOT be used.
+- Independent package or documentation release versions MUST NOT be used.
 
 ### Release version selection (MUST)
 
+The maintainer MUST determine whether the monorepo change set is eligible for a production release before selecting the release version.
+
+Documentation-only changes MUST NOT justify creating a production release tag. Such changes are synchronized through normal split repository main publication.
+
 The release version MUST be selected based on the complete monorepo change set since the previous released tag, not on individual package changes or implementation size.
 
-- PATCH releases (`v0.MINOR.PATCH`) MUST be limited to fixes for previously released functionality, including defects, regressions, security fixes, and compatible documentation, test, or tooling corrections.
+- PATCH releases (`v0.MINOR.PATCH`) MUST be limited to fixes for previously released functionality, including defects, regressions, security fixes, and compatible documentation, test, or tooling corrections. Compatible documentation corrections MAY be included within an eligible production release but MUST NOT independently justify creating a release.
 - PATCH releases MUST NOT introduce new publishable packages, runtime modules, public APIs, contracts, configuration surfaces, or runtime capabilities.
 - PATCH releases MUST NOT intentionally introduce breaking changes to existing public behavior or contracts.
 - MINOR releases (`v0.MINOR.0`) MUST be used when introducing new publishable packages, runtime modules, public APIs, contracts, configuration surfaces, or runtime capabilities.
@@ -42,7 +46,7 @@ Examples:
 - `v0.12.0 -> v0.12.1` — fixes to existing functionality without new public capabilities or intentional breaking changes.
 - `v0.12.0 -> v0.13.0` — introduction of the `coretsia/platform-http` package and its HTTP runtime capabilities.
 
-The selected version MUST apply to the entire monorepo and all published split packages. Per-package independent version selection is forbidden.
+The selected version MUST apply to the entire monorepo, all published split packages, and the derived documentation repository. Independent package or documentation version selection is forbidden.
 
 ### Release notes source
 
@@ -56,9 +60,15 @@ The selected version MUST apply to the entire monorepo and all published split p
 - Publishing MUST be source-only:
   - no built binaries
   - no generated artifacts attached to GitHub Releases
-- GitHub Release is created from the tag.
+- The monorepo source-only GitHub Release is created from the tag by the independent release workflow.
+- The shared split publication workflow synchronizes Composer package repositories and `coretsia/docs` on monorepo `main` pushes.
+- Monorepo release-tag pushes propagate the same immutable release tag to all selected package split repositories and the documentation repository.
+- Main synchronization MUST NOT be treated as a production release.
+- Documentation does not have independent GitHub Releases or Packagist publication.
 - Packagist package updates are automatic via GitHub integration after the package has been submitted once.
 - The first Packagist package submission is a one-time bootstrap action per public split repository.
+
+The canonical split publication contract, including documentation projection, repository mapping, and tag propagation, is defined in the [Packaging strategy](../architecture/PACKAGING.md#127-documentation-split-publishing-must).
 
 ## Packagist policy (MUST)
 
@@ -87,7 +97,7 @@ push monorepo tag vMAJOR.MINOR.PATCH
 - GitHub Release automation for this monorepo is implemented by `.github/workflows/release.yml`.
 - Split publishing automation is implemented by `.github/workflows/split-publish.yml`.
 - Packagist auto-update is a policy requirement for submitted public split repositories.
-- Package-specific publication evidence belongs in release notes, epics, issues, or PR records.
+- Publication evidence is recorded in release notes or repository publication verification records.
 
 ## Preconditions (MUST)
 
@@ -100,6 +110,11 @@ Before cutting a release, ensure these files exist in the repo root:
 - `.github/workflows/split-publish.yml`
 - `.github/scripts/split-plan.php`
 - `.github/scripts/split-plan.schema.md`
+- `.github/scripts/split-docs.sh`
+- `docs/README.md`
+- `LICENSE`
+- `NOTICE`
+- `SECURITY.md`
 
 ## Release-line bump policy (MUST)
 
@@ -291,24 +306,41 @@ git push origin "${TAG}"
 
 ### 6) Automation outcome
 
-After the monorepo tag is pushed:
+After the monorepo tag is pushed, two independent GitHub Actions workflows run.
 
-- GitHub Actions workflow `.github/workflows/release.yml` runs and:
-  - validates the tag format;
-  - validates required files;
-  - extracts notes from `CHANGELOG.md`;
-  - creates a GitHub Release for the tag (source-only).
+The monorepo release workflow `.github/workflows/release.yml`:
 
-For packages published through Packagist, package publishing is handled by the split publishing workflow:
+- validates the tag format;
+- validates required files;
+- extracts notes from `CHANGELOG.md`;
+- creates a GitHub Release for the monorepo tag (source-only).
+
+The split publication workflow `.github/workflows/split-publish.yml`:
+
+- validates the release tag and its monorepo source;
+- resolves the allowlisted Composer package publication targets;
+- includes the documentation publication target `coretsia/docs`;
+- derives the package subtree commits and the documentation projection from the selected monorepo source commit;
+- synchronizes the split repository main branches;
+- publishes the same immutable release tag to every selected split repository.
+
+The publication flow is:
 
 ```text
 monorepo tag vMAJOR.MINOR.PATCH
-  -> split-publish.yml pushes the package subtree to the public split repository
-  -> split-publish.yml pushes the same tag to the public split repository
-  -> Packagist GitHub integration updates the package
+  -> release.yml creates the source-only monorepo GitHub Release
+  -> split-publish.yml publishes main and the same release tag to:
+       -> allowlisted package split repositories
+            -> Packagist GitHub integration updates the packages
+       -> coretsia/docs
+            -> versioned documentation from the corresponding release source
 ```
 
-Packagist watches the split repository, not the monorepo.
+Packagist watches submitted package split repositories, not the monorepo or the documentation repository.
+
+Documentation-only monorepo `main` pushes synchronize the documentation through the same split publication workflow without creating production release tags.
+
+A production release tag remains mandatory for released documentation even when the documentation projection has not changed since the preceding release.
 
 For the detailed split publishing procedure, see:
 
@@ -316,7 +348,9 @@ For the detailed split publishing procedure, see:
 
 ## Validation / dry-run mode (MUST)
 
-The workflow supports manual validation (no release creation) via `workflow_dispatch`.
+The monorepo release workflow `.github/workflows/release.yml` supports manual validation via `workflow_dispatch`.
+
+This validation is a dry-run: it MUST NOT create a GitHub Release, create release tags, invoke split publication, or modify remote repository refs.
 
 Use this when:
 

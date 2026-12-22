@@ -544,7 +544,7 @@ Runtime action resolution remains lazy and Container-owned. `HandlerResolver` re
 
 ## 7) Prepare and start the selected target
 
-Follow the complete consumer installation, target preparation, and HTTP startup workflow in the [Coretsia Skeleton README](../../packages/applications/skeleton/README.md). This guide does not duplicate that end-to-end workflow.
+Follow the complete consumer installation, target preparation, and HTTP startup workflow in the Coretsia Skeleton README (`packages/applications/skeleton/README.md` in the monorepo). This guide does not duplicate that end-to-end workflow.
 
 For Routing-specific source validation, route artifact publication, and runtime readiness, follow [Routing](./routing.md). The Kernel generation and Routing owner artifact must be prepared for the same target, authoritative environment, effective configuration, and selected runtime modules before the intended HTTP runtime starts.
 

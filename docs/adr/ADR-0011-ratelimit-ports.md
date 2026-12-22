@@ -15,8 +15,7 @@
 # ADR-0011: Rate limit ports
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

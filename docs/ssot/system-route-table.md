@@ -15,8 +15,6 @@
 # System Route Table SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/foundation
 ```
 
@@ -120,7 +118,7 @@ The exact `/_debug` and prefix `/_debug/` declarations MUST retain `dev_only` st
 
 ## Registry versioning (MUST)
 
-The document metadata `ssotVersion` identifies the SSoT document version. It is independent of `SystemRouteTable::SCHEMA_VERSION`, which identifies the canonical system-route declaration set.
+`SystemRouteTable::SCHEMA_VERSION` identifies the canonical system-route declaration set.
 
 The version declared in the normative registry section MUST equal `SystemRouteTable::SCHEMA_VERSION` and the latest committed snapshot version in:
 

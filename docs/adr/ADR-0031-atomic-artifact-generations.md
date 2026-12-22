@@ -15,8 +15,7 @@
 # ADR-0031: Atomic Artifact Generations
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

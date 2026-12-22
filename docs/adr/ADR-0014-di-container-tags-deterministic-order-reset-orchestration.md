@@ -15,8 +15,7 @@
 # ADR-0014: DI container, tags, deterministic ordering, and reset orchestration
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

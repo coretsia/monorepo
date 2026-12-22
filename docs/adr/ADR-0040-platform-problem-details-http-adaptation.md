@@ -15,8 +15,7 @@
 # ADR-0040: Platform Problem Details HTTP adaptation
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/problem-details
 ```
 

@@ -25,6 +25,7 @@ This document fixes one canonical packaging strategy for the monorepo:
 
 - Package identity: `path ↔ package_id ↔ composer ↔ namespace`.
 - Publishable units law: which Composer products under `packages/**` are publishable vs repository-only tooling/state/docs.
+- Split repository publication: Composer package distributions and the derived documentation repository.
 - Versioning: one release line for the entire repository.
 
 ---
@@ -200,7 +201,7 @@ Rules:
 
 - Exceptions in this table are normative.
 - Package compliance tooling MAY encode these exceptions directly.
-- New exceptions MUST NOT be added without an explicit roadmap/ADR justification.
+- New exceptions MUST NOT be added without an explicit ADR or canonical architecture justification.
 - Packages not listed here MUST use the derived mapping from §5.2 and §5.3.
 
 ---
@@ -268,7 +269,7 @@ The following parts of the repository MUST NOT be considered publishable package
 - `tools/**` — tooling, gates, CI rails, generators, and tooling support
 - `var/**` — mutable/generated repository workspace state
 - `vendor/**` — root workspace dependencies
-- `docs/**` — documentation
+- `docs/**` — documentation authoring source, not a Composer product; documentation split publishing is defined in §12.7
 - repo root `composer.json` — developer workspace manifest, not a public package
 - other repo root files (`README.md`, `LICENSE`, etc.) — navigation/rules/legal SSoT, not packages
 
@@ -554,14 +555,14 @@ Rationale:
 - `modules` is reserved for module-selection/config terminology.
 - `shared` is ambiguous and does not encode package ownership or layer semantics.
 
-### 10.4. Roadmap-reserved slugs (single-choice)
+### 10.4. Reserved slugs (single-choice)
 
 The following slugs are reserved and MUST NOT be used by arbitrary new packages:
 
 - `kernel`
 - `observability`
 
-Reserved slugs MAY be used only by canonical owner packages or paths explicitly defined by roadmap/SSoT ownership.
+Reserved slugs MAY be used only by canonical owner packages or paths explicitly assigned by canonical architecture or SSoT ownership rules.
 
 Current reserved slug ownership:
 
@@ -724,7 +725,11 @@ Every explicit non-Coretsia root in `require` or `require-dev` is protected proj
 
 Runtime module discovery still uses installed Composer metadata. The installation catalog is pre-install planning input, not installed-state discovery.
 
-## 12) Publishing target: Packagist via split repositories (MUST)
+## 12) Split repository publishing targets (MUST)
+
+Sections §12.1–§12.6 define the publication contract for Composer packages distributed through Packagist.
+
+Documentation is a separate non-Composer publication target governed by §12.7. It MUST NOT alter the package discovery, identity, content, or distribution rules defined for Composer packages.
 
 ### 12.1. Canonical publish target (single-choice)
 
@@ -742,7 +747,7 @@ Rationale (normative): Packagist expects `composer.json` at the root of the VCS 
 
 ### 12.2. Split repository identity and mapping (single-choice)
 
-Split repository identity MUST come from the deterministic split plan.
+Composer package split repository identity MUST come from the deterministic split plan.
 
 For each publishable product, the plan MUST provide at minimum:
 
@@ -760,7 +765,7 @@ Package publishing code MUST NOT derive Composer identity solely from filesystem
 
 ### 12.3. Split content law (single-choice)
 
-Split repository content MUST equal exactly the source distribution subtree selected by the deterministic split plan.
+Composer package split repository content MUST equal exactly the source distribution subtree selected by the deterministic split plan.
 
 - the contents of `pathPrefix` MUST become the split repository root;
 - `pathPrefix` itself MUST NOT appear as a nested directory wrapper;
@@ -771,7 +776,7 @@ Split repository content MUST equal exactly the source distribution subtree sele
 Versioning remains monorepo-wide (§11), therefore:
 
 - Monorepo git tags `vMAJOR.MINOR.PATCH` are the single source of version truth.
-- Every split repo MUST receive the same tag `vMAJOR.MINOR.PATCH`, which MUST point to the split commit corresponding to that package.
+- Every allowlisted package split repository MUST receive the same tag `vMAJOR.MINOR.PATCH`, which MUST point to the split commit corresponding to that package.
 - Tags MUST NOT be rewritten/re-tagged (immutability policy).
 
 Packagist picks up new versions automatically from tags in the VCS repository.
@@ -786,12 +791,108 @@ Canonical publishing procedure MUST use auto-update (service hook / GitHub integ
 
 ### 12.6. Private phase status (MUST)
 
-While the repositories are not public:
+While the package repositories are not public:
 
-- Packagist submission MUST NOT be considered completed, because submission is done via a public repository URL.
-- The roadmap checkbox for Packagist auto-update MUST remain in the `[ ]` state with the semantics: blocked until first public release (or until switching to a private registry / Private Packagist as an explicit architectural change).
+- Packagist submission and auto-update MUST NOT be considered completed until successful public publication has been verified.
+- Use of a private registry or Private Packagist requires an explicit architectural decision.
 
-At the same time, split automation rails (dry-run / verify) MAY be implemented and verified in CI without Packagist, but they MUST NOT change the canonical checkbox status until public evidence exists (see the plan below).
+Split publication automation and its validation MAY operate independently of Packagist availability. Successful split publication alone MUST NOT be treated as evidence of successful Packagist publication.
+
+### 12.7. Documentation split publishing (MUST)
+
+#### Publication identity and ownership (single-choice)
+
+The monorepo `docs/` directory is the single authoring source of truth for Coretsia documentation.
+
+Published documentation MUST be distributed through the derived Git repository `coretsia/docs`.
+
+- publication target kind: `docs`
+- publication target ID: `docs`
+- split repository: `coretsia/docs`
+
+The derived repository is a read-only publication mirror. Documentation changes MUST be authored in the monorepo and MUST NOT be committed directly to the split repository.
+
+Documentation is not a Composer package. It MUST NOT participate in Composer package discovery, package identity mapping, dependency graphs, package split-plan generation, release-line constraint synchronization, consumer installation catalogs, or Packagist publication.
+
+#### Publication content law (single-choice)
+
+The documentation projection MUST use the following explicit source allowlist:
+
+- `docs/adr/**`
+- `docs/architecture/**`
+- `docs/guides/**`
+- `docs/ops/**`
+- `docs/ssot/**`
+- `docs/README.md`
+- `LICENSE`
+- `NOTICE`
+- `SECURITY.md`
+
+Only regular non-executable Markdown files under the allowlisted documentation directories and the explicitly listed files MAY be published.
+
+Path mapping MUST be deterministic:
+
+- the leading `docs/` prefix MUST be removed;
+- relative paths within the allowlisted documentation directories MUST be preserved;
+- `docs/README.md` MUST become the split repository root `README.md`;
+- the canonical monorepo root `LICENSE`, `NOTICE`, and `SECURITY.md` MUST retain their root paths and exact committed file bytes.
+
+The legal and security files remain owned by the monorepo. The documentation split MUST NOT maintain independent copies with different contents.
+
+The selected source commit MUST contain all four required root files after projection: `README.md`, `LICENSE`, `NOTICE`, and `SECURITY.md`.
+
+`docs/assets/**`, `docs/roadmap/**`, other non-allowlisted documentation directories, package source trees, tooling, workspace state, and unrelated repository root files MUST NOT appear in the published documentation history.
+
+Symlinks, gitlinks, executable files, and other unsupported entries MUST NOT be published. Unsupported paths, file types, or modes within the selected source allowlist MUST fail projection.
+
+#### Deterministic Git projection (MUST)
+
+The documentation projection MUST be derived from committed Git objects of the selected monorepo source commit and its first-parent history.
+
+The activation boundary is the first commit in that first-parent history containing the documentation split adapter `.github/scripts/split-docs.sh`.
+
+- Documentation publication history MUST start at the activation boundary.
+- Monorepo history preceding the activation boundary MUST NOT be published.
+- Historical snapshots MUST exclude unsupported entries.
+- Dirty, ignored, or untracked working-tree contents MUST NOT affect the projected documentation.
+- Published file contents MUST be preserved without Markdown transformation.
+- Derived commits MUST use a fixed publisher identity, the corresponding source commit timestamp, and a deterministic commit message identifying the originating source commit.
+- Identical selected source commits and committed history MUST produce identical documentation split trees and commit IDs in independent clones.
+
+A derived commit MUST be created only when the projected tree changes. An unchanged projected tree MUST reuse the preceding documentation split commit.
+
+Previously published split history MUST NOT be retroactively altered by changes to the projection algorithm or publication allowlist.
+
+#### Shared publication mechanism (MUST)
+
+Documentation publishing MUST use the existing `.github/workflows/split-publish.yml` publication workflow.
+
+The existing Composer package targets and exactly one documentation target MUST participate in the same publication matrix.
+
+- Composer package targets use the package subtree split operation.
+- The documentation target uses the deterministic documentation projection adapter.
+- Both target kinds use the same repository-scoped GitHub App authentication, repository access verification, branch publication, and release-tag publication mechanism.
+
+Documentation publishing MUST follow the same concurrency, non-force push, bounded retry, and failure policies as package publishing.
+
+A failed documentation publication MUST fail the corresponding split publication job. The split publication workflow MUST NOT be considered successful unless all selected targets have been published successfully.
+
+#### Main synchronization and release-tag propagation (MUST)
+
+Main synchronization and release-tag propagation are distinct publication operations.
+
+- Every monorepo `main` publication run after activation MUST synchronize the projected documentation to `coretsia/docs` `main`, including documentation-only changes and unchanged documentation projections.
+- Main synchronization MUST NOT create a production release tag.
+- Every eligible monorepo release-tag publication run after activation MUST propagate the same release tag `vMAJOR.MINOR.PATCH` to `coretsia/docs`.
+- The documentation release tag MUST reference the projected documentation state of the exact monorepo release source commit.
+- A release with unchanged documentation MUST still receive its corresponding documentation release tag, even when the tag references a previously published documentation split commit.
+- Published release tags MUST remain immutable and MUST NOT be rewritten or deleted.
+
+Documentation inherits the monorepo release version and stability. Independent documentation versions, documentation-only production releases, and an independent documentation release lifecycle MUST NOT be introduced.
+
+Release eligibility, version selection, and operational release procedures are defined in the [Releasing guide](../guides/releasing.md).
+
+SSoT and ADR metadata and registration contracts are defined respectively in the [SSoT Index](../ssot/INDEX.md) and [ADR Index](../adr/INDEX.md).
 
 ---
 

@@ -15,8 +15,7 @@
 # ADR-0025: Kernel module conflicts and exclusion policy
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

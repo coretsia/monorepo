@@ -15,8 +15,7 @@
 # ADR-0019: Enhanced reset for long-running services
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

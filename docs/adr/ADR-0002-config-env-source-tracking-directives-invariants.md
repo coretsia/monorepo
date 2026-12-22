@@ -15,8 +15,7 @@
 # ADR-0002: Config, env, source tracking, and directive invariants
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

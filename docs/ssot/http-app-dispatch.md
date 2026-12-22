@@ -15,8 +15,6 @@
 # HTTP Application Dispatch SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: platform/http-app
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0001: Module descriptor, manifest reader, and mode preset contracts
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

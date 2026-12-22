@@ -15,8 +15,7 @@
 # ADR-0027: Runtime driver resolution and compatibility matrix
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 
@@ -366,7 +365,7 @@ This ADR does not define:
 
 - [Runtime Drivers SSoT](../ssot/runtime-drivers.md)
 - [Runtime Driver Resolution Architecture](../architecture/runtime-driver-resolution.md)
-- [Kernel Public API evidence](../../packages/core/kernel/PUBLIC_API.md)
+- Kernel Public API evidence: `packages/core/kernel/PUBLIC_API.md` (monorepo)
 - [Worker Architecture](../architecture/worker.md)
 - [ADR-0017: Persistent worker supervisor and application worker](./ADR-0017-persistent-worker-supervisor-application-worker.md)
 - [ADR-0020: Kernel runtime UnitOfWork SPI](./ADR-0020-kernel-runtime-uow-spi.md)

@@ -15,8 +15,6 @@
 # UnitOfWork Shapes SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/kernel
 ```
 

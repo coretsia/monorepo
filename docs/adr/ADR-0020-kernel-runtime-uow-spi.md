@@ -15,8 +15,7 @@
 # ADR-0020: Kernel runtime UnitOfWork SPI
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

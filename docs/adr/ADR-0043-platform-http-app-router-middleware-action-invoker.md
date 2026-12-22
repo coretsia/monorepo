@@ -15,8 +15,7 @@
 # ADR-0043: Platform HTTP App router middleware and action invoker
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/http-app
 ```
 

@@ -15,8 +15,6 @@
 # Sensitive Data Redaction SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: platform/redaction
 ```
 

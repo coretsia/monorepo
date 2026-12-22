@@ -15,8 +15,7 @@
 # ADR-0038: Platform tracing W3C traceparent propagation
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/tracing
 ```
 

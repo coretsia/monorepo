@@ -15,8 +15,6 @@
 # DI Tags and Middleware Ordering SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/foundation
 ```
 

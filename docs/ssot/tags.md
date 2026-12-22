@@ -15,8 +15,6 @@
 # Tag Registry (SSoT)
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: repo
 ```
 

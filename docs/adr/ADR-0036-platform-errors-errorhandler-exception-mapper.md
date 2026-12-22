@@ -15,8 +15,7 @@
 # ADR-0036: Platform errors ErrorHandler and ExceptionMapper registry
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/errors
 ```
 

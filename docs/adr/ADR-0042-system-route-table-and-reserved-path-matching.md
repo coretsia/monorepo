@@ -15,8 +15,7 @@
 # ADR-0042: System route table and reserved-path matching
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0026: Config Kernel Merge, Directives, and Reserved Namespaces
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

@@ -15,8 +15,6 @@
 # Compiled Container Payload and Artifact-Only Boot Semantics (SSoT)
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/kernel
 ```
 

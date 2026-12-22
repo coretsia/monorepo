@@ -15,8 +15,7 @@
 # ADR-0039: Platform metrics noop baseline
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/metrics
 ```
 

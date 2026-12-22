@@ -15,8 +15,7 @@
 # ADR-0032: Process-Exec Descriptor Safety
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: repo
 ```
 

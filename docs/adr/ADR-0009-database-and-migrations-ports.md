@@ -15,8 +15,7 @@
 # ADR-0009: Database and migrations ports
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

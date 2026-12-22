@@ -410,6 +410,14 @@ This workflow is intended for framework development rather than consumer applica
 
 ## Canonical documentation
 
+The [Coretsia documentation repository](https://github.com/coretsia/docs) is the read-only publication mirror of the canonical monorepo `docs/` authoring tree.
+
+- Use its `main` branch for current development documentation.
+- For an installed release, select the exact matching monorepo release tag (`vMAJOR.MINOR.PATCH`).
+- Documentation changes are authored in the monorepo and synchronized automatically. Documentation does not have independent releases or Composer package identity.
+
+The documentation publication contract is defined in the [Canonical packaging strategy](docs/architecture/PACKAGING.md#127-documentation-split-publishing-must).
+
 ### Start here
 
 - [Application Dependency Sync SSoT](docs/ssot/application-dependency-sync.md)

@@ -15,8 +15,6 @@
 # Problem Details SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: platform/problem-details
 ```
 

@@ -135,11 +135,14 @@ Other docs MAY provide explanations or layer-level summaries, but MUST NOT intro
 
 ## 7) What to read next (minimum set)
 
-- [ ] `docs/roadmap/ROADMAP.md` (canonical roadmap and implementation phases)
 - [ ] `docs/architecture/DEPENDENCIES.md` (exact direct compile-time dependency SSoT)
 - [ ] `docs/guides/git-hooks.md` (hooks + managed repos workflow)
 - [ ] `docs/guides/dependency-graph.md` (conceptual dependency model)
 - [ ] `docs/ssot/INDEX.md` (SSoT registry entrypoint)
+
+The public documentation is available in `coretsia/docs`. Use `main` for development documentation or the corresponding monorepo release tag for released documentation.
+
+For repository implementation planning, consult `docs/roadmap/ROADMAP.md` in the monorepo checkout when needed. The roadmap is monorepo-only and is not required to navigate the public documentation.
 
 ---
 

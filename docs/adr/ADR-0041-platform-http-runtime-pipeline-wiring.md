@@ -15,8 +15,7 @@
 # ADR-0041: Platform HTTP runtime pipeline and wiring
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/http
 ```
 

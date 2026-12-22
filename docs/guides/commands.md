@@ -872,44 +872,52 @@ Usage (repo root):
 
 ---
 
-### Documentation version drift gate
+### Documentation metadata and index gate
 
-Id: `tool.doc_version_drift_gate` \
-Entrypoint: `composer doc-version-drift:gate` \
-Category: documentation governance / SSoT-ADR drift guard \
+Id: `tool.doc_metadata_gate` \
+Entrypoint: `composer doc-metadata:gate` \
+Category: documentation governance / SSoT-ADR metadata guard \
 Outputs:
-- none on success
-- deterministic error code and diagnostics on failure
+- none on success (exit 0)
+- deterministic error code and safe diagnostics on failure (exit 1)
 
 Determinism:
 
-| Mode / flags                                               | Determinism   | Notes                                                                |
-|------------------------------------------------------------|---------------|----------------------------------------------------------------------|
-| `composer doc-version-drift:gate`                          | deterministic | Read-only; validates documentation version metadata against indexes. |
-| `composer doc-version-drift:gate -- --path=<fixture-root>` | deterministic | Test/fixture override; scans the provided fixture repo root.         |
+| Mode / flags                                          | Determinism   | Notes                                                               |
+|-------------------------------------------------------|---------------|---------------------------------------------------------------------|
+| `composer doc-metadata:gate`                          | deterministic | Read-only; validates documentation metadata and index registration. |
+| `composer doc-metadata:gate -- --path=<fixture-root>` | deterministic | Test/fixture override; scans the contained fixture repo root.       |
 
 Notes:
-- Purpose: prevents version drift between documentation index entries and the fenced YAML metadata block in the linked documents.
-- The gate validates:
-  - `docs/ssot/INDEX.md` `ssotVersion` entries against linked SSoT document `ssotVersion`;
-  - `docs/adr/INDEX.md` `adrVersion` entries against linked ADR document `adrVersion`.
-- The gate reads only version metadata from the first fenced `yaml` block immediately after the document H1.
-- The gate does not compare `ssotVersion` and `adrVersion` to each other; they are separate version namespaces.
-- Cross-reference entries such as `../roadmap/ROADMAP.md` are navigation links and are not version-governed by this gate.
+- Purpose: validates SSoT and ADR document metadata and canonical index registration.
+- The normative metadata and registration rules are defined in:
+  - `docs/ssot/INDEX.md`
+  - `docs/adr/INDEX.md`
+- The gate reads only the fenced `yaml` metadata block immediately following the document H1, with only blank lines permitted between the heading and the block.
+- SSoT metadata contains exactly `owner`.
+- ADR metadata contains exactly `status` followed by `owner`.
+- ADR status MUST be one of `proposed`, `accepted`, `superseded`, `rejected`, or `deprecated`.
+- A superseded ADR MUST provide the canonical replacement reference; self-references, missing targets, and supersession cycles are invalid.
+- Both index files are exempt from document metadata requirements.
+- The gate validates canonical registration paths, file membership, owner agreement, entry grammar, duplicates, and deterministic ordering within index sections.
+- Cross-index navigation entries are not document registrations.
+- The gate does not compare document versions.
 - The gate is read-only and MUST NOT create, modify, or delete files.
+- Default scan root is the repo root.
+- Optional `--path=<fixture-root>` accepts an existing repo-relative or absolute directory whose resolved path MUST remain inside the repo root. The selected root MUST contain both documentation index trees.
 - Failure output policy:
-  - documentation version drift: line 1 is stable code `CORETSIA_DOC_VERSION_DRIFT`
-  - unexpected failure: line 1 is stable code `CORETSIA_DOC_VERSION_GATE_FAILED`
+  - metadata or index violation: line 1 is stable code `CORETSIA_DOC_METADATA_INVALID`
+  - unexpected gate/scanner failure: line 1 is stable code `CORETSIA_DOC_METADATA_GATE_FAILED`
 - Diagnostics include only repo-relative paths and deterministic reason tokens.
 - Diagnostics are deduplicated and sorted by byte-order `strcmp`.
-- Diagnostics MUST NOT include absolute paths, raw document content, source snippets, stack traces, exception messages, secrets, tokens, credentials, or environment values.
+- Diagnostics MUST NOT include absolute paths, raw metadata values, raw document content, source snippets, stack traces, exception messages, secrets, tokens, credentials, or environment values.
 - Aggregate rail integration:
   - `composer gates` includes this gate after `composer atomic-write:gate`.
-- Implementation detail: `@php tools/gates/doc_version_drift_gate.php`.
+- Implementation detail: `@php tools/gates/doc_metadata_gate.php`.
 
 Usage (repo root):
-- `composer doc-version-drift:gate`
-- `composer doc-version-drift:gate -- --path=tools/tests/Fixtures/DocVersion/Pass`
+- `composer doc-metadata:gate`
+- `composer doc-metadata:gate -- --path=tools/tests/Fixtures/DocMetadata/Pass`
 
 ---
 
@@ -984,7 +992,7 @@ Notes:
 - Diagnostics are deduplicated and sorted by byte-order `strcmp`.
 - Diagnostics MUST NOT expose absolute paths, source contents, exception messages, stack traces, secrets, tokens, credentials, or environment values.
 - Aggregate rail integration:
-  - `composer gates` includes this gate after `composer doc-version-drift:gate`.
+  - `composer gates` includes this gate after `composer doc-metadata:gate`.
   - `composer ci` therefore enforces the license-header policy through the canonical gates rail.
 - Implementation detail: `@php tools/gates/license_header_gate.php`.
 
@@ -1173,6 +1181,7 @@ Determinism:
 
 Notes:
 - Purpose: renders canonical favicon / app-icon artifacts for documentation / branding outputs.
+- All `docs/assets/branding/favicon/**` paths are monorepo-local tooling inputs and outputs; they are not published in the derived documentation repository.
 - Canonical source assets:
   - required: `docs/assets/branding/favicon/favicon.svg`
   - optional: `docs/assets/branding/favicon/coretsia-favicon-micro.svg`
@@ -1373,7 +1382,7 @@ Notes:
   18) `composer package-compliance:gate`
   19) `composer package-publish-safety:gate`
   20) `composer atomic-write:gate`
-  21) `composer doc-version-drift:gate`
+  21) `composer doc-metadata:gate`
   22) `composer license-header:gate`
 - Implementation detail: aggregate `gates` script in root `composer.json`.
 - Policy:

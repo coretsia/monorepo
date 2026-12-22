@@ -15,8 +15,7 @@
 # ADR-0033: Application Dependency Synchronization from Configuration-Owned Installation Intent
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

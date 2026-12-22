@@ -15,8 +15,7 @@
 # ADR-0003: Observability, ErrorDescriptor, health, and profiling ports
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/contracts
 ```
 

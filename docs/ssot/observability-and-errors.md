@@ -15,8 +15,6 @@
 # Observability and Errors SSoT
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/contracts
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0004: Foundation json-like runtime values
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

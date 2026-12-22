@@ -15,8 +15,6 @@
 # Artifacts and Fingerprint Behavior (SSoT)
 
 ```yaml
-ssotVersion: 1
-status: pre-stable
 owner: core/kernel
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0030: Canonical Runtime Container Definitions
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

@@ -15,8 +15,7 @@
 # ADR-0021: UnitOfWork context shape
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

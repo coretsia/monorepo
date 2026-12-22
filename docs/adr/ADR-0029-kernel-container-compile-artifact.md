@@ -15,8 +15,7 @@
 # ADR-0029: Kernel compiled container artifact
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

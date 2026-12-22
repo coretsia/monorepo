@@ -15,8 +15,7 @@
 # ADR-0046: Content negotiation middleware
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/http
 ```
 

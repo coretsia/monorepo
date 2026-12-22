@@ -185,7 +185,7 @@ Structural validation can reject an invalid configuration before policy construc
 
 ## 3) Prepare and start the selected target
 
-Follow the existing consumer installation and preparation requirements in the [Coretsia Skeleton README](../../packages/applications/skeleton/README.md). For the shipped Web target, after editing the configuration, prepare and start the target:
+Follow the existing consumer installation and preparation requirements in the Coretsia Skeleton README (`packages/applications/skeleton/README.md` in the monorepo). For the shipped Web target, after editing the configuration, prepare and start the target:
 
 ```bash
 php coretsia workflow:run prepare-web
@@ -333,7 +333,7 @@ curl --disable --include --request POST \
 
 With form parsing enabled, the canonical error boundary selected, and successful finalization, the response has HTTP `400` and retains the admitted non-preflight Access-Control-Allow-Origin, applicable exposed headers, and merged Vary. No partial parsed body reaches the action. The same grant eligibility applies to a canonical `413` or other downstream error response after completed non-preflight admission.
 
-Multipart parsing and uploaded-file normalization are not implemented by this parser. Do not enable native PHP POST parsing to obtain form or multipart support. The canonical request-body admission, bounded stream preservation, and parser contracts are defined in `docs/ssot/http-middleware-wiring.md`; see also [HTTP package README](../../packages/platform/http/README.md#request-body-admission-and-parsing) and [Skeleton request body parsing](../../packages/applications/skeleton/README.md#request-body-parsing).
+Multipart parsing and uploaded-file normalization are not implemented by this parser. Do not enable native PHP POST parsing to obtain form or multipart support. The canonical request-body admission, bounded stream preservation, and parser contracts are defined in `docs/ssot/http-middleware-wiring.md`; see also the HTTP package README (`packages/platform/http/README.md`, section `#request-body-admission-and-parsing`) and the Skeleton README (`packages/applications/skeleton/README.md`, section `#request-body-parsing`) in the monorepo.
 
 ---
 

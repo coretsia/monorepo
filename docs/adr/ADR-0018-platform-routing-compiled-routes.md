@@ -15,8 +15,7 @@
 # ADR-0018: Platform routing compiled routes
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: platform/routing
 ```
 

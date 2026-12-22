@@ -15,8 +15,7 @@
 # ADR-0023: Kernel Bootstrap Phase A
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/kernel
 ```
 

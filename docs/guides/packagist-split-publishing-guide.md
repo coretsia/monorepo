@@ -14,11 +14,11 @@
 
 # Packagist Split Publishing Guide
 
-This guide defines the operational rules for publishing Coretsia monorepo packages as public Composer packages through split GitHub repositories and Packagist.
+This guide defines the operational rules for publishing Coretsia monorepo packages through split GitHub repositories and Packagist, and synchronizing the separate documentation repository through the same split publishing workflow.
 
 ## Scope
 
-This applies to every publishable Composer product discovered under `packages/**` and selected by the split-publish allowlist.
+Package-specific rules apply to every publishable Composer product discovered under `packages/**` and selected by the package split-publish allowlist. The shared publication rules also apply to the documentation target `coretsia/docs`. The canonical documentation publication contract is defined in [PACKAGING.md](../architecture/PACKAGING.md#127-documentation-split-publishing-must).
 
 Supported source shapes include:
 
@@ -69,15 +69,19 @@ The monorepo is the source of truth.
 
 Public Composer packages are published from split repositories.
 
-Packagist watches each submitted split repository, not the monorepo.
+Packagist watches each submitted package split repository, not the monorepo or the documentation repository.
 
 ```text
 monorepo main/tag
   -> split-publish workflow
-  -> allowlisted public split repositories main/tag
-  -> Packagist GitHub integration
-  -> Composer dev/stable package versions
+       -> allowlisted package split repositories main/tag
+            -> Packagist GitHub integration
+            -> Composer dev/stable package versions
+       -> coretsia/docs main/tag
+            -> current or release-tagged documentation
 ```
+
+Documentation changes MUST be authored in the monorepo. The documentation repository is a read-only derived publication target.
 
 ## Automation model
 
@@ -152,7 +156,21 @@ The workflow creates a short-lived GitHub App installation token for each target
 
 Each allowlisted package MUST also exist in the deterministic split plan generated from the monorepo package tree.
 
-The workflow derives `pathPrefix`, split repository owner/name, Composer package name, and package metadata from the split plan. Layer/slug metadata is applicable only where the package actually uses layered-package identity. The allowlist stores only the package id.
+For package targets, the workflow derives `pathPrefix`, split repository owner/name, Composer package name, and package metadata from the split plan. Layer/slug metadata is applicable only where the package actually uses layered-package identity. The allowlist stores only the package id.
+
+The shared publication matrix contains the selected package targets (`kind: package`) and exactly one documentation target:
+
+```text
+kind:       docs
+target_id:  docs
+split_repo: coretsia/docs
+```
+
+Package targets use `git subtree split`. The documentation target uses `.github/scripts/split-docs.sh` to project committed, allowlisted documentation from the selected monorepo source commit and its history.
+
+The documentation target MUST NOT be added to `.github/split-publish-packages.json` or the Composer package split plan. It has no Composer package identity and MUST NOT participate in Composer discovery, dependency constraint synchronization, or Packagist submission.
+
+Both target kinds use the same GitHub App token creation, repository access verification, non-force push, bounded retry, and main/tag publication steps. The workflow succeeds only when all selected targets succeed.
 
 The split publisher GitHub App MUST be installed on every selected split repository that can receive automated pushes.
 
@@ -173,23 +191,29 @@ When a pull request is squash-merged into monorepo `main`:
 push to monorepo main
   -> split-publish.yml runs
   -> each allowlisted package subtree is split
+  -> the documentation target projects the selected source commit
   -> GitHub App installation token is created for each target split repository
-  -> each split repository main branch is updated over HTTPS
+  -> each target split repository main branch is updated over HTTPS
   -> Packagist sees updated dev-main for each submitted package
 ```
 
+Documentation-only changes are synchronized to `coretsia/docs` main by this same workflow. Main synchronization does not create a production release tag.
+
 ### Release tag sync
 
-When a monorepo release tag is pushed:
+When a monorepo release tag is pushed, the monorepo release and split publication workflows run independently:
 
 ```text
 push monorepo tag vMAJOR.MINOR.PATCH
-  -> release.yml validates release invariants and creates GitHub Release
-  -> split-publish.yml splits each allowlisted package subtree at that tag
-  -> GitHub App installation token is created for each target split repository
-  -> split-publish.yml pushes main and the same tag to each allowlisted split repository over HTTPS
-  -> Packagist exposes the stable Composer version for each submitted package
+  -> release.yml validates release invariants and creates the source-only GitHub Release
+  -> split-publish.yml derives package splits and the documentation projection from the tagged source
+       -> GitHub App installation token is created for each target split repository
+       -> each target receives main and the same immutable release tag over HTTPS
+       -> Packagist exposes the stable Composer version for each submitted package
+       -> coretsia/docs exposes documentation at the corresponding monorepo release tag
 ```
+
+The documentation target receives the release tag even when its projected content is unchanged. The tag references the projection of the exact monorepo release source commit.
 
 Composer strips the leading `v` from SemVer tags, so Git tag `vMAJOR.MINOR.PATCH` becomes Composer version `MAJOR.MINOR.PATCH`.
 
@@ -201,7 +225,7 @@ Version source of truth is the monorepo git tag:
 vMAJOR.MINOR.PATCH
 ```
 
-Per-package independent versions are forbidden.
+Independent package and documentation versions are forbidden. Documentation inherits the monorepo release tag and does not use Composer dependency constraints. Documentation-only changes do not justify creating production release tags.
 
 The monorepo development workspace resolves local package changes through Composer path repositories.
 
@@ -266,7 +290,6 @@ split repository
 
 Then perform:
 
-```text
 1. Verify package identity with split-plan.
 2. Create the public empty split repository resolved by the deterministic split plan.
 3. Add the split repository to the Coretsia split publisher GitHub App selected repositories list.
@@ -287,7 +310,6 @@ Then perform:
 12. Submit the split repository URL to Packagist once.
 13. Verify the Packagist package page points to the split repository and receives split repository updates.
 14. Release through the canonical monorepo release procedure in docs/guides/releasing.md.
-```
 
 The publish allowlist entry MUST use this shape:
 
@@ -311,11 +333,23 @@ Do not add a per-package Actions secret to the monorepo.
 
 Do not add a separate per-package workflow job.
 
-`.github/workflows/split-publish.yml` builds its matrix from the allowlist and validates each allowlisted package against the deterministic split plan.
+`.github/workflows/split-publish.yml` builds the package portion of its matrix from the allowlist and validates each allowlisted package against the deterministic split plan. The separate documentation target is added independently.
 
 The split repository must contain `composer.json` at its root before submitting it to Packagist.
 
 Do not submit an empty split repository to Packagist.
+
+## One-time bootstrap for the documentation split
+
+Before enabling documentation split publication:
+
+1. Create the public empty repository `coretsia/docs`.
+2. Add it to the Coretsia split publisher GitHub App selected repositories list.
+3. Verify that the App has `Contents: Read and write` for this repository.
+
+After the documentation publication changes are merged to monorepo `main`, verify that the shared workflow publishes the documentation target with the layout and root files defined in `docs/architecture/PACKAGING.md`.
+
+Do not add a documentation entry to the package allowlist, create a Composer manifest, submit the repository to Packagist, or create a documentation-only release tag.
 
 ## GitHub App publisher policy
 
@@ -343,6 +377,7 @@ Examples:
 coretsia/core-contracts
 coretsia/core-dto-attribute
 coretsia/devtools-internal-toolkit
+coretsia/docs
 ```
 
 The monorepo stores the GitHub App authentication material once:
@@ -400,7 +435,6 @@ Use this for the first public release of any newly allowlisted split package.
 
 This procedure applies after the package publishing bootstrap is prepared on a feature branch:
 
-```text
 1. The split repository exists.
 2. The split repository is selected in the Coretsia split publisher GitHub App installation.
 3. The GitHub App has Contents: Read and write for the selected split repository.
@@ -408,7 +442,6 @@ This procedure applies after the package publishing bootstrap is prepared on a f
 5. The monorepo has secrets.SPLIT_PUBLISH_APP_PRIVATE_KEY.
 6. The package is listed in `.github/split-publish-packages.json`.
 7. The package is included in the target release notes according to `docs/guides/releasing.md`.
-```
 
 Input package identity:
 
@@ -510,14 +543,12 @@ Split tag immutability is enforced by `.github/workflows/split-publish.yml`; if 
 
 After the monorepo release workflow and split publishing workflow finish, verify:
 
-```text
 1. release.yml passed.
 2. split-publish.yml passed.
 3. The split repository contains tag vMAJOR.MINOR.PATCH.
 4. Packagist shows version MAJOR.MINOR.PATCH without the leading "v".
 5. Packagist update happened without pressing manual "Update".
 6. The smoke test passes outside the monorepo.
-```
 
 After this evidence exists, the package is considered publicly published.
 
@@ -588,13 +619,14 @@ After a feature branch is squash-merged into monorepo `main`, verify:
 
 ```text
 split-publish.yml:
-  updates each allowlisted split repository main branch
+  updates each allowlisted package split repository main branch
+  synchronizes coretsia/docs main
 
 Packagist:
   sees updated dev-main for each submitted package
 ```
 
-Feature branch pushes do not publish packages. Only merges to `main` update split repository `main` branches.
+Feature branch pushes do not publish packages or documentation. Monorepo `main` pushes synchronize split repository `main` branches without creating release tags.
 
 ### 3. Verify release tag sync after tag push
 
@@ -607,12 +639,15 @@ release.yml:
   creates GitHub Release
 
 split-publish.yml:
-  splits each allowlisted package subtree
-  pushes each split repository main
-  pushes the release tag to each split repository
+  derives each allowlisted package subtree split
+  derives the documentation projection from the same release source
+  pushes main and the same release tag to each selected target
+
+coretsia/docs:
+  contains the exact release-tagged documentation projection
 
 Packagist:
-  receives GitHub hooks from submitted split repositories
+  receives GitHub hooks from submitted package split repositories
   exposes Composer stable versions
 ```
 
@@ -628,15 +663,13 @@ Do not add a deploy key as a workaround.
 
 Check:
 
-```text
 1. The split repository exists.
-2. The split repository owner/name matches the deterministic split plan.
+2. The split repository owner/name matches the deterministic split plan for a package target, or coretsia/docs for the documentation target.
 3. The split repository is selected in the Coretsia split publisher GitHub App installation.
 4. The GitHub App has Contents: Read and write.
 5. The monorepo has vars.SPLIT_PUBLISH_APP_CLIENT_ID.
 6. The monorepo has secrets.SPLIT_PUBLISH_APP_PRIVATE_KEY.
 7. Repository Actions permissions allow actions/create-github-app-token@v3.
-```
 
 Fix the GitHub App configuration or Actions allowlist, then rerun the workflow.
 
@@ -664,26 +697,25 @@ If the tag is already public and wrong, treat this as a release incident. Do not
 
 Check:
 
-```text
 1. The split repository is public.
 2. Packagist package URL points to the split repository, not the monorepo.
 3. Packagist GitHub integration has access to the coretsia organization.
 4. Package page does not show an auto-sync warning.
 5. The submitted split repository received a push/tag event.
-```
 
 Manual Packagist Update may be used only as troubleshooting evidence, not as the canonical release path.
 
 ## Policy summary
 
-```text
-- This guide is package-generic; package-specific evidence belongs in release notes, epics, or issue/PR records.
+- Package-specific publication evidence belongs in release notes or issue/PR records.
 - Monorepo remains the source of truth.
 - Split repositories are publish targets.
-- Split publishing is allowlist-driven through .github/split-publish-packages.json.
-- The publish allowlist stores package_id only.
-- Packagist watches split repositories.
-- Package discovery does not imply publication; only allowlisted packages are pushed to split repositories.
+- Package split publishing is allowlist-driven through .github/split-publish-packages.json.
+- The package publish allowlist stores package_id only.
+- The shared matrix also contains exactly one separate documentation target: coretsia/docs.
+- Documentation publication follows the content allowlist in docs/architecture/PACKAGING.md.
+- Packagist watches submitted package split repositories only.
+- Package discovery does not imply publication; only allowlisted packages are pushed to package split repositories.
 - Split publishing uses the Coretsia split publisher GitHub App.
 - Split repository write access is controlled by the GitHub App selected repositories list.
 - Per-package SSH deploy keys are not part of the canonical split publishing model.
@@ -696,9 +728,10 @@ Manual Packagist Update may be used only as troubleshooting evidence, not as the
 - Published and allowlisted package composer.json files must not contain manual version fields.
 - Published and allowlisted package internal coretsia/* dependencies must not use dev-main.
 - Published and allowlisted package internal coretsia/* dependencies must use release-line publicConstraint, for example ^0.4.0.
-- Public packages and docs must use stable SemVer constraints.
-- Feature branch pushes do not publish packages.
-- Squash merge to main updates split main.
-- Release tag push creates stable Composer versions.
+- Public package installation instructions must use stable SemVer constraints.
+- Documentation is not a Composer package and is never submitted to Packagist.
+- Feature branch pushes do not publish packages or documentation.
+- Monorepo main pushes update split main without creating release tags.
+- Release tag pushes propagate the same immutable tag to all selected targets, including coretsia/docs.
+- Documentation-only changes do not justify a production release.
 - A package is considered publicly published only after the split repository tag exists, Packagist exposes the corresponding Composer version, and the package installs successfully outside the monorepo.
-```

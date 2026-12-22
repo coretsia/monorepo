@@ -15,8 +15,7 @@
 # ADR-0016: Clock, IDs, and Stopwatch
 
 ```yaml
-adrVersion: 1
-status: pre-accepted
+status: accepted
 owner: core/foundation
 ```
 

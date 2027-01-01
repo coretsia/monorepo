@@ -93,7 +93,7 @@ final class ApplicationProviderDeclarationAdmissionTest extends TestCase
             ]);
             self::assertSame(
                 [...$base, AdmissionSecondProviderFixture::class, AdmissionProviderFixture::class],
-                $this->classes(AppTarget::Web)
+                $this->classes(AppTarget::Web),
             );
         } finally {
             \chdir($cwd);
@@ -123,7 +123,7 @@ final class ApplicationProviderDeclarationAdmissionTest extends TestCase
             ]);
             self::assertSame(
                 [AdmissionModuleProviderFixture::class, AdmissionProviderFixture::class],
-                $this->classes(AppTarget::Web)
+                $this->classes(AppTarget::Web),
             );
             self::assertSame([], $attempts);
             self::assertSame(0, AdmissionProviderFixture::$constructed);
@@ -279,7 +279,7 @@ PHP_SOURCE,
             foreach ([1, 2] as $count) {
                 self::assertSame(
                     [AdmissionModuleProviderFixture::class, AdmissionProviderFixture::class],
-                    $this->classes(AppTarget::Web)
+                    $this->classes(AppTarget::Web),
                 );
                 self::assertSame($count, $GLOBALS['applicationAdmissionReads']);
             }
@@ -376,7 +376,7 @@ PHP_SOURCE,
 
         self::assertSame(
             [AdmissionModuleProviderFixture::class, AdmissionProviderFixture::class],
-            $this->classes(AppTarget::Web)
+            $this->classes(AppTarget::Web),
         );
     }
 
@@ -674,16 +674,20 @@ PHP_CHILD,
     private static function resolution(AppTarget $target): ModuleResolution
     {
         $base = ArtifactPipelineTestSupport::moduleResolution([AdmissionModuleProviderFixture::class]);
-        $plan = $base->plan();
+        $basePlan = $base->plan();
+        $plan = new ModulePlan(
+            app: $target->value,
+            enabled: $basePlan->enabled(),
+            excluded: [ModuleId::fromString('platform.http')],
+            topologicalOrder: $basePlan->topologicalOrder(),
+            modules: \array_values($basePlan->modules()),
+        );
+
         return new ModuleResolution(
-            $base->manifest(),
-            new ModulePlan(
-                app: $target->value,
-                enabled: $plan->enabled(),
-                excluded: [ModuleId::fromString('platform.http')],
-                topologicalOrder: $plan->topologicalOrder(),
-                modules: \array_values($plan->modules()),
-            ),
+            manifest: $base->manifest(),
+            plan: $plan,
+            projectTargets: $target === AppTarget::Console ? ['console'] : [],
+            projectModulePlans: $target === AppTarget::Console ? ['console' => $plan] : [],
         );
     }
 

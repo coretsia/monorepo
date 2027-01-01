@@ -20,10 +20,13 @@ namespace Coretsia\Platform\Cli\Tests\Unit;
 
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
+use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalCommandServiceProvider;
 use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalModeCommand;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -33,28 +36,56 @@ final class CommandCatalogRejectsMetadataConstantMismatchTest extends TestCase
     #[DataProvider('mismatchedMetadata')]
     public function testRejectsValidButMismatchedClassMetadata(string $field, mixed $replacement): void
     {
-        $metadata = [
-            'name' => ExternalModeCommand::NAME,
-            'summary' => ExternalModeCommand::SUMMARY,
-            'group' => ExternalModeCommand::GROUP,
-            'hidden' => ExternalModeCommand::HIDDEN,
-            'arguments' => ExternalModeCommand::ARGUMENTS,
-            'options' => ExternalModeCommand::OPTIONS,
-        ];
+        $metadata = self::metadata();
         $metadata[$field] = $replacement;
 
         $registry = new TagRegistry();
         $registry->add(ReservedTags::CLI_COMMAND, ExternalModeCommand::class, meta: $metadata);
 
+        foreach ([true, false] as $available) {
+            try {
+                self::catalog($registry, $available);
+            } catch (InvalidCommandTagMetaException $exception) {
+                self::assertSame(InvalidCommandTagMetaException::REASON_IDENTITY_MISMATCH, $exception->reason());
+                self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+                continue;
+            }
+
+            self::fail('Tagged metadata must match static command constants before service instantiation.');
+        }
+    }
+
+    public function testMalformedMetadataCannotBeDiscardedAsUnavailable(): void
+    {
+        $validRegistry = new TagRegistry();
+        $validRegistry->add(
+            ReservedTags::CLI_COMMAND,
+            ExternalModeCommand::class,
+            meta: self::metadata(),
+        );
+
+        self::assertNotNull(self::catalog($validRegistry, available: true)->find(ExternalModeCommand::NAME));
+        self::assertNull(self::catalog($validRegistry, available: false)->find(ExternalModeCommand::NAME));
+
+        $metadata = self::metadata();
+        $metadata['scope']['targets'] = [['app' => 'worker']];
+
+        $registry = new TagRegistry();
+        $registry->add(
+            ReservedTags::CLI_COMMAND,
+            ExternalModeCommand::class,
+            meta: $metadata,
+        );
+
         try {
-            new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+            self::catalog($registry, available: false);
         } catch (InvalidCommandTagMetaException $exception) {
-            self::assertSame(InvalidCommandTagMetaException::REASON_IDENTITY_MISMATCH, $exception->reason());
+            self::assertSame(InvalidCommandTagMetaException::REASON_SCHEMA_INVALID, $exception->reason());
             self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
             return;
         }
 
-        self::fail('Tagged metadata must match static command constants before service instantiation.');
+        self::fail('Unavailable registrations must not bypass command metadata validation.');
     }
 
     /** @return iterable<string, array{string, mixed}> */
@@ -71,5 +102,66 @@ final class CommandCatalogRejectsMetadataConstantMismatchTest extends TestCase
             ],
         ];
         yield 'options' => ['options', []];
+        yield 'scope-kind' => [
+            'scope',
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'console']],
+                'selector' => null,
+            ],
+        ];
+        yield 'scope-target' => [
+            'scope',
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'worker']],
+                'selector' => null,
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function metadata(): array
+    {
+        return [
+            'name' => ExternalModeCommand::NAME,
+            'summary' => ExternalModeCommand::SUMMARY,
+            'group' => ExternalModeCommand::GROUP,
+            'hidden' => ExternalModeCommand::HIDDEN,
+            'arguments' => ExternalModeCommand::ARGUMENTS,
+            'options' => ExternalModeCommand::OPTIONS,
+            'scope' => ExternalModeCommand::SCOPE,
+        ];
+    }
+
+    private static function catalog(TagRegistry $registry, bool $available): CommandCatalog
+    {
+        $context = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+                ['app' => 'worker'],
+            ],
+            serviceOrigins: [
+                [
+                    'serviceId' => ExternalModeCommand::class,
+                    'kind' => $available ? 'native' : 'contribution',
+                    'moduleId' => 'test.external',
+                    'providerClass' => ExternalCommandServiceProvider::class,
+                    'enabledTargets' => [
+                        ['app' => $available ? 'console' : 'web'],
+                    ],
+                ],
+            ],
+        );
+
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver($context),
+        );
     }
 }

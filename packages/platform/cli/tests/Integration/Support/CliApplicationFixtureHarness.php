@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Integration\Support;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
@@ -66,6 +67,7 @@ final class CliApplicationFixtureHarness
         KernelRuntimeInterface $runtime,
         ContainerInterface $container,
         SensitiveDataRedactorInterface $redactor,
+        CommandAvailabilityContextInterface $availabilityContext,
         ?CliOutputPolicy $policy = null,
         ?LoggerInterface $logger = null,
         ?ErrorHandlerInterface $errors = null,
@@ -78,17 +80,18 @@ final class CliApplicationFixtureHarness
             120,
         );
         $ansi = new AnsiDecorator();
-        $errors ??= self::canonicalErrorHandler($redactor);
+        $errors ??= self::canonicalErrorHandler($redactor, $availabilityContext);
+        $validator = new CommandInputValidator($availabilityContext);
 
         $this->application = new CliApplication(
             new ArgvInputParser(),
             $catalog,
-            new CommandInputValidator(),
+            $validator,
             new FormatResolver($policy),
             new ColorResolver($policy),
             new CommandRunner(
                 $runtime,
-                new class() implements ContextAccessorInterface {
+                new class () implements ContextAccessorInterface {
                     public function has(string $key): bool
                     {
                         return false;
@@ -104,6 +107,7 @@ final class CliApplicationFixtureHarness
                 $logger ?? new NullLogger(),
                 $container,
                 new Stopwatch(),
+                $validator,
             ),
             $errors,
             new ExceptionRenderer(),
@@ -117,10 +121,13 @@ final class CliApplicationFixtureHarness
         );
     }
 
-    private static function canonicalErrorHandler(SensitiveDataRedactorInterface $redactor): ErrorHandlerInterface
-    {
+    private static function canonicalErrorHandler(
+        SensitiveDataRedactorInterface $redactor,
+        CommandAvailabilityContextInterface $availabilityContext,
+    ): ErrorHandlerInterface {
         $builder = new ContainerBuilder();
         $builder
+            ->instance(CommandAvailabilityContextInterface::class, $availabilityContext)
             ->instance(
                 ConfigRepositoryInterface::class,
                 new ArrayConfigRepository([
@@ -131,7 +138,7 @@ final class CliApplicationFixtureHarness
             ->instance(ErrorReporterPortInterface::class, new NoopErrorReporter())
             ->instance(
                 CorrelationIdProviderInterface::class,
-                new class() implements CorrelationIdProviderInterface {
+                new class () implements CorrelationIdProviderInterface {
                     public function correlationId(): ?string
                     {
                         return null;

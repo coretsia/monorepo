@@ -134,12 +134,16 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
                 'providerClass' => FoundationServiceProvider::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['api'],
             ],
             [
                 'moduleId' => 'platform.metrics',
                 'providerClass' => MetricsServiceProvider::class,
                 'moduleOrder' => 1,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['api'],
             ],
         ], $plan->entries());
     }
@@ -458,6 +462,11 @@ final class MetricsSelectedModuleBindingParityTest extends TestCase
         );
         $plan = new ModuleGraphResolver(new TopologicalSorter())->resolve('api', $manifest, $selection);
 
-        return new ModuleResolution($manifest, $plan);
+        return new ModuleResolution(
+            manifest: $manifest,
+            plan: $plan,
+            projectTargets: [],
+            projectModulePlans: [],
+        );
     }
 }

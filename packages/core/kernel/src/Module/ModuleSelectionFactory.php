@@ -19,6 +19,8 @@ declare(strict_types=1);
 namespace Coretsia\Kernel\Module;
 
 use Coretsia\Contracts\Module\ModePresetInterface;
+use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\Exception\InvalidModuleSelectionException;
 
 /**
@@ -28,14 +30,39 @@ use Coretsia\Kernel\Module\Exception\InvalidModuleSelectionException;
  */
 final readonly class ModuleSelectionFactory
 {
+    /**
+     * Role-exclusive modules are mandatory for their declared target
+     * and forbidden for every other target.
+     *
+     * @var array<string, AppTarget>
+     */
+    private const array ROLE_EXCLUSIVE_MODULES = [
+        'platform.cli' => AppTarget::Console,
+    ];
+
     public function __construct(private ModuleIdSetNormalizer $normalizer)
     {
     }
 
-    public function create(ModePresetInterface $preset, ResolvedModuleOverrides $overrides): ModuleSelection
-    {
-        $excluded = \array_fill_keys(\array_map(static fn ($id): string => $id->value(), $overrides->exclude()), true);
-        foreach ($preset->required() as $id) {
+    public function create(
+        ModePresetInterface $preset,
+        ResolvedModuleOverrides $overrides,
+        AppTarget $target,
+    ): ModuleSelection {
+        $required = $preset->required();
+
+        foreach (self::ROLE_EXCLUSIVE_MODULES as $moduleId => $requiredTarget) {
+            if ($requiredTarget === $target) {
+                $required[] = ModuleId::fromString($moduleId);
+            }
+        }
+
+        $excluded = \array_fill_keys(
+            \array_map(static fn (ModuleId $id): string => $id->value(), $overrides->exclude()),
+            true,
+        );
+
+        foreach ($required as $id) {
             if (isset($excluded[$id->value()])) {
                 throw InvalidModuleSelectionException::withReason(
                     InvalidModuleSelectionException::REASON_REQUIRED_EXCLUDED,
@@ -43,14 +70,52 @@ final readonly class ModuleSelectionFactory
                 );
             }
         }
+
         $roots = [];
-        foreach ([$preset->required(), $preset->modules(), $overrides->include()] as $source) {
+
+        foreach (
+            [
+                $required,
+                $preset->modules(),
+                $preset->targetModules()[$target->value],
+                $overrides->include(),
+            ] as $source
+        ) {
             foreach ($source as $id) {
                 if (!isset($excluded[$id->value()])) {
                     $roots[] = $id;
                 }
             }
         }
-        return new ModuleSelection($this->normalizer->normalize($roots), $overrides->exclude());
+
+        $roots = $this->normalizer->normalize($roots);
+
+        self::assertTargetModuleRole($target, $roots);
+
+        return new ModuleSelection($roots, $overrides->exclude());
+    }
+
+    /**
+     * Rejects modules whose declared application role differs from the
+     * selected target.
+     *
+     * Applies equally to selected roots and resolved dependency closures.
+     *
+     * @param list<ModuleId> $moduleIds
+     *
+     * @throws InvalidModuleSelectionException
+     */
+    public static function assertTargetModuleRole(AppTarget $target, array $moduleIds): void
+    {
+        foreach ($moduleIds as $moduleId) {
+            $requiredTarget = self::ROLE_EXCLUSIVE_MODULES[$moduleId->value()] ?? null;
+
+            if ($requiredTarget !== null && $requiredTarget !== $target) {
+                throw InvalidModuleSelectionException::withReason(
+                    InvalidModuleSelectionException::REASON_ROOTS_INVALID,
+                    ['moduleId' => $moduleId->value()],
+                );
+            }
+        }
     }
 }

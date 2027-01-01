@@ -28,10 +28,12 @@ use Coretsia\Foundation\Observability\Metrics\NoopMeter;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\TaggedService;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Runtime\UnitOfWorkType;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use PHPUnit\Framework\TestCase;
@@ -50,7 +52,8 @@ final class CommandRunnerValidatesCommandNameMatchesDescriptorTest extends TestC
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
-        ]));
+            'scope' => $class::SCOPE,
+        ]))->withAvailability('test.runner', ['web']);
         $command = new RunnerNameMismatchCommand();
         $container = new RunnerNameMismatchContainer($command, $class);
         $runtime = new RunnerNameMismatchRuntime();
@@ -63,6 +66,12 @@ final class CommandRunnerValidatesCommandNameMatchesDescriptorTest extends TestC
             logger: new NullLogger(),
             container: $container,
             stopwatch: new Stopwatch(),
+            validator: new CommandInputValidator(
+                new ConsoleCommandAvailabilityContext(
+                    projectTargets: [['app' => 'console'], ['app' => 'web']],
+                    serviceOrigins: [],
+                ),
+            ),
         );
         $input = new ArgvInput([$class::NAME], $class::NAME, [], []);
         $output = new CommandOutputBuffer();
@@ -92,6 +101,11 @@ final class RunnerNameMismatchCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'web']],
+        'selector' => null,
+    ];
 
     public int $executions = 0;
 

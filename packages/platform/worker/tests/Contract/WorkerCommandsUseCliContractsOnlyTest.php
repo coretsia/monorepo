@@ -22,6 +22,39 @@ use Coretsia\Platform\Worker\Tests\Support\PackageTestCase;
 
 final class WorkerCommandsUseCliContractsOnlyTest extends PackageTestCase
 {
+    public function testWorkerProvidersAndTargetResolutionDoNotDependOnPlatformCli(): void
+    {
+        foreach (
+            [
+                'src/Provider/WorkerServiceProvider.php',
+                'src/Provider/WorkerConsoleServiceProvider.php',
+                'src/Provider/WorkerLifecycleConsoleServiceProvider.php',
+                'src/Provider/WorkerServiceFactory.php',
+                'src/Console/WorkerCommandTargetResolver.php',
+                'src/Internal/WorkerCommandTargetResolverInterface.php',
+                'src/Internal/WorkerControlClientInterface.php',
+            ] as $path
+        ) {
+            $source = self::source($path);
+
+            self::assertDoesNotMatchRegularExpression(
+                '~Coretsia\\\\+Platform\\\\+Cli\b~i',
+                $source,
+                $path,
+            );
+        }
+
+        $manifest = \json_decode(
+            self::source('composer.json'),
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+        self::assertIsArray($manifest);
+        self::assertArrayNotHasKey('coretsia/platform-cli', $manifest['require']);
+        self::assertArrayNotHasKey('coretsia/platform-cli', $manifest['require-dev'] ?? []);
+    }
+
     public function testCommandsUseOnlyContractsInputOutputAndNoRawSinks(): void
     {
         foreach (
@@ -35,6 +68,29 @@ final class WorkerCommandsUseCliContractsOnlyTest extends PackageTestCase
             $source = self::source($path);
 
             self::assertStringContainsString(
+                'Coretsia\\Contracts\\Cli\\Command\\CommandInterface',
+                $source,
+            );
+
+            \preg_match_all('/^use ([^;]+);\r?$/m', $source, $imports);
+            self::assertSame(
+                [
+                    'Coretsia\\Contracts\\Cli\\Command\\CommandInterface',
+                    'Coretsia\\Contracts\\Cli\\Input\\InputInterface',
+                    'Coretsia\\Contracts\\Cli\\Output\\OutputInterface',
+                ],
+                \array_values(
+                    \array_filter(
+                        $imports[1],
+                        static fn (string $import): bool => \str_starts_with(
+                            $import,
+                            'Coretsia\\Contracts\\Cli\\',
+                        ),
+                    ),
+                ),
+                $path,
+            );
+            self::assertStringContainsString(
                 'Coretsia\\Contracts\\Cli\\Input\\InputInterface',
                 $source,
             );
@@ -42,9 +98,10 @@ final class WorkerCommandsUseCliContractsOnlyTest extends PackageTestCase
                 'Coretsia\\Contracts\\Cli\\Output\\OutputInterface',
                 $source,
             );
-            self::assertStringNotContainsString(
-                'Coretsia\\Platform\\Cli\\',
+            self::assertDoesNotMatchRegularExpression(
+                '~Coretsia\\\\+Platform\\\\+Cli\b~i',
                 $source,
+                $path,
             );
 
             foreach (

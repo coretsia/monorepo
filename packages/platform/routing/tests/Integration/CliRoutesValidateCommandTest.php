@@ -51,12 +51,23 @@ final class CliRoutesValidateCommandTest extends TestCase
         );
         $cache = $root . '/var/routing-cache';
         foreach (['web' => 3, 'api' => 1] as $app => $count) {
+            RoutingDeclarationProvider::$configurations = [];
+            $before = RoutingDeclarationProvider::$invoked;
             RoutingIntegrationFixture::assertCli($console, $name, ['--app=' . $app], 0, [
                 'type' => 'json',
                 'payload' => ['app' => $app, 'valid' => true, 'route_count' => $count],
             ]);
+            self::assertSame($before + ($app === 'web' ? 2 : 1), RoutingDeclarationProvider::$invoked);
+            self::assertSame([
+                [
+                    'logging' => ['enabled' => $app !== 'web'],
+                    'metrics' => ['enabled' => $app !== 'api'],
+                    'tracing' => ['enabled' => true],
+                ],
+            ], RoutingDeclarationProvider::$configurations);
             self::assertFalse(\file_exists($cache . '/' . $app));
         }
+        self::assertDirectoryDoesNotExist($cache . '/console');
         RoutingDeclarationProvider::$invalid = true;
         try {
             foreach ([$name, 'routes:compile'] as $command) {
@@ -149,6 +160,9 @@ final class CliRoutesValidateCommandTest extends TestCase
         RoutingIntegrationFixture::assertCliTargetFailures($root, $console, $name);
         self::assertSame($bytes, \file_get_contents($path));
         self::assertFalse(\file_exists($cache . '/api'));
+        self::assertFileDoesNotExist($artifactRoot . '/routes.lock');
+        self::assertFileDoesNotExist($cache . '/console/routes.php');
+        self::assertFileDoesNotExist($cache . '/console/routes.lock');
     }
 
     /** @return list<RouteDefinition> */

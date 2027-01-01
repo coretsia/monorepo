@@ -106,7 +106,7 @@ Kernel receives only the resulting canonical drivers.
 
 Kernel does not inspect `platform.worker` membership to infer, synthesize, enable, disable, or suppress Worker contributions.
 
-The Worker-owned `platform.worker` precondition belongs to `WorkerRuntimeEntrypointGuard`.
+The Worker-owned `AppTarget::Worker` identity and `platform.worker` module participation preconditions belong to `WorkerRuntimeEntrypointGuard`.
 
 This document does not own UoW/reset implementation details. Long-running runtime state and reset discipline are governed by:
 
@@ -485,7 +485,7 @@ Notes:
 - `http.worker` replaces `http.classic` when it is the only contributed HTTP driver;
 - `http.worker` does not imply `platform.http` inside Kernel; concrete HTTP task-source prerequisites belong to the concrete owner;
 - Kernel does not require or infer `platform.worker` membership when composing this contribution;
-- the Worker package owns the `platform.worker` module precondition through `WorkerRuntimeEntrypointGuard`.
+- the Worker package owns the `AppTarget::Worker` identity and `platform.worker` module participation preconditions through `WorkerRuntimeEntrypointGuard`.
 
 ### `bg.worker_queue`
 
@@ -523,7 +523,7 @@ Notes:
 - `bg.worker_queue` is not an HTTP driver;
 - `bg.worker_queue` does not encode external package prerequisites inside Kernel;
 - Kernel does not infer or validate `platform.worker` membership from this contribution;
-- the Worker package owns the `platform.worker` module precondition through `WorkerRuntimeEntrypointGuard`;
+- the Worker package owns the `AppTarget::Worker` identity and `platform.worker` module participation preconditions through `WorkerRuntimeEntrypointGuard`;
 - the current `WorkerRuntimeDriverContributions` mapper produces either `http.worker` or `bg.worker_queue` from one `WorkerPoolSpec`;
 - the generic Kernel matrix nevertheless permits `http.worker` and `bg.worker_queue` together because one is HTTP and the other is background.
 
@@ -896,26 +896,34 @@ worker.task_type=http from /absolute/path/.env
 
 `ModulePlan` MUST NOT be used by `RuntimeDriverResolver` to discover, infer, enable, disable, synthesize, or validate owner runtime-driver prerequisites.
 
-The Worker package owns its module participation precondition through:
+The Worker package owns its target identity and module participation preconditions through:
 
 ```text
 Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard
 ```
 
-Before Worker runtime execution starts, that boundary requires:
+`WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed()` MUST validate the authoritative `ModulePlan` in the following order:
+
+1. `ModulePlan::app()` MUST equal `AppTarget::Worker->value`.
+2. The plan MUST enable `platform.worker`.
+
+An invalid target identity MUST fail through:
 
 ```text
-platform.worker
+CORETSIA_WORKER_START_FAILED
+worker-target-invalid
 ```
 
-A failed Worker owner precondition is surfaced as:
+A valid Worker target without enabled `platform.worker` participation MUST fail through:
 
 ```text
 CORETSIA_WORKER_START_FAILED
 worker-module-not-enabled
 ```
 
-This happens before Kernel matrix evaluation.
+Target identity validation MUST take precedence over module participation validation. A non-Worker plan MUST NOT be admitted merely because it enables `platform.worker`.
+
+These owner prerequisite checks MUST complete before `WorkerPoolSpec` construction and before Kernel matrix evaluation. They MUST NOT require Worker pool configuration normalization, supervisor construction, task-source resolution, or child-process creation.
 
 The Worker-owned mapping remains:
 
@@ -990,12 +998,21 @@ config-key-invalid
 
 Owner prerequisite failures are not Kernel runtime-driver reason tokens.
 
-For Worker module participation, the owner failure is:
+For Worker target identity, the owner failure is:
+
+```text
+CORETSIA_WORKER_START_FAILED
+worker-target-invalid
+```
+
+For Worker module participation within a valid Worker target, the owner failure is:
 
 ```text
 CORETSIA_WORKER_START_FAILED
 worker-module-not-enabled
 ```
+
+When both owner prerequisites are invalid, `worker-target-invalid` MUST take precedence.
 
 Missing or invalid Worker task type uses Worker-owned lifecycle failure semantics:
 
@@ -1046,10 +1063,23 @@ They MUST NOT:
 
 - import `WorkerRuntimeDriverContributions` from outside the package-owned flow;
 - call the package-internal mapper directly from command/child entrypoints;
-- bypass the Worker module precondition;
+- bypass the Worker target identity or module participation preconditions;
 - independently duplicate the Kernel runtime-driver matrix.
 
-`WorkerRuntimeEntrypointGuard` validates `platform.worker`, builds explicit contributions, and delegates matrix validation to `RuntimeDriverResolver`.
+Worker startup and child runtime entrypoints MUST preserve the following ordering:
+
+```text
+WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed()
+-> WorkerPoolSpec construction or canonical service resolution
+-> WorkerRuntimeEntrypointGuard::assertEntrypointAllowed()
+-> RuntimeDriverResolver::resolve()
+```
+
+`assertWorkerTargetAllowed()` validates target identity and module participation without requiring a materialized `WorkerPoolSpec`.
+
+`assertEntrypointAllowed()` requires the effective Worker configuration, the authoritative Worker `ModulePlan`, and an already-materialized `WorkerPoolSpec`. It reasserts the Worker-owned prerequisites, builds explicit runtime-driver contributions from the normalized spec, and delegates matrix validation to `RuntimeDriverResolver`.
+
+Both validation stages MUST complete before supervisor resolution, executable task-source construction, or child-process startup by the initiating Worker entrypoint. The child runtime MUST complete the same prerequisite and driver-compatibility validation before resolving `ApplicationWorker`.
 
 The current Worker entrypoint MUST treat this document as normative:
 
@@ -1268,15 +1298,19 @@ Worker package tests MUST prove at minimum:
 - `worker.task_type=queue` maps to `bg.worker_queue`;
 - `worker.task_type=http` maps to `http.worker`;
 - missing or invalid Worker task type fails through Worker lifecycle policy;
-- `WorkerPoolSpec` is built before `WorkerRuntimeEntrypointGuard` is invoked;
-- `platform.worker` owner precondition is checked before Kernel resolution;
-- missing Worker module surfaces `CORETSIA_WORKER_START_FAILED: worker-module-not-enabled`;
+- `WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed()` is invoked before `WorkerPoolSpec` construction or canonical service resolution;
+- invalid Worker target identity surfaces `CORETSIA_WORKER_START_FAILED: worker-target-invalid`, including when the non-Worker plan enables `platform.worker`;
+- missing Worker module in a valid Worker target surfaces `CORETSIA_WORKER_START_FAILED: worker-module-not-enabled`;
+- target identity validation takes precedence over module participation validation;
+- `WorkerPoolSpec` is materialized only after successful target and module admission;
+- `WorkerRuntimeEntrypointGuard::assertEntrypointAllowed()` consumes the materialized spec before delegating Kernel matrix resolution;
+- rejected target admission, invalid pool configuration, or driver incompatibility prevents supervisor resolution, task-source construction, and child-process startup;
 - `WorkerRuntimeEntrypointGuard` maps `WorkerPoolSpec` to explicit contributions;
 - the Worker-owned boundary delegates the canonical matrix to `RuntimeDriverResolver`;
 - Worker production callers do not import the internal mapper directly;
-- the child launcher invokes `WorkerRuntimeEntrypointGuard` before resolving `ApplicationWorker`;
+- the child launcher validates Worker target identity and module participation before resolving `WorkerPoolSpec`, and validates runtime-driver compatibility before resolving `ApplicationWorker`;
 - Kernel matrix/config failures retain Kernel taxonomy;
-- Worker module-participation failures retain Worker taxonomy.
+- Worker target identity and module participation failures retain Worker taxonomy.
 
 ## Examples
 
@@ -1407,7 +1441,7 @@ http.worker
 
 ### Worker-owned module failure outside Kernel matrix
 
-Worker `ModulePlan` does not include:
+A `ModulePlan` for `AppTarget::Worker` does not enable:
 
 ```text
 platform.worker

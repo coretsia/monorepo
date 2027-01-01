@@ -32,7 +32,8 @@ This README is a consumer-oriented package summary. The normative wiring, lifecy
 - Kind: runtime
 - Config root: `http`
 - Module class: `Coretsia\Platform\Http\Module\HttpModule`
-- Declarative DI provider: `Coretsia\Platform\Http\Provider\HttpServiceProvider`
+- Declarative HTTP runtime provider: `Coretsia\Platform\Http\Provider\HttpServiceProvider`
+- Installed-project Console contribution provider: `Coretsia\Platform\Http\Provider\HttpConsoleServiceProvider`
 
 Monorepo versioning is repo-wide only via git tags `vMAJOR.MINOR.PATCH`.
 
@@ -95,7 +96,7 @@ Consumers requiring middleware execution composition may use the explicitly publ
 - `BoundedRequestBodyReader` for shared bounded PSR-7 body reading and preservation;
 - `UrlEncodedFormDecoder` for deterministic bounded URL-encoded field decoding and nested array construction;
 - `MaintenanceStateStore` and `MaintenanceMessage` for application-root-local maintenance activation and validated public message state;
-- `MaintenanceEnableCommand`, `MaintenanceDisableCommand`, and `MaintenanceStatusCommand` for application-local maintenance operations through canonical CLI command registration;
+- `HttpConsoleServiceProvider` for canonical installed-project CLI contributions of `MaintenanceEnableCommand`, `MaintenanceDisableCommand`, and `MaintenanceStatusCommand`, independently of HTTP runtime-module enablement;
 - `RequestIdPolicy` for optional HTTP request identity preparation and owner-local final-response identity verification outside the PSR-15 middleware chain;
 - `SecurityHeadersPolicy` for immutable configured security-header values and deterministic application through `HttpResponseFinalizer`;
 - the four stateless HTTP response-finalization and request-observability services;
@@ -1073,7 +1074,13 @@ Response-construction and mutation failures retain the existing outermost error-
 
 ### Maintenance commands
 
-The maintenance commands are available when `platform.cli` and `platform.http` are selected for the Console target.
+Maintenance commands are contributed through `HttpConsoleServiceProvider`, declared in installed `extra.coretsia.consoleProviders` metadata with `availability: installed-project`.
+
+The normal Console source host admits this contribution while the owning `platform.http` package remains physically installed with valid module metadata.
+
+Maintenance commands have project scope, empty effective target applicability, and no execution-target selector. They are available independently of Web/API project membership, HTTP runtime-module enablement, successful Web/API module-plan resolution, or Console HTTP runtime-module exclusions.
+
+`HttpServiceProvider` owns the native HTTP runtime graph and does not register maintenance CLI commands. Console maintenance contribution does not enable `platform.http` in the Console runtime plan.
 
 Run the commands through the canonical CLI launcher from the application root:
 
@@ -1085,7 +1092,15 @@ php coretsia maintenance:status --format=json
 php coretsia maintenance:disable
 ```
 
-The commands consume the same application-local state store as participating HTTP middleware. Command availability and execution are independent of HTTP middleware feature enablement and do not require executable HTTP response factories.
+`HttpConsoleServiceProvider` supplies a dedicated command-side `MaintenanceStateStore` service under the package-internal identity `platform.http.console.maintenance-state-store`.
+
+The native HTTP runtime binding remains owned by `HttpServiceProvider`.
+
+Both service identities use the same authoritative application root, canonical maintenance state directory, state files, and Foundation `ScopedFileLock` boundary. Separate container service identities do not establish a second physical maintenance state store or locking policy.
+
+Command availability and execution are independent of HTTP middleware feature enablement and do not require executable HTTP response factories.
+
+Project-scoped maintenance commands appear in unfiltered CLI listings and are omitted from target-filtered listings.
 
 `maintenance:enable` accepts the optional non-repeatable `--message` and `--retry-after` options. `--retry-after` is allowed only together with `--message` and must contain a canonical positive decimal integer in `1..86400`, without signs, leading zeroes, whitespace, fractions, or exponent notation.
 

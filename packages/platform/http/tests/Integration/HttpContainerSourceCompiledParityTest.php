@@ -636,7 +636,6 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             FormBodyParserMiddleware::class,
             MaintenanceStateStore::class,
             MaintenanceMiddleware::class,
-            ...self::MAINTENANCE_COMMANDS,
             Pipeline::class,
             HttpKernel::class,
             ...self::COMPLETION_SERVICES,
@@ -647,7 +646,6 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
         $allServiceDefinitions = [];
         $allServiceIds = [];
         $tags = [];
-        $cliTags = [];
         $lifecycleTags = [];
         $contextStores = [];
 
@@ -697,17 +695,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 self::assertNotContains($operation['serviceId'], self::MAINTENANCE_COMMANDS);
             }
 
-            if ($operation['tag'] === ReservedTags::CLI_COMMAND) {
-                $id = $operation['serviceId'];
-
-                self::assertArrayNotHasKey($id, $cliTags);
-
-                $cliTags[$id] = [
-                    'id' => $id,
-                    'meta' => $operation['meta'],
-                    'priority' => $operation['priority'],
-                ];
-            }
+            self::assertNotSame(ReservedTags::CLI_COMMAND, $operation['tag']);
 
             if (\in_array(
                 $operation['tag'],
@@ -718,9 +706,15 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             }
         }
 
-        self::assertCount(33, $services);
+        self::assertCount(30, $services);
         self::assertCount(12, $tags);
-        self::assertCount(3, $cliTags);
+        self::assertSame(1, \count(\array_keys($allServiceIds, MaintenanceStateStore::class, true)));
+
+        foreach ([...self::MAINTENANCE_COMMANDS, 'platform.http.console.maintenance-state-store'] as $id) {
+            self::assertNotContains($id, $allServiceIds);
+            self::assertArrayNotHasKey($id, $graph['services']);
+            self::assertArrayNotHasKey($id, $graph['aliases']);
+        }
         self::assertSame([
             'arguments' => [],
             'class' => HttpExceptionMapper::class,
@@ -796,38 +790,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
             self::assertSame(ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE, $tag['tag']);
         }
 
-        $expectedCliTags = [];
-
-        foreach (self::MAINTENANCE_COMMANDS as $id) {
-            $options = $id::OPTIONS;
-
-            foreach ($options as &$option) {
-                \ksort($option, SORT_STRING);
-            }
-            unset($option);
-
-            $expectedCliTags[$id] = [
-                'id' => $id,
-                'meta' => [
-                    'arguments' => $id::ARGUMENTS,
-                    'group' => $id::GROUP,
-                    'hidden' => $id::HIDDEN,
-                    'name' => $id::NAME,
-                    'options' => $options,
-                    'summary' => $id::SUMMARY,
-                ],
-                'priority' => 0,
-            ];
-        }
-
-        self::assertSame($expectedCliTags, $cliTags);
-
-        \ksort($expectedCliTags, SORT_STRING);
-
-        self::assertSame(
-            \array_values($expectedCliTags),
-            $graph['tags'][ReservedTags::CLI_COMMAND],
-        );
+        self::assertArrayNotHasKey(ReservedTags::CLI_COMMAND, $graph['tags']);
 
         self::assertSame([ContextStore::class], $contextStores);
         self::assertSame([
@@ -978,15 +941,6 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                 $config['http']['maintenance']['retry_after_default_seconds'],
                 $config['http']['metrics']['enabled'],
                 $config['http']['access_log']['enabled'],
-            ],
-            MaintenanceEnableCommand::class => [
-                $ref(MaintenanceStateStore::class),
-            ],
-            MaintenanceDisableCommand::class => [
-                $ref(MaintenanceStateStore::class),
-            ],
-            MaintenanceStatusCommand::class => [
-                $ref(MaintenanceStateStore::class),
             ],
         ];
 
@@ -3021,16 +2975,7 @@ final class HttpContainerSourceCompiledParityTest extends TestCase
                         ),
                     );
 
-                    foreach (self::MAINTENANCE_COMMANDS as $id) {
-                        $command = $container->get($id);
-
-                        self::assertInstanceOf($id, $command);
-                        self::assertSame($command, $container->get($id));
-                        self::assertSame(
-                            $store,
-                            new \ReflectionProperty($id, 'stateStore')->getValue($command),
-                        );
-                    }
+                    self::assertSame([], $container->get(TagRegistry::class)->all(ReservedTags::CLI_COMMAND));
 
                     $fixtures[$index][] = [
                         'container' => $container,

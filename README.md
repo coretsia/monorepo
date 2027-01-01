@@ -25,9 +25,13 @@ Coretsia [kɔˈrɛtsjɑ] / [ko-RET-si-ya] — from the Ukrainian word “сер�
 </div>
 
 > [!WARNING]
-> **Coretsia is pre-release and is not production-ready.**
+> **Coretsia is in the testing phase and is not yet production-ready.**
 >
-> The current repository is suitable for architecture review, framework development, and experimental evaluation. Stable Micro, Express, Hybrid, and Enterprise application releases are not available yet.
+> The Micro runtime profile is implemented. Release `v0.17.0` marks the beginning of public testing, focused on real-world evaluation, stability, and reliability.
+>
+> Express is under active development. The full Hybrid and Enterprise capability profiles remain planned.
+>
+> Long-term backward-compatibility and stable-upgrade guarantees are not yet provided.
 
 ## What is Coretsia?
 
@@ -49,7 +53,10 @@ Coretsia's framework composition model is based on explicit inputs:
 
 ```text
 configuration-owned activeTargets (absent -> ['web'])
+        ↓
+effective project membership (+ mandatory Console)
 + target-local mode preset / module overrides
++ application-role policy
         ↓
 independent target-local ModuleSelection
         ↓
@@ -70,7 +77,13 @@ runtime
 
 Runtime module discovery uses Composer installed metadata only. It does not scan package directories or source trees to infer application composition.
 
-The initial `coretsia/framework` Composer installation provides only the Kernel/Foundation bootstrap baseline. Kernel-owned DependencySync derives the complete installation application set from effective `activeTargets` and resolves independent target-local presets through the release installation catalog.
+The initial `coretsia/framework` Composer installation provides only the Kernel-only Coretsia bootstrap dependency baseline. Application-owned Composer requirements remain independent of runtime module selection.
+
+Kernel-owned DependencySync derives effective project membership from configured application membership and the mandatory Console source host. It resolves independent target-local module selections through the release installation catalog and reconciles their physical package union.
+
+The resulting installation includes the mandatory Console CLI dependency closure independently of explicit Console membership. It does not enable CLI in non-Console runtime module plans or activate multiple runtime applications.
+
+Console command composition admits eligible package-owned contributions independently of foreign runtime-module activation. Command applicability remains distinct from physical package installation and target-local runtime enablement.
 
 DependencySync-managed mode-dependent Composer requirements are reconciled only through explicitly authorized apply; independently owned root or transitive Composer requirements may also install runtime packages. The initial bootstrap baseline is not equivalent to an installed Micro runtime.
 
@@ -125,7 +138,11 @@ Coretsia keeps three concerns separate:
 - an **application target** identifies an application entrypoint or execution surface, such as `web`, `api`, `console`, or `worker`;
 - a **runtime driver** identifies the execution mechanism; the compatibility matrix may define driver identities for integrations that are not yet implemented.
 
-These concepts are related but are not interchangeable. The selected application target determines which validated `moduleOverrides` apply to the preset policy. Effective module selection is represented by `ModuleSelection`; the application target does not change dependency-graph traversal or introduce filesystem-based module discovery.
+These concepts are related but are not interchangeable. The selected application target determines the applicable preset-local selectable roots, validated `moduleOverrides`, and mandatory application-role requirements.
+
+Effective module selection combines common required roots, common selectable roots, target-local preset roots, role-required roots, and explicit target-local overrides.
+
+The resulting selection is represented by `ModuleSelection`; the application target does not change dependency-graph traversal or introduce filesystem-based module discovery.
 
 ## How Coretsia differs
 
@@ -135,7 +152,11 @@ The following mechanisms make framework decisions explicit, reproducible, and ve
 
 ### Deterministic module composition
 
-A namespace-owned `ModePreset` and one explicit application target's validated `ResolvedModuleOverrides` produce an immutable target-local `ModuleSelection`. For dependency synchronization, the Kernel resolves each selected target against the release installation catalog, retains per-target closures, and forms one immutable `ProjectPackagePlan` for the shared Composer graph. After Composer, a fresh process resolves each target independently against the installed `ModuleManifest` to produce its deterministic `ModulePlan`.
+A namespace-owned `ModePreset`, an explicit application target, its validated `ResolvedModuleOverrides`, and Kernel application-role policy produce an immutable target-local `ModuleSelection`.
+
+For dependency synchronization, Kernel resolves every effective project target, including Console, against the release installation catalog, retains per-target closures, and forms one immutable `ProjectPackagePlan` for the shared Composer graph. After Composer, a fresh process resolves each target independently against the installed `ModuleManifest` to produce its deterministic `ModulePlan`.
+
+Console composition additionally admits eligible command contribution providers from validated installed metadata and successfully resolved project target plans. This contribution projection does not extend the Console runtime module plan or import foreign runtime configuration.
 
 The plan records:
 
@@ -196,13 +217,20 @@ Enforcement covers package and dependency boundaries, DTO and public API policy,
 
 ## Current status
 
-Development status by capability track:
+Coretsia has reached its first implemented application profile: **Micro**.
 
-- **Bootstrap & prototypes — implemented.** Repository development, packaging, and architecture verification infrastructure are in place.
-- **Core infrastructure — implemented.** The foundational composition, artifact, lifecycle, and persistent Worker infrastructure is available.
-- **Micro application release — active development.** A complete HTTP application entrypoint and the first usable `micro` application release remain in development.
-- **Express release — planned.**
-- **Hybrid release — planned.**
+Release `v0.17.0` marks the beginning of public Micro testing. The current focus is real-world application evaluation, reliability, and stabilization, alongside the development of Express capabilities.
+
+Current capability tracks:
+
+- **Bootstrap & architecture governance — implemented.** Managed Composer workspace, deterministic generators, package compliance, dependency-boundary enforcement, CI, and publishing-safety gates.
+- **Core runtime — implemented.** Contracts, Foundation, Kernel, deterministic module planning and artifacts, configuration composition, dependency synchronization, and shared Unit-of-Work lifecycle.
+- **HTTP application baseline — implemented.** Web/API entrypoints, PSR-15 middleware, deterministic routing and action dispatch, configurable maintenance mode and CORS, bounded JSON parsing, target-configurable URL-encoded form parsing, canonical error responses, and classic PHP SAPI readiness.
+- **Logging & observability baseline — implemented.** Structured PSR-3 logging, sensitive-data redaction, canonical metrics label validation, and W3C trace context propagation.
+- **Worker runtime — implemented.** Supervised long-running processes, transport-neutral task-source orchestration, readiness and shutdown handling, recycling, generation fencing, and child-process bootstrap.
+- **Micro — implemented; public testing.** Composer-based application installation, explicit runtime composition, Web/API execution, and Console applications are available for practical evaluation.
+- **Express — active development.**
+- **Hybrid — planned.**
 - **Enterprise extensions — planned.**
 
 ## Implemented today
@@ -227,7 +255,10 @@ Development status by capability track:
 
 ### Command-line interface and dependency synchronization
 
-- tag-first command discovery through enabled runtime modules;
+- tag-first command discovery through native Console runtime providers, admitted package-owned Console contributions, and selected application-owned providers;
+- mandatory Console source-host composition independently of configured Console membership;
+- project, target, and Console command scopes, effective target applicability, and target-filtered command discovery;
+- target-local contribution failure isolation and authoritative Kernel command-destination admission;
 - lazy command resolution and Kernel UnitOfWork execution;
 - built-in `list`, `help`, and ultra-early `doctor` commands;
 - Kernel operations for module inspection, configuration validation, debugging, compilation, hashing, and cache verification;
@@ -235,18 +266,50 @@ Development status by capability track:
 - structured command input validation and safe output rendering;
 - Kernel-owned dependency synchronization with managed Composer root requirements, protected project dependencies, fresh installed verification, and recovery reporting.
 
-The Skeleton project-root `coretsia` launcher exposes `plan`, `review`, and `apply` after Kernel-only Composer bootstrap, before installation of the ordinary `platform.cli` runtime. These operations derive installation membership from configuration-owned `activeTargets` rather than CLI `--target`.
+The Skeleton project-root `coretsia` launcher exposes `plan`, `review`, and `apply` after Kernel-only Composer bootstrap, before installation of the normal CLI runtime. These operations derive effective project membership from configuration-owned application membership and the mandatory Console source host rather than CLI `--target`.
 
-They are routed to the project-owned DependencySync adapter and are not registered `cli.command` services or exposed through the packaged CLI command catalog. Ordinary CLI commands become available after the required mode-selected runtime packages have been installed.
+They are routed to the project-owned DependencySync adapter and are not registered `cli.command` services or exposed through the packaged CLI command catalog.
 
-### Logging, errors, redaction, and workers
+Successful configured apply installs the mandatory Console CLI dependency closure independently of explicit Console membership. Normal command availability additionally depends on successful Console source-host composition and actual command contribution admission.
+
+The exact `doctor` invocation retains its ultra-early diagnostic path when the packaged CLI executable is available.
+
+### HTTP runtime and application dispatch
+
+- target-local Web and API runtime composition;
+- PSR-7 HTTP messages and deterministic PSR-15 middleware execution;
+- explicit PSR-17 factory selection and runtime readiness validation;
+- deterministic route declaration, compilation, validation, and artifact-backed matching;
+- explicit application action registration, argument resolution, and response mapping;
+- global and route-specific middleware composition;
+- project-wide maintenance mode and target-local HTTP feature configuration;
+- configurable request identity, correlation, security headers, HTTPS redirects, and CORS policies;
+- bounded request-body admission and independent JSON and URL-encoded form parsing;
+- canonical HTTP error normalization and configurable Problem Details and HTML error responses;
+- classic PHP SAPI request transport and response emission through the Skeleton application;
+- target-local artifact preparation and HTTP runtime startup.
+
+### Logging, errors, and observability
 
 - PSR-3 logging through `coretsia/platform-logging`, with configurable severity filtering and deterministic JSONL or logfmt records;
 - fixed STDERR logging, optional daily UTC file destinations, and a configurable null backend;
 - centralized error normalization and CLI exception mapping through `coretsia/platform-errors`;
 - shared sensitive-data redaction through `coretsia/platform-redaction`;
-- an internal persistent Worker runtime with process supervision, readiness handling, controlled shutdown, and worker recycling;
-- Worker generation fencing, process lifecycle coordination, and artifact-based child bootstrap.
+- transport-neutral metrics contracts and deterministic global metric label validation through `coretsia/platform-metrics`;
+- bounded W3C trace context extraction and injection through `coretsia/platform-tracing`.
+
+The metrics and tracing packages provide observability infrastructure without metric collection, aggregation, span recording, or telemetry exporters.
+
+### Persistent Worker runtime
+
+- explicit Worker application-target and runtime-module admission;
+- supervised long-running processes with readiness handling, controlled shutdown, and worker recycling;
+- transport-neutral task-source discovery and execution;
+- independent Unit-of-Work lifecycle and runtime-state reset for each task;
+- Worker generation fencing, process lifecycle coordination, and artifact-based child bootstrap;
+- project-scoped supervisor lifecycle control through the Console command catalog.
+
+Worker execution requires a compatible task-source implementation. The Worker runtime does not itself provide a queue backend or imply availability of the complete Hybrid capability profile.
 
 ### Tooling and architecture governance
 
@@ -264,9 +327,20 @@ They are routed to the project-owned DependencySync adapter and are not register
 
 ## Explore the current CLI
 
+Create an independent consumer application outside the Coretsia monorepo:
+
+```bash
+composer create-project coretsia/skeleton my-site
+cd my-site
+```
+
+The initial Composer installation provides the Kernel-only Coretsia bootstrap baseline and the Skeleton's application-owned Composer dependencies.
+
+The shipped application selects the Micro preset with configured API, Console, and Web membership. Configure the intended application membership and target-local module selection in `config/app.php` before synchronizing dependencies.
+
 The Skeleton project-root launcher provides two distinct capabilities.
 
-After the initial Kernel-only Composer installation, it supports project-owned dependency synchronization:
+After the initial Composer installation, it supports project-owned dependency synchronization:
 
 ```bash
 php coretsia plan
@@ -274,9 +348,39 @@ php coretsia review
 php coretsia apply
 ```
 
-These operations use configuration-owned `activeTargets`, defaulting to `['web']` when absent. They do not accept `--target`; temporary `--preset=<target>=<preset>` is supported only for plan/review.
+These operations use effective project membership derived from configuration-owned `activeTargets`, with the canonical `['web']` fallback when absent and the mandatory Console source host included independently.
 
-After an authorized apply installs the required Micro runtime packages, the same launcher also provides access to the Composer-installed CLI. Normal target-scoped Kernel Ops commands retain their explicit `--target` syntax.
+They do not accept `--target`; temporary `--preset=<target>=<preset>` is supported only for plan/review.
+
+Successful configured apply installs the required runtime package closures, including the mandatory Console CLI closure. Normal CLI availability does not require explicit Console membership in `activeTargets`, but canonical Console source-host composition must succeed.
+
+Inspect the available commands through:
+
+```bash
+php coretsia list
+php coretsia list --target=console
+php coretsia help
+php coretsia workflow:list
+```
+
+For a project with effective Web membership, inspect commands applicable to Web:
+
+```bash
+php coretsia list --target=web
+```
+
+Unfiltered listings include visible available project-scoped commands. Target-filtered listings include only commands applicable to the requested effective project target.
+
+Normal target-scoped Kernel Ops commands retain their explicit `--target` syntax. Listing and help do not establish destination runtime readiness.
+
+For the shipped Web application, prepare and start the selected target:
+
+```bash
+php coretsia workflow:run prepare-web
+composer serve -- --target=web
+```
+
+The same consumer workflow applies to configured Web-only membership and the canonical Web fallback without explicitly adding Console to `activeTargets`.
 
 Together, these entrypoints support the following framework inspection, verification, and maintenance tasks:
 
@@ -297,11 +401,11 @@ Coretsia does not yet provide:
 
 - long-term backward compatibility guarantees;
 - stable upgrade paths;
-- a complete out-of-the-box HTTP application experience;
+- a complete full-stack web application experience with persistence, authentication, and other Express-level capabilities;
 - production-ready FrankenPHP, Swoole, or RoadRunner adapters;
 - a mature third-party package ecosystem.
 
-These limitations distinguish the implemented framework infrastructure from a complete application platform. Product-level integration, end-to-end application workflows, and release hardening remain in progress.
+Micro provides an implemented application baseline for practical evaluation. Public testing focuses on real-world validation, reliability, and stabilization. Broader application capabilities remain part of the progressive framework development roadmap.
 
 ## Who should evaluate Coretsia?
 
@@ -375,9 +479,17 @@ coretsia/framework
 
 The Contracts and Foundation packages belong to the transitive Kernel-only Composer bootstrap closure. The framework metapackage does not directly require CLI, Logging, Errors, or Redaction.
 
-The default `micro` preset selects `platform.cli` and `platform.logging` as excludable runtime roots. Kernel DependencySync derives their required physical Composer dependencies from the effective configuration-owned application set and the release installation catalog.
+The default `micro` preset defines common required roots `core.foundation` and `core.kernel`, the common selectable root `platform.logging`, and independent target-local selectable roots.
 
-These mode-selected packages are reconciled only through explicit apply authorization. A Composer-installed package is not automatically an enabled runtime module; effective runtime selection remains target-local and governed by Kernel policy.
+Web and API additionally select `platform.http`, `platform.http-app`, `platform.problem-details`, and `platform.routing` by default. Console and Worker have empty target-local selectable root lists under Micro.
+
+Kernel application-role policy additionally requires `platform.cli` exclusively for Console. This root is non-excludable for Console and cannot participate in non-Console runtime module plans.
+
+Hybrid and Enterprise select `platform.worker` by default for Worker. Micro and Express require explicit Worker-local module selection to enable the Worker runtime. None of the four canonical presets selects HTTP runtime modules for Worker by default.
+
+Kernel DependencySync derives the required physical Composer package union from independent target-local dependency closures for effective project membership, including the mandatory Console source host.
+
+These selected packages are reconciled only through explicit apply authorization. A Composer-installed package is not automatically an enabled runtime module; effective runtime selection remains target-local and governed by Kernel policy.
 
 All Coretsia packages use one monorepo-wide release train:
 
@@ -422,7 +534,7 @@ The documentation publication contract is defined in the [Canonical packaging st
 
 - [Application Dependency Sync SSoT](docs/ssot/application-dependency-sync.md)
 - [SSoT index](docs/ssot/INDEX.md)
-- [Quickstart for repository development](docs/guides/quickstart.md)
+- [Quickstart for framework contributors and application developers](docs/guides/quickstart.md)
 - [Developer onboarding checklist](docs/guides/onboarding.md)
 - [Dependency graph guide](docs/guides/dependency-graph.md)
 
@@ -446,16 +558,28 @@ The documentation publication contract is defined in the [Canonical packaging st
 ### Implemented platform packages
 
 - [Command-line interface](packages/platform/cli/README.md)
-- [Logging](packages/platform/logging/README.md)
 - [Errors](packages/platform/errors/README.md)
+- [HTTP runtime](packages/platform/http/README.md)
+- [HTTP application dispatch](packages/platform/http-app/README.md)
+- [Logging](packages/platform/logging/README.md)
+- [Metrics](packages/platform/metrics/README.md)
+- [Problem Details](packages/platform/problem-details/README.md)
 - [Sensitive-data redaction](packages/platform/redaction/README.md)
+- [Routing](packages/platform/routing/README.md)
+- [Tracing](packages/platform/tracing/README.md)
 - [Persistent Worker runtime](packages/platform/worker/README.md)
+
+### Application distributions
+
+- [Framework bootstrap distribution](packages/framework/README.md)
 - [Application Skeleton](packages/applications/skeleton/README.md)
 
 ## Contributing and discussions
 
-Coretsia is currently seeking technical review of:
+Coretsia welcomes practical feedback from Micro public testing and technical review of:
 
+- application installation, configuration, and runtime startup;
+- real-world behavior, reliability, and reproducible failure reports;
 - architecture boundaries;
 - consistency between SSoT, implementation, tests, and tooling;
 - deterministic behavior;

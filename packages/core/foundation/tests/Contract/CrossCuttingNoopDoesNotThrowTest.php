@@ -37,7 +37,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
     {
         $logger = new NoopLogger();
 
-        $message = new class() implements Stringable {
+        $message = new class () implements Stringable {
             public function __toString(): string
             {
                 return 'ignored-message';

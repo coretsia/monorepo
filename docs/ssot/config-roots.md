@@ -179,8 +179,9 @@ The canonical declaration is `<applicationRoot>/apps/providers.php`. It is an ap
 
 Bootstrap Phase A and application provider composition have separate responsibilities:
 
-- Bootstrap Phase A resolves the existing bootstrap-only application inputs from `config/app.php`, including target-local preset and `moduleOverrides` inputs. Kernel module planning uses those inputs to resolve the selected runtime modules and dependency closure.
-- The application provider declaration contributes only selected-target container definition providers to the existing canonical provider plan, after enabled runtime module providers.
+- Bootstrap Phase A resolves bootstrap-only application inputs from `config/app.php` and permitted environment sources, including configuration-owned application membership, preset selection, and target-local `moduleOverrides` inputs. Kernel module planning uses those inputs to resolve the selected runtime modules and dependency closure.
+- `config/app.php` is a Bootstrap Phase A source only. It MUST NOT participate in ConfigKernel Phase B merging or establish an `app` configuration root.
+- The application provider declaration contributes only selected-target container definition providers to the canonical provider plan, after enabled target-local runtime module providers and, for Console composition, admitted Console contribution providers.
 - Application providers MUST NOT select, install, enable, or declare runtime module dependencies and MUST NOT participate in Composer installation planning.
 
 The canonical declaration shape, selected-target admission, ordering, and failure policy are owned by [Runtime Container Definitions SSoT](./runtime-container-definitions.md). This registry does not duplicate or extend that contract.
@@ -194,6 +195,60 @@ The existing `kernel` root remains owned by `core/kernel`, with its canonical de
 The `http_app` root remains runtime configuration owned by `platform/http-app`. It continues to hold route-middleware and argument admission policy, response mapping options, and observability flags.
 
 Action services are not declared or mapped through this configuration root; they are admitted through the canonical `http_app.action` DI tag owned by `platform/http-app`.
+
+## Console Contribution Configuration Boundary (MUST)
+
+Package defaults, package rulesets, and the initial package-owned split-root set for ConfigKernel Phase B MUST be resolved from the enabled modules of the selected target-local `ModulePlan`.
+
+`ConfigSourceLocationBuilder` derives package configuration sources from the selected ModulePlan and the corresponding installed module metadata, including `extra.coretsia.defaultsConfigPath`.
+
+Console contribution declarations in `extra.coretsia.consoleProviders` belong to container provider composition, not configuration source selection.
+
+Admission of an `enabled` or `installed-project` Console contribution MUST NOT:
+
+- enable the owning runtime module in the Console ModulePlan;
+- add a foreign runtime configuration root;
+- load package defaults or rulesets solely because the contribution provider is admitted;
+- import configuration sources or resolved configuration from another application target;
+- introduce an independent configuration source or merge policy.
+
+Physical package installation and effective project membership alone do not select package configuration sources.
+
+When an owning module is enabled in the selected target-local ModulePlan, its package defaults and rulesets participate through the ordinary module-owned configuration source contract.
+
+Application-owned configuration sources remain subject to the canonical aggregate-root, split-root, source precedence, and validation contracts.
+
+Console provider admission and runtime-module enablement are defined by [Modules and Manifests SSoT](./modules-and-manifests.md). Container composition is defined by [Runtime Container Definitions SSoT](./runtime-container-definitions.md).
+
+## CLI Configuration Ownership (MUST)
+
+The `cli` configuration root is owned exclusively by `platform/cli`.
+
+Command discovery uses actual admitted `cli.command` DI registrations, not a configuration-defined command registry.
+
+The `cli.commands.overrides` configuration map contains presentation overrides indexed by canonical command name.
+
+Each override MAY contain only:
+
+- `summary`: a valid command summary;
+- `hidden`: a boolean presentation flag;
+- `group`: a valid command group.
+
+ConfigKernel Phase B validates the structural configuration shape. `CommandOverrides` owns canonical command-name validation, permitted field admission, and deep override value validation.
+
+Every override MUST be validated independently of command registration and applicability. A valid override for an unregistered command remains unapplied. A valid override for an unavailable command MUST NOT make that command available or invalidate catalog construction solely because the command is unavailable.
+
+An invalid override MUST fail validation even when its command is unregistered or unavailable.
+
+Presentation overrides MUST NOT modify command identity, service identity, arguments, options, static execution scope, trusted provider origin, effective targets, command availability, or original tag metadata.
+
+The `hidden` flag affects presentation only. An available hidden command remains accessible through explicit help and normal command dispatch.
+
+Command scope, owner identity, target applicability, and availability MUST be derived through the canonical command metadata and trusted container composition contracts.
+
+They MUST NOT introduce a configuration-defined scope or availability registry, a new configuration root, or an alternative command discovery mechanism.
+
+The canonical CLI command metadata, scope, and presentation contracts are defined by [Tags SSoT](./tags.md).
 
 ## Reserved Config Roots (MUST)
 

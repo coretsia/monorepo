@@ -33,6 +33,7 @@ packages/platform/http/src/Middleware/HttpMiddlewareStackBuilder.php
 packages/platform/http/src/Middleware/Pipeline.php
 packages/platform/http/src/Provider/HttpServiceFactory.php
 packages/platform/http/src/Provider/HttpServiceProvider.php
+packages/platform/http/src/Provider/HttpConsoleServiceProvider.php
 packages/platform/http/src/Routing/FallbackResponses.php
 packages/platform/http/src/Routing/FallbackRouter.php
 packages/platform/http/src/Routing/FallbackRouterHandler.php
@@ -752,8 +753,12 @@ Invocation-local route-specific Pipeline instances and their captured action ter
 - `MaintenanceMiddleware` MUST consume the shared `MaintenanceStateStore`, canonical PSR-17 `ResponseFactoryInterface` and `StreamFactoryInterface`, `MeterPortInterface`, PSR-3 `LoggerInterface`, and validated maintenance and observability settings through mandatory explicit constructor dependencies.
 - Maintenance middleware and state-store service registration MUST remain independent of static feature enablement and dynamic runtime activation.
 - The complete effective `http.maintenance` configuration map MUST be structurally validated independently of feature enablement.
-- The three maintenance command services MUST consume the same shared `MaintenanceStateStore` as the middleware within their canonical container. They MUST be registered through `ReservedTags::CLI_COMMAND` independently of HTTP maintenance feature enablement.
-- Maintenance command resolution MUST NOT require executable HTTP response factories, middleware pipeline construction, or `HttpKernel` resolution.
+- `HttpConsoleServiceProvider` MUST own the canonical declarative service definitions and `ReservedTags::CLI_COMMAND` registrations for `MaintenanceEnableCommand`, `MaintenanceDisableCommand`, and `MaintenanceStatusCommand`. All three commands MUST declare project scope and priority `0`.
+- Within a successfully resolved Console composition, the physically installed maintenance command provider MUST be admitted through its validated installed-project contribution declaration independently of HTTP runtime module enablement, explicit Console HTTP runtime-module exclusion, and static HTTP maintenance feature enablement. Expected non-Console target-local module-resolution failures MUST NOT suppress this contribution.
+- `HttpConsoleServiceProvider` MUST require the existing Kernel-owned `RuntimePathContext` and Foundation-owned `ScopedFileLock` services and register `MaintenanceStateStore` under the package-internal service id `platform.http.console.maintenance-state-store`.
+- The three maintenance command services MUST consume this dedicated command-side service identity. `HttpServiceProvider` MUST independently retain the canonical shared `MaintenanceStateStore::class` binding consumed by `MaintenanceMiddleware`.
+- Both providers MUST remain composable within the same container without replacing each other's maintenance state-store bindings. Their distinct service identities MUST NOT introduce a second physical state store, state schema, state directory, or locking policy.
+- Maintenance command resolution and execution MUST NOT require HTTP module defaults, executable HTTP response factories, middleware pipeline construction, `HttpKernel` resolution, or Web/API source-host composition.
 - Maintenance definition production MUST NOT inspect filesystem state, resolve maintenance command services, embed resolved application-root paths, or materialize active maintenance state into service descriptors.
 - Source and compiled containers MUST preserve equivalent maintenance dependencies, configuration, tag metadata, and runtime-state consumption semantics.
 - Structural validation MUST apply to the complete effective `http.security_headers`, `http.https_redirect`, `http.cors`, `http.method_override`, `http.negotiation`, and `http.request` configuration maps independently of feature enablement.
@@ -801,6 +806,10 @@ Disabled middleware MUST delegate immediately without accessing maintenance stat
 ### Runtime state ownership and access
 
 `MaintenanceStateStore` owns maintenance state access for participating HTTP middleware and maintenance commands.
+
+The native HTTP runtime binding and the dedicated Console command-side binding MUST use the same `MaintenanceStateStore` implementation, the authoritative application root supplied by their respective `RuntimePathContext` instances, the canonical application-root-local state directory, and the existing Foundation `ScopedFileLock` boundary.
+
+Both service identities MUST observe and mutate the same physical maintenance state when operating on the same application root and filesystem. A maintenance state change performed through the command-side binding MUST be observable by participating HTTP middleware without reconstructing its native shared service.
 
 The state directory MUST be resolved through the existing Kernel-owned `RuntimePathContext::applicationRoot()` using the following fixed application-root-relative paths:
 

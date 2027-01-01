@@ -19,16 +19,18 @@ declare(strict_types=1);
 namespace Coretsia\Kernel\Container\Provider;
 
 use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Kernel\Boot\AppTarget;
 
 /**
  * Immutable ordered compile-time container provider plan.
  *
- * Module-owned entries remain in ModulePlan topological module order and in
- * each module's declared provider order. Application-owned entries form one
- * terminal ordering group with a null moduleId and retain their declared
- * provider order.
+ * Native module-owned entries retain ModulePlan topological order and each
+ * module's declared provider order. Admitted Console contributions follow in
+ * canonical owner-module order and retain declaration order across both kinds.
+ * Application-owned entries form one terminal group with a null moduleId
+ * and retain their declared provider order.
  *
- * The plan stores provider class names only and never provider instances.
+ * Entries retain class names and scalar origin data, never provider instances.
  *
  * @internal Kernel compile-time provider planning value.
  */
@@ -41,7 +43,9 @@ final readonly class ContainerProviderPlan
      *     moduleId: non-empty-string|null,
      *     providerClass: non-empty-string,
      *     moduleOrder: int<0, max>,
-     *     providerOrder: int<0, max>
+     *     providerOrder: int<0, max>,
+     *     kind: 'native'|'contribution'|'project-contribution'|'application',
+     *     enabledTargets: list<string>
      * }>
      */
     private array $entries;
@@ -51,7 +55,9 @@ final readonly class ContainerProviderPlan
      *     moduleId: string|null,
      *     providerClass: string,
      *     moduleOrder: int,
-     *     providerOrder: int
+     *     providerOrder: int,
+     *     kind: 'native'|'contribution'|'project-contribution'|'application',
+     *     enabledTargets: list<string>
      * }> $entries
      */
     public function __construct(array $entries)
@@ -65,14 +71,22 @@ final readonly class ContainerProviderPlan
         $previousModuleOrder = -1;
         $previousProviderOrder = -1;
         $previousModuleId = null;
+        $previousKindOrder = -1;
+        $previousEnabledTargets = [];
+        $ownerEnabledTargets = [];
 
         foreach ($entries as $entry) {
-            if (\array_keys($entry) !== [
+            if (
+                !\is_array($entry)
+                || \array_keys($entry) !== [
                     'moduleId',
                     'providerClass',
                     'moduleOrder',
                     'providerOrder',
-                ]) {
+                    'kind',
+                    'enabledTargets',
+                ]
+            ) {
                 throw new \InvalidArgumentException('container-provider-plan-entry-invalid');
             }
 
@@ -80,6 +94,7 @@ final readonly class ContainerProviderPlan
             $providerClass = $entry['providerClass'];
             $moduleOrder = $entry['moduleOrder'];
             $providerOrder = $entry['providerOrder'];
+            $kind = $entry['kind'];
 
             if ($moduleId !== null) {
                 if (!\is_string($moduleId)) {
@@ -108,17 +123,29 @@ final readonly class ContainerProviderPlan
                 throw new \InvalidArgumentException('container-provider-plan-provider-order-invalid');
             }
 
-            if ($moduleOrder < $previousModuleOrder) {
-                throw new \InvalidArgumentException('container-provider-plan-order-invalid');
+            $kindOrder = match ($kind) {
+                'native' => 0,
+                'contribution', 'project-contribution' => 1,
+                'application' => 2,
+                default => throw new \InvalidArgumentException('container-provider-plan-kind-invalid'),
+            };
+
+            if (($kind === 'application') !== ($moduleId === null)) {
+                throw new \InvalidArgumentException('container-provider-plan-module-id-invalid');
+            }
+
+            $enabledTargets = self::normalizeEnabledTargets($entry['enabledTargets']);
+
+            if (
+                (($kind === 'native' || $kind === 'contribution') && $enabledTargets === [])
+                || ($kind === 'application' && \count($enabledTargets) !== 1)
+            ) {
+                throw new \InvalidArgumentException('container-provider-plan-enabled-targets-invalid');
             }
 
             if (
-                $previousModuleOrder >= 0
-                && $previousModuleId === null
-                && (
-                    $moduleId !== null
-                    || $moduleOrder !== $previousModuleOrder
-                )
+                $moduleOrder < $previousModuleOrder
+                || $kindOrder < $previousKindOrder
             ) {
                 throw new \InvalidArgumentException('container-provider-plan-order-invalid');
             }
@@ -126,12 +153,43 @@ final readonly class ContainerProviderPlan
             if ($moduleOrder === $previousModuleOrder) {
                 if (
                     $moduleId !== $previousModuleId
+                    || $kindOrder !== $previousKindOrder
+                    || $enabledTargets !== $previousEnabledTargets
                     || $providerOrder !== $previousProviderOrder + 1
                 ) {
                     throw new \InvalidArgumentException('container-provider-plan-order-invalid');
                 }
-            } elseif ($providerOrder !== 0) {
-                throw new \InvalidArgumentException('container-provider-plan-order-invalid');
+            } else {
+                if (
+                    $providerOrder !== 0
+                    || $previousKindOrder === 2
+                    || ($previousKindOrder === 1 && $moduleOrder !== $previousModuleOrder + 1)
+                    || (
+                        $kindOrder === 1
+                        && $previousKindOrder === 1
+                        && (
+                            $previousModuleId === null
+                            || $moduleId === null
+                            || \strcmp($previousModuleId, $moduleId) >= 0
+                        )
+                    )
+                    || (
+                        $kindOrder === 0
+                        && $moduleId !== null
+                        && isset($ownerEnabledTargets[$moduleId])
+                    )
+                ) {
+                    throw new \InvalidArgumentException('container-provider-plan-order-invalid');
+                }
+            }
+
+            if ($moduleId !== null) {
+                if (isset($ownerEnabledTargets[$moduleId]) && $ownerEnabledTargets[$moduleId] !== $enabledTargets
+                ) {
+                    throw new \InvalidArgumentException('container-provider-plan-enabled-targets-invalid');
+                }
+
+                $ownerEnabledTargets[$moduleId] = $enabledTargets;
             }
 
             $providerKey = \strtolower($providerClass);
@@ -146,11 +204,15 @@ final readonly class ContainerProviderPlan
                 'providerClass' => $providerClass,
                 'moduleOrder' => $moduleOrder,
                 'providerOrder' => $providerOrder,
+                'kind' => $kind,
+                'enabledTargets' => $enabledTargets,
             ];
 
             $previousModuleId = $moduleId;
             $previousModuleOrder = $moduleOrder;
             $previousProviderOrder = $providerOrder;
+            $previousKindOrder = $kindOrder;
+            $previousEnabledTargets = $enabledTargets;
         }
 
         $this->entries = $normalized;
@@ -161,7 +223,9 @@ final readonly class ContainerProviderPlan
      *     moduleId: non-empty-string|null,
      *     providerClass: non-empty-string,
      *     moduleOrder: int<0, max>,
-     *     providerOrder: int<0, max>
+     *     providerOrder: int<0, max>,
+     *     kind: 'native'|'contribution'|'project-contribution'|'application',
+     *     enabledTargets: list<string>
      * }>
      */
     public function entries(): array
@@ -178,6 +242,30 @@ final readonly class ContainerProviderPlan
             static fn (array $entry): string => $entry['providerClass'],
             $this->entries,
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function normalizeEnabledTargets(mixed $enabledTargets): array
+    {
+        if (!\is_array($enabledTargets) || !\array_is_list($enabledTargets)) {
+            throw new \InvalidArgumentException('container-provider-plan-enabled-targets-invalid');
+        }
+
+        $targets = [];
+
+        foreach ($enabledTargets as $target) {
+            if (!\is_string($target) || !AppTarget::isKnown($target)) {
+                throw new \InvalidArgumentException('container-provider-plan-enabled-targets-invalid');
+            }
+
+            $targets[$target] = true;
+        }
+
+        \ksort($targets, \SORT_STRING);
+
+        return \array_keys($targets);
     }
 
     private static function isProviderClassName(

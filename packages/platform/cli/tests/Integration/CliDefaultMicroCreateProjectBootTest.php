@@ -94,8 +94,20 @@ final class CliDefaultMicroCreateProjectBootTest extends CliIntegrationTestCase
             'micro',
             (require self::repositoryRoot() . '/packages/core/kernel/config/kernel.php')['boot']['default_preset'],
         );
-        $micro = require self::repositoryRoot() . '/packages/core/kernel/resources/modes/micro.php';
-        self::assertContains('platform.cli', $micro['modules']);
+        $modesRoot = self::repositoryRoot() . '/packages/core/kernel/resources/modes';
+
+        foreach (['micro', 'express', 'hybrid', 'enterprise'] as $name) {
+            $preset = require $modesRoot . '/' . $name . '.php';
+
+            self::assertNotContains('platform.cli', $preset['required'], $name);
+            self::assertNotContains('platform.cli', $preset['modules'], $name);
+
+            foreach ($preset['targetModules'] as $target => $modules) {
+                self::assertNotContains('platform.cli', $modules, $name . ':' . $target);
+            }
+        }
+
+        $micro = require $modesRoot . '/micro.php';
         self::assertContains('platform.logging', $micro['modules']);
         self::assertNotContains('platform.logging', $micro['required']);
         self::assertNotContains('platform.errors', $micro['modules']);
@@ -119,6 +131,18 @@ final class CliDefaultMicroCreateProjectBootTest extends CliIntegrationTestCase
             ) {
                 self::assertTrue($plan->hasEnabledModule($required), $required);
             }
+            self::assertSame(
+                [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.cli',
+                    'platform.errors',
+                    'platform.logging',
+                    'platform.redaction',
+                ],
+                \array_map(static fn ($id): string => $id->value(), $plan->enabled()),
+            );
+            self::assertSame([], $plan->excluded());
             self::assertInstanceOf(StreamLogger::class, $host->get(LoggerInterface::class));
             self::assertSame('jsonl', $host->get(ConfigRepositoryInterface::class)->get('logging.format'));
 
@@ -212,6 +236,18 @@ PHP,
         ) {
             self::assertStringNotContainsString($forbidden, $source);
         }
-        self::assertStringContainsString('$moduleResolutionOrchestrator->resolve($targetBootstrapConfig)', $source);
+        self::assertStringContainsString(
+            <<<'PHP'
+            $targetModuleResolution = $target === AppTarget::Console
+                ? $moduleResolutionOrchestrator->resolveForContainerComposition(
+                    bootstrapConfig: $targetBootstrapConfig,
+                    snapshot: $targetSnapshot,
+                    bootstrapConfigResolver: $bootstrapConfigResolver,
+                    kernelConfig: $kernelConfig,
+                )
+                : $moduleResolutionOrchestrator->resolve($targetBootstrapConfig);
+PHP,
+            $source,
+        );
     }
 }

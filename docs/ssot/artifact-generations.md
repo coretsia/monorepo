@@ -635,6 +635,39 @@ topologicalOrder
 
 `enabled` and `excluded` are disjoint unique sorted module-id lists; `topologicalOrder` preserves dependency-first order, not alphabetical order. `modules` contains exactly enabled module entries. `ModulePlanArtifactHydrator` validates and restores this payload as the immutable runtime `ModulePlan`; the contracts `ModuleManifest` remains a distinct compile-host installed-discovery snapshot. No compile-host selection or namespace-source object enters the payload or runtime seeds. `config@1`, `container@1`, and `artifact-generation@1` retain their identities and schema versions.
 
+### Target-local generation composition
+
+Each Kernel artifact generation belongs to the explicitly selected application target.
+
+The `module-manifest@1` payload describes only the selected target's resolved runtime ModulePlan.
+
+The `config@1` payload contains the selected target's canonical compiled configuration.
+
+For Console composition, `container@1` MAY additionally contain eligible Console contribution provider definitions, their canonical command tags, the protected availability context, and the normalized admitted provider identity projection.
+
+These contributions participate in the canonical compiled graph and therefore in the shared Kernel artifact fingerprint.
+
+Console contribution admission MUST NOT add foreign owner modules or dependency edges to the runtime ModulePlan, extend the module-manifest payload, introduce configuration roots, or import foreign target configuration.
+
+The complete project target plan projection MUST NOT be persisted in the generation.
+
+Non-Console generations MUST remain target-local and MUST NOT contain Console contribution definitions or Console command availability context.
+
+Console composition MUST NOT introduce:
+
+- a separate generation kind;
+- an additional command artifact;
+- an independent persisted command catalog or availability registry;
+- contribution replay state;
+- a project-wide generation manifest;
+- a cross-target artifact merge.
+
+The canonical publication set, finalized generation files, schema identities, generation identity, locking protocol, exact-byte reuse requirements, and atomic `current` replacement semantics apply uniformly to every application target.
+
+Console composition MUST NOT locate, read, combine, publish, or replace another target's artifact generation solely to determine command contribution eligibility.
+
+The canonical compiled Console definition contribution is governed by `docs/ssot/compiled-container.md`. Its fingerprint linkage is governed by `docs/ssot/artifacts-and-fingerprint.md`.
+
 ## Generation Manifest Envelope (MUST)
 
 The top-level envelope is exactly:
@@ -909,7 +942,7 @@ Its generation-envelope operation MUST:
 
 The operation MUST NOT accept a `requires` argument.
 
-Every generation records `module-manifest@1` with its unchanged artifact identity and schema version. Its validated payload contains exactly `app`, `enabled`, `excluded`, `modules`, `schemaVersion`, and `topologicalOrder` and hydrates the immutable runtime `ModulePlan`. The installed contracts `ModuleManifest` is used only to produce the compile-host `ModuleResolution` snapshot; runtime boot does not reload that snapshot, presets, or Composer metadata.
+Every generation records `module-manifest@1`. Its validated payload contains exactly `app`, `enabled`, `excluded`, `modules`, `schemaVersion`, and `topologicalOrder` and hydrates the immutable runtime `ModulePlan`. The installed contracts `ModuleManifest` is used only to produce the compile-host `ModuleResolution` snapshot; runtime boot does not reload that snapshot, presets, or Composer metadata.
 
 ## Generation Manifest Validation (MUST)
 
@@ -1002,7 +1035,7 @@ The validator MUST NOT:
 ### Classification table
 
 | path basename     | classification     | artifact identity | immutable generation member |
-| ----------------- | ------------------ | ----------------- | --------------------------- |
+|-------------------|--------------------|-------------------|-----------------------------|
 | `current`         | cache-control file | none              | no                          |
 | `generation.lock` | cache-control file | none              | no                          |
 

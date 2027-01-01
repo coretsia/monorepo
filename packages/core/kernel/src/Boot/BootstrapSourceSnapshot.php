@@ -52,11 +52,15 @@ final readonly class BootstrapSourceSnapshot
         private EnvRepositoryInterface $envRepository,
     ) {
         if (!self::isSafeString($this->applicationRoot)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APPLICATION_ROOT);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APPLICATION_ROOT,
+            );
         }
 
         if (!self::isSafeString($this->appEnv)) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         $canonicalOverrides = BootstrapOverridesLoader::completeModuleOverrides(
@@ -67,7 +71,9 @@ final readonly class BootstrapSourceSnapshot
             $canonicalOverrides !== $overrides
             || ($overrides['appEnv'] ?? null) !== $this->appEnv
         ) {
-            throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
         }
 
         foreach ($sourceProvenance as $logicalKey => $source) {
@@ -76,7 +82,9 @@ final readonly class BootstrapSourceSnapshot
                 || $logicalKey === ''
                 || !$source instanceof ConfigValueSource
             ) {
-                throw BootstrapException::withReason(BootstrapException::REASON_OVERRIDES_INVALID);
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_OVERRIDES_INVALID,
+                );
             }
         }
 
@@ -92,7 +100,9 @@ final readonly class BootstrapSourceSnapshot
     public function assertApplicationRoot(string $applicationRoot): void
     {
         if ($this->applicationRoot !== $applicationRoot) {
-            throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APPLICATION_ROOT);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APPLICATION_ROOT,
+            );
         }
     }
 
@@ -118,6 +128,49 @@ final readonly class BootstrapSourceSnapshot
         return $this->overrides['activeTargets'] ?? null;
     }
 
+    /**
+     * Returns canonical configured target membership in byte order,
+     * using the Web fallback only when activeTargets is omitted.
+     *
+     * @return non-empty-list<string>
+     */
+    public function effectiveActiveTargets(): array
+    {
+        return $this->activeTargets() ?? [AppTarget::Web->value];
+    }
+
+    /**
+     * Returns effective project membership including the mandatory
+     * Console source host without changing configured activeTargets.
+     *
+     * @return non-empty-list<string>
+     */
+    public function effectiveProjectTargets(): array
+    {
+        $targets = $this->effectiveActiveTargets();
+
+        if (!\in_array(AppTarget::Console->value, $targets, true)) {
+            $targets[] = AppTarget::Console->value;
+        }
+
+        \sort($targets, \SORT_STRING);
+
+        return $targets;
+    }
+
+    /**
+     * @throws BootstrapException when the target is outside effective
+     * project membership.
+     */
+    public function assertProjectTarget(AppTarget $target): void
+    {
+        if (!\in_array($target->value, $this->effectiveProjectTargets(), true)) {
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APP_TARGET,
+            );
+        }
+    }
+
     /** @return array<string, ConfigValueSource> */
     public function sourceProvenance(): array
     {
@@ -140,14 +193,22 @@ final readonly class BootstrapSourceSnapshot
     public function installationOverridesForTargets(array $targets): array
     {
         if (!\array_is_list($targets) || $targets === []) {
-            throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APP_TARGET);
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_INVALID_APP_TARGET,
+            );
         }
 
         $selected = [];
 
         foreach ($targets as $target) {
-            if (!\is_string($target) || !AppTarget::isKnown($target) || isset($selected[$target])) {
-                throw BootstrapException::withReason(BootstrapException::REASON_INVALID_APP_TARGET);
+            if (
+                !\is_string($target)
+                || !AppTarget::isKnown($target)
+                || isset($selected[$target])
+            ) {
+                throw BootstrapException::withReason(
+                    BootstrapException::REASON_INVALID_APP_TARGET,
+                );
             }
 
             $selected[$target] = true;

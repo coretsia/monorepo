@@ -185,28 +185,105 @@ final class DependencySyncInstallationCatalogCoversCanonicalPresetsTest extends 
             $catalogLoader = new ReleaseInstallationCatalogLoader();
             $catalog = $catalogLoader->load();
 
+            $graphResolver = new ModuleGraphResolver(new TopologicalSorter());
+
             foreach (CanonicalPresetNames::all() as $preset) {
-                $config = $bootstrapConfigResolver->resolve(
-                    new BootstrapInput(
-                        applicationRoot: $applicationRoot,
-                        appTarget: AppTarget::Web,
-                        preset: $preset,
-                    ),
-                    $kernelConfig,
-                );
-                $selection = $orchestrator->resolveSelection($config);
+                foreach (AppTarget::cases() as $target) {
+                    $config = $bootstrapConfigResolver->resolve(
+                        new BootstrapInput(
+                            applicationRoot: $applicationRoot,
+                            appTarget: $target,
+                            preset: $preset,
+                        ),
+                        $kernelConfig,
+                    );
+                    $selection = $orchestrator->resolveSelection($config);
 
-                self::assertContains(
-                    'platform.routing',
-                    \array_map(static fn (ModuleId $id): string => $id->value(), $selection->roots()),
-                );
+                    $roots = \array_map(
+                        static fn (ModuleId $id): string => $id->value(),
+                        $selection->roots(),
+                    );
 
-                foreach ($selection->roots() as $moduleId) {
-                    self::assertNotNull(
-                        $catalog->entry($moduleId),
-                        $preset
-                        . ' root missing from catalog: '
-                        . $moduleId->value(),
+                    self::assertSame(
+                        $target === AppTarget::Api || $target === AppTarget::Web,
+                        \in_array('platform.routing', $roots, true),
+                    );
+                    self::assertSame(
+                        $target === AppTarget::Console,
+                        \in_array('platform.cli', $roots, true),
+                    );
+                    self::assertSame(
+                        $target === AppTarget::Worker
+                        && \in_array($preset, ['hybrid', 'enterprise'], true),
+                        \in_array('platform.worker', $roots, true),
+                    );
+                    self::assertSame([], $selection->excluded());
+
+                    foreach ($selection->roots() as $moduleId) {
+                        self::assertNotNull(
+                            $catalog->entry($moduleId),
+                            $preset
+                            . ' '
+                            . $target->value
+                            . ' root missing from catalog: '
+                            . $moduleId->value(),
+                        );
+                    }
+
+                    $graph = $graphResolver->resolveEntries(
+                        $catalog->entries(),
+                        $selection,
+                    );
+
+                    $expected = match ($target) {
+                        AppTarget::Api, AppTarget::Web => [
+                            'core.foundation',
+                            'core.kernel',
+                            'platform.errors',
+                            'platform.http',
+                            'platform.http-app',
+                            'platform.logging',
+                            'platform.problem-details',
+                            'platform.redaction',
+                            'platform.routing',
+                        ],
+                        AppTarget::Console => [
+                            'core.foundation',
+                            'core.kernel',
+                            'platform.cli',
+                            'platform.errors',
+                            'platform.logging',
+                            'platform.redaction',
+                        ],
+                        AppTarget::Worker => [
+                            'core.foundation',
+                            'core.kernel',
+                            'platform.logging',
+                            'platform.redaction',
+                        ],
+                    };
+
+                    if ($preset === 'enterprise') {
+                        $expected[] = 'platform.metrics';
+                        $expected[] = 'platform.tracing';
+                    }
+
+                    if (
+                        $target === AppTarget::Worker
+                        && \in_array($preset, ['hybrid', 'enterprise'], true)
+                    ) {
+                        $expected[] = 'platform.worker';
+                    }
+
+                    \sort($expected, \SORT_STRING);
+
+                    self::assertSame(
+                        $expected,
+                        \array_map(
+                            static fn (ModuleId $id): string => $id->value(),
+                            $graph['enabled'],
+                        ),
+                        $preset . ' ' . $target->value,
                     );
                 }
             }
@@ -215,7 +292,7 @@ final class DependencySyncInstallationCatalogCoversCanonicalPresetsTest extends 
             $planner = new ProjectPackagePlanner(
                 $bootstrapConfigResolver,
                 $orchestrator,
-                new ModuleGraphResolver(new TopologicalSorter()),
+                $graphResolver,
                 new ModuleIdSetNormalizer(),
                 $catalogLoader,
                 $kernelConfig,

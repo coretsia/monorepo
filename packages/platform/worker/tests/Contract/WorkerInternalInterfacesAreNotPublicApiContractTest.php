@@ -26,6 +26,7 @@ final class WorkerInternalInterfacesAreNotPublicApiContractTest extends PackageT
     {
         foreach (
             [
+                'WorkerCommandTargetResolverInterface.php',
                 'WorkerProcessDriverInterface.php',
                 'WorkerProcessGuardianInterface.php',
                 'WorkerProcessDriverResolverInterface.php',

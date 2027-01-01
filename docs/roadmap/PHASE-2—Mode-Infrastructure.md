@@ -6496,7 +6496,7 @@ Docs:
     - [x] `OutputFormatter` receives the contracts port
     - [x] no platform/cli class imports or instantiates `DefaultSensitiveDataRedactor`
 
-  - [x] `packages/platform/cli/tests/Integration/CliRequiresExplicitConsoleModuleSelectionTest.php`
+  - [x] `../../packages/platform/cli/tests/Integration/CliUsesMandatoryConsoleModuleSelectionTest.php`
     - [x] installing `platform.cli` without selecting it for Console does not implicitly enable its provider
     - [x] explicitly selecting `platform.cli` resolves `platform.redaction` through canonical Kernel ModulePlan dependencies
     - [x] missing installed redaction dependency fails during module resolution

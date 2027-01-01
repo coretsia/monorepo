@@ -43,6 +43,12 @@ final class ModePresetLoaderDoesNotMergeOverrideWithDefaultTest extends TestCase
             'description' => 'Application owned.',
             'required' => ['core.kernel'],
             'modules' => ['platform.worker'],
+            'targetModules' => [
+                'api' => [],
+                'console' => [],
+                'web' => ['platform.http'],
+                'worker' => [],
+            ],
             'featureBundles' => ['applicationOnly' => true],
             'metadata' => [],
         ];
@@ -50,9 +56,26 @@ final class ModePresetLoaderDoesNotMergeOverrideWithDefaultTest extends TestCase
             $applicationRoot . '/config/modes/custom-mode.php',
             '<?php return ' . \var_export($payload, true) . ';',
         );
+        $defaultReadFlag = $root . '/default-read.flag';
+        $defaultPayload = [
+            'schemaVersion' => 1,
+            'name' => 'custom-mode',
+            'description' => 'Package owned.',
+            'required' => ['core.foundation'],
+            'modules' => ['platform.logging'],
+            'targetModules' => [
+                'api' => ['platform.routing'],
+                'console' => [],
+                'web' => ['platform.http-app'],
+                'worker' => ['platform.worker'],
+            ],
+            'featureBundles' => ['packageOnly' => true],
+            'metadata' => ['owner' => 'kernel'],
+        ];
         \file_put_contents(
             $packageRoot . '/resources/modes/custom-mode.php',
-            '<?php throw new \\LogicException("wrong-source");',
+            '<?php file_put_contents(' . \var_export($defaultReadFlag, true) . ', "yes"); return '
+            . \var_export($defaultPayload, true) . ';',
         );
         try {
             $factory = new ModePresetLoaderFactory($packageRoot, [
@@ -82,7 +105,10 @@ final class ModePresetLoaderDoesNotMergeOverrideWithDefaultTest extends TestCase
             );
             self::assertSame(['applicationOnly' => true], $preset->featureBundles());
             self::assertSame([], $preset->metadata());
+            self::assertSame($payload, $preset->toArray());
+            self::assertFileDoesNotExist($defaultReadFlag);
         } finally {
+            @\unlink($defaultReadFlag);
             @\unlink($applicationRoot . '/config/modes/custom-mode.php');
             @\unlink($packageRoot . '/resources/modes/custom-mode.php');
             @\rmdir($applicationRoot . '/config/modes');

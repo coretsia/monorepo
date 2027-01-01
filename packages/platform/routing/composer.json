@@ -64,6 +64,12 @@
       "providers": [
         "Coretsia\\Platform\\Routing\\Provider\\RoutingServiceProvider"
       ],
+      "consoleProviders": [
+        {
+          "providerClass": "Coretsia\\Platform\\Routing\\Provider\\RoutingConsoleServiceProvider",
+          "availability": "enabled"
+        }
+      ],
       "requires": [
         "core.foundation",
         "core.kernel",

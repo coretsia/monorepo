@@ -254,12 +254,6 @@ final class DebugConfigShowsSourcesButNotSecretsTest extends TestCase
         try {
             self::writeConfig($root . '/config/app.php', [
                 'appEnv' => 'local',
-                'moduleOverrides' => [
-                    'console' => [
-                        'include' => [],
-                        'exclude' => ['platform.http', 'platform.http-app', 'platform.problem-details'],
-                    ],
-                ],
             ]);
             self::writeConfig($root . '/config/logging.php', ['driver' => 'null']);
             self::writeConfig($root . '/config/kernel.php', [

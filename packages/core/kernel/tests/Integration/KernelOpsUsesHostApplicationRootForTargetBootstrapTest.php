@@ -60,7 +60,7 @@ final class KernelOpsUsesHostApplicationRootForTargetBootstrapTest extends TestC
             configSourceLocationBuilder: self::u(ConfigSourceLocationBuilder::class),
             kernelArtifactOperation: self::u(KernelArtifactOperation::class),
             kernelConfig: [],
-            contextAccessor: new class() implements ContextAccessorInterface {
+            contextAccessor: new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -71,7 +71,7 @@ final class KernelOpsUsesHostApplicationRootForTargetBootstrapTest extends TestC
                     return null;
                 }
             },
-            correlationIdProvider: new class() implements CorrelationIdProviderInterface {
+            correlationIdProvider: new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -82,6 +82,7 @@ final class KernelOpsUsesHostApplicationRootForTargetBootstrapTest extends TestC
             logger: new NoopLogger(),
             stopwatch: new Stopwatch(),
             bootstrapSourceResolver: ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+            requireProjectTarget: false,
         );
 
         $execute = new ReflectionMethod(KernelOpsFacade::class, 'execute');

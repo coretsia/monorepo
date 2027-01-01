@@ -36,7 +36,7 @@ Application routes MUST be compiled deterministically for an explicitly selected
 
 ## Authority Boundary (MUST)
 
-- `platform/routing` owns route compilation, `routes@1` schema validation, artifact publication and reading, source grouping, application route matching, and allowed-method enumeration.
+- `platform/routing` owns route compilation, `routes@1` schema validation, artifact publication and reading, source grouping, application route matching, allowed-method enumeration, and the declarative Console command contribution for explicitly selected Web/API target source hosts.
 - `core/contracts` owns `RouteDefinition`, `RouteMatch`, `RouteProviderInterface`, `RouterInterface`, and `RoutingArtifactReadinessInterface`.
 - `core/foundation` owns the system-route registry, concrete reserved-path matching, canonical json-like normalization, stable JSON and PHP-array codecs, and shared filesystem publication primitives.
 - `core/kernel` owns target-local source-host composition, `ModulePlan`, `RuntimePathContext`, `RuntimeDiagnosticsInput`, and immutable Kernel artifact generations.
@@ -178,9 +178,19 @@ No consumer-specific descriptor field, schema member, metadata envelope, or fing
 
 ## Source Compilation Boundary (MUST)
 
-`RoutesCompiler` consumes the selected target's source-host `ModulePlan`, runtime diagnostics, and `RouteProviderRegistry`. The selected plan MUST enable `platform.routing`, and `artifactGenerationLoaded()` MUST be `false`.
+`RoutesCompiler` consumes the selected target's source-host `ModulePlan`, runtime diagnostics, and `RouteProviderRegistry`. The selected plan MUST identify Web or API and enable `platform.routing`, and `artifactGenerationLoaded()` MUST be `false`.
 
-The command-owning Console source host MUST select the target explicitly using `--app=web` or `--app=api`. The command resolver uses `KernelOpsHostBooter::bootForTarget()` with the authoritative application root. Target-local configuration and enabled providers come from the selected target, not from the Console plan. Artifact-runtime invocation is forbidden.
+`RoutingConsoleServiceProvider` MUST own the canonical declarative definitions and `ReservedTags::CLI_COMMAND` registrations for `RoutesCompileCommand` and `RoutesValidateCommand`, together with their lazy `RoutesCommandTargetResolver` dependency. `RoutingServiceProvider` owns the target-local Routing runtime and source-compilation services and MUST NOT register these Console commands.
+
+The Routing command provider participates in Console composition through its enabled contribution declaration. Command availability MUST be derived from successfully resolved Web/API plans enabling `platform.routing`, subject to applicable Console owner exclusion. The Console `ModulePlan` does not need to enable `platform.routing`, and Console composition MUST NOT import the selected destination's Routing runtime services or configuration defaults.
+
+Both commands MUST declare target scope for Web and API with the explicit `app` selector. The caller MUST select the destination using `--app=web` or `--app=api`, including when only one destination is currently applicable. Command discovery MUST NOT boot a destination source host.
+
+During command execution, `RoutesCommandTargetResolver` MUST invoke `KernelOpsHostBooter::bootForCommandTarget()` with the authoritative application root, the explicitly selected `AppTarget`, and the owning module id `platform.routing`.
+
+The canonical Kernel destination admission boundary MUST verify effective project target membership, applicable Console owner exclusion, and actual Routing participation in the selected target's resolved `ModulePlan` before destination Phase B configuration and runtime provider composition.
+
+Target-local configuration, enabled providers, and `RuntimePathContext` MUST come from the selected destination. Source compilation MUST produce a publication-ready envelope without resolving publication services or accessing artifact files or publication locks. Publication through `RoutesArtifactWriter` MUST use the selected destination's canonical `routes.php` and `routes.lock` paths. Artifact-runtime command invocation is forbidden.
 
 - `routes:compile` validates the complete source result and publishes the canonical envelope through `RoutesArtifactWriter`.
 - `routes:validate` performs the same complete source compilation and validation, including serialized-byte limits, without reading, creating, modifying, or deleting route artifacts, artifact directories, or publication locks.
@@ -265,9 +275,21 @@ The source helper exposes:
 
 ```php
 public static function root(): self;
-public function group(string $pathPrefix, string $namePrefix, array $requirements, array $metadata): self;
-public function route(RouteDefinition $route): RouteDefinition;
-public function routes(array $routes): array;
+
+public function group(
+    string $pathPrefix,
+    string $namePrefix,
+    array $requirements,
+    array $metadata,
+): self;
+
+public function route(
+    RouteDefinition $route,
+): RouteDefinition;
+
+public function routes(
+    array $routes,
+): array;
 ```
 
 - `group()` MUST return a new group without modifying its parent. Prefixes follow the canonical template grammar, including parameterized segments.
@@ -507,6 +529,7 @@ Verification MUST cover:
 - allowed-method enumeration without context mutation, additional routing observations, artifact reload, provider resolution, middleware resolution, or handler invocation;
 - complete envelope resource budgets, bounded non-executing decoding, non-canonical descriptor rejection, and canonical rejection-only redaction;
 - target-local source compilation and read-only validation, bounded existing-byte comparison, lock coordination, pre-commit preservation, post-commit cleanup failure isolation, and unsafe filesystem target rejection;
+- actual Console command contribution without Console-local Routing runtime participation, mandatory explicit Web/API destination selection, authoritative destination admission, lazy destination source-host composition, and publication using the selected destination's owner-local artifact paths;
 - single-handle snapshot reading, immutable table lifetime, source and compiled container parity, and actual artifact-only runtime matching without providers or group hydration;
 - selected and unselected Routing readiness, missing and invalid readiness binding rejection, and unchanged Kernel generation bytes, member set, and current pointer.
 
@@ -537,6 +560,7 @@ packages/platform/routing/src/Console/RoutesCommandTargetResolver.php
 packages/platform/routing/src/Console/RoutesCompileCommand.php
 packages/platform/routing/src/Console/RoutesValidateCommand.php
 packages/platform/routing/src/Provider/RoutingServiceProvider.php
+packages/platform/routing/src/Provider/RoutingConsoleServiceProvider.php
 packages/platform/routing/src/Provider/RoutingServiceFactory.php
 packages/platform/http/src/Runtime/HttpRuntimeEntrypointGuard.php
 packages/core/kernel/src/Ops/KernelOpsHostBooter.php

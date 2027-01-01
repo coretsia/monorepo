@@ -313,7 +313,7 @@ ArtifactPathResolver
 
 `ContainerProviderPlanResolver` owns resolution of one ordered provider plan from the supplied `ModuleResolution` and authoritative application root.
 
-`RuntimeContainerGraphCompiler` owns production provider-definition collection, ordered definition-set merging, low-level graph compilation, and final graph-completeness validation using that provider plan.
+`RuntimeContainerGraphCompiler` owns production provider-definition collection, actual provider registration admission, canonical Console availability definition contribution where applicable, ordered definition-set merging, low-level graph compilation, and final graph-completeness validation using that provider plan.
 
 `ContainerCompiler` owns deterministic normalization of one ordered `ContainerDefinitionSet` into one canonical `DefinitionGraph`.
 
@@ -357,6 +357,10 @@ The `container@1` payload is produced from canonical provider definitions select
 
 ```text
 one compile, hash, or verify operation
+  -> one authoritative BootstrapSourceSnapshot
+  -> one requested-target module resolution
+      -> Console: resolveForContainerComposition()
+      -> non-Console: resolve()
   -> one ModuleResolution
   -> one ConfigKernel::compile(...)
   -> validated Phase-B configuration
@@ -371,32 +375,71 @@ one compile, hash, or verify operation
            applicationRoot
          )
       -> one ordered ContainerProviderPlan
-      -> enabled module provider definitions
+      -> target-local native runtime provider definitions
+      -> admitted Console contribution provider definitions, for Console only
       -> selected-target application provider definitions
       -> ordered provider definitions
+      -> actual provider registration origin admission
+      -> canonical Console availability definitions, for Console only
       -> ContainerDefinitionSet::merge(...)
       -> ContainerCompiler
       -> DefinitionGraph
       -> ContainerGraphCompletenessValidator
-  -> CompiledContainerBuilder
-  -> container@1 envelope
+  -> ConfigFingerprintInputBuilder
+      -> ContainerGraphFingerprintBucketBuilder
+      -> complete canonical fingerprint input
+  -> FingerprintCalculator
+  -> canonical graph-bound fingerprint
+
+for artifact compilation and expected-artifact verification:
+  same DefinitionGraph + canonical fingerprint
+    -> CompiledContainerBuilder
+    -> container@1 envelope
 ```
 
 The authoritative application root is obtained from the same resolved `BootstrapConfig` used by the current operation. It is a mandatory input to `RuntimeContainerGraphCompiler::compile()` and is forwarded unchanged to `ContainerProviderPlanResolver::resolve()`.
 
-The selected application target is obtained from the same `ModuleResolution` snapshot. Application provider admission and definition collection follow successful Phase-B configuration validation.
+The selected application target is obtained from the same `ModuleResolution` snapshot.
 
-`ArtifactCompiler` and `CacheVerifier` reuse their existing `ModuleResolution` and compiled configuration result. Configuration hashing uses the same canonical graph-production policy. Application provider composition MUST NOT introduce another module resolution, another ConfigKernel compilation, or an independent provider planning operation.
+For operations calculating the expected Console container graph identity, canonical module resolution uses `ModuleResolutionOrchestrator::resolveForContainerComposition()`.
+
+Console compile, hash, and verify operations MUST use the same effective project membership and successfully resolved project target plan projection for identical authoritative Bootstrap source and installed manifest inputs.
+
+The requested Console `ModulePlan` is resolved exactly once. Additional project target plans reuse the same Bootstrap source snapshot and installed `ModuleManifest`.
+
+Expected non-Console target-local resolution failures are isolated according to the canonical Console composition policy. Failed targets retain effective project membership but do not supply a successfully resolved owner-enabled target plan.
+
+Installed-project contributions remain independently admissible through validated installed declarations.
+
+Non-Console graph identity calculation uses ordinary target-local `ModuleResolutionOrchestrator::resolve()` and MUST NOT admit imported Console contribution providers.
+
+Provider admission and definition collection follow successful Phase-B configuration validation for the requested target.
+
+`ArtifactCompiler` and `CacheVerifier` reuse their supplied `ModuleResolution` and compiled configuration result. Configuration hashing uses the same canonical graph-production and Console composition policy.
+
+Provider composition MUST NOT introduce another requested-target module resolution, another installed-manifest discovery run, another ConfigKernel compilation, or an independent provider planning operation.
+
+Additional Console contribution eligibility resolution MUST NOT import foreign runtime-module graphs, foreign configuration defaults, or foreign target artifacts into the requested target.
 
 Production callers do not supply a raw descriptor iterable.
 
 The same canonical `DefinitionGraph` produced by this flow is also bound into the artifact fingerprint before artifact envelopes are built.
 
-Selected-target application provider definitions participate in the same canonical `DefinitionGraph` and therefore in the existing container-graph fingerprint bucket.
+Target-local native runtime definitions, admitted Console contribution definitions where applicable, and selected-target application provider definitions participate in the same canonical `DefinitionGraph` and therefore in the existing container-graph fingerprint bucket.
 
-Application provider-plan metadata, provider class inventories, declaration file paths, and source provider instances MUST NOT become separate fingerprint inputs.
+For Console composition, normalized effective project membership, trusted command service origins, actual owner-enabled target membership, and ordered admitted provider identity are represented through the protected canonical availability definition parameters.
 
-No independent application provider declaration fingerprint, additional fingerprint bucket, or artifact is introduced.
+Static command scope participates through canonical command tag metadata.
+
+The canonical graph identity MUST reflect changes to actual admitted contributions, admitted provider order, trusted origin, owner-enabled target membership, and static command scope whenever those changes alter `DefinitionGraph::toArray()`.
+
+Target-local resolution failure does not independently invalidate Console artifacts when canonical Console graph inputs remain unchanged.
+
+Source-only Kernel Ops registrations absent from the compiled graph MUST NOT be artificially inserted into canonical definitions, command metadata, or fingerprint input.
+
+Provider-plan objects, complete project module plans, independent provider class inventories, provider declaration file paths, and source provider instances MUST NOT become separate fingerprint inputs.
+
+No independent application-provider declaration fingerprint, Console contribution fingerprint field, additional fingerprint bucket, provider-plan artifact, or command artifact is introduced.
 
 The REAL `container@1` payload uses:
 
@@ -445,6 +488,14 @@ Distinct canonical config artifact payload shapes MUST produce distinct shared a
 Mode-preset source topology inside that source set contains **exactly one** deterministic namespace-owned candidate. A canonical name selects the Kernel-owned `CanonicalPresetSource` (`core/kernel:` source id, precedence `10`); a custom name selects application-owned `CustomPresetSource` (`application:` source id, precedence `20`). Candidate identity depends only on the configured namespace and selected name, not on incidental file presence or fallback. A missing declared custom candidate remains fingerprint-relevant without executing PHP. Reserved canonical application filenames and namespace-escaping existing paths fail validation before fingerprint reading.
 
 The supplied `DefinitionGraph` must be the exact graph returned by `RuntimeContainerGraphCompiler` for the current artifact operation.
+
+For Console composition, this graph includes the canonical availability-context definitions, descriptor-safe project membership, trusted command service origins, and normalized ordered admitted provider identity.
+
+These definitions participate in the existing graph bucket through the canonical `DefinitionGraph::toArray()` representation.
+
+`ConfigFingerprintInputBuilder` and `ContainerGraphFingerprintBucketBuilder` MUST remain independent of Console provider admission and command availability calculation.
+
+Neither builder may reconstruct the Console provider plan, load another project target plan, calculate a separate contribution hash, or introduce an independent command fingerprint bucket.
 
 `ConfigFingerprintInputBuilder` delegates graph identity construction to:
 
@@ -507,7 +558,9 @@ Any semantic graph change must change artifact fingerprint identity, including c
 - effective tag priority;
 - shared lifecycle flag.
 
-Two graph compilations producing the same canonical `DefinitionGraph::toArray()` value must produce the same graph bucket and the same artifact fingerprint.
+Two graph compilations producing the same canonical `DefinitionGraph::toArray()` value MUST produce the same graph bucket.
+
+With identical remaining canonical fingerprint inputs, the complete artifact fingerprint MUST also remain identical.
 
 `ConfigFingerprintInputBuilder` must not resolve `BootstrapConfig`, resolve `ModulePlan`, compile the container graph, re-run config discovery, re-run module discovery, re-run env loading, scan arbitrary package directories, scan arbitrary app targets, or enumerate arbitrary dotenv files.
 
@@ -1034,9 +1087,15 @@ Fingerprint calculation is explicit, safe, and independent from generated artifa
 
 The artifact fingerprint covers the canonical compiled runtime container graph.
 
-Semantic changes to compiled services, factories, references, parameters, aliases, tags, or lifecycle flags invalidate all Kernel artifacts through the shared artifact fingerprint.
+Semantic changes to compiled services, factories, references, parameters, aliases, tags, or lifecycle flags invalidate all Kernel artifacts for the requested target through the shared artifact fingerprint.
 
-Compiler and verifier use the same graph-production and graph-fingerprint path.
+For Console composition, changes to canonical contribution identity, effective project membership, trusted command origins, owner-enabled target membership, and static command scope participate through the existing compiled graph definitions.
+
+Console compile, hash, and verify operations use the same canonical successful-plan contribution projection, provider composition policy, graph-production path, and graph-fingerprint path.
+
+Non-Console composition and graph identity remain target-local.
+
+Successful Console cache verification does not establish artifact freshness, successful module resolution, or runtime readiness for another project target.
 
 The same canonical `DefinitionGraph` is used for both fingerprint identity and the REAL `container@1` payload.
 
@@ -1130,3 +1189,8 @@ This ADR does not define:
 - `docs/ssot/cache-verify.md`
 - `docs/ssot/config-roots.md`
 - `docs/ssot/observability.md`
+
+## Related ADR
+
+- `docs/adr/ADR-0024-kernel-module-plan-resolution.md`
+- `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`

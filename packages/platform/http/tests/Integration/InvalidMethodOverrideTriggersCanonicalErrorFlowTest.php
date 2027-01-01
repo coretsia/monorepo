@@ -357,7 +357,7 @@ final class InvalidMethodOverrideTriggersCanonicalErrorFlowTest extends TestCase
             try {
                 $context = $fixture->container->get(ContextStore::class);
                 $events = [];
-                $probe = new class($context, static function (string $event) use (&$events): void {
+                $probe = new class ($context, static function (string $event) use (&$events): void {
                     $events[] = $event;
                 }) implements ResetInterface, AfterUowHookInterface {
                     public function __construct(

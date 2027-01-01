@@ -101,7 +101,7 @@ final class LogfmtLineFormatterDeterministicOrderTest extends TestCase
     public function testInvalidRecordsAreRejectedWithoutRawDiagnosticsOrStringableCalls(): void
     {
         $evaluations = 0;
-        $stringable = new class($evaluations) implements \Stringable {
+        $stringable = new class ($evaluations) implements \Stringable {
             public function __construct(private int &$evaluations)
             {
             }

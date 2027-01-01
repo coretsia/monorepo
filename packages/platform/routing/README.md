@@ -63,7 +63,8 @@ Routing does not require `platform/logging`. It consumes the effective `Psr\Log\
 
 `platform/routing` provides:
 
-- one canonical declarative service graph through `RoutingServiceProvider`, shared by source and compiled containers;
+- one canonical target-local Routing runtime service graph through `RoutingServiceProvider`, shared by source and compiled containers;
+- declarative Console command contributions through `RoutingConsoleServiceProvider`, independently of native Routing runtime provider composition in Console;
 - explicit target-local source compilation through the public Kernel source-host API;
 - lazy, tag-backed route provider aggregation with deterministic precedence;
 - the public immutable `RouteGroup` source declaration helper;
@@ -81,8 +82,9 @@ Service definitions do not resolve route providers or read artifacts. Runtime pa
 
 Composer installation and module activation are separate. The effective target-local `ModulePlan` determines Routing participation.
 
-- Select `platform.routing` and `platform.cli` in the command-owning Console target to expose Routing commands.
-- Select `platform.routing` and the intended route-contributing runtime modules in each `web` or `api` target whose routes are to be compiled.
+- Configure the intended `web` or `api` application target in effective project membership.
+- Select `platform.routing` and the intended route-contributing runtime modules in each Web or API target whose routes are to be compiled.
+- Use the canonical Console source host for command discovery and dispatch. Routing command contribution does not require native `platform.routing` runtime-module enablement in Console.
 - Select HTTP independently for an HTTP runtime, with the intended driver and compatible PSR-7/17 factories. Routing does not supply HTTP transport bindings.
 
 Route-provider services are contributed through the canonical container definition plan of the target being compiled.
@@ -98,9 +100,17 @@ The canonical application provider declaration shape, selected-target admission,
 
 Console command ownership is independent of Web/API route-provider discovery.
 
-The Console target MUST select `platform.routing` and `platform.cli` to expose `routes:validate` and `routes:compile`. These commands accept an explicit `--app=web|api` target.
+The installed module declares `RoutingConsoleServiceProvider` in `extra.coretsia.consoleProviders` with `availability: enabled`.
 
-`RoutesCommandTargetResolver` boots the explicitly selected target through the existing Kernel source-host API. Route-provider discovery uses that target's effective provider plan and canonical container graph.
+The contribution requires actual owner-module enablement in a successfully resolved effective project target and applicable Console exclusion admission.
+
+The `routes:validate` and `routes:compile` descriptors declare target scope with Web and API as their static targets and `app` as their explicit selector.
+
+Effective command applicability includes only the Web or API project targets whose successfully resolved module plans enable `platform.routing`. Enablement in Console or Worker does not independently establish an executable Routing command destination.
+
+`RoutesCommandTargetResolver` uses `KernelOpsHostBooter::bootForCommandTarget()` to admit and compose the explicitly selected Web or API source host with `platform.routing` as the required owner module.
+
+Route-provider discovery uses the admitted destination's effective provider plan and canonical container graph.
 
 The Console target's own provider declarations and route-provider contributions MUST NOT be treated as the Web/API provider set.
 
@@ -251,9 +261,13 @@ There are no Routing configuration switches for module activation, artifact path
 
 ## Routing commands
 
-Routing contributes normal CLI commands through the contracts-level `CommandInterface`, `InputInterface`, and `OutputInterface` and the canonical `cli.command` tag. Both commands belong to the `routes` group, are visible, accept no positional arguments, and require a single non-repeatable `--app` option with value `web` or `api`.
+`RoutingConsoleServiceProvider` contributes normal CLI commands through the contracts-level `CommandInterface`, `InputInterface`, and `OutputInterface` and the canonical seven-key `cli.command` metadata contract.
 
-From the application root with the required CLI and Routing modules installed and selected:
+Both commands belong to the `routes` group, are visible, accept no positional arguments, and require a single non-repeatable `--app` option with value `web` or `api`.
+
+The explicitly selected destination must be available under the final command catalog. A singleton effective target set does not remove the explicit `--app` requirement.
+
+From the application root, after configured dependency synchronization and successful Console command admission, execute commands for the applicable Web or API target:
 
 ```bash
 php coretsia routes:validate --app=web
@@ -262,7 +276,15 @@ php coretsia routes:compile --app=web
 php coretsia routes:compile --app=api
 ```
 
-Both commands execute from the Console source host. `RoutesCommandTargetResolver` reuses `KernelOpsHostBooter::bootForTarget()` with the authoritative application root and explicit target. Compilation uses the selected source host's `ModulePlan::app()` and `RuntimeDiagnosticsInput::appEnv()`, requires enabled Routing and `artifactGenerationLoaded() === false`, and does not require a loaded Kernel generation. Routing neither infers a target nor starts an additional UnitOfWork.
+Both commands execute from the Console source host. `RoutesCommandTargetResolver` uses `KernelOpsHostBooter::bootForCommandTarget()` with the authoritative application root, explicitly selected destination, and `platform.routing` owner module ID.
+
+Kernel validates effective project membership, applicable Console owner-module exclusions, and actual destination owner-module enablement before completing destination source-host composition.
+
+Compilation uses the admitted destination source host's `ModulePlan::app()`, `RuntimeDiagnosticsInput::appEnv()`, and `RuntimePathContext::artifactRoot()`.
+
+The destination MUST enable Routing and expose `artifactGenerationLoaded() === false`. A loaded Kernel generation is not required for source route validation or compilation.
+
+Route artifacts and publication locks belong to the admitted target's authoritative artifact root. Routing neither infers a destination nor starts an additional UnitOfWork.
 
 ### `routes:validate`
 

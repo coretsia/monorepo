@@ -26,7 +26,13 @@ final class ComposerManifestReaderSortsModulesDeterministicallyTest extends Test
 {
     public function testManifestModulesAreSortedByModuleIdUsingByteOrder(): void
     {
-        $manifest = self::readerForInstalledData(self::unsortedInstalledData())->read();
+        $installedData = self::unsortedInstalledData();
+        $manifest = self::readerForInstalledData($installedData)->read();
+
+        $installedData[0]['versions'] = \array_reverse($installedData[0]['versions'], true);
+        $reorderedManifest = self::readerForInstalledData($installedData)->read();
+
+        self::assertSame($manifest->toArray(), $reorderedManifest->toArray());
 
         self::assertSame(
             [
@@ -51,6 +57,34 @@ final class ComposerManifestReaderSortsModulesDeterministicallyTest extends Test
                 static fn (array $module): string => $module['moduleId'],
                 $manifest->toArray()['modules'],
             ),
+        );
+
+        $kernel = $reorderedManifest->get('core.kernel');
+
+        self::assertNotNull($kernel);
+        self::assertSame(
+            [
+                'Coretsia\\Tests\\Provider\\ZuluProvider',
+                'Coretsia\\Tests\\Provider\\AlphaProvider',
+            ],
+            $kernel->metadata()['providers'] ?? null,
+        );
+        self::assertSame(
+            [
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\ZuluConsoleProvider',
+                ],
+                [
+                    'availability' => 'installed-project',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\AlphaConsoleProvider',
+                ],
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\MiddleConsoleProvider',
+                ],
+            ],
+            $kernel->metadata()['consoleProviders'] ?? null,
         );
     }
 
@@ -147,6 +181,24 @@ final class ComposerManifestReaderSortsModulesDeterministicallyTest extends Test
                                     'platform.routing',
                                     'platform.http',
                                     'platform.routing',
+                                ],
+                                'providers' => [
+                                    'Coretsia\\Tests\\Provider\\ZuluProvider',
+                                    'Coretsia\\Tests\\Provider\\AlphaProvider',
+                                ],
+                                'consoleProviders' => [
+                                    [
+                                        'providerClass' => 'Coretsia\\Tests\\Provider\\ZuluConsoleProvider',
+                                        'availability' => 'enabled',
+                                    ],
+                                    [
+                                        'providerClass' => 'Coretsia\\Tests\\Provider\\AlphaConsoleProvider',
+                                        'availability' => 'installed-project',
+                                    ],
+                                    [
+                                        'providerClass' => 'Coretsia\\Tests\\Provider\\MiddleConsoleProvider',
+                                        'availability' => 'enabled',
+                                    ],
                                 ],
                             ],
                         ],

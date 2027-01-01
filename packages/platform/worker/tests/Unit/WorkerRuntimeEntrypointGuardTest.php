@@ -27,10 +27,11 @@ use Coretsia\Kernel\Runtime\Exception\RuntimeDriverConflictException;
 use Coretsia\Platform\Worker\Exception\WorkerStartFailedException;
 use Coretsia\Platform\Worker\Module\WorkerModule;
 use Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard;
+use Coretsia\Platform\Worker\Tests\Support\PackageTestCase;
 use Coretsia\Platform\Worker\Tests\Support\WorkerSpecFactory;
-use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
-final class WorkerRuntimeEntrypointGuardTest extends TestCase
+final class WorkerRuntimeEntrypointGuardTest extends PackageTestCase
 {
     public function testMissingWorkerModuleFailsBeforeKernelRuntimeDriverResolution(): void
     {
@@ -66,6 +67,77 @@ final class WorkerRuntimeEntrypointGuardTest extends TestCase
         }
 
         self::fail('Missing Worker module must fail before Kernel runtime-driver resolution.');
+    }
+
+    public function testWorkerTargetWithEnabledModulePassesTargetOnlyGuard(): void
+    {
+        new WorkerRuntimeEntrypointGuard(
+            new RuntimeDriverResolver(),
+        )->assertWorkerTargetAllowed(self::modulePlan(true));
+
+        self::assertTrue(true);
+    }
+
+    #[DataProvider('deniedPlans')]
+    public function testTargetOnlyGuardRejectsIneligiblePlans(
+        string $app,
+        bool $withWorker,
+        string $reason,
+    ): void {
+        $guard = new WorkerRuntimeEntrypointGuard(new RuntimeDriverResolver());
+
+        try {
+            $guard->assertWorkerTargetAllowed(self::modulePlan($withWorker, $app));
+
+            self::fail('Expected Worker target admission to fail.');
+        } catch (WorkerStartFailedException $exception) {
+            self::assertSame('CORETSIA_WORKER_START_FAILED', $exception->errorCode());
+            self::assertSame($reason, $exception->reason());
+        }
+    }
+
+    #[DataProvider('deniedPlans')]
+    public function testFullGuardRejectsIneligiblePlansBeforeDriverResolution(
+        string $app,
+        bool $withWorker,
+        string $reason,
+    ): void {
+        $guard = new WorkerRuntimeEntrypointGuard(new RuntimeDriverResolver());
+
+        try {
+            $guard->assertEntrypointAllowed(
+                config: self::kernelConfig('invalid-http-driver'),
+                modulePlan: self::modulePlan($withWorker, $app),
+                spec: WorkerSpecFactory::create(['task_type' => 'http']),
+            );
+
+            self::fail('Expected Worker target admission to fail before driver resolution.');
+        } catch (WorkerStartFailedException $exception) {
+            self::assertSame('CORETSIA_WORKER_START_FAILED', $exception->errorCode());
+            self::assertSame($reason, $exception->reason());
+        }
+    }
+
+    /** @return iterable<string, array{string, bool, string}> */
+    public static function deniedPlans(): iterable
+    {
+        foreach (['console', 'web', 'api'] as $app) {
+            yield $app . '-enabled' => [$app, true, 'worker-target-invalid'];
+            yield $app . '-disabled' => [$app, false, 'worker-target-invalid'];
+        }
+
+        yield 'worker-disabled' => ['worker', false, 'worker-module-not-enabled'];
+    }
+
+    public function testFullGuardDelegatesToTargetOnlyGuard(): void
+    {
+        $source = self::source('src/Runtime/WorkerRuntimeEntrypointGuard.php');
+
+        self::assertMatchesRegularExpression(
+            '/public function assertEntrypointAllowed\([^{}]*\): void\s*\{\s*'
+            . '\$this->assertWorkerTargetAllowed\(\$modulePlan\);/',
+            $source,
+        );
     }
 
     public function testQueueWorkerContributionPassesWithClassicKernelHttp(): void
@@ -149,14 +221,14 @@ final class WorkerRuntimeEntrypointGuardTest extends TestCase
         ], []);
     }
 
-    private static function modulePlan(bool $withWorker): ModulePlan
+    private static function modulePlan(bool $withWorker, string $app = 'worker'): ModulePlan
     {
         $ids = $withWorker
             ? [ModuleId::fromString(WorkerModule::MODULE_ID)]
             : [ModuleId::fromString('core.kernel')];
 
         return new ModulePlan(
-            app: 'worker',
+            app: $app,
             enabled: $ids,
             excluded: [],
             topologicalOrder: $ids,

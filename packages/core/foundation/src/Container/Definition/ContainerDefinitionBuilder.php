@@ -45,6 +45,11 @@ final class ContainerDefinitionBuilder
     private array $requiredServiceIds = [];
 
     /**
+     * @var array<string, true>|null
+     */
+    private ?array $capturedRequiredServiceIds = null;
+
+    /**
      * @param list<mixed> $arguments
      */
     public function classService(
@@ -179,7 +184,59 @@ final class ContainerDefinitionBuilder
             );
         }
 
+        if ($this->capturedRequiredServiceIds !== null) {
+            $this->capturedRequiredServiceIds[$serviceId] = true;
+        }
+
         return $this;
+    }
+
+    /**
+     * Captures required-service declarations during one registration operation,
+     * independently of the deduplicated shared required-service set.
+     *
+     * @param callable(): void $register
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function captureRequiredServiceIds(callable $register): array
+    {
+        if ($this->capturedRequiredServiceIds !== null) {
+            throw new \LogicException('container-required-service-capture-nested');
+        }
+
+        $this->capturedRequiredServiceIds = [];
+
+        try {
+            $register();
+
+            return \array_keys($this->capturedRequiredServiceIds);
+        } finally {
+            $this->capturedRequiredServiceIds = null;
+        }
+    }
+
+    /**
+     * Builds an immutable local contribution during active registration capture.
+     *
+     * @internal
+     */
+    public function buildCapturedContribution(int $operationOffset): ContainerDefinitionSet
+    {
+        if (
+            $this->capturedRequiredServiceIds === null
+            || $operationOffset < 0
+            || $operationOffset > \count($this->operations)
+        ) {
+            throw new \LogicException('container-required-service-capture-invalid');
+        }
+
+        return ContainerDefinitionSet::fromValidatedState(
+            operations: \array_slice($this->operations, $operationOffset),
+            requiredServiceIds: \array_keys($this->capturedRequiredServiceIds),
+        );
     }
 
     public function build(): ContainerDefinitionSet

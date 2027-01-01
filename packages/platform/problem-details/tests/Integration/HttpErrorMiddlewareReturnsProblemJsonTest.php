@@ -358,7 +358,7 @@ final class HttpErrorMiddlewareReturnsProblemJsonTest extends TestCase
         $stream = $this->createStub(StreamInterface::class);
         $responses = $this->createMock(ResponseFactoryInterface::class);
         $streams = $this->createMock(StreamFactoryInterface::class);
-        $headers = new class() {
+        $headers = new class () {
             /** @var list<array{string,string}> */
             public array $items = [];
         };

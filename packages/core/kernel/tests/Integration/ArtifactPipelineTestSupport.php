@@ -341,12 +341,14 @@ final class ArtifactPipelineTestSupport
                     ),
                 ],
             ),
+            projectTargets: [],
+            projectModulePlans: [],
         );
     }
 
     public static function envRepository(): EnvRepositoryInterface
     {
-        return new class() implements EnvRepositoryInterface {
+        return new class () implements EnvRepositoryInterface {
             public function has(string $name): bool
             {
                 return false;
@@ -935,7 +937,7 @@ final class ArtifactPipelineTestSupport
 
     private static function tracer(TestCase $_testCase): TracerPortInterface
     {
-        return new class() implements TracerPortInterface {
+        return new class () implements TracerPortInterface {
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
                 return ArtifactPipelineTestSupport::span($name);
@@ -964,7 +966,7 @@ final class ArtifactPipelineTestSupport
 
     public static function span(string $name = 'kernel.test'): SpanInterface
     {
-        return new class($name) implements SpanInterface {
+        return new class ($name) implements SpanInterface {
             public function __construct(
                 private readonly string $name,
             ) {
@@ -999,7 +1001,7 @@ final class ArtifactPipelineTestSupport
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

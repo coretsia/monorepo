@@ -22,11 +22,13 @@ use Coretsia\Contracts\Cli\Command\CommandInterface;
 use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
+use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Exception\RuntimeDriverConflictException;
 use Coretsia\Kernel\Runtime\Exception\RuntimeDriverInvalidConfigException;
 use Coretsia\Platform\Worker\Exception\WorkerException;
-use Coretsia\Platform\Worker\Internal\WorkerSupervisorInterface;
+use Coretsia\Platform\Worker\Exception\WorkerStartFailedException;
+use Coretsia\Platform\Worker\Internal\WorkerCommandTargetResolverInterface;
 use Coretsia\Platform\Worker\Internal\WorkerSupervisorResolverInterface;
 use Coretsia\Platform\Worker\Provider\WorkerServiceFactory;
 use Coretsia\Platform\Worker\Runtime\WorkerPoolState;
@@ -43,14 +45,16 @@ use Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard;
  * - it does not depend on platform/cli;
  * - it does not require full binary/catalog dispatch.
  *
+ * The Worker source host is resolved only after command input validation.
+ * Target and module participation are checked before WorkerPoolSpec construction.
  * Runtime entrypoint compatibility is checked before the foreground
  * WorkerSupervisor is resolved. The supervisor remains lazy so resolving this
  * command from the container cannot construct process drivers, ApplicationWorker,
  * WorkerTaskSourceInterface, or lifecycle resources before the command run
  * path has enforced the required ordering.
  *
- * Kernel runtime-driver matrix failures preserve their Kernel-owned error code
- * and reason token.
+ * Kernel source-host and runtime-driver matrix failures preserve their
+ * Kernel-owned error code and reason token.
  *
  * Worker-owned entrypoint precondition failures preserve their Worker-owned
  * error code and reason token.
@@ -77,16 +81,17 @@ final readonly class WorkerStartCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
 
     private const string ERROR_CODE_INVALID = 'CORETSIA_WORKER_COMMAND_INVALID';
     private const string ERROR_CODE_FAILED = 'CORETSIA_WORKER_START_FAILED';
 
     public function __construct(
-        private ConfigRepositoryInterface $config,
-        private ModulePlan $modulePlan,
-        private WorkerRuntimeEntrypointGuard $runtimeEntrypointGuard,
-        private WorkerServiceFactory $factory,
-        private WorkerSupervisorResolverInterface $supervisorResolver,
+        private WorkerCommandTargetResolverInterface $targetResolver,
     ) {
     }
 
@@ -103,20 +108,53 @@ final readonly class WorkerStartCommand implements CommandInterface
             return 1;
         }
         try {
-            $spec = $this->factory->workerPoolSpec($this->config);
-            $this->runtimeEntrypointGuard->assertEntrypointAllowed(
-                config: $this->config,
-                modulePlan: $this->modulePlan,
+            $container = $this->targetResolver->resolve();
+
+            $modulePlan = $container->get(ModulePlan::class);
+            $runtimeEntrypointGuard = $container->get(WorkerRuntimeEntrypointGuard::class);
+
+            if (
+                !$modulePlan instanceof ModulePlan
+                || !$runtimeEntrypointGuard instanceof WorkerRuntimeEntrypointGuard
+            ) {
+                throw WorkerStartFailedException::startFailed();
+            }
+
+            $runtimeEntrypointGuard->assertWorkerTargetAllowed($modulePlan);
+
+            $config = $container->get(ConfigRepositoryInterface::class);
+            $factory = $container->get(WorkerServiceFactory::class);
+
+            if (
+                !$config instanceof ConfigRepositoryInterface
+                || !$factory instanceof WorkerServiceFactory
+            ) {
+                throw WorkerStartFailedException::startFailed();
+            }
+
+            $spec = $factory->workerPoolSpec($config);
+            $runtimeEntrypointGuard->assertEntrypointAllowed(
+                config: $config,
+                modulePlan: $modulePlan,
                 spec: $spec,
             );
 
-            return $this->supervisor()->run(
+            $supervisorResolver = $container->get(WorkerSupervisorResolverInterface::class);
+            if (!$supervisorResolver instanceof WorkerSupervisorResolverInterface) {
+                throw WorkerStartFailedException::startFailed();
+            }
+
+            return $supervisorResolver->resolve()->run(
                 $spec,
                 static function (WorkerPoolState $state) use ($output): void {
                     $output->json(self::summary($state));
                 },
             );
-        } catch (RuntimeDriverConflictException|RuntimeDriverInvalidConfigException $exception) {
+        } catch (
+            KernelOpsFailedException
+            |RuntimeDriverConflictException
+            |RuntimeDriverInvalidConfigException $exception
+        ) {
             $output->error($exception->errorCode(), $exception->reason());
         } catch (WorkerException $exception) {
             $output->error($exception->errorCode(), $exception->reason());
@@ -124,11 +162,6 @@ final readonly class WorkerStartCommand implements CommandInterface
             $output->error(self::ERROR_CODE_FAILED, 'worker-start-failed');
         }
         return 1;
-    }
-
-    private function supervisor(): WorkerSupervisorInterface
-    {
-        return $this->supervisorResolver->resolve();
     }
 
     private function validInput(

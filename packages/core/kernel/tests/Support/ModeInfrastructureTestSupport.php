@@ -52,6 +52,13 @@ use Psr\Log\NullLogger;
  */
 final class ModeInfrastructureTestSupport
 {
+    private const array EMPTY_TARGET_MODULES = [
+        'api' => [],
+        'console' => [],
+        'web' => [],
+        'worker' => [],
+    ];
+
     public static function bootstrapSourceResolver(): BootstrapSourceResolver
     {
         return self::newBootstrapSourceResolver(new BootstrapOverridesLoader());
@@ -100,14 +107,19 @@ final class ModeInfrastructureTestSupport
         \file_put_contents($file, $text);
     }
 
-    public static function payload(string $name, array $required = ['core.kernel'], array $modules = []): array
-    {
+    public static function payload(
+        string $name,
+        array $required = ['core.kernel'],
+        array $modules = [],
+        array $targetModules = self::EMPTY_TARGET_MODULES,
+    ): array {
         return [
             'schemaVersion' => 1,
             'name' => $name,
             'description' => null,
             'required' => $required,
             'modules' => $modules,
+            'targetModules' => $targetModules,
             'featureBundles' => [],
             'metadata' => [],
         ];
@@ -118,14 +130,19 @@ final class ModeInfrastructureTestSupport
         string $name,
         array $required = ['core.kernel'],
         array $modules = [],
+        array $targetModules = self::EMPTY_TARGET_MODULES,
     ): void {
-        self::write($file, '<?php return ' . \var_export(self::payload($name, $required, $modules), true) . ';');
+        self::write(
+            $file,
+            '<?php return ' . \var_export(self::payload($name, $required, $modules, $targetModules), true) . ';',
+        );
     }
 
     public static function bootstrap(
         string $applicationRoot,
         string $name = 'micro',
         ?ResolvedModuleOverrides $overrides = null,
+        AppTarget $appTarget = AppTarget::Web,
     ): BootstrapConfig {
         return new BootstrapConfig(
             appEnv: 'prod',
@@ -133,7 +150,7 @@ final class ModeInfrastructureTestSupport
             debug: false,
             artifactsCacheDir: 'var/cache',
             envSourcePolicy: BootstrapEnvSourcePolicy::StrictDotenv,
-            appTarget: AppTarget::Web,
+            appTarget: $appTarget,
             applicationRoot: $applicationRoot,
             moduleOverrides: $overrides ?? new ResolvedModuleOverrides([], []),
         );
@@ -186,7 +203,7 @@ final class ModeInfrastructureTestSupport
 
     public static function orchestrator(string $packageRoot, ModuleManifest $manifest): ModuleResolutionOrchestrator
     {
-        $reader = new class($manifest) implements ManifestReaderInterface {
+        $reader = new class ($manifest) implements ManifestReaderInterface {
             public int $reads = 0;
 
             public function __construct(private ModuleManifest $manifest)

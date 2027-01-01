@@ -122,7 +122,7 @@ final class ActionDispatchMiddlewareObservabilityTest extends TestCase
                 throw $primary;
             }
             if ($mode === 'argument') {
-                return new class($events) {
+                return new class ($events) {
                     public function __construct(private readonly \ArrayObject $events)
                     {
                     }

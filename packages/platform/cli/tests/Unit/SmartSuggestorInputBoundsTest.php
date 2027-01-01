@@ -23,6 +23,8 @@ use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -108,6 +110,8 @@ final class SmartSuggestorInputBoundsTest extends TestCase
     private static function catalog(array $classes): CommandCatalog
     {
         $registry = new TagRegistry();
+        $origins = [];
+
         foreach ($classes as $class) {
             $registry->add(ReservedTags::CLI_COMMAND, $class, meta: [
                 'name' => $class::NAME,
@@ -116,9 +120,31 @@ final class SmartSuggestorInputBoundsTest extends TestCase
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
             ]);
+
+            $origins[] = [
+                'serviceId' => $class,
+                'kind' => 'native',
+                'moduleId' => 'test.suggestion-bounds',
+                'providerClass' => self::class,
+                'enabledTargets' => [['app' => 'console']],
+            ];
         }
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver(
+                new ConsoleCommandAvailabilityContext(
+                    projectTargets: [['app' => 'console']],
+                    serviceOrigins: $origins,
+                ),
+            ),
+        );
     }
 }
 
@@ -131,6 +157,11 @@ abstract class InputBoundsBaseCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public function __construct()
     {

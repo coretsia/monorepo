@@ -80,7 +80,7 @@ final class JsonLikeNormalizerContractTest extends TestCase
 
     public function testRejectsObjectsWithoutLeakingObjectDetails(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-object-secret-value';
         };
 
@@ -100,7 +100,7 @@ final class JsonLikeNormalizerContractTest extends TestCase
 
     public function testRejectsStringableObjectsAsObjectsWithoutLeakingObjectDetails(): void
     {
-        $object = new class() {
+        $object = new class () {
             public function __toString(): string
             {
                 return 'raw-stringable-secret-value';
@@ -394,7 +394,7 @@ final class JsonLikeNormalizerContractTest extends TestCase
 
     public function testFailureDiagnosticsDoNotLeakRawValuesSecretsSqlObjectDetailsResourcesOrLocalPaths(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'object-secret-value';
         };
 

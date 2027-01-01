@@ -278,8 +278,11 @@ final class InstalledProjectVerifierTest extends TestCase
 
         foreach (
             [
-                'resolveApplicationRoot($projectRoot, $this->kernelConfig)',
-                '$snapshot->activeTargets() ?? [AppTarget::Web->value]',
+                '$targetNames = $snapshot->effectiveProjectTargets();',
+                '$applicationSet = new ProjectApplicationSet(',
+                'static fn (string $target): AppTarget => AppTarget::fromString($target)',
+                '$targetNames,',
+                '$applicationSet->targets()',
                 '$actualTargets !== $approvedPlan->applications()',
                 '$this->bootstrapConfigResolver->resolve(',
                 '$snapshot->installationOverridesForTargets($actualTargets)',
@@ -290,6 +293,14 @@ final class InstalledProjectVerifierTest extends TestCase
             self::assertStringContainsString($required, $source);
         }
 
+        self::assertMatchesRegularExpression(
+            '/\$snapshot\s*=\s*\$this->bootstrapSourceResolver->resolveApplicationRoot\('
+            . '\s*\$projectRoot,\s*\$this->kernelConfig\s*,?\s*\);/',
+            $source,
+        );
+        self::assertStringNotContainsString('$snapshot->activeTargets()', $source);
+        self::assertStringNotContainsString('$snapshot->effectiveActiveTargets()', $source);
+        self::assertStringNotContainsString('AppTarget::Web->value', $source);
         self::assertStringNotContainsString('fixedPresetByTarget(', $source);
         self::assertStringNotContainsString('preset: ', $source);
         self::assertStringContainsString('catch (BootstrapException)', $source);

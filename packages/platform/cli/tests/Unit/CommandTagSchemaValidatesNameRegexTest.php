@@ -55,6 +55,7 @@ final class CommandTagSchemaValidatesNameRegexTest extends TestCase
             'hidden' => DoctorCommand::HIDDEN,
             'arguments' => DoctorCommand::ARGUMENTS,
             'options' => DoctorCommand::OPTIONS,
+            'scope' => DoctorCommand::SCOPE,
         ];
 
         try {

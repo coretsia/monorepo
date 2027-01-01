@@ -367,7 +367,7 @@ final class MatchedRouteMiddlewareAndActionDispatchTest extends TestCase
         $builder->factory('_Show.item:detail', static function () use ($events, $response, $primary, $mode): object {
             $events->append('resolve');
 
-            return new class($events, $response, $primary, $mode) {
+            return new class ($events, $response, $primary, $mode) {
                 public function __construct(
                     private readonly \ArrayObject $events,
                     private readonly ResponseInterface $response,

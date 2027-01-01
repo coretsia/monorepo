@@ -73,7 +73,9 @@ final readonly class InstalledProjectVerifier
         \sort($sortedKeys, \SORT_STRING);
 
         if ($keys !== $sortedKeys) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_LOCK_STALE);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::COMPOSER_LOCK_STALE,
+            );
         }
 
         foreach ($protectedThirdPartyRoots as $packageName => $section) {
@@ -81,7 +83,9 @@ final readonly class InstalledProjectVerifier
                 ($section !== 'require' && $section !== 'require-dev')
                 || !isset($allPackages[$packageName])
             ) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::COMPOSER_LOCK_STALE);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::COMPOSER_LOCK_STALE,
+                );
             }
 
             $lockRecord = $allPackages[$packageName];
@@ -92,7 +96,9 @@ final readonly class InstalledProjectVerifier
             );
 
             if ($runtimeRequired && !$installed) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE,
+                );
             }
 
             $installedReference = null;
@@ -140,7 +146,9 @@ final readonly class InstalledProjectVerifier
         $manifestState = $this->manifestStore->readManifest($projectRoot);
 
         if ($manifestState['identity'] !== $expectedComposerJsonIdentity) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+            );
         }
 
         $lockState = $this->manifestStore->readLockState($projectRoot);
@@ -149,7 +157,9 @@ final readonly class InstalledProjectVerifier
             $lockState === null
             || $lockState['identity'] !== $expectedComposerLockIdentity
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+            );
         }
 
         $this->assertProtectedThirdPartyRootState(
@@ -165,13 +175,18 @@ final readonly class InstalledProjectVerifier
 
         foreach ($approvedPlan->expectedModuleMetadataById() as $metadata) {
             if (!isset($runtimePackages[$metadata['composerName']])) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE,
+                );
             }
         }
 
         try {
-            $snapshot = $this->bootstrapSourceResolver->resolveApplicationRoot($projectRoot, $this->kernelConfig);
-            $targetNames = $snapshot->activeTargets() ?? [AppTarget::Web->value];
+            $snapshot = $this->bootstrapSourceResolver->resolveApplicationRoot(
+                $projectRoot,
+                $this->kernelConfig,
+            );
+            $targetNames = $snapshot->effectiveProjectTargets();
             $applicationSet = new ProjectApplicationSet(
                 \array_map(
                     static fn (string $target): AppTarget => AppTarget::fromString($target),
@@ -194,6 +209,7 @@ final readonly class InstalledProjectVerifier
         }
 
         $actualPresetsByTarget = [];
+        $installedManifest = null;
 
         foreach ($applicationSet->targets() as $target) {
             $targetName = $target->value;
@@ -214,8 +230,12 @@ final readonly class InstalledProjectVerifier
                 }
 
                 $actualPresetsByTarget[$targetName] = $verificationConfig->preset();
-                $resolution = $this->moduleResolutionOrchestrator->resolve($verificationConfig);
-                $installedManifest = $resolution->manifest();
+                $resolution = $this->moduleResolutionOrchestrator->resolve(
+                    bootstrapConfig: $verificationConfig,
+                    manifest: $installedManifest,
+                );
+
+                $installedManifest ??= $resolution->manifest();
                 $installedPlan = $resolution->plan();
             } catch (ModuleManifestInvalidException $exception) {
                 throw DependencySyncException::forCode(
@@ -302,7 +322,9 @@ final readonly class InstalledProjectVerifier
         $manifestState = $this->manifestStore->readManifest($projectRoot);
 
         if ($manifestState['identity'] !== $expectedComposerJsonIdentity) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+            );
         }
 
         $lockState = $this->manifestStore->readLockState($projectRoot);
@@ -311,14 +333,18 @@ final readonly class InstalledProjectVerifier
             $lockState === null
             || $lockState['identity'] !== $expectedComposerLockIdentity
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_STATE_CHANGED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+            );
         }
 
         $runtimePackages = $this->manifestStore->runtimeLockPackages($lockState['document']);
 
         foreach ($runtimePackages as $packageName => $record) {
             if (!self::isInstalled($packageName, DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE)) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::INSTALLED_VENDOR_INCOMPLETE,
+                );
             }
 
             $this->assertInstalledIdentity(
@@ -471,11 +497,15 @@ final readonly class InstalledProjectVerifier
 
     private static function planMismatch(): never
     {
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLED_PLAN_MISMATCH);
+        throw DependencySyncException::forCode(
+            DependencySyncErrorCodes::INSTALLED_PLAN_MISMATCH,
+        );
     }
 
     private static function protectedRootChanged(): never
     {
-        throw DependencySyncException::forCode(DependencySyncErrorCodes::PROTECTED_THIRD_PARTY_ROOT_CHANGED);
+        throw DependencySyncException::forCode(
+            DependencySyncErrorCodes::PROTECTED_THIRD_PARTY_ROOT_CHANGED,
+        );
     }
 }

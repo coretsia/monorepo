@@ -74,7 +74,7 @@ final class OnlyWorkflowRunMayUseCompositeCommandInterfaceTest extends TestCase
         self::assertSame([CompositeCommandInterface::class], \array_values($interfaces));
         self::assertSame(
             [WorkflowRunCommand::class => true],
-            new \ReflectionClassConstant(CommandTagSchema::class, 'COMPOSITE_SERVICE_IDS')->getValue()
+            new \ReflectionClassConstant(CommandTagSchema::class, 'COMPOSITE_SERVICE_IDS')->getValue(),
         );
     }
 
@@ -103,8 +103,14 @@ final class OnlyWorkflowRunMayUseCompositeCommandInterfaceTest extends TestCase
         $descriptor = CommandDescriptor::fromValidatedMetadata(
             WorkflowRunCommand::class,
             self::metadata(WorkflowRunCommand::class),
-        );
+        )->withAvailability('platform.cli', []);
+
         self::assertSame('composite', $descriptor->executionKind());
+        self::assertSame('project', $descriptor->scope()->kind());
+        self::assertSame([], $descriptor->scope()->targets());
+        self::assertNull($descriptor->scope()->selector());
+        self::assertSame('platform.cli', $descriptor->owner());
+        self::assertSame([], $descriptor->effectiveTargets());
         self::assertSame(
             'composite',
             $descriptor->withCatalogView('Safe summary.', 'workflow', false)->executionKind(),
@@ -127,7 +133,7 @@ final class OnlyWorkflowRunMayUseCompositeCommandInterfaceTest extends TestCase
                         WorkflowRunCommand::NAME => CommandDescriptor::fromValidatedMetadata(
                             WorkflowRunCommand::class,
                             $metadata,
-                        ),
+                        )->withAvailability('platform.cli', []),
                     ],
                     [WorkflowRunCommand::NAME => [$key => true]],
                 );
@@ -179,6 +185,7 @@ final class OnlyWorkflowRunMayUseCompositeCommandInterfaceTest extends TestCase
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ];
     }
 }
@@ -191,6 +198,11 @@ final class ExternalWorkflowCompositeProbe implements CompositeCommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     public function name(): string
     {
@@ -211,6 +223,11 @@ final class DualExecutionProbe implements CompositeCommandInterface, CommandInte
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     public function name(): string
     {

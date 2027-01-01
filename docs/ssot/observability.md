@@ -253,7 +253,15 @@ The canonical span is:
 kernel.modules_resolve
 ```
 
-The span MUST wrap exactly one complete `ModuleResolutionOrchestrator::resolve()` operation. `ModulePlanResolver` is a pure Phase B coordinator and MUST NOT start a nested module-resolution span.
+The span MUST wrap exactly one complete requested-target `ModuleResolutionOrchestrator::resolve()` operation.
+
+`ModuleResolutionOrchestrator::resolveForContainerComposition()` MUST delegate requested Console target resolution to that operation exactly once and reuse its resulting installed ModuleManifest and Console ModulePlan.
+
+The requested-target span MUST NOT extend over additional project target plan resolution or Console provider composition.
+
+Additional project target plans MUST be resolved through the shared target-local selection and dependency-closure mechanisms without invoking `resolve()` again or starting additional module-resolution spans.
+
+`ModulePlanResolver` is a pure Phase B coordinator and MUST NOT start a nested module-resolution span.
 
 `ModuleResolutionOrchestrator` owns only the following safe summary span attributes:
 
@@ -316,11 +324,42 @@ operation
 outcome
 ```
 
-`success` MUST be emitted only after full successful `ModulePlan` resolution.
+The canonical module-resolution metrics and outcome requirements apply exclusively to the requested-target `ModuleResolutionOrchestrator::resolve()` operation.
 
-Known deterministic `ModuleResolutionException` failures MUST emit their mapped outcome token.
+For each requested-target resolution, the orchestrator MUST attempt one counter increment and one duration observation through the canonical metric families, subject to observability failure isolation.
 
-Unexpected non-`ModuleResolutionException` throwables MUST emit `unexpected_failure` and MUST be rethrown unchanged.
+`success` MUST be emitted only after full successful resolution of the requested target's `ModulePlan`.
+
+Known deterministic `ModuleResolutionException` failures within `resolve()` MUST emit their mapped outcome token.
+
+Unexpected non-`ModuleResolutionException` throwables within `resolve()` MUST emit `unexpected_failure` and MUST be rethrown unchanged.
+
+Additional project target plan resolution during `resolveForContainerComposition()` MUST NOT emit module-resolution spans, counter increments, duration observations, or outcome tokens.
+
+An expected non-Console target-local `ModuleResolutionException` isolated by the Console composition boundary MUST be reported only through the canonical safe module-resolution warning:
+
+```text
+coretsia.kernel.modules.resolve_failed
+```
+
+The warning MUST use the canonical safe failure context:
+
+- `code`: the stable module-resolution error code;
+- `reason`: the stable failure reason;
+- `presetName`: the canonically filtered safe preset name;
+- `moduleIds`: optional canonically filtered, deduplicated, and byte-order-sorted module identifiers.
+
+The isolated failure MUST NOT emit an additional `kernel.modules_resolve` span, metric pair, or module-resolution outcome.
+
+An isolated invalid target-local bootstrap override selection does not constitute a `ModuleResolutionException` warning or an independently observed module-resolution operation.
+
+The isolated failure MUST NOT replace or modify the outcome already emitted for successful requested Console target resolution.
+
+Requested-target failure, shared manifest failure, and unexpected implementation failure remain subject to the canonical fail-closed resolution policy.
+
+A successful requested Console module-resolution outcome describes only the requested Console ModulePlan resolution. It does not establish successful resolution or runtime readiness of every effective project target.
+
+The canonical span name, metric names, permitted labels, safe span attributes, and outcome tokens MUST NOT be extended for Console project-plan projection.
 
 The `kernel.modules_resolve` span MUST NOT expose module ids, preset names, app targets, filesystem paths, raw Composer metadata, raw preset payloads, raw exception messages, previous throwables, stack traces, secrets, or PII.
 
@@ -330,7 +369,15 @@ ModulePlan resolution observability failures and stopwatch failures MUST NOT cha
 
 Observability failures MUST NOT trigger recursive observability reporting on this boundary.
 
-Canonical application shadowing (`CanonicalPresetOverrideException`) maps to the bounded `preset_invalid` outcome; invalid effective module selection (`InvalidModuleSelectionException`) maps to `selection_invalid`. Module-id context from a dependency-excluded failure uses `excludedModuleId` and `requiredByModuleId` only after canonical safe-id filtering, deduplication and `strcmp` sorting; no path or raw input reaches metrics, span attributes or safe logs. The orchestrator isolates tracer, meter, logger and stopwatch failures and finalizes a started span exactly once without replacing the primary module-resolution exception.
+Within the requested-target `resolve()` observability boundary, canonical application shadowing (`CanonicalPresetOverrideException`) maps to the bounded `preset_invalid` outcome; invalid effective module selection (`InvalidModuleSelectionException`) maps to `selection_invalid`.
+
+Module-id context from a dependency-excluded failure uses `excludedModuleId` and `requiredByModuleId` only after canonical safe-id filtering, deduplication and `strcmp` sorting; no path or raw input reaches metrics, span attributes or safe logs.
+
+The same safe warning context filtering applies to expected non-Console `ModuleResolutionException` failures isolated during Console composition.
+
+The orchestrator isolates tracer, meter, logger and stopwatch failures and finalizes a started requested-target span exactly once without replacing the primary module-resolution exception.
+
+Failure of an isolated target's warning emission MUST NOT prevent valid Console composition or introduce recursive observability reporting.
 
 ### Kernel operations façade observability policy
 

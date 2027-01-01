@@ -147,6 +147,8 @@ owner adapter / runtime boundary
 
 It communicates canonical driver identity, not executable-runtime requirements.
 
+Owner prerequisites that do not require normalized runtime input are validated at the owning entrypoint before materialization of that input. For Worker, target identity and module participation admission precedes `WorkerPoolSpec` construction, while Kernel matrix compatibility validation consumes the subsequently materialized specification.
+
 ## Kernel config boundary
 
 The only runtime-driver selector read by `RuntimeDriverResolver` is:
@@ -193,12 +195,22 @@ Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard
 Its flow is:
 
 ```text
-WorkerPoolSpec already materialized
+authoritative Worker runtime inputs
         |
         v
-WorkerRuntimeEntrypointGuard
+WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed(...)
         |
-        +-- WorkerModule::MODULE_ID participation check
+        +-- ModulePlan::app() == AppTarget::Worker->value
+        |
+        +-- platform.worker participation check
+        |
+        v
+WorkerPoolSpec construction or resolution
+        |
+        v
+WorkerRuntimeEntrypointGuard::assertEntrypointAllowed(...)
+        |
+        +-- Worker target and module precondition revalidation
         |
         +-- WorkerRuntimeDriverContributions::fromSpec(...)
         |       queue -> bg.worker_queue
@@ -214,13 +226,27 @@ RuntimeDrivers
 lazy supervisor / child runtime execution
 ```
 
-The `platform.worker` precondition belongs to Worker.
+For `worker:start`, the authoritative runtime inputs belong to the Worker source host admitted through the canonical Kernel destination admission boundary.
 
-Failure is Worker-owned:
+For process-child execution, the authoritative runtime inputs belong to the validated Worker artifact generation.
+
+Worker owns target identity and module participation validation. Both preconditions must succeed before `WorkerPoolSpec` construction or resolution.
+
+An invalid application target fails through:
+
+```text
+CORETSIA_WORKER_START_FAILED: worker-target-invalid
+```
+
+A valid Worker target without enabled `platform.worker` participation fails through:
 
 ```text
 CORETSIA_WORKER_START_FAILED: worker-module-not-enabled
 ```
+
+Target-identity validation precedes module participation validation. A non-Worker plan must not satisfy the startup prerequisite merely by enabling `platform.worker`.
+
+Runtime-driver compatibility validation follows specification materialization and precedes the applicable lazy supervisor or child application-worker resolution.
 
 `http.worker` does not imply `platform.http` inside Kernel.
 

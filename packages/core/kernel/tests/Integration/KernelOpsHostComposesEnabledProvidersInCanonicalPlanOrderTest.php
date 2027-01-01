@@ -130,7 +130,14 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
             );
         }
 
-        $register = \strpos($source, '$finalBuilder->registerProviders($sourceProviders)');
+        self::assertMatchesRegularExpression(
+            '/\$finalBuilder->registerProviders\(\s*' .
+            'providers:\s*\$sourceProviders,\s*' .
+            'admitRegistrations:\s*static function \(array \$registrations\)/s',
+            $source,
+        );
+
+        $register = \strpos($source, '$finalBuilder->registerProviders(');
         $guard = \strpos($source, 'self::assertNoHostOwnedTagTargets($finalBuilder)');
         $factories = \strpos($source, 'self::installHostOwnedFactories(');
         $instances = \strpos($source, '->instance(KernelOpsHostInput::class');
@@ -175,12 +182,16 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
                 'providerClass' => KernelOpsPlanDefinitionOnlyProvider::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => 'core.fixture',
                 'providerClass' => KernelOpsPlanDualProvider::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 1,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
         ]);
 
@@ -202,7 +213,20 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
         }
 
         $builder = new ContainerBuilder();
-        $builder->registerProviders($providers);
+        $builder->registerProviders(
+            providers: $providers,
+            admitRegistrations: static function (array $registrations) use ($plan): void {
+                self::assertCount(\count($plan->entries()), $registrations);
+                self::assertSame(
+                    [],
+                    new ContainerGraphCompletenessValidator()->validateProviderRegistrations(
+                        providerPlan: $plan,
+                        registrations: $registrations,
+                        console: false,
+                    ),
+                );
+            },
+        );
 
         $container = $builder->build();
         $tagRegistry = $container->get(TagRegistry::class);
@@ -229,24 +253,32 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
                 'providerClass' => KernelOpsPlanDefinitionOnlyProvider::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => 'core.fixture',
                 'providerClass' => KernelOpsPlanDualProvider::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 1,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => null,
                 'providerClass' => KernelOpsPlanZApplicationProvider::class,
                 'moduleOrder' => 1,
                 'providerOrder' => 0,
+                'kind' => 'application',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => null,
                 'providerClass' => KernelOpsPlanAApplicationProvider::class,
                 'moduleOrder' => 1,
                 'providerOrder' => 1,
+                'kind' => 'application',
+                'enabledTargets' => ['web'],
             ],
         ]);
         $sourceProviders = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
@@ -263,7 +295,20 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
         self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $providers[3]);
 
         $builder = new ContainerBuilder();
-        $builder->registerProviders($providers);
+        $builder->registerProviders(
+            providers: $providers,
+            admitRegistrations: static function (array $registrations) use ($plan): void {
+                self::assertCount(\count($plan->entries()), $registrations);
+                self::assertSame(
+                    [],
+                    new ContainerGraphCompletenessValidator()->validateProviderRegistrations(
+                        providerPlan: $plan,
+                        registrations: $registrations,
+                        console: false,
+                    ),
+                );
+            },
+        );
         $container = $builder->build();
         $tagRegistry = $container->get(TagRegistry::class);
 
@@ -282,6 +327,40 @@ final class KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest extend
         self::assertCount(1, $tagged);
         self::assertSame(KernelOpsPlanTaggedService::class, $tagged[0]->id());
         self::assertSame(0, $tagged[0]->priority());
+    }
+
+    public function testDuplicateProviderIsRejectedBeforeProviderInstantiation(): void
+    {
+        KernelOpsPlanDefinitionOnlyProvider::$instances = 0;
+        KernelOpsPlanDefinitionOnlyProvider::$defines = 0;
+
+        try {
+            new ContainerProviderPlan([
+                [
+                    'moduleId' => 'core.fixture',
+                    'providerClass' => KernelOpsPlanDefinitionOnlyProvider::class,
+                    'moduleOrder' => 0,
+                    'providerOrder' => 0,
+                    'kind' => 'native',
+                    'enabledTargets' => ['web'],
+                ],
+                [
+                    'moduleId' => 'core.fixture',
+                    'providerClass' => \strtolower(KernelOpsPlanDefinitionOnlyProvider::class),
+                    'moduleOrder' => 0,
+                    'providerOrder' => 1,
+                    'kind' => 'native',
+                    'enabledTargets' => ['web'],
+                ],
+            ]);
+
+            self::fail('Expected duplicate provider rejection.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('container-provider-plan-provider-duplicate', $exception->getMessage());
+        }
+
+        self::assertSame(0, KernelOpsPlanDefinitionOnlyProvider::$instances);
+        self::assertSame(0, KernelOpsPlanDefinitionOnlyProvider::$defines);
     }
 
     public function testSourceHostResolvesRuntimeDiagnosticsFromCanonicalBootstrapEnvironment(): void

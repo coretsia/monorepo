@@ -95,8 +95,15 @@ return [
      *
      * Preset precedence is explicit target preset, merged presets[appTarget],
      * merged global preset, then kernel.boot.default_preset. The latter is the
-     * only package-level fallback; activeTargets membership is DependencySync
-     * policy and does not select the runtime AppTarget.
+     * only package-level fallback.
+     *
+     * Configured activeTargets membership is application-owned.
+     * BootstrapSourceSnapshot::effectiveActiveTargets() applies the Web fallback
+     * only when activeTargets is omitted. Its effectiveProjectTargets() method
+     * derives shared project membership, including the mandatory Console source
+     * host, without changing configured activeTargets.
+     * Runtime AppTarget selection remains explicit and independent of membership
+     * derivation.
      *
      * The Kernel package intentionally does not define package-level per-app
      * preset defaults.

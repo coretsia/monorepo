@@ -42,6 +42,7 @@ final class WorkerStartFailedException extends WorkerException
     public const string ERROR_CODE = 'CORETSIA_WORKER_START_FAILED';
 
     public const string REASON_START_FAILED = 'worker-start-failed';
+    public const string REASON_TARGET_INVALID = 'worker-target-invalid';
     public const string REASON_MODULE_NOT_ENABLED = 'worker-module-not-enabled';
     public const string REASON_TASK_SOURCE_MISSING = 'worker-task-source-missing';
     public const string REASON_TASK_SOURCE_AMBIGUOUS = 'worker-task-source-ambiguous';
@@ -55,6 +56,7 @@ final class WorkerStartFailedException extends WorkerException
 
     private const array REASONS = [
         self::REASON_START_FAILED => true,
+        self::REASON_TARGET_INVALID => true,
         self::REASON_MODULE_NOT_ENABLED => true,
         self::REASON_TASK_SOURCE_MISSING => true,
         self::REASON_TASK_SOURCE_AMBIGUOUS => true,
@@ -79,6 +81,11 @@ final class WorkerStartFailedException extends WorkerException
     public static function startFailed(): self
     {
         return new self(self::REASON_START_FAILED);
+    }
+
+    public static function targetInvalid(): self
+    {
+        return new self(self::REASON_TARGET_INVALID);
     }
 
     public static function moduleNotEnabled(): self

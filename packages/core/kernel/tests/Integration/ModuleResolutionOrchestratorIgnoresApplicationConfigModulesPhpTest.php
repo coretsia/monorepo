@@ -73,6 +73,12 @@ final class ModuleResolutionOrchestratorIgnoresApplicationConfigModulesPhpTest e
                     'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => [],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -213,7 +219,7 @@ final class ModuleResolutionOrchestratorIgnoresApplicationConfigModulesPhpTest e
 
     private static function manifestReader(ModuleManifest $manifest): ManifestReaderInterface
     {
-        return new class($manifest) implements ManifestReaderInterface {
+        return new class ($manifest) implements ManifestReaderInterface {
             public function __construct(
                 private ModuleManifest $manifest,
             ) {
@@ -228,7 +234,7 @@ final class ModuleResolutionOrchestratorIgnoresApplicationConfigModulesPhpTest e
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

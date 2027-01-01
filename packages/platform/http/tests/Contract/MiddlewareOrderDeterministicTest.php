@@ -270,7 +270,7 @@ final class MiddlewareOrderDeterministicTest extends TestCase
     /** @param list<string> $events */
     private static function terminal(ResponseInterface $response, array &$events): RequestHandlerInterface
     {
-        return new class(
+        return new class (
             $response,
             static function () use (&$events): void {
                 $events[] = 'terminal';

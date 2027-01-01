@@ -57,7 +57,7 @@ final class SamplerInterfaceShapeContractTest extends TestCase
 
     public function testSamplerImplementationsCanReturnSamplingDecision(): void
     {
-        $sampler = new class() implements SamplerInterface {
+        $sampler = new class () implements SamplerInterface {
             /**
              * @var array{0: string, 1: array<string,mixed>}|null
              */

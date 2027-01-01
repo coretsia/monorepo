@@ -57,6 +57,7 @@ final class CommandTagSchema
         'hidden',
         'arguments',
         'options',
+        'scope',
     ];
 
     /**
@@ -89,6 +90,7 @@ final class CommandTagSchema
         'hidden' => 'HIDDEN',
         'arguments' => 'ARGUMENTS',
         'options' => 'OPTIONS',
+        'scope' => 'SCOPE',
     ];
 
     /**
@@ -96,7 +98,11 @@ final class CommandTagSchema
      */
     public function validate(TaggedService $tagged): CommandDescriptor
     {
-        return CommandDescriptor::fromValidatedMetadata($tagged->id(), $tagged->meta());
+        return CommandDescriptor::fromValidatedMetadata(
+            serviceId: $tagged->id(),
+            metadata: $tagged->meta(),
+            priority: $tagged->priority(),
+        );
     }
 
     public static function isCompositeServiceId(string $serviceId): bool
@@ -114,12 +120,21 @@ final class CommandTagSchema
      *     hidden: bool,
      *     arguments: list<array{name: string, summary: string, required: bool, variadic: bool}>,
      *     options: list<array{name: string, summary: string, value: 'none'|'required'|'optional', repeatable: bool}>,
+     *     scope: array{
+     *         kind: 'project'|'target'|'console',
+     *         selector: string|null,
+     *         targets: list<array{app: string}>,
+     *     },
      * }
      *
      * @internal
      */
     public function canonicalMetadata(TaggedService $tagged): array
     {
+        if ($tagged->priority() !== 0) {
+            throw self::invalid(InvalidCommandTagMetaException::REASON_PRIORITY_INVALID);
+        }
+
         $id = $tagged->id();
 
         if (\preg_match(self::CLASS_PATTERN, $id) !== 1) {
@@ -149,9 +164,7 @@ final class CommandTagSchema
             throw self::invalid(InvalidCommandTagMetaException::REASON_SERVICE_INVALID);
         }
 
-        $meta = self::normalize($tagged->meta());
-        self::assertExactKeys($meta, self::META_KEYS);
-        self::assertMetadata($meta);
+        $meta = self::canonicalizeMetadata(self::normalize($tagged->meta()));
 
         $classMeta = [];
 
@@ -160,7 +173,7 @@ final class CommandTagSchema
 
             $expectedType = match ($key) {
                 'hidden' => 'bool',
-                'arguments', 'options' => 'array',
+                'arguments', 'options', 'scope' => 'array',
                 default => 'string',
             };
             $type = $constant === false ? null : $constant->getType();
@@ -182,8 +195,7 @@ final class CommandTagSchema
             }
         }
 
-        $classMeta = self::normalize($classMeta);
-        self::assertMetadata($classMeta);
+        $classMeta = self::canonicalizeMetadata(self::normalize($classMeta));
 
         if ($classMeta !== $meta) {
             throw self::invalid(InvalidCommandTagMetaException::REASON_IDENTITY_MISMATCH);
@@ -206,6 +218,11 @@ final class CommandTagSchema
          *         value: 'none'|'required'|'optional',
          *         repeatable: bool,
          *     }>,
+         *     scope: array{
+         *         kind: 'project'|'target'|'console',
+         *         selector: string|null,
+         *         targets: list<array{app: string}>,
+         *     },
          * } $meta
          */
         return $meta;
@@ -276,8 +293,9 @@ final class CommandTagSchema
 
     /**
      * @param array<string, mixed> $meta
+     * @return array<string, mixed>
      */
-    private static function assertMetadata(array $meta): void
+    private static function canonicalizeMetadata(array $meta): array
     {
         self::assertExactKeys($meta, self::META_KEYS);
 
@@ -298,6 +316,26 @@ final class CommandTagSchema
 
         self::assertArguments($meta['arguments']);
         self::assertOptions($meta['options']);
+
+        $scope = CommandScope::fromArray($meta['scope']);
+        $meta['scope'] = $scope->toArray();
+        $selector = $scope->selector();
+
+        if ($selector === null) {
+            return $meta;
+        }
+
+        foreach ($meta['options'] as $option) {
+            if (
+                $option['name'] === $selector
+                && $option['value'] === 'required'
+                && $option['repeatable'] === false
+            ) {
+                return $meta;
+            }
+        }
+
+        throw self::invalid(InvalidCommandTagMetaException::REASON_SCHEMA_INVALID);
     }
 
     /**

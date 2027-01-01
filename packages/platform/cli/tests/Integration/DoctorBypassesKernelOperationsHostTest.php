@@ -38,8 +38,31 @@ final class DoctorBypassesKernelOperationsHostTest extends CliIntegrationTestCas
             self::assertStringContainsString('Status: READY' . "\n", $doctor['stdout']);
             self::assertStringNotContainsString("\x1B", $doctor['stdout']);
             self::assertStringNotContainsString('PRIVATE_KERNEL_BOOT_SENTINEL', $doctor['stdout']);
+            $wrapper = self::execute($root . '/coretsia', ['doctor'], self::repositoryRoot());
+            self::assertSame($doctor, $wrapper);
+
+            $invalidDoctor = self::execute(
+                $root . '/vendor/bin/coretsia',
+                ['doctor', '--format=json'],
+            );
+
+            self::assertSafeFailure(
+                $invalidDoctor,
+                'CORETSIA_CLI_INPUT_INVALID: cli-argument-count-invalid',
+            );
             $normal = self::execute($root . '/vendor/bin/coretsia', ['list']);
             self::assertSafeFailure($normal, 'CORETSIA_CLI_HOST_BOOT_FAILED: host-boot-failed');
+            self::excludeCli($root);
+
+            self::assertSame(
+                $doctor,
+                self::execute($root . '/vendor/bin/coretsia', ['doctor']),
+            );
+
+            self::assertSafeFailure(
+                self::execute($root . '/vendor/bin/coretsia', ['list']),
+                'CORETSIA_CLI_HOST_BOOT_FAILED: host-boot-failed',
+            );
             self::assertNoArtifacts($root);
         } finally {
             self::removeTree($root);
@@ -52,12 +75,31 @@ final class DoctorBypassesKernelOperationsHostTest extends CliIntegrationTestCas
         $doctor = (string) \file_get_contents(new \ReflectionClass(UltraEarlyDoctorRunner::class)->getFileName());
         self::assertStringContainsString('new UltraEarlyDoctorRunner()->run($argv, $writer)', $entrypoint);
         self::assertStringContainsString('new CliHostBootstrap()->run(', $entrypoint);
+        self::assertStringContainsString(
+            '$doctor = \is_array($argv) && ($argv[1] ?? null) === DoctorCommand::NAME;',
+            $entrypoint,
+        );
+        self::assertStringContainsString(
+            <<<'PHP'
+        if ($doctor) {
+            $exitCode = new UltraEarlyDoctorRunner()->run($argv, $writer);
+        } else {
+            $paths = new CliEntrypointPathsResolver()->resolve(
+PHP,
+            $entrypoint,
+        );
         foreach (
             [
                 'KernelOpsHostBooter',
                 'KernelRuntimeInterface',
                 'runUnitOfWork(',
                 'CommandCatalog',
+                'CommandAvailabilityContextInterface',
+                'CommandAvailabilityResolver',
+                'CommandInputValidator',
+                'ConsoleCommandAvailabilityContext',
+                'ModuleResolutionOrchestrator',
+                'ProjectDependencySync',
                 'ModulePlanResolver',
                 'ResetOrchestrator',
                 'TagRegistry',

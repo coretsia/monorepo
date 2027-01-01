@@ -73,12 +73,16 @@ final class ContainerProviderPlanUsesTopologicalModuleOrderTest extends TestCase
                     'providerClass' => KernelServiceProvider::class,
                     'moduleOrder' => 0,
                     'providerOrder' => 0,
+                    'kind' => 'native',
+                    'enabledTargets' => ['api'],
                 ],
                 [
                     'moduleId' => 'platform.alpha',
                     'providerClass' => FoundationServiceProvider::class,
                     'moduleOrder' => 1,
                     'providerOrder' => 0,
+                    'kind' => 'native',
+                    'enabledTargets' => ['api'],
                 ],
             ],
             $plan->entries(),
@@ -118,6 +122,8 @@ final class ContainerProviderPlanUsesTopologicalModuleOrderTest extends TestCase
                 topologicalOrder: self::moduleIds($topologicalOrder),
                 modules: $moduleEntries,
             ),
+            projectTargets: [],
+            projectModulePlans: [],
         );
     }
 

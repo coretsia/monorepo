@@ -40,6 +40,7 @@ use Coretsia\Kernel\Module\ModuleGraphResolver;
 use Coretsia\Kernel\Module\ModuleIdSetNormalizer;
 use Coretsia\Kernel\Module\ModulePlanEntry;
 use Coretsia\Kernel\Module\ModuleResolutionOrchestrator;
+use Coretsia\Kernel\Module\ModuleSelectionFactory;
 
 /** @internal */
 final readonly class ProjectPackagePlanner
@@ -62,7 +63,10 @@ final readonly class ProjectPackagePlanner
         ?BootstrapSourceSnapshot $snapshot = null,
     ): ProjectPackagePlan {
         try {
-            $snapshot ??= $this->bootstrapSourceResolver->resolveApplicationRoot($projectRoot, $this->kernelConfig);
+            $snapshot ??= $this->bootstrapSourceResolver->resolveApplicationRoot(
+                $projectRoot,
+                $this->kernelConfig,
+            );
             $snapshot->assertApplicationRoot($projectRoot);
         } catch (BootstrapException $exception) {
             throw DependencySyncException::fromBootstrapException($exception);
@@ -112,8 +116,17 @@ final readonly class ProjectPackagePlanner
                     $catalog->entries(),
                     $selection,
                 );
+
+                ModuleSelectionFactory::assertTargetModuleRole(
+                    $target,
+                    $graph['enabled'],
+                );
+            } catch (InvalidModuleSelectionException $exception) {
+                throw self::presetPolicyInvalid($exception);
             } catch (ModuleRequiredMissingException) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::CATALOG_MODULE_UNKNOWN);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::CATALOG_MODULE_UNKNOWN,
+                );
             } catch (ModuleConflictException $exception) {
                 throw DependencySyncException::forCode(
                     $exception->reason() === ModuleConflictException::REASON_DEPENDENCY_EXCLUDED
@@ -122,13 +135,17 @@ final readonly class ProjectPackagePlanner
                     self::sourceContext($exception),
                 );
             } catch (ModuleCycleDetectedException) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::CATALOG_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::CATALOG_INVALID,
+                );
             }
 
             $enabled = self::moduleIdsToStrings($graph['enabled']);
 
             if (!\in_array($kernelModuleId->value(), $enabled, true)) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::PRESET_POLICY_INVALID);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::PRESET_POLICY_INVALID,
+                );
             }
 
             $excluded = self::moduleIdsToStrings($selection->excluded());
@@ -150,7 +167,9 @@ final readonly class ProjectPackagePlanner
             $entry = $catalog->entry($moduleId);
 
             if (!$entry instanceof ModulePlanEntry) {
-                throw DependencySyncException::forCode(DependencySyncErrorCodes::CATALOG_MODULE_UNKNOWN);
+                throw DependencySyncException::forCode(
+                    DependencySyncErrorCodes::CATALOG_MODULE_UNKNOWN,
+                );
             }
 
             $expectedModuleMetadataById[$moduleId->value()] = [
@@ -196,14 +215,22 @@ final readonly class ProjectPackagePlanner
     /** @return array<string, non-empty-string> */
     private static function sourceContext(object $exception): array
     {
-        if (!\method_exists($exception, 'errorCode') || !\method_exists($exception, 'reason')) {
+        if (
+            !\method_exists($exception, 'errorCode')
+            || !\method_exists($exception, 'reason')
+        ) {
             return [];
         }
 
         $errorCode = $exception->errorCode();
         $reason = $exception->reason();
 
-        if (!\is_string($errorCode) || !\is_string($reason) || $errorCode === '' || $reason === '') {
+        if (
+            !\is_string($errorCode)
+            || !\is_string($reason)
+            || $errorCode === ''
+            || $reason === ''
+        ) {
             return [];
         }
 

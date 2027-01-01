@@ -153,7 +153,7 @@ final class LoggingDoesNotLogSecretsContractTest extends TestCase
     {
         $policy = new LogRecordPolicy(
             self::redactor(),
-            new class() implements SensitiveKeyClassifierInterface {
+            new class () implements SensitiveKeyClassifierInterface {
                 public function classify(string $key): ?RedactionKind
                 {
                     return null;
@@ -176,7 +176,7 @@ final class LoggingDoesNotLogSecretsContractTest extends TestCase
         $directory = self::directory();
         try {
             foreach (['jsonl', 'logfmt'] as $format) {
-                $classifier = new class() implements SensitiveKeyClassifierInterface {
+                $classifier = new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         throw new \RuntimeException('SYNTHETIC_PRIVATE_CREDENTIAL_42');
@@ -197,7 +197,7 @@ final class LoggingDoesNotLogSecretsContractTest extends TestCase
             $directory = self::directory();
             try {
                 foreach (['inject', 'throw'] as $case) {
-                    $redactor = new class($case) implements SensitiveDataRedactorInterface {
+                    $redactor = new class ($case) implements SensitiveDataRedactorInterface {
                         public int $calls = 0;
 
                         public function __construct(private string $case)
@@ -242,7 +242,7 @@ final class LoggingDoesNotLogSecretsContractTest extends TestCase
     {
         $directory = self::directory();
         $evaluations = 0;
-        $message = new class($evaluations) implements \Stringable {
+        $message = new class ($evaluations) implements \Stringable {
             public function __construct(private int &$evaluations)
             {
             }
@@ -328,7 +328,7 @@ PHP_CODE;
         $directory = self::directory();
         try {
             foreach (['jsonl', 'logfmt'] as $format) {
-                $redactor = new class() implements SensitiveDataRedactorInterface {
+                $redactor = new class () implements SensitiveDataRedactorInterface {
                     public int $calls = 0;
 
                     public function redactValue(
@@ -424,7 +424,7 @@ PHP_CODE;
         return new StreamLogger(
             $policy ?? self::policy(),
             new ContextBagProcessor(
-                new class() implements ContextAccessorInterface {
+                new class () implements ContextAccessorInterface {
                     public function has(string $key): bool
                     {
                         return false;
@@ -435,7 +435,7 @@ PHP_CODE;
                         throw new \LogicException('no-context');
                     }
                 },
-                new class() implements CorrelationIdProviderInterface {
+                new class () implements CorrelationIdProviderInterface {
                     public function correlationId(): ?string
                     {
                         return null;
@@ -443,7 +443,7 @@ PHP_CODE;
                 },
             ),
             $format === 'jsonl' ? new JsonLineFormatter() : new LogfmtLineFormatter(),
-            new class() implements ClockInterface {
+            new class () implements ClockInterface {
                 public function now(): \DateTimeImmutable
                 {
                     return new \DateTimeImmutable('2026-10-31T12:00:00Z');

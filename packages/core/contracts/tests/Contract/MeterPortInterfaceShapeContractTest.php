@@ -92,7 +92,7 @@ final class MeterPortInterfaceShapeContractTest extends TestCase
 
     public function testMeterPortAcceptsSafeBoundedScalarLabelValuesWithoutNullLabels(): void
     {
-        $meter = new class() implements MeterPortInterface {
+        $meter = new class () implements MeterPortInterface {
             /**
              * @var list<array{name: string, delta: int, labels: array<string,string|int|bool>}>
              */

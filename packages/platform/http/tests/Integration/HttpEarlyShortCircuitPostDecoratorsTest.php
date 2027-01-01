@@ -210,7 +210,7 @@ final class HttpEarlyShortCircuitPostDecoratorsTest extends TestCase
             'route-post',
             'short',
         ], $stack->build($http));
-        $container = new class($services) implements ContainerInterface {
+        $container = new class ($services) implements ContainerInterface {
             /** @param array<string, MiddlewareInterface> $services */
             public function __construct(private array $services)
             {

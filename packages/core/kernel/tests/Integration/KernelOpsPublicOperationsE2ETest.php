@@ -26,6 +26,9 @@ use PHPUnit\Framework\TestCase;
 
 final class KernelOpsPublicOperationsE2ETest extends TestCase
 {
+    public static int $bootstrapReads = 0;
+    public static int $declarationReads = 0;
+
     public function testPublicOperationsExecuteThroughBootedSourceHost(): void
     {
         $root = \sys_get_temp_dir()
@@ -39,20 +42,20 @@ final class KernelOpsPublicOperationsE2ETest extends TestCase
                 $root . '/config/logging.php',
                 ['driver' => 'null'],
             );
-            ArtifactPipelineTestSupport::writePhpReturn(
-                $root . '/config/app.php',
-                [
-                    'moduleOverrides' => [
-                        'console' => [
-                            'include' => [],
-                            'exclude' => [
-                                'platform.http',
-                                'platform.http-app',
-                                'platform.problem-details',
-                            ],
-                        ],
-                    ],
-                ],
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    '<?php ++\\' . self::class . '::$bootstrapReads; return [];',
+                ),
+            );
+
+            self::assertTrue(\mkdir($root . '/apps', 0777, true));
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/apps/providers.php',
+                    '<?php ++\\' . self::class . '::$declarationReads; return ["console" => []];',
+                ),
             );
 
             $container = new KernelOpsHostBooter()->boot(
@@ -103,9 +106,14 @@ final class KernelOpsPublicOperationsE2ETest extends TestCase
             self::assertIsString($generationId);
             self::assertNotSame('', $generationId);
 
+            self::$bootstrapReads = 0;
+            self::$declarationReads = 0;
+
             $compile = $ops->compileConfig($request);
 
             self::assertSame('success', $compile->outcome());
+            self::assertSame(1, self::$bootstrapReads);
+            self::assertSame(1, self::$declarationReads);
             self::assertSame(
                 ['artifacts', 'generation_id'],
                 \array_keys($compile->data()),
@@ -123,9 +131,14 @@ final class KernelOpsPublicOperationsE2ETest extends TestCase
                 );
             }
 
+            self::$bootstrapReads = 0;
+            self::$declarationReads = 0;
+
             $verify = $ops->verifyCache($request);
 
             self::assertSame('success', $verify->outcome());
+            self::assertSame(1, self::$bootstrapReads);
+            self::assertSame(1, self::$declarationReads);
             self::assertSame(
                 [
                     'artifacts',
@@ -169,7 +182,21 @@ final class KernelOpsPublicOperationsE2ETest extends TestCase
                 ['enabled', 'excluded', 'topological_order'],
                 \array_keys($modules->data()),
             );
+            self::assertSame(
+                [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.cli',
+                    'platform.errors',
+                    'platform.logging',
+                    'platform.redaction',
+                ],
+                $modules->data()['enabled'],
+            );
+            self::assertSame([], $modules->data()['excluded']);
         } finally {
+            self::$bootstrapReads = 0;
+            self::$declarationReads = 0;
             self::removeTree($root);
         }
     }

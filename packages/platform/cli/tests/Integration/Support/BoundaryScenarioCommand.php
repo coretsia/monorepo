@@ -31,6 +31,13 @@ final class BoundaryScenarioCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [
+            ['app' => 'console'],
+        ],
+        'selector' => null,
+    ];
 
     public static int $exitCode = 0;
     public static bool $throw = false;
@@ -50,8 +57,11 @@ final class BoundaryScenarioCommand implements CommandInterface
         }
     }
 
-    public static function reset(BoundaryScenarioRuntime $runtime, int $code = 0, bool $throw = false): void
-    {
+    public static function reset(
+        BoundaryScenarioRuntime $runtime,
+        int $code = 0,
+        bool $throw = false,
+    ): void {
         self::$runtime = $runtime;
         self::$exitCode = $code;
         self::$throw = $throw;

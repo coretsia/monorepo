@@ -19,11 +19,22 @@ declare(strict_types=1);
 /**
  * Application-owned Bootstrap Phase A configuration.
  *
- * The active targets define project-wide DependencySync installation intent.
- * The micro preset and target-local module overrides select runtime modules.
- * Console retains CLI and Routing command owners and includes platform.http
- * for its maintenance commands, while excluding HttpApp dispatch and Problem
- * Details HTTP response handling.
+ * Configured activeTargets define project membership for dependency
+ * synchronization and target admission. Bootstrap Phase A retains its
+ * existing source precedence. BootstrapSourceSnapshot::effectiveProjectTargets()
+ * derives effective membership, including the mandatory Console source host,
+ * without changing configured activeTargets. Runtime AppTarget selection
+ * remains explicit.
+ *
+ * The target-aware micro preset selects runtime modules together with
+ * optional application-owned moduleOverrides.console.include/exclude.
+ * An absent override means no local override. Command contributions do not
+ * require their owning runtime modules to be enabled in Console.
+ *
+ * For a Console-only application, set activeTargets to ['console'] and retain
+ * the other defaults below, without HTTP-related module overrides.
+ * The minimal micro Console runtime enables only core.foundation, core.kernel,
+ * platform.cli, platform.errors, platform.logging, and platform.redaction.
  */
 return [
     'appEnv' => 'local',
@@ -33,14 +44,6 @@ return [
         'web',
     ],
     'preset' => 'micro',
-    'moduleOverrides' => [
-        'console' => [
-            'exclude' => [
-                'platform.http-app',
-                'platform.problem-details',
-            ],
-        ],
-    ],
     'debug' => false,
 
     /*

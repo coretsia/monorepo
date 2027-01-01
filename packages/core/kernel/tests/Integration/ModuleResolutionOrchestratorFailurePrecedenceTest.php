@@ -413,7 +413,7 @@ final class ModuleResolutionOrchestratorFailurePrecedenceTest extends TestCase
 
     private static function manifestReader(ModuleManifest|\Throwable $result): ManifestReaderInterface
     {
-        return new class($result) implements ManifestReaderInterface {
+        return new class ($result) implements ManifestReaderInterface {
             public int $reads = 0;
 
             public function __construct(
@@ -436,7 +436,7 @@ final class ModuleResolutionOrchestratorFailurePrecedenceTest extends TestCase
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }
@@ -485,6 +485,12 @@ final class ModuleResolutionOrchestratorFailurePrecedenceTest extends TestCase
             'description' => \ucfirst($name) . ' test mode.',
             'required' => $required,
             'modules' => $optional,
+            'targetModules' => [
+                'api' => [],
+                'console' => [],
+                'web' => [],
+                'worker' => [],
+            ],
             'featureBundles' => [],
             'metadata' => [],
         ];

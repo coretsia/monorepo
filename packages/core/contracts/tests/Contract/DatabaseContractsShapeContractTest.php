@@ -228,7 +228,7 @@ final class DatabaseContractsShapeContractTest extends TestCase
 
     public function testMinimalConnectionFixtureCanExposeNonEmptyConnectionNameAndRegexValidDriverId(): void
     {
-        $dialect = new class() implements SqlDialectInterface {
+        $dialect = new class () implements SqlDialectInterface {
             public function id(): string
             {
                 return 'test-memory';
@@ -268,7 +268,7 @@ final class DatabaseContractsShapeContractTest extends TestCase
             }
         };
 
-        $result = new class() implements QueryResultInterface {
+        $result = new class () implements QueryResultInterface {
             public function rows(): array
             {
                 return [];
@@ -280,7 +280,7 @@ final class DatabaseContractsShapeContractTest extends TestCase
             }
         };
 
-        $connection = new class($dialect, $result) implements ConnectionInterface {
+        $connection = new class ($dialect, $result) implements ConnectionInterface {
             public function __construct(
                 private readonly SqlDialectInterface $dialect,
                 private readonly QueryResultInterface $result,

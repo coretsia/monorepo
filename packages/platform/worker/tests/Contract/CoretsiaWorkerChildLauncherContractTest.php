@@ -34,6 +34,9 @@ final class CoretsiaWorkerChildLauncherContractTest extends PackageTestCase
                 'coretsia_worker_child_signal_ready',
                 "\$driver !== 'pcntl' && \$driver !== 'proc'",
                 "\$args['driver'] !== \$spec->driver()",
+                "\$artifactRoot = coretsia_worker_child_resolve_relative_path(\$applicationRoot, \$args['artifact_root']);",
+                '$container = coretsia_worker_child_boot_container($applicationRoot, $artifactRoot);',
+                'new ArtifactRuntimeInput($applicationRoot, $artifactRoot)',
             ] as $required
         ) {
             self::assertStringContainsString($required, $source);
@@ -69,21 +72,57 @@ final class CoretsiaWorkerChildLauncherContractTest extends PackageTestCase
             $source,
         );
 
-        $guardPosition = \strpos(
+        $previous = -1;
+
+        foreach (
+            [
+                'coretsia_worker_child_service($container, ModulePlan::class)',
+                'coretsia_worker_child_service($container, WorkerRuntimeEntrypointGuard::class)',
+                '$guard->assertWorkerTargetAllowed($modulePlan);',
+                'coretsia_worker_child_service($container, WorkerPoolSpec::class)',
+                'coretsia_worker_child_assert_args_match_spec($args, $spec);',
+                'coretsia_worker_child_service($container, ConfigRepositoryInterface::class)',
+                '$guard->assertEntrypointAllowed($config, $modulePlan, $spec);',
+                'coretsia_worker_child_service($container, ApplicationWorker::class)',
+            ] as $operation
+        ) {
+            $position = \strpos($source, $operation);
+
+            self::assertIsInt($position);
+            self::assertGreaterThan($previous, $position, $operation);
+
+            $previous = $position;
+        }
+
+        self::assertStringContainsString(
+            <<<'PHP'
+    coretsia_worker_child_assert_runtime_entrypoint_allowed(
+        static function () use ($guard, $modulePlan): void {
+            $guard->assertWorkerTargetAllowed($modulePlan);
+        },
+    );
+PHP,
             $source,
-            "coretsia_worker_child_assert_runtime_entrypoint_allowed(\n        container: \$container,",
-        );
-        $applicationWorkerPosition = \strpos(
-            $source,
-            'coretsia_worker_child_service($container, ApplicationWorker::class)',
         );
 
-        self::assertIsInt($guardPosition);
-        self::assertIsInt($applicationWorkerPosition);
-        self::assertLessThan(
-            $applicationWorkerPosition,
-            $guardPosition,
-            'Worker-owned entrypoint guard must run before ApplicationWorker resolution.',
+        self::assertStringContainsString(
+            <<<'PHP'
+    coretsia_worker_child_assert_runtime_entrypoint_allowed(
+        static function () use ($guard, $config, $modulePlan, $spec): void {
+            $guard->assertEntrypointAllowed($config, $modulePlan, $spec);
+        },
+    );
+PHP,
+            $source,
+        );
+
+        self::assertStringNotContainsString(
+            'WorkerRuntimeDriverContributions',
+            $source,
+        );
+        self::assertStringNotContainsString(
+            'RuntimeDriverResolver',
+            $source,
         );
     }
 
@@ -96,16 +135,41 @@ final class CoretsiaWorkerChildLauncherContractTest extends PackageTestCase
                 'RuntimeDriverConflictException|RuntimeDriverInvalidConfigException',
                 "coretsia_worker_child_throw('runtime-driver-incompatible')",
                 'catch (WorkerStartFailedException $exception)',
+                'WorkerStartFailedException::REASON_TARGET_INVALID',
                 'WorkerStartFailedException::REASON_MODULE_NOT_ENABLED',
                 "coretsia_worker_child_throw('runtime-entrypoint-incompatible')",
+                "coretsia_worker_child_throw('runtime-entrypoint-guard-failed')",
             ] as $required
         ) {
             self::assertStringContainsString($required, $source);
         }
 
-        self::assertNotSame(
-            'runtime-driver-incompatible',
-            'runtime-entrypoint-incompatible',
+        self::assertStringContainsString(
+            <<<'PHP'
+    } catch (RuntimeDriverConflictException|RuntimeDriverInvalidConfigException) {
+        coretsia_worker_child_throw('runtime-driver-incompatible');
+    } catch (WorkerStartFailedException $exception) {
+        if (
+            \in_array(
+                $exception->reason(),
+                [
+                    WorkerStartFailedException::REASON_TARGET_INVALID,
+                    WorkerStartFailedException::REASON_MODULE_NOT_ENABLED,
+                ],
+                true,
+            )
+        ) {
+            coretsia_worker_child_throw('runtime-entrypoint-incompatible');
+        }
+
+        coretsia_worker_child_throw('runtime-entrypoint-guard-failed');
+    } catch (CoretsiaWorkerChildBootFailure $exception) {
+        throw $exception;
+    } catch (\Throwable) {
+        coretsia_worker_child_throw('runtime-entrypoint-guard-failed');
+    }
+PHP,
+            $source,
         );
 
         $matrixCatch = \strpos(

@@ -41,6 +41,13 @@ final class RecordingOwnerCommand implements CommandInterface
         ['name' => 'preset', 'summary' => 'Owner preset.', 'value' => 'required', 'repeatable' => false],
         ['name' => 'item', 'summary' => 'Ordered items.', 'value' => 'required', 'repeatable' => true],
     ];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [
+            ['app' => 'console'],
+        ],
+        'selector' => null,
+    ];
 
     public static int $constructed = 0;
     public static int $executed = 0;

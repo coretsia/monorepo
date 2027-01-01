@@ -29,12 +29,16 @@ use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Runtime\UnitOfWorkType;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
+use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use PHPUnit\Framework\TestCase;
@@ -59,7 +63,12 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
         $catalog = self::catalog(includeUnrelated: true);
         self::assertSame(0, RunnerSelectedCommand::$constructors);
         self::assertSame(0, RunnerUnrelatedCommand::$constructors);
-        $input = new ArgvInput(['owner:execute'], RunnerSelectedCommand::NAME, [], []);
+        $input = new ArgvInput(
+            [RunnerSelectedCommand::NAME, '--target=web'],
+            RunnerSelectedCommand::NAME,
+            [],
+            ['target' => 'web'],
+        );
         $output = new CommandOutputBuffer();
         $container = new RunnerContainerProbe(
             static function (string $id): mixed {
@@ -85,7 +94,7 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
         self::assertSame(UnitOfWorkType::CLI, $runtime->lastType);
         self::assertSame(
             ['operation' => RunnerSelectedCommand::NAME, 'output_format' => 'plain'],
-            $runtime->lastAttributes
+            $runtime->lastAttributes,
         );
         self::assertSame(1, RunnerSelectedCommand::$constructors);
         self::assertSame(1, RunnerSelectedCommand::$executions);
@@ -94,6 +103,58 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
         self::assertSame($output, RunnerSelectedCommand::$receivedOutput);
         self::assertSame([['text' => 'selected', 'type' => 'text']], $output->finalize()->records());
         self::assertFalse(RunnerDispatchProbe::$insideUow);
+    }
+
+    public function testDeniedTargetDoesNotResolveAnyServiceOrStartUow(): void
+    {
+        $descriptor = self::catalog(includeUnrelated: true)->require(RunnerSelectedCommand::NAME);
+        self::assertSame(['api', 'web'], $descriptor->scope()->targets());
+        self::assertSame(['web'], $descriptor->effectiveTargets());
+
+        $container = new RunnerContainerProbe(
+            static function (string $id): mixed {
+                throw new \LogicException('denied-target-must-not-resolve-services');
+            },
+        );
+        $runtime = new RunnerRuntimeProbe();
+        $runner = self::runner($runtime, $container);
+
+        foreach (
+            [
+                [[], []],
+                [['--target=api'], ['target' => 'api']],
+                [['--target=worker'], ['target' => 'worker']],
+                [['--target=PRIVATE_TARGET'], ['target' => 'PRIVATE_TARGET']],
+            ] as [$tokens, $options]
+        ) {
+            $input = new ArgvInput(
+                [RunnerSelectedCommand::NAME, ...$tokens],
+                RunnerSelectedCommand::NAME,
+                [],
+                $options,
+            );
+            $output = new CommandOutputBuffer();
+
+            try {
+                $runner->run($descriptor, $input, $output, 'plain');
+                self::fail('A denied target must fail before dispatch.');
+            } catch (CliInputInvalidException $exception) {
+                self::assertSame(CliInputInvalidException::REASON_TARGET_INVALID, $exception->reason());
+                self::assertSame(CliInputInvalidException::ERROR_CODE, $exception->errorCode());
+                self::assertSame('CORETSIA_CLI_INPUT_INVALID: cli-target-invalid', $exception->getMessage());
+            }
+
+            self::assertSame([], $container->requested);
+            self::assertSame([], $container->hasRequests);
+            self::assertSame(0, $runtime->calls);
+            self::assertNull($runtime->lastType);
+            self::assertSame([], $runtime->lastAttributes);
+            self::assertSame(0, RunnerSelectedCommand::$constructors);
+            self::assertSame(0, RunnerSelectedCommand::$executions);
+            self::assertSame(0, RunnerUnrelatedCommand::$constructors);
+            self::assertSame([], $output->finalize()->records());
+            self::assertFalse(RunnerDispatchProbe::$insideUow);
+        }
     }
 
     public function testResolvedNonCommandServiceIsRejectedWithoutExecution(): void
@@ -123,7 +184,12 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
         $descriptor = self::catalog()->require(RunnerSelectedCommand::NAME);
         $container = new RunnerContainerProbe(static fn (string $id): mixed => $factory());
         $runtime = new RunnerRuntimeProbe();
-        $input = new ArgvInput(['owner:execute'], RunnerSelectedCommand::NAME, [], []);
+        $input = new ArgvInput(
+            [RunnerSelectedCommand::NAME, '--target=web'],
+            RunnerSelectedCommand::NAME,
+            [],
+            ['target' => 'web'],
+        );
         $output = new CommandOutputBuffer();
 
         try {
@@ -158,7 +224,35 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
             );
         }
 
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver(self::availabilityContext()),
+        );
+    }
+
+    private static function availabilityContext(): ConsoleCommandAvailabilityContext
+    {
+        $origins = [];
+        $enabledTargets = [['app' => 'console'], ['app' => 'web']];
+
+        foreach ([RunnerSelectedCommand::class, RunnerUnrelatedCommand::class] as $class) {
+            $origins[] = [
+                'serviceId' => $class,
+                'kind' => 'native',
+                'moduleId' => 'test.runner',
+                'providerClass' => self::class,
+                'enabledTargets' => $enabledTargets,
+            ];
+        }
+
+        return new ConsoleCommandAvailabilityContext(
+            projectTargets: [...$enabledTargets, ['app' => 'worker']],
+            serviceOrigins: $origins,
+        );
     }
 
     /** @param class-string $class @return array<string, mixed> */
@@ -171,6 +265,7 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ];
     }
 
@@ -178,7 +273,7 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
     {
         return new CommandRunner(
             runtime: $runtime,
-            context: new class() implements ContextAccessorInterface {
+            context: new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -194,6 +289,7 @@ final class CommandRunnerResolvesOnlySelectedServiceTest extends TestCase
             logger: new NullLogger(),
             container: $container,
             stopwatch: new Stopwatch(),
+            validator: new CommandInputValidator(self::availabilityContext()),
         );
     }
 }
@@ -270,7 +366,22 @@ class RunnerSelectedCommand implements CommandInterface
     public const string GROUP = 'owner';
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
-    public const array OPTIONS = [];
+    public const array OPTIONS = [
+        [
+            'name' => 'target',
+            'summary' => 'Application target.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'target',
+    ];
 
     public static int $constructors = 0;
     public static int $executions = 0;
@@ -326,6 +437,11 @@ final class RunnerUnrelatedCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public static int $constructors = 0;
 

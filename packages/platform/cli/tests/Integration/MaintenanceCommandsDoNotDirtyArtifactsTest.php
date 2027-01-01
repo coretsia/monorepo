@@ -33,28 +33,18 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
 
     private const string PROBE_MODULE_ID = 'platform.maintenance-test-fixture';
 
-    public function testDiscoveryAndExecutionRequireExplicitConsoleModuleButNoHttpFactoriesOrArtifacts(): void
-    {
+    public function testInstalledMaintenanceCommandsAreDiscoverableAndExecutableWithoutConsoleHttpModuleOrArtifacts(
+    ): void {
         $root = self::consumer();
         $other = self::consumer();
         try {
-            self::configure($root, false);
-            self::configure($other, false);
-            $host = new KernelOpsHostBooter()->boot(new KernelOpsHostInput($root));
-            self::assertFalse($host->get(ModulePlan::class)->hasEnabledModule('platform.http'));
-            $catalog = $host->get(CommandCatalog::class);
-            foreach (self::COMMANDS as $name) {
-                self::assertArrayNotHasKey($name, $catalog->descriptors());
-            }
-            $list = self::payload(self::execute($root . '/vendor/bin/coretsia', ['list', '--format=json']));
-            self::assertArrayNotHasKey('maintenance', $list['groups']);
-            self::assertDirectoryDoesNotExist($root . '/var/maintenance');
-
-            self::configure($root, true);
+            self::configure($root);
+            self::configure($other);
             $host = new KernelOpsHostBooter()->boot(new KernelOpsHostInput($root));
             $plan = $host->get(ModulePlan::class);
             self::assertSame('console', $plan->app());
-            self::assertTrue($plan->hasEnabledModule('platform.http'));
+            self::assertFalse($plan->hasEnabledModule('platform.http'));
+            self::assertTrue($plan->hasExcludedModule('platform.http'));
             self::assertFalse($host->has(ResponseFactoryInterface::class));
             self::assertFalse($host->has(StreamFactoryInterface::class));
             $catalog = $host->get(CommandCatalog::class);
@@ -62,6 +52,11 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
             $names = \array_column($list['groups']['maintenance'], 'name');
             foreach (self::COMMANDS as $name) {
                 self::assertArrayHasKey($name, $catalog->descriptors());
+                $descriptor = $catalog->require($name);
+                self::assertSame('project', $descriptor->scope()->kind());
+                self::assertSame([], $descriptor->effectiveTargets());
+                self::assertNull($descriptor->scope()->selector());
+                self::assertSame('platform.http', $descriptor->owner());
                 self::assertContains($name, $names);
                 $help = self::payload(self::execute($root . '/vendor/bin/coretsia', ['help', $name, '--format=json']));
                 self::assertSame($name, $help['name']);
@@ -98,13 +93,14 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
         $root = self::consumer();
         $other = self::consumer();
         try {
-            self::configure($root, true, true);
-            self::configure($other, true);
+            self::configure($root, true);
+            self::configure($other);
             self::installProbeModule($root);
             $probe = $other . '/maintenance-probe.log';
             $environment = ['CORETSIA_TEST_MAINTENANCE_PROBE' => $probe];
             $plan = self::operation($root, 'debug:modules', 'console', $environment);
-            self::assertContains('platform.http', $plan['enabled']);
+            self::assertNotContains('platform.http', $plan['enabled']);
+            self::assertContains('platform.http', $plan['excluded']);
             self::assertContains(self::PROBE_MODULE_ID, $plan['enabled']);
 
             $list = self::payload(
@@ -179,8 +175,8 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
                 ['enabled' => true, 'message_state' => 'valid', 'retry_after_seconds' => 60],
                 self::runObserved($root, $probe, ['maintenance:status']),
             );
-            self::assertTargetState($root, 'web', true, true, 60);
-            self::assertTargetState($root, 'api', true, false, 60);
+            self::assertTargetState($root, $probe, 'web', true, true, 60);
+            self::assertTargetState($root, $probe, 'api', true, false, 60);
             self::assertDirectoryDoesNotExist($other . '/var/maintenance');
 
             // Exercise the complete effective exclusion, including an operation-shaped temporary filename.
@@ -202,8 +198,8 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
                 ['enabled' => true, 'message_state' => 'valid', 'retry_after_seconds' => 120],
                 self::runObserved($root, $probe, ['maintenance:status']),
             );
-            self::assertTargetState($root, 'web', true, true, 120);
-            self::assertTargetState($root, 'api', true, false, 120);
+            self::assertTargetState($root, $probe, 'web', true, true, 120);
+            self::assertTargetState($root, $probe, 'api', true, false, 120);
             $retained = self::fileIdentity($directory . '/message.json');
 
             foreach (
@@ -256,8 +252,8 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
             self::assertFileDoesNotExist($directory . '/enabled');
             self::assertSame($retained, self::fileIdentity($directory . '/message.json'));
             self::assertSame('synthetic', \file_get_contents($temporary));
-            self::assertTargetState($root, 'web', false, true, null);
-            self::assertTargetState($root, 'api', false, false, null);
+            self::assertTargetState($root, $probe, 'web', false, true, null);
+            self::assertTargetState($root, $probe, 'api', false, false, null);
             foreach ($hashes as $target => $hash) {
                 self::assertSame($hash, self::operation($root, 'config:hash', $target, $environment)['generation_id']);
                 self::assertCleanGeneration($root, $target, $hash, $environment);
@@ -275,16 +271,12 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
         }
     }
 
-    private static function configure(string $root, bool $http, bool $probe = false): void
+    private static function configure(string $root, bool $probe = false): void
     {
-        $include = $http ? ['platform.http'] : [];
-        if ($probe) {
-            $include[] = self::PROBE_MODULE_ID;
-        }
         $overrides = [
             'console' => [
-                'include' => $include,
-                'exclude' => $http ? ['platform.http-app'] : ['platform.http', 'platform.http-app', 'platform.problem-details'],
+                'include' => $probe ? [self::PROBE_MODULE_ID] : [],
+                'exclude' => ['platform.http'],
             ],
         ];
         if ($probe) {
@@ -297,14 +289,18 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
         }
         self::write(
             $root . '/config/app.php',
-            '<?php return ' . \var_export(['moduleOverrides' => $overrides], true) . ';' . "\n",
+            '<?php return ' . \var_export([
+                'activeTargets' => ['api', 'web'],
+                'moduleOverrides' => $overrides,
+            ], true) . ';' . "\n",
         );
         self::write($root . '/config/logging.php', "<?php return ['driver' => 'null'];\n");
-        if ($http) {
-            self::write($root . '/config/http.php', "<?php return ['factory' => 'external'];\n");
-        }
         if ($probe) {
-            self::write($root . '/apps/api/config/http.php', "<?php return ['maintenance' => ['enabled' => false]];\n");
+            self::write($root . '/apps/web/config/http.php', "<?php return ['factory' => 'external'];\n");
+            self::write(
+                $root . '/apps/api/config/http.php',
+                "<?php return ['factory' => 'external', 'maintenance' => ['enabled' => false]];\n",
+            );
         }
     }
 
@@ -334,6 +330,8 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
 
     private static function operation(string $root, string $name, string $target, array $environment): array
     {
+        $probe = $environment['CORETSIA_TEST_MAINTENANCE_PROBE'];
+        $before = self::probeLines($probe);
         $payload = self::payload(self::execute($root . '/vendor/bin/coretsia', [
             $name,
             '--target=' . $target,
@@ -341,6 +339,7 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
         ], environment: $environment));
         self::assertSame('success', $payload['outcome']);
         self::assertSame($target, $payload['app_target']);
+        self::assertSame($before, self::probeLines($probe));
         return $payload['data'];
     }
 
@@ -466,12 +465,19 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
 
     private static function assertTargetState(
         string $root,
+        string $probe,
         string $target,
         bool $active,
         bool $participates,
         ?int $retry,
     ): void {
-        $result = self::execute($root . '/vendor/coretsia/test-maintenance-fixture/runtime.php', [$target]);
+        $before = self::probeLines($probe);
+        $result = self::execute(
+            $root . '/vendor/coretsia/test-maintenance-fixture/runtime.php',
+            [$target],
+            environment: ['CORETSIA_TEST_MAINTENANCE_PROBE' => $probe],
+        );
+        self::assertSame($before, self::probeLines($probe));
         self::assertSame(0, $result['exit']);
         self::assertSame('', $result['stderr']);
         self::assertSame([
@@ -505,7 +511,7 @@ final class MaintenanceCommandsDoNotDirtyArtifactsTest extends CliIntegrationTes
             'kind' => 'runtime',
             'moduleId' => self::PROBE_MODULE_ID,
             'providers' => ['Coretsia\\TestMaintenance\\ProbeProvider'],
-            'requires' => ['platform.http'],
+            'requires' => ['core.foundation'],
             'conflicts' => [],
         ];
         $installed['versions'][$packageName] = [
@@ -563,11 +569,9 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
+use Coretsia\Foundation\Filesystem\ScopedFileLock;
 use Coretsia\Foundation\Tag\ReservedTags;
-use Coretsia\Platform\Http\Console\MaintenanceDisableCommand;
-use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
-use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
-use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
+use Coretsia\Kernel\Module\ModulePlan;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
@@ -577,17 +581,17 @@ final class ProbeProvider implements ContainerDefinitionProviderInterface
 {
     public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
     {
-        $store = ContainerValueReference::service(MaintenanceStateStore::class);
+        $plan = ContainerValueReference::service(ModulePlan::class);
         $accessor = ContainerValueReference::service(ContextAccessorInterface::class);
         $definitions
+            ->requireService(ModulePlan::class)
+            ->requireService(ContextAccessorInterface::class)
             ->classService(ProbeFactories::class, ProbeFactories::class)
             ->alias(ResponseFactoryInterface::class, ProbeFactories::class)
             ->alias(StreamFactoryInterface::class, ProbeFactories::class)
-            ->classService(ProbeAfterHook::class, ProbeAfterHook::class)
+            ->classService(ProbeAfterHook::class, ProbeAfterHook::class, [$plan])
             ->tag(ReservedTags::KERNEL_HOOK_AFTER_UOW, ProbeAfterHook::class)
-            ->classMethodFactory(MaintenanceEnableCommand::class, ProbeCommands::class, 'enable', [$store, $accessor])
-            ->classMethodFactory(MaintenanceDisableCommand::class, ProbeCommands::class, 'disable', [$store, $accessor])
-            ->classMethodFactory(MaintenanceStatusCommand::class, ProbeCommands::class, 'status', [$store, $accessor]);
+            ->classMethodFactory(ScopedFileLock::class, ProbeLocks::class, 'create', [$plan, $accessor]);
     }
 }
 
@@ -605,40 +609,43 @@ final class Probe
     }
 }
 
-final class ProbeCommands
+final class ProbeLocks
 {
-    private static function resolved(ContextAccessorInterface $context, string $name): void
+    public static function create(ModulePlan $plan, ContextAccessorInterface $context): ScopedFileLock
     {
-        if ($context->get(ContextKeys::UOW_TYPE) !== 'cli' || !$context->has(ContextKeys::UOW_ID)) {
+        if ($plan->app() !== 'console') {
+            return new ScopedFileLock();
+        }
+
+        $name = \getenv('CORETSIA_TEST_MAINTENANCE_EXPECT_COMMAND');
+        $uowId = $context->get(ContextKeys::UOW_ID);
+
+        if ($context->get(ContextKeys::UOW_TYPE) !== 'cli' || !\is_string($uowId) || $uowId === '') {
             Probe::record('resolve-outside-uow');
             throw new \RuntimeException('maintenance-probe-outside-uow');
         }
+        if (!\in_array($name, ['maintenance:enable', 'maintenance:disable', 'maintenance:status'], true)) {
+            Probe::record('unexpected-lock-resolution');
+            throw new \RuntimeException('maintenance-probe-unexpected-resolution');
+        }
+
         Probe::record('resolve:' . $name);
-    }
-
-    public static function enable(MaintenanceStateStore $state, ContextAccessorInterface $context): MaintenanceEnableCommand
-    {
-        self::resolved($context, MaintenanceEnableCommand::NAME);
-        return new MaintenanceEnableCommand($state);
-    }
-
-    public static function disable(MaintenanceStateStore $state, ContextAccessorInterface $context): MaintenanceDisableCommand
-    {
-        self::resolved($context, MaintenanceDisableCommand::NAME);
-        return new MaintenanceDisableCommand($state);
-    }
-
-    public static function status(MaintenanceStateStore $state, ContextAccessorInterface $context): MaintenanceStatusCommand
-    {
-        self::resolved($context, MaintenanceStatusCommand::NAME);
-        return new MaintenanceStatusCommand($state);
+        return new ScopedFileLock();
     }
 }
 
-final class ProbeAfterHook implements AfterUowHookInterface
+final readonly class ProbeAfterHook implements AfterUowHookInterface
 {
+    public function __construct(private ModulePlan $plan)
+    {
+    }
+
     public function afterUow(array $context, array $result): void
     {
+        if ($this->plan->app() !== 'console') {
+            return;
+        }
+
         $operation = $context['attributes']['operation'] ?? null;
         if (\is_string($operation) && \in_array($operation, ['maintenance:enable', 'maintenance:disable', 'maintenance:status'], true)) {
             Probe::record(($context['type'] === 'cli' ? 'after:' : 'wrong-uow:') . $operation);

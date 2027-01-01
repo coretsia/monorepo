@@ -84,8 +84,24 @@ abstract class KernelOpsIntegrationTestCase extends CliIntegrationTestCase
             'hidden' => $commandClass::HIDDEN,
             'arguments' => $commandClass::ARGUMENTS,
             'options' => $commandClass::OPTIONS,
+            'scope' => $commandClass::SCOPE,
         ]);
+
+        self::assertSame('target', $descriptor->scope()->kind());
+        self::assertSame(['api', 'console', 'web', 'worker'], $descriptor->scope()->targets());
+        self::assertSame('target', $descriptor->scope()->selector());
+        self::assertNull($descriptor->scope()->fixedTarget());
         self::assertSame([], $descriptor->arguments());
         self::assertSame(['target'], \array_column($descriptor->options(), 'name'));
+        self::assertSame([
+            [
+                'name' => 'target',
+                'repeatable' => false,
+                'summary' => 'Application target: web, api, console, or worker.',
+                'value' => 'required',
+            ],
+        ], $descriptor->options());
+        self::assertSame('required', $descriptor->options()[0]['value']);
+        self::assertFalse($descriptor->options()[0]['repeatable']);
     }
 }

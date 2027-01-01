@@ -334,6 +334,7 @@ final class KernelOpsFacadeContextBoundaryTest extends TestCase
             logger: $logger,
             stopwatch: new Stopwatch(),
             bootstrapSourceResolver: ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+            requireProjectTarget: false,
         );
     }
 

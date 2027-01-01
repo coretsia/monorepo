@@ -26,7 +26,6 @@ use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
 use Coretsia\Contracts\Kernel\Ops\OpsResult;
-use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\CorrelationIdProviderInterface;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\SpanInterface;
@@ -54,13 +53,10 @@ use Coretsia\Kernel\Container\Exception\ContainerCompileFailedException;
 use Coretsia\Kernel\Container\RuntimeContainerGraphCompiler;
 use Coretsia\Kernel\Module\Exception\ModePresetNotFoundException;
 use Coretsia\Kernel\Module\ModulePlan;
-use Coretsia\Kernel\Module\ModulePlanEntry;
 use Coretsia\Kernel\Module\ModuleResolutionOrchestrator;
 use Coretsia\Kernel\Ops\KernelOpsFacade;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Ops\KernelOpsHostInput;
-use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
-use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Kernel\Tests\Support\ModeInfrastructureTestSupport;
 use Coretsia\Platform\Cli\Command\CacheVerifyCommand;
 use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
@@ -401,6 +397,14 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
 
         foreach ($cases as [$providerClass, $expectedReason]) {
             $root = ArtifactPipelineTestSupport::temporaryRoot('kernel-ops-target-local-source-host');
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/config/app.php',
+                ['activeTargets' => ['api']],
+            );
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/config/logging.php',
+                ['driver' => 'null'],
+            );
 
             ArtifactPipelineTestSupport::writePhpReturn(
                 $root . '/apps/providers.php',
@@ -422,12 +426,16 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
                     self::assertNull($exception->getPrevious());
                 }
 
-                $targets = new RoutesCommandTargetResolver(
-                    paths: new RuntimePathContext($root, $root . '/var/cache'),
-                    diagnostics: new RuntimeDiagnosticsInput('test', false),
-                    modulePlan: self::consoleRoutingPlan(),
-                    hostBooter: new KernelOpsHostBooter(),
+                $console = new KernelOpsHostBooter()->boot(
+                    new KernelOpsHostInput($root),
                 );
+                $consolePlan = $console->get(ModulePlan::class);
+                $targets = $console->get(RoutesCommandTargetResolver::class);
+
+                self::assertInstanceOf(ModulePlan::class, $consolePlan);
+                self::assertSame(AppTarget::Console->value, $consolePlan->app());
+                self::assertFalse($consolePlan->hasEnabledModule('platform.routing'));
+                self::assertInstanceOf(RoutesCommandTargetResolver::class, $targets);
 
                 foreach (
                     [
@@ -665,27 +673,6 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
         );
     }
 
-    private static function consoleRoutingPlan(): ModulePlan
-    {
-        $foundation = ModuleId::fromString('core.foundation');
-        $kernel = ModuleId::fromString('core.kernel');
-        $redaction = ModuleId::fromString('platform.redaction');
-        $routing = ModuleId::fromString('platform.routing');
-
-        return new ModulePlan(
-            app: 'console',
-            enabled: [$foundation, $kernel, $redaction, $routing],
-            excluded: [],
-            topologicalOrder: [$foundation, $kernel, $redaction, $routing],
-            modules: [
-                new ModulePlanEntry($foundation, 'coretsia/core-foundation'),
-                new ModulePlanEntry($kernel, 'coretsia/core-kernel', [$foundation]),
-                new ModulePlanEntry($redaction, 'coretsia/platform-redaction', [$foundation]),
-                new ModulePlanEntry($routing, 'coretsia/platform-routing', [$foundation, $kernel, $redaction]),
-            ],
-        );
-    }
-
     private static function execute(
         KernelOpsFacade $facade,
         string $operation,
@@ -737,7 +724,7 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
             configSourceLocationBuilder: self::uninitialized(ConfigSourceLocationBuilder::class),
             kernelArtifactOperation: self::uninitialized(KernelArtifactOperation::class),
             kernelConfig: [],
-            contextAccessor: new class() implements ContextAccessorInterface {
+            contextAccessor: new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -748,7 +735,7 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
                     return null;
                 }
             },
-            correlationIdProvider: new class() implements CorrelationIdProviderInterface {
+            correlationIdProvider: new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -759,6 +746,7 @@ final class KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest extends Tes
             logger: $logger,
             stopwatch: new Stopwatch(),
             bootstrapSourceResolver: ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+            requireProjectTarget: false,
         );
     }
 

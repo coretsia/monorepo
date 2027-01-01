@@ -894,7 +894,7 @@ final class HttpResponseFinalizerTest extends TestCase
         return new RequestIdPolicy(
             $context,
             $context,
-            new class() implements IdGeneratorInterface {
+            new class () implements IdGeneratorInterface {
                 public function generate(): string
                 {
                     throw new \LogicException('disabled-request-id-generation-invoked');

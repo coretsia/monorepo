@@ -66,6 +66,16 @@
       "providers": [
         "Coretsia\\Platform\\Worker\\Provider\\WorkerServiceProvider"
       ],
+      "consoleProviders": [
+        {
+          "providerClass": "Coretsia\\Platform\\Worker\\Provider\\WorkerConsoleServiceProvider",
+          "availability": "enabled"
+        },
+        {
+          "providerClass": "Coretsia\\Platform\\Worker\\Provider\\WorkerLifecycleConsoleServiceProvider",
+          "availability": "installed-project"
+        }
+      ],
       "requires": [
         "core.kernel"
       ],

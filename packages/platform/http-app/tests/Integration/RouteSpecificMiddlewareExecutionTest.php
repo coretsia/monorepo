@@ -531,7 +531,7 @@ final class RouteSpecificMiddlewareExecutionTest extends TestCase
         $builder->factory('action.show', static function () use ($events, $response, $primary, $throws): object {
             $events->append('resolve-action');
 
-            return new class($events, $response, $primary, $throws) {
+            return new class ($events, $response, $primary, $throws) {
                 public function __construct(
                     private readonly \ArrayObject $events,
                     private readonly ResponseInterface $response,

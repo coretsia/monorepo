@@ -250,6 +250,11 @@ final class TracingProviderSourceCompiledParityTest extends TestCase
         $selection = new ModuleSelection([ModuleId::fromString($selected)], []);
         $plan = new ModuleGraphResolver(new TopologicalSorter())->resolve('api', $manifest, $selection);
 
-        return new ModuleResolution($manifest, $plan);
+        return new ModuleResolution(
+            manifest: $manifest,
+            plan: $plan,
+            projectTargets: [],
+            projectModulePlans: [],
+        );
     }
 }

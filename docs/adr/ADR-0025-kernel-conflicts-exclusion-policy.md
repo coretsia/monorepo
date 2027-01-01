@@ -55,7 +55,9 @@ Each selected root must exist in the installed manifest. A missing selected root
 
 All selected roots and their transitive required dependencies must become enabled. Excluded modules may not be added, even if an excluded dependency is absent from the installed manifest. For an enabled module `A` with `extra.coretsia.requires` containing excluded `B`, fail as `CORETSIA_MODULE_CONFLICT`, reason `dependency-excluded`, with only safe `requiredByModuleId` and `excludedModuleId` context. Excluded-dependency detection precedes selection of missing-required-dependency candidates. If a non-excluded required dependency is absent, fail as `CORETSIA_MODULE_REQUIRED_MISSING`, reason `dependency-required-module-missing`, with safe `requiredByModuleId` and `missingModuleId`.
 
-An attempted exclusion of a non-excludable `ModePreset::required` root fails earlier in `ModuleSelectionFactory` as `CORETSIA_MODULE_SELECTION_INVALID` (`module-selection-required-excluded`); Phase B does not reinterpret that preset policy.
+An attempted exclusion of a non-excludable `ModePreset::required` root or a mandatory application-role root fails in `ModuleSelectionFactory` as `CORETSIA_MODULE_SELECTION_INVALID` (`module-selection-required-excluded`); Phase B does not reinterpret that selection policy.
+
+Console requires `platform.cli` as its mandatory role root. The canonical role admission policy MUST also reject non-Console selection or resolved dependency closures containing `platform.cli` without introducing target-specific dependency traversal rules into `ModuleGraphResolver`.
 
 Exclusion is application-target-local. For a multi-target DependencySync operation, one target may exclude a module that another target selects. That exclusion MUST NOT remove the module from the project-wide physical package union when another selected target requires it.
 
@@ -69,6 +71,18 @@ project-wide physical package union may contain platform.worker
 ModulePlan(A) may enable platform.worker
 ModulePlan(B) MUST NOT enable platform.worker
 ```
+
+### Console contribution exclusion
+
+An explicit exclusion in the Console `ModulePlan` prevents the excluded owner module from contributing providers declared with `availability = enabled`, even when that owner module participates in another successfully resolved project target plan.
+
+This contribution admission rule belongs to `ContainerProviderPlanResolver` and MUST NOT alter the runtime-module graph, exclusion sets, dependency closure, or conflict policy of any target.
+
+Provider declarations with `availability = installed-project` represent project operations rather than runtime-module activation. Their admission MUST remain independent of owner runtime-module enablement and explicit Console runtime-module exclusion while the owning package remains physically installed and its declarations are valid.
+
+Admitting an installed-project contribution MUST NOT remove its owner's runtime exclusion, enable the excluded module, add foreign runtime dependencies, import foreign target configuration, or retain an otherwise removable Composer package.
+
+An exclusion in another target affects only that target's runtime graph and the resulting successfully resolved owner-enabled target membership. It MUST NOT become a project-wide contribution prohibition or remove a package required by another independently resolved installation closure.
 
 ## Enabled-module conflicts
 
@@ -128,7 +142,11 @@ For an acyclic graph, `topologicalOrder` contains every enabled module exactly o
 
 The immutable `ModulePlan` exports exactly `app`, `enabled`, `excluded`, `modules`, `schemaVersion`, and `topologicalOrder`.
 
-`app` identifies the selected app target and does not influence runtime module selection. `enabled` and `excluded` are disjoint, unique lists sorted by module id using byte-order `strcmp`.
+`app` identifies the explicitly selected application target. That target determines applicable target-local preset roots, application-role requirements, and module overrides before graph resolution.
+
+`ModuleGraphResolver` consumes the resulting `ModuleSelection` and remains target-agnostic in its dependency traversal, exclusion, conflict, cycle, and topological-order semantics.
+
+`enabled` and `excluded` are disjoint, unique lists sorted by module id using byte-order `strcmp`.
 
 `modules` contains exactly one resolved `ModulePlanEntry` for every enabled module, ordered by module id using byte-order `strcmp`. Each entry contains only its module id, Composer package name, required runtime module ids, and conflicting runtime module ids. Required and conflicting module-id lists are deterministic, unique, and strcmp-sorted.
 
@@ -152,11 +170,13 @@ Exception messages MUST NOT contain context values. Graph exception contexts con
 
 Exception messages, contexts, and observability payloads MUST NOT disclose filesystem paths, application roots, filesystem layout, raw Composer metadata, raw preset or configuration payloads, graph dumps, service instances, stack traces, secrets, PII, environment-specific values, or messages from previous throwables.
 
-`ModuleResolutionOrchestrator` owns `kernel.modules_resolve` observability. It maps excluded-dependency and enabled-module conflict failures to `conflict`, missing roots and required dependencies to `required_missing`, invalid selection to `selection_invalid`, and canonical shadowing to `preset_invalid`.
+`ModuleResolutionOrchestrator` owns `kernel.modules_resolve` observability for each requested-target `resolve()` operation. It maps excluded-dependency and enabled-module conflict failures to `conflict`, missing roots and required dependencies to `required_missing`, invalid selection to `selection_invalid`, and canonical shadowing to `preset_invalid`.
 
 Span and metric labels contain only `operation` and bounded `outcome` values. Module ids and preset names MUST NOT appear in metric labels. Module ids may appear in safe log context only after canonical-id validation, deduplication, and strcmp sorting. Log context MUST NOT contain raw exception messages, paths, raw metadata, or preset payloads.
 
 Graph resolution MUST NOT depend on logging, tracing, or metrics backends. Observability failures MUST NOT alter the graph-policy result or replace its primary resolution exception.
+
+Expected non-Console target-local resolution failures isolated during Console composition use the canonical safe warning boundary without an additional module-resolution span, metric emission, or outcome token, as defined by ADR-0024 and `docs/ssot/observability.md`.
 
 ## Consequences
 
@@ -173,6 +193,8 @@ Runtime module dependency and conflict metadata remain independent of Composer p
 `ModulePlan` is an immutable, deterministic representation of the resolved executable runtime graph. Runtime boot consumes its validated artifact-derived representation without reloading preset policy or recomputing module selection.
 
 In a multi-target project, one target can therefore exclude a runtime module without forcing removal of a physical package required by another target. Runtime conflicts remain per-target; Composer remains authoritative for project-wide physical package conflicts. Installation planning does not invent cross-target runtime bans.
+
+Console contribution availability remains distinct from runtime-module enablement. Console exclusions block enabled owner contributions but do not disable validated installed-project contributions solely because their runtime modules are excluded. Neither contribution policy introduces cross-target runtime graph merging or an independent Composer package retention mechanism.
 
 ## Non-goals
 

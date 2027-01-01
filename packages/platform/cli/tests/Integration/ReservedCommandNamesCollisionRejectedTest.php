@@ -19,13 +19,22 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Cli\Tests\Integration;
 
 use Composer\InstalledVersions;
+use Coretsia\Contracts\Cli\Command\CommandInterface;
+use Coretsia\Contracts\Cli\Input\InputInterface;
+use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Ops\KernelOpsHostInput;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
+use Coretsia\Platform\Cli\Catalog\CommandCatalog;
+use Coretsia\Platform\Cli\Catalog\CommandOverrides;
+use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Command\HelpCommand;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
 use Coretsia\Platform\Cli\Tests\Integration\Support\CliIntegrationTestCase;
 use Coretsia\Platform\Cli\Tests\Integration\Support\ReservedBoundaryHelpCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\ReservedBoundaryHelpServiceProvider;
@@ -46,6 +55,7 @@ final class ReservedCommandNamesCollisionRejectedTest extends CliIntegrationTest
                 'hidden' => ReservedBoundaryHelpCommand::HIDDEN,
                 'arguments' => ReservedBoundaryHelpCommand::ARGUMENTS,
                 'options' => ReservedBoundaryHelpCommand::OPTIONS,
+                'scope' => ReservedBoundaryHelpCommand::SCOPE,
             ]);
             try {
                 $host->get(CliApplication::class);
@@ -78,6 +88,9 @@ final class ReservedCommandNamesCollisionRejectedTest extends CliIntegrationTest
         try {
             self::installExternalReservedHelpFixture($root);
             $constructed = $root . '/external-help-constructed';
+
+            self::assertExternalReservedHelpCollision($root, $constructed);
+
             $result = self::execute(
                 $root . '/vendor/bin/coretsia',
                 ['list'],
@@ -101,6 +114,209 @@ final class ReservedCommandNamesCollisionRejectedTest extends CliIntegrationTest
         }
     }
 
+    public function testReservedNamesCannotBeClaimedThroughScopeOrForgedNativeOrigin(): void
+    {
+        ReservedBoundaryHelpCommand::$constructed = 0;
+
+        foreach (
+            [
+                ReservedBoundaryHelpCommand::class,
+                ReservedConsoleDoctorCommand::class,
+                ReservedUnavailableListCommand::class,
+            ] as $command
+        ) {
+            $registry = new TagRegistry();
+            $registry->add(ReservedTags::CLI_COMMAND, $command, meta: self::metadata($command));
+
+            $schema = new CommandTagSchema();
+            $descriptor = $schema->validate($registry->all(ReservedTags::CLI_COMMAND)[0]);
+
+            self::assertSame($command::NAME, $descriptor->name());
+            self::assertSame($command::SCOPE['kind'], $descriptor->scope()->kind());
+
+            foreach (
+                [
+                    ['platform.test-cli-reserved', ReservedBoundaryHelpServiceProvider::class],
+                    ['platform.cli', CliServiceProvider::class],
+                ] as [$owner, $provider]
+            ) {
+                $availability = new ConsoleCommandAvailabilityContext(
+                    projectTargets: [
+                        ['app' => 'console'],
+                        ['app' => 'web'],
+                    ],
+                    serviceOrigins: [
+                        [
+                            'serviceId' => $command,
+                            'kind' => 'native',
+                            'moduleId' => $owner,
+                            'providerClass' => $provider,
+                            'enabledTargets' => [['app' => 'console']],
+                        ],
+                    ],
+                );
+
+                try {
+                    new CommandCatalog(
+                        $registry,
+                        $schema,
+                        new CommandOverrides(),
+                        [],
+                        CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+                        new CommandAvailabilityResolver($availability),
+                    );
+                } catch (InvalidCommandTagMetaException $exception) {
+                    self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+                    self::assertSame(InvalidCommandTagMetaException::REASON_RESERVED_NAME, $exception->reason());
+
+                    continue;
+                }
+
+                self::fail('An external service must not claim a reserved command name.');
+            }
+        }
+
+        self::assertSame(0, ReservedBoundaryHelpCommand::$constructed);
+    }
+
+    public function testCanonicalBuiltInServiceIdentityDoesNotAdmitExternalContributionOrigin(): void
+    {
+        $registry = new TagRegistry();
+        $registry->add(
+            ReservedTags::CLI_COMMAND,
+            HelpCommand::class,
+            meta: self::metadata(HelpCommand::class),
+        );
+
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+            ],
+            serviceOrigins: [
+                [
+                    'serviceId' => HelpCommand::class,
+                    'kind' => 'contribution',
+                    'moduleId' => 'platform.cli',
+                    'providerClass' => ReservedBoundaryHelpServiceProvider::class,
+                    'enabledTargets' => [['app' => 'web']],
+                ],
+            ],
+        );
+
+        try {
+            new CommandCatalog(
+                $registry,
+                new CommandTagSchema(),
+                new CommandOverrides(),
+                [],
+                CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+                new CommandAvailabilityResolver($availability),
+            );
+        } catch (InvalidCommandTagMetaException $exception) {
+            self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+            self::assertSame(InvalidCommandTagMetaException::REASON_RESERVED_NAME, $exception->reason());
+
+            return;
+        }
+
+        self::fail('A protected built-in identity must require its canonical native origin.');
+    }
+
+    /**
+     * @param class-string $command
+     * @return array<string, mixed>
+     */
+    private static function metadata(string $command): array
+    {
+        return [
+            'name' => $command::NAME,
+            'summary' => $command::SUMMARY,
+            'group' => $command::GROUP,
+            'hidden' => $command::HIDDEN,
+            'arguments' => $command::ARGUMENTS,
+            'options' => $command::OPTIONS,
+            'scope' => $command::SCOPE,
+        ];
+    }
+
+    private static function assertExternalReservedHelpCollision(
+        string $root,
+        string $constructed,
+    ): void {
+        $probe = $root . '/reserved-help-probe.php';
+
+        self::write(
+            $probe,
+            <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
+use Coretsia\Kernel\Module\ModulePlan;
+use Coretsia\Kernel\Ops\KernelOpsHostBooter;
+use Coretsia\Kernel\Ops\KernelOpsHostInput;
+use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
+use Coretsia\Platform\Cli\Tests\Integration\Support\ReservedBoundaryHelpCommand;
+use Coretsia\Platform\Cli\Tests\Integration\Support\ReservedBoundaryHelpServiceProvider;
+
+require __DIR__ . '/vendor/autoload.php';
+
+$host = new KernelOpsHostBooter()->boot(new KernelOpsHostInput(__DIR__));
+$plan = $host->get(ModulePlan::class);
+$availability = $host->get(CommandAvailabilityContextInterface::class);
+
+if (
+    !$plan->hasEnabledModule('platform.test-cli-reserved')
+    || $availability->originForService(ReservedBoundaryHelpCommand::class) !== [
+        'kind' => 'native',
+        'moduleId' => 'platform.test-cli-reserved',
+        'providerClass' => ReservedBoundaryHelpServiceProvider::class,
+        'enabledTargets' => ['console'],
+    ]
+) {
+    exit(2);
+}
+
+try {
+    $host->get(CliApplication::class);
+} catch (\Throwable $exception) {
+    $previous = $exception;
+
+    while ($previous !== null && !$previous instanceof InvalidCommandTagMetaException) {
+        $previous = $previous->getPrevious();
+    }
+
+    if ($previous instanceof InvalidCommandTagMetaException) {
+        \fwrite(STDOUT, $previous->errorCode() . ': ' . $previous->reason() . "\n");
+        exit(0);
+    }
+
+    throw $exception;
+}
+
+exit(3);
+PHP,
+        );
+
+        $result = self::execute(
+            $probe,
+            environment: ['CORETSIA_TEST_RESERVED_HELP_CONSTRUCTED' => $constructed],
+        );
+
+        self::assertSame(0, $result['exit'], $result['stderr']);
+        self::assertSame(
+            InvalidCommandTagMetaException::ERROR_CODE
+            . ': '
+            . InvalidCommandTagMetaException::REASON_NAME_COLLISION
+            . "\n",
+            $result['stdout'],
+        );
+        self::assertFileDoesNotExist($constructed);
+    }
+
     private static function installExternalReservedHelpFixture(string $root): void
     {
         $runtime = new \ReflectionClass(InstalledVersions::class);
@@ -121,7 +337,7 @@ final class ReservedCommandNamesCollisionRejectedTest extends CliIntegrationTest
         $packagePath = $root . '/vendor/coretsia/test-cli-reserved';
         $metadata = [
             'kind' => 'runtime',
-            'moduleId' => 'test.reserved',
+            'moduleId' => 'platform.test-cli-reserved',
             'providers' => [
                 ReservedBoundaryHelpServiceProvider::class,
             ],
@@ -181,9 +397,53 @@ final class ReservedCommandNamesCollisionRejectedTest extends CliIntegrationTest
             $root . '/config/app.php',
             '<?php return ' . \var_export([
                 'moduleOverrides' => [
-                    'console' => ['include' => ['test.reserved'], 'exclude' => []],
+                    'console' => ['include' => ['platform.test-cli-reserved'], 'exclude' => []],
                 ],
             ], true) . ';' . "\n",
         );
     }
+}
+
+abstract class ReservedScopedExternalCommand implements CommandInterface
+{
+    public const string SUMMARY = 'External reserved command candidate.';
+    public const string GROUP = 'external';
+    public const bool HIDDEN = false;
+    public const array ARGUMENTS = [];
+    public const array OPTIONS = [];
+
+    public function __construct()
+    {
+        throw new \LogicException('Reserved external command must not be constructed.');
+    }
+
+    public function name(): string
+    {
+        return static::NAME;
+    }
+
+    public function run(InputInterface $input, OutputInterface $output): int
+    {
+        throw new \LogicException('Reserved external command must not execute.');
+    }
+}
+
+final class ReservedConsoleDoctorCommand extends ReservedScopedExternalCommand
+{
+    public const string NAME = 'doctor';
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
+}
+
+final class ReservedUnavailableListCommand extends ReservedScopedExternalCommand
+{
+    public const string NAME = 'list';
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
 }

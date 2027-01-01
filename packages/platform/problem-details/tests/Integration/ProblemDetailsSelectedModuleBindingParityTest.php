@@ -437,7 +437,12 @@ final class ProblemDetailsSelectedModuleBindingParityTest extends TestCase
         ], []);
         $plan = new ModuleGraphResolver(new TopologicalSorter())->resolve('api', $manifest, $selection);
 
-        return new ModuleResolution($manifest, $plan);
+        return new ModuleResolution(
+            manifest: $manifest,
+            plan: $plan,
+            projectTargets: [],
+            projectModulePlans: [],
+        );
     }
 }
 

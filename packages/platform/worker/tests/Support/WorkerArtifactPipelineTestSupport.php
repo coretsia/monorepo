@@ -47,6 +47,7 @@ use Coretsia\Kernel\Artifacts\Php\PhpArtifactReader;
 use Coretsia\Kernel\Artifacts\Php\StablePhpArrayDumper;
 use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Artifacts\Verifier\CacheVerifier;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\BootstrapOverridesLoader;
 use Coretsia\Kernel\Boot\BootstrapSourceResolver;
@@ -90,7 +91,6 @@ use Psr\Log\NullLogger;
 final class WorkerArtifactPipelineTestSupport
 {
     private const string ARTIFACTS_CACHE_DIR = 'var/cache';
-    private const string APP_TARGET = 'worker';
 
     private function __construct()
     {
@@ -163,6 +163,7 @@ final class WorkerArtifactPipelineTestSupport
             cacheVerifier: self::cacheVerifier($kernelConfig),
             kernelConfig: $kernelConfig,
             bootstrapSourceResolver: $sourceResolver,
+            requireProjectTarget: false,
         );
     }
 
@@ -175,21 +176,30 @@ final class WorkerArtifactPipelineTestSupport
         array $composer,
     ): void {
         $coretsia = $composer['extra']['coretsia'] ?? null;
-        $defaultsConfigPath = \is_array($coretsia)
-            ? ($coretsia['defaultsConfigPath'] ?? null)
-            : null;
 
-        if (!\is_string($defaultsConfigPath) || $defaultsConfigPath === '') {
+        if (!\is_array($coretsia) || \array_is_list($coretsia)) {
             throw new \LogicException('worker-e2e-defaults-config-path-invalid');
         }
 
-        foreach (
-            [
-                'composer.json',
-                $defaultsConfigPath,
-                'config/rules.php',
-            ] as $relativePath
-        ) {
+        $relativePaths = ['composer.json'];
+
+        $defaultsConfigPath = $coretsia['defaultsConfigPath'] ?? null;
+
+        if ($defaultsConfigPath !== null) {
+            if (
+                !\is_string($defaultsConfigPath)
+                || \strlen($defaultsConfigPath) > 512
+                || \preg_match('/\Aconfig\/[a-z][a-z0-9_]*\.php\z/D', $defaultsConfigPath) !== 1
+                || $defaultsConfigPath === 'config/roots.php'
+            ) {
+                throw new \LogicException('worker-e2e-defaults-config-path-invalid');
+            }
+
+            $relativePaths[] = $defaultsConfigPath;
+            $relativePaths[] = 'config/rules.php';
+        }
+
+        foreach ($relativePaths as $relativePath) {
             self::copyFile(
                 sourcePath: self::joinPath($sourceRoot, $relativePath),
                 targetPath: self::joinPath($targetRoot, $relativePath),
@@ -226,7 +236,7 @@ final class WorkerArtifactPipelineTestSupport
             . '/'
             . self::ARTIFACTS_CACHE_DIR
             . '/'
-            . self::APP_TARGET;
+            . AppTarget::Worker->value;
     }
 
     public static function currentGeneration(string $applicationRoot): ArtifactGeneration

@@ -83,6 +83,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
         $manifestReader = self::manifestReader(
             self::manifest([
                 self::descriptor('core.kernel'),
+                self::descriptor('platform.http'),
             ]),
             static function () use (
                 $tracer,
@@ -107,7 +108,9 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
             ),
         )->plan();
 
+        self::assertSame('api', $plan->app());
         self::assertTrue($plan->hasEnabledModule('core.kernel'));
+        self::assertTrue($plan->hasEnabledModule('platform.http'));
         self::assertSame(
             'kernel.modules_resolve',
             $spanNameObservedDuringManifestRead,
@@ -160,6 +163,8 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
                 'micro',
                 'core.kernel',
                 'coretsia/core-kernel',
+                'platform.http',
+                'coretsia/platform-http',
                 '/',
                 '\\',
                 '://',
@@ -195,6 +200,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
         $manifestReader = self::manifestReader(
             self::manifest([
                 self::descriptor('core.kernel'),
+                self::descriptor('platform.http'),
             ]),
             static function () use (
                 &$manifestReadCount,
@@ -329,6 +335,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
             manifestReader: self::manifestReader(
                 self::manifest([
                     self::descriptor('core.kernel'),
+                    self::descriptor('platform.http'),
                 ]),
             ),
             tracer: $tracer,
@@ -342,8 +349,12 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
             ),
         );
 
+        self::assertSame('api', $resolution->plan()->app());
         self::assertTrue(
             $resolution->plan()->hasEnabledModule('core.kernel'),
+        );
+        self::assertTrue(
+            $resolution->plan()->hasEnabledModule('platform.http'),
         );
         self::assertSame(1, $tracer->startCalls);
         self::assertSame(0, $tracer->setAttributesCalls);
@@ -561,7 +572,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
         ModuleManifest|\Throwable $result,
         ?\Closure $onRead = null,
     ): ManifestReaderInterface {
-        return new class($result, $onRead, ) implements ManifestReaderInterface {
+        return new class ($result, $onRead) implements ManifestReaderInterface {
             public function __construct(
                 private ModuleManifest|\Throwable $result,
                 private ?\Closure $onRead,
@@ -585,7 +596,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
 
     private static function recordingMeter(): object
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             /**
              * @var list<array{
              *     name: string,
@@ -645,6 +656,12 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest extends Tes
             'description' => \ucfirst($name) . ' test mode.',
             'required' => $required,
             'modules' => [],
+            'targetModules' => [
+                'api' => ['platform.http'],
+                'console' => [],
+                'web' => ['platform.http'],
+                'worker' => [],
+            ],
             'featureBundles' => [],
             'metadata' => [],
         ];

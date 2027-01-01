@@ -31,7 +31,7 @@ Install the applicable runtime packages and select the canonical error boundary 
 - The selected HTTP runtime must supply compatible PSR-7/17 response and stream factory bindings.
 - The canonical outermost Problem Details error boundary is mandatory for HttpApp. It delegates normalization, mandatory descriptor redaction, and eligible reporting to the existing canonical error handler.
 
-The shipped Micro preset includes HTTP, HttpApp, and Problem Details. Verify the effective modules for the intended target, including its target-local bootstrap overrides. Reconcile physical Composer dependencies through the canonical DependencySync workflow when changing module selection.
+The shipped Micro preset selects HTTP, HttpApp, and Problem Details by default for Web and API through their target-local roots. Verify the effective modules for the intended HTTP target, including its target-local bootstrap overrides. Explicitly include the required runtime modules for that target when its effective preset does not select them. Reconcile physical Composer dependencies through the canonical DependencySync workflow when changing module selection.
 
 Renderer configuration does not select a runtime module, install a transport, or remove the error-handling middleware. There is no need to register an additional renderer, error handler, or middleware instance.
 
@@ -166,14 +166,30 @@ For the HTTP-owned strict rejection and preferred-format settings, consult `docs
 
 ## 4) Prepare and start the selected target
 
-With the consumer dependencies installed and the Web target selected, prepare and start the target:
+With the consumer dependencies installed and the Web target belonging to effective project membership, prepare the runtime artifacts required by its effective `ModulePlan`.
+
+When the Web target enables `platform.routing`, use the admitted Skeleton preparation workflow:
 
 ```bash
 php coretsia workflow:run prepare-web
+```
+
+The workflow must appear in `php coretsia workflow:list`. If Routing is enabled but the workflow is unavailable, resolve the command and target admission prerequisites before continuing. Do not skip required Routing artifact preparation.
+
+When the Web target does not enable `platform.routing`, prepare and verify the Kernel generation directly:
+
+```bash
+php coretsia config:compile --target=web
+php coretsia cache:verify --target=web
+```
+
+After successful artifact preparation, start the Web runtime:
+
+```bash
 composer serve -- --target=web
 ```
 
-For the equivalent API target, use `prepare-api` and `composer serve -- --target=api`. Run one server at a time when using the default listener. Changing renderer or metric configuration requires the applicable preparation workflow and runtime restart; it does not mutate a booted service or compiled artifact.
+For an equivalent API target in effective project membership, use `prepare-api` when Routing is enabled, or `config:compile --target=api` and `cache:verify --target=api` when Routing is not enabled. Start the API runtime with `composer serve -- --target=api`. Run one server at a time when using the default listener. Changing renderer or metric configuration requires preparation of the applicable runtime artifacts and runtime restart; it does not mutate a booted service or compiled artifact.
 
 The examples below assume an isolated Web runtime listening at `http://127.0.0.1:8080`, the canonical error boundary selected, and no earlier middleware short-circuit. Use the actual private listener in your development environment.
 

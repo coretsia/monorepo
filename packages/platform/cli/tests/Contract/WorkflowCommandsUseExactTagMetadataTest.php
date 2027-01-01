@@ -32,8 +32,8 @@ use PHPUnit\Framework\TestCase;
 
 final class WorkflowCommandsUseExactTagMetadataTest extends TestCase
 {
-    private const array METADATA_KEYS = ['arguments', 'group', 'hidden', 'name', 'options', 'summary'];
-    private const array CONSTANT_NAMES = ['ARGUMENTS', 'GROUP', 'HIDDEN', 'NAME', 'OPTIONS', 'SUMMARY'];
+    private const array METADATA_KEYS = ['arguments', 'group', 'hidden', 'name', 'options', 'scope', 'summary'];
+    private const array CONSTANT_NAMES = ['ARGUMENTS', 'GROUP', 'HIDDEN', 'NAME', 'OPTIONS', 'SCOPE', 'SUMMARY'];
 
     public function testBothCommandsExposeExactCanonicalMetadataConstantsAndShapes(): void
     {
@@ -60,6 +60,15 @@ final class WorkflowCommandsUseExactTagMetadataTest extends TestCase
             self::assertSame('workflow', $class::GROUP);
             self::assertFalse($class::HIDDEN);
             self::assertSame([], $class::OPTIONS);
+            $scope = new \ReflectionClassConstant($class, 'SCOPE');
+
+            self::assertTrue($scope->isPublic());
+            self::assertSame('array', $scope->getType()?->getName());
+            self::assertSame([
+                'kind' => 'project',
+                'targets' => [],
+                'selector' => null,
+            ], $class::SCOPE);
         }
         self::assertSame('List configured CLI workflows.', WorkflowListCommand::SUMMARY);
         self::assertSame([], WorkflowListCommand::ARGUMENTS);
@@ -69,7 +78,7 @@ final class WorkflowCommandsUseExactTagMetadataTest extends TestCase
         ], WorkflowRunCommand::ARGUMENTS);
     }
 
-    public function testSourceAndCompiledDefinitionsUseIdenticalSixKeyTagsAtPriorityZero(): void
+    public function testSourceAndCompiledDefinitionsUseIdenticalSevenKeyTagsAtPriorityZero(): void
     {
         $builder = new ContainerBuilder();
         $builder->register(new CliServiceProvider());
@@ -113,12 +122,20 @@ final class WorkflowCommandsUseExactTagMetadataTest extends TestCase
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
             ]);
             self::assertSame($expected, CommandTagSchema::normalize($meta));
             $descriptor = $schema->validate($tag);
             self::assertInstanceOf(CommandDescriptor::class, $descriptor);
             self::assertSame($class::NAME, $descriptor->name());
             self::assertSame($class, $descriptor->serviceId());
+            self::assertSame(
+                $class === WorkflowRunCommand::class ? 'composite' : 'normal',
+                $descriptor->executionKind(),
+            );
+            self::assertSame('project', $descriptor->scope()->kind());
+            self::assertSame([], $descriptor->scope()->targets());
+            self::assertNull($descriptor->scope()->selector());
             self::assertSame($expected, $schema->canonicalMetadata($tag));
 
             $matches = \array_values(
@@ -134,6 +151,17 @@ final class WorkflowCommandsUseExactTagMetadataTest extends TestCase
             \sort($compiledKeys);
             self::assertSame(self::METADATA_KEYS, $compiledKeys);
             self::assertSame($expected, CommandTagSchema::normalize($matches[0]['meta']));
+            $compiledDescriptor = $schema->validate(
+                new TaggedService(
+                    $matches[0]['serviceId'],
+                    $matches[0]['priority'],
+                    $matches[0]['meta'],
+                ),
+            );
+
+            self::assertSame($descriptor->serviceId(), $compiledDescriptor->serviceId());
+            self::assertSame($descriptor->executionKind(), $compiledDescriptor->executionKind());
+            self::assertSame($descriptor->scope()->toArray(), $compiledDescriptor->scope()->toArray());
         }
     }
 }

@@ -161,7 +161,7 @@ final class ActionResponseMapperJsonAndHtmlTest extends TestCase
         yield 'object' => [(object) ['private' => 'private-return-value']];
         yield 'closure' => [static fn () => self::fail('unexpected-closure-call')];
         yield 'stringable' => [
-            new class() implements \Stringable {
+            new class () implements \Stringable {
                 public function __toString(): string
                 {
                     throw new \LogicException('unexpected-string-conversion');
@@ -169,7 +169,7 @@ final class ActionResponseMapperJsonAndHtmlTest extends TestCase
             },
         ];
         yield 'json-serializable' => [
-            new class() implements \JsonSerializable {
+            new class () implements \JsonSerializable {
                 public function jsonSerialize(): mixed
                 {
                     throw new \LogicException('unexpected-json-serialization');

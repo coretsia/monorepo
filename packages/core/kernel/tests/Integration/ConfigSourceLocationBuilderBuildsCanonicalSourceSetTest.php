@@ -530,6 +530,8 @@ final class ConfigSourceLocationBuilderBuildsCanonicalSourceSetTest extends Test
                 topologicalOrder: $order,
                 modules: $entries,
             ),
+            projectTargets: [],
+            projectModulePlans: [],
         );
     }
 

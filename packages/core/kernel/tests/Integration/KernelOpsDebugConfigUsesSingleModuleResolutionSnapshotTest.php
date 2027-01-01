@@ -18,15 +18,83 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
+use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
 use Coretsia\Contracts\Kernel\Ops\OpsResult;
 use Coretsia\Kernel\Config\Explain\ConfigExplainer;
 use Coretsia\Kernel\Ops\KernelOpsFacade;
+use Coretsia\Kernel\Ops\KernelOpsHostBooter;
+use Coretsia\Kernel\Ops\KernelOpsHostInput;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionMethod;
 
 final class KernelOpsDebugConfigUsesSingleModuleResolutionSnapshotTest extends TestCase
 {
+    public static int $bootstrapReads = 0;
+    public static int $foreignPresetReads = 0;
+
+    public function testConsoleExplanationDoesNotResolveForeignProjectTargets(): void
+    {
+        $root = ArtifactPipelineTestSupport::temporaryRoot('debug-console-target-local');
+        self::$bootstrapReads = 0;
+        self::$foreignPresetReads = 0;
+
+        try {
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/config/logging.php',
+                ['driver' => 'null'],
+            );
+
+            self::assertTrue(\mkdir($root . '/config/modes', 0777, true));
+
+            $preset = require \dirname(__DIR__, 2) . '/resources/modes/micro.php';
+            $preset['name'] = 'snapshot-probe';
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/modes/snapshot-probe.php',
+                    '<?php ++\\' . self::class . '::$foreignPresetReads; return '
+                    . \var_export($preset, true) . ';',
+                ),
+            );
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    '<?php ++\\' . self::class . '::$bootstrapReads; return '
+                    . \var_export([
+                        'preset' => 'micro',
+                        'activeTargets' => ['web'],
+                        'presets' => ['web' => 'snapshot-probe'],
+                    ], true) . ';',
+                ),
+            );
+
+            $host = new KernelOpsHostBooter()->boot(new KernelOpsHostInput($root));
+            $ops = $host->get(KernelOpsInterface::class);
+
+            self::assertInstanceOf(KernelOpsInterface::class, $ops);
+            self::assertGreaterThan(0, self::$foreignPresetReads);
+
+            self::$bootstrapReads = 0;
+            self::$foreignPresetReads = 0;
+
+            $result = $ops->debugConfig(new KernelOpsRequest('console'));
+
+            self::assertSame('success', $result->outcome());
+            self::assertSame(['explain'], \array_keys($result->data()));
+            self::assertIsArray($result->data()['explain']);
+            self::assertNotEmpty($result->data()['explain']);
+            self::assertSame(1, self::$bootstrapReads);
+            self::assertSame(0, self::$foreignPresetReads);
+            self::assertDirectoryDoesNotExist($root . '/var/cache/console');
+        } finally {
+            self::$bootstrapReads = 0;
+            self::$foreignPresetReads = 0;
+            ArtifactPipelineTestSupport::removeTree($root);
+        }
+    }
+
     public function testDebugUsesOneResolutionPlanAndSafeExplainProjection(): void
     {
         $facadeSource = self::source('../../src/Ops/KernelOpsFacade.php');
@@ -37,14 +105,37 @@ final class KernelOpsDebugConfigUsesSingleModuleResolutionSnapshotTest extends T
             'private function successResult',
         );
 
-        self::assertSame(1, \substr_count($debug, '$this->prepareConfigOperation('));
-        self::assertSame(1, \substr_count($debug, '$this->configKernel->compile('));
+        self::assertSame(1, \preg_match_all('/\$this->prepareConfigOperation\s*\(/', $debug));
+        self::assertSame(1, \preg_match_all('/\$this->configKernel->compile\s*\(/', $debug));
+        self::assertMatchesRegularExpression(
+            '/\$prepared\s*=\s*\$this->prepareConfigOperation\(\s*'
+            . 'input:\s*\$input\s*,\s*markPreset:\s*\$markPreset\s*,\s*'
+            . 'forContainerComposition:\s*false\s*,?\s*\)\s*;/s',
+            $debug,
+        );
         self::assertStringContainsString(
             "modulePlan: \$prepared['moduleResolution']->plan()",
             $debug,
         );
+        self::assertStringContainsString(
+            "configSources: \$prepared['configSources']",
+            $debug,
+        );
         self::assertStringContainsString('explain: true', $debug);
-        self::assertSame(1, \substr_count($prepare, '$this->moduleResolutionOrchestrator->resolve('));
+        self::assertStringNotContainsString('moduleResolutionOrchestrator->', $debug);
+
+        self::assertSame(1, \preg_match_all('/\$this->bootstrapSourceResolver->resolve\s*\(/', $prepare));
+        self::assertSame(1, \preg_match_all('/\$this->bootstrapConfigResolver->resolve\s*\(/', $prepare));
+        self::assertSame(1, \preg_match_all('/\$this->moduleResolutionOrchestrator->resolve\s*\(/', $prepare));
+        self::assertSame(
+            1,
+            \preg_match_all('/\$this->moduleResolutionOrchestrator->resolveForContainerComposition\s*\(/', $prepare),
+        );
+        self::assertStringContainsString(
+            '$forContainerComposition && $bootstrapConfig->appTarget() === AppTarget::Console',
+            $prepare,
+        );
+        self::assertSame(1, \preg_match_all('/\$this->configSourceLocationBuilder->build\s*\(/', $prepare));
 
         $facade = new ReflectionClass(KernelOpsFacade::class)->newInstanceWithoutConstructor();
         $success = new ReflectionMethod(KernelOpsFacade::class, 'successResult');
@@ -69,7 +160,7 @@ final class KernelOpsDebugConfigUsesSingleModuleResolutionSnapshotTest extends T
 
         self::assertSame(
             1,
-            \substr_count($orchestrator, '$this->manifestReader->read()'),
+            \preg_match_all('/\$this->manifestReader->read\s*\(/', $orchestrator),
         );
 
         $rawConfigValue = 'raw-config-secret-value';

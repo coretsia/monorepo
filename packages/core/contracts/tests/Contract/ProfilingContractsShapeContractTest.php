@@ -210,7 +210,7 @@ final class ProfilingContractsShapeContractTest extends TestCase
 
     public function testProfilerSessionAndExporterImplementationsCanComposeThroughContracts(): void
     {
-        $profiler = new class() implements ProfilerPortInterface {
+        $profiler = new class () implements ProfilerPortInterface {
             /**
              * @param array<string,mixed> $metadata
              */
@@ -222,7 +222,7 @@ final class ProfilingContractsShapeContractTest extends TestCase
                     payload: 'raw-private-profile-payload',
                 );
 
-                return new class($artifact) implements ProfilingSessionInterface {
+                return new class ($artifact) implements ProfilingSessionInterface {
                     public function __construct(
                         private ?ProfileArtifact $artifact,
                     ) {
@@ -239,7 +239,7 @@ final class ProfilingContractsShapeContractTest extends TestCase
             }
         };
 
-        $exporter = new class() implements ProfileExporterInterface {
+        $exporter = new class () implements ProfileExporterInterface {
             public ?ProfileArtifact $exported = null;
 
             public function name(): string

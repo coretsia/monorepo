@@ -67,19 +67,49 @@ The `kernel-public-api:gate` uses this file to lock which non-internal kernel sy
 `KernelOpsHostBooter` exposes the public source-host entrypoints:
 
 ```php
-public function boot(KernelOpsHostInput $input): ContainerInterface
-public function bootForTarget(KernelOpsHostInput $input, AppTarget $target): ContainerInterface
+public function boot(
+    KernelOpsHostInput $input,
+): ContainerInterface
+
+public function bootForTarget(
+    KernelOpsHostInput $input,
+    AppTarget $target,
+): ContainerInterface
+
+public function bootForCommandTarget(
+    KernelOpsHostInput $input,
+    AppTarget $target,
+    string $ownerModuleId,
+): ContainerInterface
 ```
 
-Both return a PSR-11 `Psr\Container\ContainerInterface` for canonical source operations.
+All three entrypoints return a PSR-11 `Psr\Container\ContainerInterface` through the same canonical internal source-host preparation and composition pipeline.
 
-`boot()` delegates to `bootForTarget()` with `AppTarget::Console`. Explicit target-local composition MUST use `bootForTarget()` with the supplied `AppTarget`; the target MUST NOT be inferred from installed modules, process environment, or filesystem discovery.
+- `boot()` constructs the normal Console source host. Console is a mandatory member of effective project composition independently of explicit configured Console membership. Successful Console application-role validation and module-plan resolution are required. Kernel operations invoked through this host enforce effective project target membership.
+- `bootForTarget()` constructs a source host for the explicitly supplied `AppTarget`. Programmatic target selection is independent of configured application membership and effective project membership. Ordinary target-local configuration, module selection, application-role, and container composition validation remain mandatory.
+- `bootForCommandTarget()` constructs the source host for an explicitly supplied command destination and required owner module. It enforces authoritative command-target admission before completing destination host construction.
+
+The target MUST NOT be inferred from installed modules, process environment, or filesystem discovery.
+
+`bootForCommandTarget()` requires a canonical owner module ID and validates:
+
+1. The destination belongs to effective project membership.
+2. The required owner module is not excluded by the effective Console module exclusions.
+3. The successfully resolved destination `ModulePlan` enables the required owner module.
+
+Destination membership, applicable Console exclusions, and destination module resolution are derived from the same canonical bootstrap source snapshot. Admission completes before destination Phase B configuration compilation and destination runtime provider composition.
+
+For non-Console destinations, the effective Console exclusions are resolved from the same source snapshot without resolving an additional Console module plan or constructing a Console contribution projection.
+
+The command-specific admission is performed once during destination host construction. Subsequent Kernel operations invoked through the resulting host follow the same unrestricted explicit target-selection policy as `bootForTarget()`; they do not inherit the owner-specific admission checks or the normal Console project's target-membership restriction.
+
+This entrypoint does not infer a command destination, discover commands, or calculate CLI command applicability. It is the authoritative Kernel admission boundary for enabled-owner command destinations.
 
 The source host exposes authoritative configuration, module plan, runtime paths, and runtime diagnostics for the selected target. Configuration and module resolution MUST use the same canonical bootstrap snapshot.
 
 `RuntimeDiagnosticsInput::artifactGenerationLoaded()` returns `false`. Source-host construction MUST NOT require or load a current artifact generation, invoke Kernel operations, or start a UnitOfWork.
 
-Host-boot failures use the contracts-level `KernelOpsFailedException` boundary with error code:
+Source-host construction and command-target admission failures use the contracts-level `KernelOpsFailedException` boundary with error code:
 
 ```text
 CORETSIA_KERNEL_OPS_FAILED
@@ -94,9 +124,11 @@ provider-invalid
 definition-invalid
 reference-invalid
 required-service-invalid
+command-target-ineligible
+command-owner-not-enabled
 ```
 
-The actual source-host boot reason set is:
+The ordinary source-host construction reason set for all three entrypoints is:
 
 ```text
 host-boot-failed
@@ -105,6 +137,15 @@ definition-invalid
 reference-invalid
 required-service-invalid
 ```
+
+`bootForCommandTarget()` additionally exposes two deterministic command-target admission reasons:
+
+- `command-target-ineligible` — the explicitly requested destination is outside effective project membership, or the required enabled owner module is excluded by the effective Console module exclusions.
+- `command-owner-not-enabled` — the destination module plan resolves successfully but does not enable the required owner module.
+
+These reasons are specific to command-target admission. Ordinary `boot()` and `bootForTarget()` source-host construction do not use them.
+
+Invalid destination configuration, invalid destination module-plan resolution, invalid owner module ID syntax, and other source-host construction failures retain the existing source-host failure classification. They MUST NOT be translated into a command admission reason merely because the caller uses `bootForCommandTarget()`.
 
 `KernelOpsHostBooter` propagates the existing bounded declarative container failure reasons:
 
@@ -125,7 +166,9 @@ host-boot-failed
 
 Classified Kernel operation failures are returned through the existing `OpsResult` handled-error boundary. They MUST NOT be confused with source-host bootstrap failures.
 
-The existing `KernelOpsInterface` remains the integration boundary for invoking Kernel operations. Internal source-host wiring, container graph compilation, and provider-plan implementation classes are not public integration APIs.
+The existing `KernelOpsInterface` remains the integration boundary for invoking Kernel operations. Internal source-host wiring, module planning, provider-plan resolution, and container graph compilation implementation classes are not public integration APIs.
+
+The source-host entrypoints do not establish a general cross-target service locator or an independent public container composition API.
 
 ## Configured artifact runtime input resolution
 

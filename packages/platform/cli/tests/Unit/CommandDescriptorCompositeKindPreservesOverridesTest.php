@@ -20,10 +20,13 @@ namespace Coretsia\Platform\Cli\Tests\Unit;
 
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
+use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
 use Coretsia\Platform\Cli\Command\HelpCommand;
 use Coretsia\Platform\Cli\Command\ListCommand;
 use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
@@ -31,7 +34,9 @@ use Coretsia\Platform\Cli\Exception\CliConfigInvalidException;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
+use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalCommandServiceProvider;
 use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalModeCommand;
 use Coretsia\Platform\Cli\Workflow\WorkflowCatalog;
 use Coretsia\Platform\Cli\Workflow\WorkflowRunner;
@@ -75,10 +80,33 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
             self::assertSame('tools', $descriptor->group());
             self::assertTrue($descriptor->hidden());
             self::assertSame($descriptor, $catalog->find($descriptor->name()));
+            $expectedOwner = $kind === 'composite' ? 'platform.cli' : 'test.external';
+            $expectedTargets = $kind === 'composite' ? [] : ['console'];
+
+            self::assertSame($expectedOwner, $descriptor->owner());
+            self::assertSame($expectedTargets, $descriptor->effectiveTargets());
             self::assertSame(
-                $kind,
-                $descriptor->withCatalogView('Another safe summary.', 'other', false)->executionKind(),
+                CommandTagSchema::normalize(['scope' => $serviceId::SCOPE])['scope'],
+                $descriptor->scope()->toArray(),
             );
+
+            $view = $descriptor->withCatalogView('Another safe summary.', 'other', false);
+
+            self::assertNotSame($descriptor, $view);
+            self::assertSame('Another safe summary.', $view->summary());
+            self::assertSame('other', $view->group());
+            self::assertFalse($view->hidden());
+            self::assertSame($kind, $view->executionKind());
+            self::assertSame($descriptor->serviceId(), $view->serviceId());
+            self::assertSame($descriptor->name(), $view->name());
+            self::assertSame($descriptor->arguments(), $view->arguments());
+            self::assertSame($descriptor->options(), $view->options());
+            self::assertSame($descriptor->scope(), $view->scope());
+            self::assertSame($expectedOwner, $view->owner());
+            self::assertSame($expectedTargets, $view->effectiveTargets());
+
+            self::assertSame('tools', $descriptor->group());
+            self::assertTrue($descriptor->hidden());
         }
 
         self::assertSame(
@@ -91,17 +119,48 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
         );
     }
 
+    public function testCatalogViewPreservesStaticScopeAndNarrowedEffectiveTargets(): void
+    {
+        $descriptor = CommandDescriptor::fromValidatedMetadata(
+            ConfigCompileCommand::class,
+            self::metadata(ConfigCompileCommand::class),
+        )->withAvailability('platform.cli', ['console', 'web']);
+
+        $view = $descriptor->withCatalogView('Updated compilation summary.', 'tools', true);
+
+        self::assertSame(['api', 'console', 'web', 'worker'], $descriptor->scope()->targets());
+        self::assertSame(['console', 'web'], $descriptor->effectiveTargets());
+
+        self::assertSame('Updated compilation summary.', $view->summary());
+        self::assertSame('tools', $view->group());
+        self::assertTrue($view->hidden());
+        self::assertSame('normal', $view->executionKind());
+        self::assertSame(ConfigCompileCommand::class, $view->serviceId());
+        self::assertSame(ConfigCompileCommand::NAME, $view->name());
+        self::assertSame($descriptor->scope(), $view->scope());
+        self::assertSame('target', $view->scope()->kind());
+        self::assertSame('target', $view->scope()->selector());
+        self::assertSame(['api', 'console', 'web', 'worker'], $view->scope()->targets());
+        self::assertSame(['console', 'web'], $view->effectiveTargets());
+        self::assertSame('platform.cli', $view->owner());
+        self::assertSame($descriptor->arguments(), $view->arguments());
+        self::assertSame($descriptor->options(), $view->options());
+    }
+
     public function testExecutionKindCannotBeProvidedAsTagMetadataOrCatalogOverride(): void
     {
         $metadata = self::metadata(WorkflowRunCommand::class);
-        self::assertSame(['name', 'summary', 'group', 'hidden', 'arguments', 'options'], \array_keys($metadata));
+        self::assertSame(
+            ['name', 'summary', 'group', 'hidden', 'arguments', 'options', 'scope'],
+            \array_keys($metadata),
+        );
 
         try {
             CommandDescriptor::fromValidatedMetadata(WorkflowRunCommand::class, [
                 ...$metadata,
                 'executionKind' => 'normal',
             ]);
-            self::fail('Execution kind must never be a seventh tag metadata field.');
+            self::fail('Execution kind must never be an eighth tag metadata field.');
         } catch (InvalidCommandTagMetaException $exception) {
             self::assertSame(InvalidCommandTagMetaException::REASON_SCHEMA_INVALID, $exception->reason());
         }
@@ -129,13 +188,21 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
                 'external' => [
                     [
                         'name' => ExternalModeCommand::NAME,
+                        'owner' => 'test.external',
+                        'scope' => 'console',
+                        'selector' => null,
                         'summary' => ExternalModeCommand::SUMMARY,
+                        'targets' => ['console'],
                     ],
                 ],
                 'workflow' => [
                     [
                         'name' => WorkflowRunCommand::NAME,
+                        'owner' => 'platform.cli',
+                        'scope' => 'project',
+                        'selector' => null,
                         'summary' => WorkflowRunCommand::SUMMARY,
+                        'targets' => [],
                     ],
                 ],
             ],
@@ -158,7 +225,17 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
             self::assertCount(1, $records);
             self::assertSame('json', $records[0]['type']);
             self::assertSame(
-                ['arguments', 'group', 'name', 'options', 'summary'],
+                [
+                    'arguments',
+                    'group',
+                    'name',
+                    'options',
+                    'owner',
+                    'scope',
+                    'selector',
+                    'summary',
+                    'targets',
+                ],
                 \array_keys($records[0]['payload']),
             );
             self::assertSame($name, $records[0]['payload']['name']);
@@ -203,7 +280,37 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
             $registry->add(ReservedTags::CLI_COMMAND, $class, meta: self::metadata($class));
         }
 
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), $overrides, []);
+        $availabilityContext = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+            ],
+            serviceOrigins: [
+                [
+                    'serviceId' => WorkflowRunCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'platform.cli',
+                    'providerClass' => CliServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+                [
+                    'serviceId' => ExternalModeCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.external',
+                    'providerClass' => ExternalCommandServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            $overrides,
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availabilityContext),
+        );
     }
 
     /** @param class-string $class @return array<string, mixed> */
@@ -216,6 +323,7 @@ final class CommandDescriptorCompositeKindPreservesOverridesTest extends TestCas
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ];
     }
 }

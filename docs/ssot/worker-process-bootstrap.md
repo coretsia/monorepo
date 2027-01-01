@@ -20,6 +20,8 @@ owner: platform/worker
 
 This document is the Single Source of Truth for initial Worker child-process trust, bootstrap ownership, bootstrap authority, startup concurrency barriers, descriptor closure, and bootstrap failure containment for the package-internal Guardian and ProcHost processes.
 
+It also defines the Worker target and artifact-root prerequisites for startup and application-worker child loading, and their separation from project-local active-supervisor lifecycle control.
+
 It does not define the Worker control protocol, worker-child readiness protocol, per-worker ProcHost handoff protocol, public Worker error taxonomy, Kernel runtime boot, or deployment restart policy.
 
 ## Normative language
@@ -52,6 +54,58 @@ Foundation
 ```
 
 `WorkerLifecycleLock` remains the sole worker-generation ownership and fencing authority. Initial bootstrap authentication proves only possession of the fresh child-specific bootstrap capability; it does not create generation ownership.
+
+## Worker startup target and lifecycle ownership
+
+### Startup destination
+
+`worker:start` is a fixed-target command for `AppTarget::Worker`. `WorkerConsoleServiceProvider` owns its declarative Console contribution through the enabled contribution declaration. Command discovery MUST NOT resolve startup services or boot the Worker source host.
+
+During command execution, `WorkerCommandTargetResolver` MUST resolve the actual Worker source host through `KernelOpsHostBooter::bootForCommandTarget()` using the authoritative application root, `AppTarget::Worker`, and the owning module id `platform.worker`.
+
+Startup MUST require an admitted Worker destination whose `ModulePlan::app()` equals `AppTarget::Worker->value` and whose effective plan enables `platform.worker`. An enabled Worker module in another target MUST NOT satisfy this prerequisite.
+
+The startup command MUST consume the admitted Worker's effective configuration, `ModulePlan`, and `RuntimePathContext`. Worker target admission MUST precede `WorkerPoolSpec` construction, and runtime-driver compatibility validation MUST complete before supervisor resolution and process startup according to [Runtime Drivers](./runtime-drivers.md).
+
+### Application-worker child artifact loading
+
+`WorkerServiceFactory` MUST construct `WorkerChildCommandBuilder` using the admitted Worker target's effective `RuntimePathContext::artifactRoot()`.
+
+The canonical child argument:
+
+```text
+--coretsia-worker-artifact-root
+```
+
+MUST carry the validated application-root-relative Worker artifact root. The Console host's artifact root MUST NOT determine the Worker child artifact destination.
+
+The application-worker child launcher MUST resolve this path against its authoritative application root and use the existing Kernel `ArtifactRuntimeBooter` and immutable generation validation boundary.
+
+The loaded runtime `ModulePlan` MUST identify `AppTarget::Worker` and enable `platform.worker`. A generation identifying any other target MUST be rejected, including when that generation enables `platform.worker`.
+
+The child MUST validate target identity and module participation before resolving `WorkerPoolSpec`. Child argument/spec consistency and runtime-driver compatibility validation MUST complete before resolving `ApplicationWorker` or publishing readiness.
+
+The existing child argument contract, driver selection, readiness protocol, and Kernel artifact-generation validation MUST remain authoritative. Worker MUST NOT introduce another artifact loader, generation format, source fallback, or Console generation fallback.
+
+### Project-local lifecycle control
+
+`WorkerLifecycleConsoleServiceProvider` owns the installed-project command contributions for `worker:stop`, `worker:status`, and `worker:health`. These commands have project scope and address the existing active supervisor through the canonical `WorkerControlClientInterface` binding.
+
+Lifecycle command availability depends on physical installation of the owning package and MUST NOT require configured Worker target membership, successful Worker module resolution, or enabled Worker runtime participation.
+
+Lifecycle control MUST NOT boot a destination source host, perform Worker destination admission, resolve the current Worker `ModulePlan`, validate the current Worker startup configuration, resolve `WorkerPoolSpec`, or load a current Kernel artifact generation.
+
+`WorkerLifecyclePaths` owns the fixed application-root-relative lifecycle paths:
+
+```text
+var/tmp/worker.lock
+var/tmp/worker.lifecycle.json
+var/tmp/worker.lifecycle.json.tmp
+```
+
+Lifecycle commands MUST use the existing canonical `WorkerLifecycleLock`, private lifecycle locator, and active-supervisor control identity. Current target membership, startup configuration, artifact root, or runtime-module exclusion MUST NOT redefine the lifecycle namespace or replace the active supervisor's authoritative control identity.
+
+The lifecycle locator remains private control-plane state. Existing lock ownership, locator validation, authentication, and generation-fence semantics MUST remain authoritative.
 
 ## Executable composition ownership
 
@@ -763,6 +817,13 @@ Worker process bootstrap MUST NOT move into Kernel merely because it is executab
 
 Worker process bootstrap also remains outside Foundation. Foundation owns reusable deterministic serialization primitives; Worker owns the process-bootstrap protocol and process topology.
 
+Worker startup and lifecycle control MUST NOT introduce any of the following:
+
+- Worker startup using another target's configuration, `ModulePlan`, or artifact root;
+- application-worker child acceptance of a non-Worker generation solely because it enables `platform.worker`;
+- lifecycle control requiring current Worker target admission, startup configuration, or artifact-generation availability;
+- a target-specific lifecycle lock, locator namespace, or additional active-supervisor registry.
+
 ## Threat boundary
 
 The mechanism protects against:
@@ -812,6 +873,8 @@ packages/platform/worker/README.md
 - [SSoT Index](./INDEX.md)
 - [Process-Exec Descriptor Safety](./process-exec-descriptor-safety.md)
 - [Runtime Container Definitions](./runtime-container-definitions.md)
+- [Runtime Drivers](./runtime-drivers.md)
+- [Artifact Generations](./artifact-generations.md)
 - [Worker Task Sources SSoT](./worker-task-sources.md)
 - [ADR-0017: Persistent worker supervisor and application worker](../adr/ADR-0017-persistent-worker-supervisor-application-worker.md)
 - [ADR-0032: Process-Exec Descriptor Safety](../adr/ADR-0032-process-exec-descriptor-safety.md)

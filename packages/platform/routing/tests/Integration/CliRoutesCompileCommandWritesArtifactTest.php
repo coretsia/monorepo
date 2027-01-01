@@ -20,6 +20,7 @@ namespace Coretsia\Platform\Routing\Tests\Integration;
 
 use Coretsia\Contracts\Routing\RouteDefinition;
 use Coretsia\Kernel\Boot\AppTarget;
+use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactReader;
 use Coretsia\Platform\Routing\Console\RoutesCompileCommand;
 use Coretsia\Platform\Routing\Exception\ReservedRouteViolationException;
@@ -62,6 +63,10 @@ final class CliRoutesCompileCommandWritesArtifactTest extends TestCase
                 ],
             ], RoutingDeclarationProvider::$configurations);
             $target = RoutingIntegrationFixture::source($root, AppTarget::from($app));
+            $plan = $target->get(ModulePlan::class);
+            self::assertSame($app, $plan->app());
+            self::assertTrue($plan->hasEnabledModule('platform.routing'));
+            self::assertFalse($plan->hasEnabledModule('platform.cli'));
             self::assertSame(
                 $names,
                 \array_map(
@@ -70,6 +75,7 @@ final class CliRoutesCompileCommandWritesArtifactTest extends TestCase
                 ),
             );
             self::assertFileExists($root . '/var/routing-cache/' . $app . '/routes.php');
+            self::assertFileExists($root . '/var/routing-cache/' . $app . '/routes.lock');
         }
         self::assertFileDoesNotExist($root . '/var/routing-cache/console/routes.php');
         $path = $root . '/var/routing-cache/web/routes.php';
@@ -108,7 +114,13 @@ final class CliRoutesCompileCommandWritesArtifactTest extends TestCase
         } finally {
             self::assertTrue(\rmdir($lock));
         }
+        $apiPath = $root . '/var/routing-cache/api/routes.php';
+        $apiBytes = \file_get_contents($apiPath);
+        self::assertIsString($apiBytes);
         RoutingIntegrationFixture::assertCliTargetFailures($root, $console, $name);
         self::assertSame($bytes, \file_get_contents($path));
+        self::assertSame($apiBytes, \file_get_contents($apiPath));
+        self::assertFileDoesNotExist($root . '/var/routing-cache/console/routes.php');
+        self::assertFileDoesNotExist($root . '/var/routing-cache/console/routes.lock');
     }
 }

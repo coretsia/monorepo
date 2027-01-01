@@ -24,6 +24,8 @@ use Coretsia\Contracts\Security\RedactionKind;
 use Coretsia\Contracts\Security\SensitiveDataRedactorInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -58,11 +60,31 @@ final class CliDispatchIntegrationFixture
             'hidden' => RecordingOwnerCommand::HIDDEN,
             'arguments' => RecordingOwnerCommand::ARGUMENTS,
             'options' => RecordingOwnerCommand::OPTIONS,
+            'scope' => RecordingOwnerCommand::SCOPE,
         ]);
-        $catalog = new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+        $availabilityContext = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => RecordingOwnerCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.owner',
+                    'providerClass' => self::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+        $catalog = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availabilityContext),
+        );
         $this->container = new RecordingOwnerContainer();
         $this->runtime = new RecordingCliRuntime();
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public function redactValue(
                 string $value,
                 RedactionKind $kind,
@@ -82,6 +104,7 @@ final class CliDispatchIntegrationFixture
             $this->runtime,
             $this->container,
             $redactor,
+            $availabilityContext,
             $policy,
         );
     }

@@ -157,7 +157,7 @@ final class CompiledContainerPreservesLaterBindingOverridesTest extends TestCase
 
     private static function tracer(): TracerPortInterface
     {
-        return new class() implements TracerPortInterface {
+        return new class () implements TracerPortInterface {
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
                 return CompiledContainerPreservesLaterBindingOverridesTest::span($name);
@@ -186,7 +186,7 @@ final class CompiledContainerPreservesLaterBindingOverridesTest extends TestCase
 
     public static function span(string $name = 'kernel.test'): SpanInterface
     {
-        return new class($name) implements SpanInterface {
+        return new class ($name) implements SpanInterface {
             public function __construct(
                 private readonly string $name,
             ) {
@@ -221,7 +221,7 @@ final class CompiledContainerPreservesLaterBindingOverridesTest extends TestCase
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

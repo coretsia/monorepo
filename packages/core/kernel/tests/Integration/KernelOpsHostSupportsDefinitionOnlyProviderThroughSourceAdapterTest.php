@@ -50,12 +50,16 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
                 'providerClass' => KernelOpsDefinitionOnlyProviderFixture::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => 'core.fixture',
                 'providerClass' => KernelOpsDualProviderFixture::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 1,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
         ]);
 
@@ -78,7 +82,30 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
         }
 
         $builder = new ContainerBuilder(config: ['fixture' => true]);
-        $builder->registerProviders($providers);
+        $builder->registerProviders(
+            providers: $providers,
+            admitRegistrations: static function (array $registrations) use ($plan): void {
+                self::assertCount(2, $registrations);
+                self::assertSame([], $registrations[0]['imperativeOperations']);
+                self::assertSame([], $registrations[1]['imperativeOperations']);
+                self::assertSame(
+                    ['parameter', 'service.class', 'alias', 'tag'],
+                    \array_column($registrations[0]['definitions']->toDescriptorStream(), 'kind'),
+                );
+                self::assertSame(
+                    ['service.class'],
+                    \array_column($registrations[1]['definitions']->toDescriptorStream(), 'kind'),
+                );
+                self::assertSame(
+                    [],
+                    new ContainerGraphCompletenessValidator()->validateProviderRegistrations(
+                        providerPlan: $plan,
+                        registrations: $registrations,
+                        console: false,
+                    ),
+                );
+            },
+        );
         $container = $builder->build();
         $tagRegistry = $container->get(TagRegistry::class);
 
@@ -120,6 +147,8 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
                 'providerClass' => KernelOpsDualProviderFixture::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'application',
+                'enabledTargets' => ['web'],
             ],
         ]);
         $method = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');
@@ -136,7 +165,25 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
         self::assertSame(0, KernelOpsDualProviderFixture::$registers);
 
         $builder = new ContainerBuilder();
-        $builder->registerProviders($providers);
+        $builder->registerProviders(
+            providers: $providers,
+            admitRegistrations: static function (array $registrations) use ($plan): void {
+                self::assertCount(1, $registrations);
+                self::assertSame([], $registrations[0]['imperativeOperations']);
+                self::assertSame(
+                    ['service.class'],
+                    \array_column($registrations[0]['definitions']->toDescriptorStream(), 'kind'),
+                );
+                self::assertSame(
+                    [],
+                    new ContainerGraphCompletenessValidator()->validateProviderRegistrations(
+                        providerPlan: $plan,
+                        registrations: $registrations,
+                        console: false,
+                    ),
+                );
+            },
+        );
         $container = $builder->build();
 
         self::assertSame(1, KernelOpsDualProviderFixture::$defines);
@@ -154,12 +201,16 @@ final class KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest 
                 'providerClass' => KernelOpsDefinitionOnlyProviderFixture::class,
                 'moduleOrder' => 0,
                 'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => ['web'],
             ],
             [
                 'moduleId' => null,
                 'providerClass' => KernelOpsProtectedApplicationProviderFixture::class,
                 'moduleOrder' => 1,
                 'providerOrder' => 0,
+                'kind' => 'application',
+                'enabledTargets' => ['web'],
             ],
         ]);
         $method = new ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders');

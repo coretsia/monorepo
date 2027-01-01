@@ -494,6 +494,10 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         $factory = $this->createMock(ResponseFactoryInterface::class);
         $factory->expects(self::exactly(2))->method('createResponse')->with(503)->willReturn($maintenance);
         $kernel = $this->kernel($this->pipeline($this->middleware($factory), terminalResponse: $normal));
+        $consoleStore = new MaintenanceStateStore(
+            new RuntimePathContext($this->root, $this->root . '/var/cache/console'),
+            new ScopedFileLock(),
+        );
         foreach (
             [
                 null,
@@ -503,10 +507,11 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
             ] as $message
         ) {
             if ($message === null) {
-                $this->store->disable();
+                $consoleStore->disable();
             } else {
-                $this->store->enable($message);
+                $consoleStore->enable($message);
             }
+            self::assertSame($message !== null, $this->store->read()['enabled']);
             self::assertSame([], $this->context->all());
             $this->allowDownstream = $message === null;
             $returned = $kernel->handle($this->request('GET'));
@@ -517,6 +522,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
             }
             self::assertSame([], $this->context->all());
         }
+        self::assertDirectoryDoesNotExist($this->root . '/var/cache');
         self::assertSame(['success', 'handled_error', 'handled_error', 'success'], $this->completion);
         self::assertSame(\array_fill(0, 4, ['correlation_id', 'request_id', 'uow_id', 'uow_type']), $this->contextKeys);
         self::assertSame([true, true, true, true], $this->resetChecks);
@@ -723,7 +729,11 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
         $tags = new TagRegistry();
         $services = [MaintenanceMiddleware::class => $middleware];
         foreach ($definitions->build()->toDescriptorStream() as $operation) {
-            if (($operation['kind'] ?? null) === 'tag' && $operation['tag'] === ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE) {
+            if (($operation['kind'] ?? null) !== 'tag') {
+                continue;
+            }
+            self::assertNotSame(ReservedTags::CLI_COMMAND, $operation['tag']);
+            if ($operation['tag'] === ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE) {
                 $tags->add($operation['tag'], $operation['serviceId'], $operation['priority'], $operation['meta']);
             }
         }
@@ -859,7 +869,7 @@ final class MaintenanceEnabledReturns503ForNonBypassedRoutesTest extends TestCas
     private function kernel(Pipeline $pipeline): HttpKernel
     {
         $context = $this->context;
-        $probe = new class(
+        $probe = new class (
             function (array $result) use ($context): void {
                 $this->completion[] = $result['outcome'];
                 $this->events[] = 'after';

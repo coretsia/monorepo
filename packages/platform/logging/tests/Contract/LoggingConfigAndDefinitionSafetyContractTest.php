@@ -249,7 +249,7 @@ final class LoggingConfigAndDefinitionSafetyContractTest extends TestCase
     /** @param array<string,mixed> $config */
     private static function create(array $config): LoggerInterface
     {
-        $repository = new class($config) implements ConfigRepositoryInterface {
+        $repository = new class ($config) implements ConfigRepositoryInterface {
             public function __construct(private array $data)
             {
             }
@@ -295,7 +295,7 @@ final class LoggingConfigAndDefinitionSafetyContractTest extends TestCase
         };
         return LoggingServiceFactory::createLogger(
             $repository,
-            new class() implements ContextAccessorInterface {
+            new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -306,13 +306,13 @@ final class LoggingConfigAndDefinitionSafetyContractTest extends TestCase
                     throw new \LogicException('no-context');
                 }
             },
-            new class() implements CorrelationIdProviderInterface {
+            new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
                 }
             },
-            new class() implements SensitiveDataRedactorInterface {
+            new class () implements SensitiveDataRedactorInterface {
                 public function redactValue(
                     string $value,
                     RedactionKind $kind,
@@ -326,19 +326,19 @@ final class LoggingConfigAndDefinitionSafetyContractTest extends TestCase
                     return $value;
                 }
             },
-            new class() implements SensitiveKeyClassifierInterface {
+            new class () implements SensitiveKeyClassifierInterface {
                 public function classify(string $key): ?RedactionKind
                 {
                     return null;
                 }
             },
-            new class() implements ClockInterface {
+            new class () implements ClockInterface {
                 public function now(): \DateTimeImmutable
                 {
                     return new \DateTimeImmutable('2026-10-31T12:00:00Z');
                 }
             },
-            new class() implements AppTargetProviderInterface {
+            new class () implements AppTargetProviderInterface {
                 public function app(): string
                 {
                     return 'web';

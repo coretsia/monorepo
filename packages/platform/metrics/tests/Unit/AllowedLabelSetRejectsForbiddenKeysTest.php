@@ -134,7 +134,7 @@ final class AllowedLabelSetRejectsForbiddenKeysTest extends TestCase
 
     public function testInvalidValuesDoNotInvokeStringableOrEmitDiagnostics(): void
     {
-        $stringable = new class() implements \Stringable {
+        $stringable = new class () implements \Stringable {
             public int $calls = 0;
 
             public function __toString(): string

@@ -66,6 +66,8 @@ final class ContainerProviderPlanRejectsNonDefinitionProviderTest extends TestCa
                     ),
                 ],
             ),
+            projectTargets: [],
+            projectModulePlans: [],
         );
 
         $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot('provider-plan-non-definition-provider');

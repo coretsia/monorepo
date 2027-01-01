@@ -312,7 +312,7 @@ final class CorsSimpleRequestAddsDeterministicHeadersTest extends TestCase
         try {
             $context = $fixture->container->get(ContextStore::class);
             $events = [];
-            $probe = new class($context, static function (string $event) use (&$events): void {
+            $probe = new class ($context, static function (string $event) use (&$events): void {
                 $events[] = $event;
             }) implements AfterUowHookInterface, ResetInterface {
                 public function __construct(private readonly ContextStore $context, private readonly \Closure $record)

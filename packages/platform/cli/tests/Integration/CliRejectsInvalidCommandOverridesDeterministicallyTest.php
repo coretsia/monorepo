@@ -24,6 +24,7 @@ use Coretsia\Kernel\Config\ConfigValidator;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Ops\KernelOpsHostInput;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Command\ListCommand;
@@ -32,7 +33,7 @@ use Coretsia\Platform\Cli\Tests\Integration\Support\CliIntegrationTestCase;
 
 final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIntegrationTestCase
 {
-    public function testDynamicOverridesRejectUnknownNamesWrongValuesAndUnknownFields(): void
+    public function testDynamicOverridesAcceptUnregisteredNamesButRejectMalformedDeclarations(): void
     {
         $descriptor = CommandDescriptor::fromValidatedMetadata(ListCommand::class, [
             'name' => ListCommand::NAME,
@@ -41,12 +42,29 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
             'hidden' => ListCommand::HIDDEN,
             'arguments' => ListCommand::ARGUMENTS,
             'options' => ListCommand::OPTIONS,
-        ]);
+            'scope' => ListCommand::SCOPE,
+        ])->withAvailability('platform.cli', []);
         $base = ['list' => $descriptor];
+        $unchanged = new CommandOverrides()->apply($base, [
+            'owner:unknown' => [
+                'summary' => 'Unregistered command summary.',
+                'hidden' => false,
+                'group' => 'tools',
+            ],
+        ]);
+
+        self::assertSame($base, $unchanged);
+        self::assertSame($descriptor, $unchanged['list']);
+        self::assertArrayNotHasKey('owner:unknown', $unchanged);
         foreach (
             [
                 ['PRIVATE BAD NAME' => ['summary' => 'invalid']],
-                ['owner:unknown' => ['summary' => 'missing']],
+                ['owner:unknown' => ['summary' => 123]],
+                ['owner:unknown' => ['hidden' => 'true']],
+                ['owner:unknown' => ['group' => ['bad']]],
+                ['owner:unknown' => ['unknown' => 'PRIVATE_UNKNOWN_FIELD']],
+                ['owner:unknown' => 'PRIVATE_NOT_A_MAP'],
+                ['owner:unknown' => ['PRIVATE_NOT_A_RECORD']],
                 ['list' => 'not-a-map'],
                 ['list' => ['summary' => 123]],
                 ['list' => ['hidden' => 'true']],
@@ -59,8 +77,70 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
                 self::fail('Invalid dynamic command override was accepted.');
             } catch (CliConfigInvalidException $exception) {
                 self::assertSame(CliConfigInvalidException::REASON_COMMAND_OVERRIDES_INVALID, $exception->reason());
+                self::assertSame(CliConfigInvalidException::ERROR_CODE, $exception->errorCode());
                 self::assertStringNotContainsString('PRIVATE_', $exception->getMessage());
             }
+        }
+    }
+
+    public function testValidUnregisteredOverridesLeaveBootedCatalogUnchanged(): void
+    {
+        $root = self::consumer();
+        try {
+            $input = new KernelOpsHostInput($root);
+            $baselineHost = new KernelOpsHostBooter()->boot($input);
+            $baselineCatalog = $baselineHost->get(CommandCatalog::class);
+
+            self::assertInstanceOf(CommandCatalog::class, $baselineCatalog);
+            self::assertNull($baselineCatalog->find('owner:missing'));
+
+            $baseline = self::execute(
+                $root . '/vendor/bin/coretsia',
+                ['list', '--format=json'],
+            );
+            self::assertSame(0, $baseline['exit'], $baseline['stderr']);
+
+            self::write(
+                $root . '/config/cli.php',
+                '<?php return ' . \var_export([
+                    'commands' => [
+                        'overrides' => [
+                            'owner:missing' => [
+                                'summary' => 'Unregistered command summary.',
+                                'hidden' => false,
+                                'group' => 'tools',
+                            ],
+                        ],
+                    ],
+                ], true) . ';',
+            );
+
+            $overriddenHost = new KernelOpsHostBooter()->boot($input);
+            $overriddenCatalog = $overriddenHost->get(CommandCatalog::class);
+
+            self::assertInstanceOf(CommandCatalog::class, $overriddenCatalog);
+            self::assertNull($overriddenCatalog->find('owner:missing'));
+            self::assertSame(
+                \array_keys($baselineCatalog->descriptors()),
+                \array_keys($overriddenCatalog->descriptors()),
+            );
+            self::assertEquals(
+                $baselineCatalog->descriptors(),
+                $overriddenCatalog->descriptors(),
+            );
+
+            $overridden = self::execute(
+                $root . '/vendor/bin/coretsia',
+                ['list', '--format=json'],
+            );
+
+            self::assertSame(0, $overridden['exit'], $overridden['stderr']);
+            self::assertSame(self::jsonRecord($baseline['stdout']), self::jsonRecord($overridden['stdout']));
+            self::assertSame($baseline['stdout'], $overridden['stdout']);
+            self::assertStringNotContainsString('owner:missing', $overridden['stdout']);
+            self::assertNoArtifacts($root);
+        } finally {
+            self::removeTree($root);
         }
     }
 
@@ -70,7 +150,9 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
             [
                 ['commands' => ['overrides' => 'PRIVATE_NOT_A_MAP']],
                 ['commands' => ['overrides' => ['list' => ['undeclared' => 'PRIVATE_SENTINEL']]]],
-                ['commands' => ['overrides' => ['owner:missing' => ['summary' => 'PRIVATE_SENTINEL']]]],
+                ['commands' => ['overrides' => ['owner:missing' => ['hidden' => 'PRIVATE_SENTINEL']]]],
+                ['commands' => ['overrides' => ['owner:missing' => ['undeclared' => 'PRIVATE_SENTINEL']]]],
+                ['commands' => ['overrides' => ['owner:missing' => 'PRIVATE_NOT_A_RECORD']]],
             ] as $invalid
         ) {
             $root = self::consumer();
@@ -105,6 +187,16 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
         self::assertTrue($validation->isFailure());
         self::assertSame('commands.overrides', $validation->violations()[0]->path());
         self::assertSame('type', $validation->violations()[0]->reason());
+        $defaults['commands']['overrides'] = [
+            'owner:missing' => ['hidden' => 'PRIVATE_SENTINEL'],
+        ];
+
+        $validation = new ConfigValidator()->validate(
+            ['cli' => $defaults],
+            [ConfigRuleset::fromArray('cli', $rules)],
+        );
+
+        self::assertFalse($validation->isFailure());
 
         $root = self::consumer();
         try {
@@ -113,7 +205,7 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
                 '<?php return ' . \var_export([
                     'commands' => [
                         'overrides' => [
-                            'owner:missing' => ['summary' => 'PRIVATE_SENTINEL'],
+                            'owner:missing' => ['hidden' => 'PRIVATE_SENTINEL'],
                         ],
                     ],
                 ], true) . ';',
@@ -133,6 +225,9 @@ final class CliRejectsInvalidCommandOverridesDeterministicallyTest extends CliIn
                     CliConfigInvalidException::REASON_COMMAND_OVERRIDES_INVALID,
                     $previous->reason(),
                 );
+                self::assertSame(CliConfigInvalidException::ERROR_CODE, $previous->errorCode());
+                self::assertStringNotContainsString('PRIVATE_SENTINEL', $previous->getMessage());
+                self::assertStringNotContainsString($root, $previous->getMessage());
             }
         } finally {
             self::removeTree($root);

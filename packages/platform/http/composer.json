@@ -69,6 +69,12 @@
       "providers": [
         "Coretsia\\Platform\\Http\\Provider\\HttpServiceProvider"
       ],
+      "consoleProviders": [
+        {
+          "providerClass": "Coretsia\\Platform\\Http\\Provider\\HttpConsoleServiceProvider",
+          "availability": "installed-project"
+        }
+      ],
       "requires": [
         "core.foundation",
         "core.kernel",

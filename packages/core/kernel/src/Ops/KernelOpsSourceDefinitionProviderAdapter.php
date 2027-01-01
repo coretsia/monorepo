@@ -29,9 +29,11 @@ use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 /**
  * Source-host registration adapter for a canonical definition-only provider.
  *
- * Application-owned contributions are admitted before the shared definition
- * batch is applied. Module-owned providers retain their existing delegation
- * semantics; provider order and descriptor operation order are unchanged.
+ * Canonical registration captures provider-local declarations through the
+ * shared ContainerBuilder boundary. Admission associates the resulting evidence
+ * with the corresponding provider-plan entry before definition application.
+ * Application-owned contributions are admitted immediately after definition,
+ * including during capture, before the remaining providers register.
  *
  * @internal Kernel source-operations-host provider adapter.
  */
@@ -48,7 +50,12 @@ final readonly class KernelOpsSourceDefinitionProviderAdapter implements
 
     public function register(ContainerBuilder $builder): void
     {
-        $builder->registerDefinitionProvider($this);
+        $builder->registerDefinitionProvider(
+            provider: $this,
+            admitContribution: $this->applicationOwned
+                ? $this->completenessValidator->validateApplicationContribution(...)
+                : null,
+        );
     }
 
     public function define(
@@ -56,26 +63,13 @@ final readonly class KernelOpsSourceDefinitionProviderAdapter implements
         ContainerDefinitionContext $context,
     ): void {
         if (!$this->applicationOwned) {
-            $this->provider->define(
-                $definitions,
-                $context,
-            );
+            $this->provider->define($definitions, $context);
 
             return;
         }
 
-        $operationCount = \count($definitions->build()->toDescriptorStream());
-
         try {
-            $this->provider->define(
-                $definitions,
-                $context,
-            );
-
-            $this->completenessValidator->validateApplicationContribution(
-                definitions: $definitions->build(),
-                operationOffset: $operationCount,
-            );
+            $this->provider->define($definitions, $context);
         } catch (ContainerDefinitionInvalidException $exception) {
             throw $exception;
         } catch (\Throwable) {

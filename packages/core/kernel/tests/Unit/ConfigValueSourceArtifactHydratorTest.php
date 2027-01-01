@@ -102,6 +102,45 @@ final class ConfigValueSourceArtifactHydratorTest extends TestCase
         );
     }
 
+    public function testHydratesCanonicalCliKeyPathsWithoutChangingThem(): void
+    {
+        foreach (
+            [
+                'cli.workflows.definitions.prepare-web',
+                'cli.workflows.definitions.prepare-api.steps[0].command',
+                'cli.commands.overrides.<key>',
+                'cli.commands.overrides.<key>.hidden',
+            ] as $keyPath
+        ) {
+            $entry = [
+                ...self::entry(),
+                'root' => 'cli',
+                'sourceId' => 'application/config/cli.php',
+                'path' => 'config/cli.php',
+                'keyPath' => $keyPath,
+                'directive' => 'append',
+                'meta' => ['sourceOrder' => 1],
+            ];
+
+            $sources = ConfigValueSourceArtifactHydrator::hydrate([$entry]);
+
+            self::assertCount(1, $sources);
+            self::assertInstanceOf(ConfigValueSource::class, $sources[0]);
+            self::assertSame('cli', $sources[0]->root());
+            self::assertSame($keyPath, $sources[0]->keyPath());
+
+            $exported = $sources[0]->toArray();
+
+            self::assertSame($keyPath, $exported['keyPath']);
+
+            $roundTrip = ConfigValueSourceArtifactHydrator::hydrate([$exported]);
+
+            self::assertCount(1, $roundTrip);
+            self::assertSame($keyPath, $roundTrip[0]->keyPath());
+            self::assertSame($exported, $roundTrip[0]->toArray());
+        }
+    }
+
     #[DataProvider('invalidSources')]
     public function testRejectsMalformedOrUnsafeSourceRecords(mixed $sources): void
     {
@@ -148,6 +187,25 @@ final class ConfigValueSourceArtifactHydratorTest extends TestCase
                 'null-path' => ['path' => null],
                 'null-key-path' => ['keyPath' => null],
                 'invalid-key-path' => ['keyPath' => 'http..debug'],
+                'key-path-raw-colon-map-key' => ['keyPath' => 'cli.commands.overrides.config:validate.hidden'],
+                'key-path-unknown-placeholder' => ['keyPath' => 'cli.commands.overrides.<unknown>.hidden'],
+                'key-path-placeholder-prefix' => ['keyPath' => 'cli.commands.overrides.prefix<key>'],
+                'key-path-placeholder-suffix' => ['keyPath' => 'cli.commands.overrides.<key>suffix'],
+                'key-path-initial-placeholder' => ['keyPath' => '<key>.hidden'],
+                'key-path-whitespace' => ['keyPath' => 'cli.workflows.definitions.prepare web'],
+                'key-path-leading-whitespace' => ['keyPath' => ' cli.commands.overrides'],
+                'key-path-trailing-whitespace' => ['keyPath' => 'cli.commands.overrides '],
+                'key-path-absolute-unix' => ['keyPath' => '/PRIVATE_MARKER'],
+                'key-path-absolute-windows' => ['keyPath' => 'C:\\PRIVATE_MARKER'],
+                'key-path-traversal' => ['keyPath' => 'cli.workflows../PRIVATE_MARKER'],
+                'key-path-negative-index' => ['keyPath' => 'cli.workflows.definitions.prepare-api.steps[-1].command'],
+                'key-path-empty-index' => ['keyPath' => 'cli.workflows.definitions.prepare-api.steps[].command'],
+                'key-path-non-numeric-index' => ['keyPath' => 'cli.workflows.definitions.prepare-api.steps[a].command'],
+                'key-path-index-too-long' => [
+                    'keyPath' => 'cli.workflows.definitions.prepare-api.steps[1234567890].command',
+                ],
+                'key-path-initial-segment-too-long' => ['keyPath' => \str_repeat('a', 65)],
+                'key-path-map-segment-too-long' => ['keyPath' => 'cli.' . \str_repeat('a', 65)],
                 'null-directive' => ['directive' => null],
                 'unsupported-directive' => ['directive' => 'unsupported'],
                 'unknown-field' => ['unexpected' => true],

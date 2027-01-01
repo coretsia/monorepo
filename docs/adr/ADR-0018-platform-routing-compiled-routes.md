@@ -54,9 +54,21 @@ The global artifact registry and envelope law remain governed by `docs/ssot/arti
 
 The canonical source operations are `routes:compile` and `routes:validate`. Both require an explicit `--app=web` or `--app=api` selection and execute from a Console source host, not an artifact-runtime host.
 
-`RoutesCommandTargetResolver` uses the authoritative application root and `KernelOpsHostBooter::bootForTarget()` to obtain the selected target's source container. Kernel owns bootstrap, module resolution, effective configuration, and runtime input construction. Routing must not introduce another bootstrap pipeline, infer the target, or inherit the Console host's enabled route providers as the target's declarations.
+`RoutingConsoleServiceProvider` is the canonical declarative owner of `RoutesCommandTargetResolver`, `RoutesCompileCommand`, `RoutesValidateCommand`, and their `cli.command` tags with priority `0`. It is an `enabled` Console contribution declared by the installed `platform.routing` module.
 
-The selected target's `ModulePlan::app()` and `RuntimeDiagnosticsInput::appEnv()` are authoritative. Compilation requires `platform.routing` to be enabled in that plan and `artifactGenerationLoaded()` to be false.
+Both commands declare target scope with the static targets `api` and `web` and the required selector `app`. Effective target applicability contains only eligible project Web/API targets whose successfully resolved target-local `ModulePlan` enables `platform.routing`, subject to the canonical Console contribution admission policy.
+
+The commands do not require `platform.routing` to participate in the Console runtime `ModulePlan`. An applicable explicit Console exclusion of `platform.routing` prevents admission of the contribution without changing independently resolved Web/API runtime plans.
+
+`RoutesCommandTargetResolver` uses the authoritative application root and `KernelOpsHostBooter::bootForCommandTarget()` with the explicitly selected target and owner module id `platform.routing` to obtain the selected target's source container.
+
+Kernel owns authoritative project-target admission, owner-module admission, bootstrap, module resolution, effective configuration, and runtime input construction. Routing must not introduce another bootstrap pipeline, infer the target, or inherit the Console host's enabled route providers as the target's declarations.
+
+The selected target's `ModulePlan::app()` and `RuntimeDiagnosticsInput::appEnv()` are authoritative. The selected target must be Web or API, `platform.routing` must be enabled in its plan, and `artifactGenerationLoaded()` must be false.
+
+Compilation and publication consume the selected target's effective `RuntimePathContext`. The Console source host does not determine the Routing artifact root.
+
+The command metadata, contribution admission, and effective applicability contracts are governed by `docs/ssot/tags.md`, `docs/ssot/modules-and-manifests.md`, and `docs/ssot/runtime-container-definitions.md`.
 
 `RoutesCompiler` validates the complete ordered route table and produces a publication-ready envelope without filesystem publication. `routes:compile` publishes that result through `RoutesArtifactWriter`. `routes:validate` performs the same complete compilation and serialization validation without reading or modifying route artifacts or creating artifact directories or locks.
 
@@ -141,7 +153,11 @@ The shared primitives do not own `routes@1` schema, fingerprint policy, artifact
 
 ### Decision 8: Runtime matching consumes one immutable validated route table
 
-`RoutingServiceProvider` contributes one canonical declarative graph for source and compiled containers. Service definitions are lazy and do not embed resolved artifact paths or route payloads. The graph can be constructed without an existing `routes.php`.
+`RoutingServiceProvider` contributes the canonical target-local Routing runtime definitions for source and compiled containers. It owns the Routing runtime services, not the Console command definitions or `cli.command` tags owned by `RoutingConsoleServiceProvider`.
+
+Service definitions are lazy and do not embed resolved artifact paths or route payloads. The runtime graph can be constructed without an existing `routes.php`.
+
+Console command discovery does not require construction of the Routing runtime graph, compiler, router, or selected Web/API target host. Those target-local services are resolved only through their canonical owner boundaries when required.
 
 `CompiledRouteTable` is a shared immutable service hydrated from `RoutesArtifactReader`. It retains the validated ordered descriptors and their parsed templates, not provider services or source groups. `CompiledRouter` implements `RouterInterface` and consumes this table.
 
@@ -244,6 +260,7 @@ Rejected. The readiness port is the transport-neutral integration boundary. Dire
 - `docs/ssot/artifact-generations.md`
 - `docs/ssot/json-like-runtime-values.md`
 - `docs/ssot/tags.md`
+- `docs/ssot/modules-and-manifests.md`
 - `docs/ssot/runtime-container-definitions.md`
 - `docs/ssot/runtime-drivers.md`
 - `docs/ssot/context-keys.md`
@@ -259,5 +276,6 @@ Rejected. The readiness port is the transport-neutral integration boundary. Dire
 - `docs/adr/ADR-0027-runtime-driver-resolution.md`
 - `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
 - `docs/adr/ADR-0031-atomic-artifact-generations.md`
+- `docs/adr/ADR-0034-cli-tag-first-command-catalog.md`
 - `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
 - `docs/adr/ADR-0042-system-route-table-and-reserved-path-matching.md`

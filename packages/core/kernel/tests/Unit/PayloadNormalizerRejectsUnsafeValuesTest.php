@@ -113,7 +113,7 @@ final class PayloadNormalizerRejectsUnsafeValuesTest extends TestCase
 
     public function testRejectsObjectsWithoutLeakingClassNameOrRawProperties(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-object-secret-value';
         };
 

@@ -178,29 +178,44 @@ Bootstrap map merging applies to normalized logical keys before ordinary dotenv 
 
 `activeTargets` is an optional, non-empty list of canonical AppTarget values.
 
-| Input | Meaning |
+| Input                        | Meaning                                             |
 |------------------------------|-----------------------------------------------------|
-| Absent | No membership override; retain lower-priority value |
-| `["web","worker"]` | Replace the entire previous list |
-| `["web"]` | Replace the entire previous list with `web` |
-| `[]` | Invalid |
-| Duplicate or unknown targets | Invalid |
+| Absent                       | No membership override; retain lower-priority value |
+| `["web","worker"]`           | Replace the entire previous list                    |
+| `["web"]`                    | Replace the entire previous list with `web`         |
+| `[]`                         | Invalid                                             |
+| Duplicate or unknown targets | Invalid                                             |
 
-An absent `activeTargets` after source resolution remains absent in `BootstrapSourceSnapshot`. Only DependencySync may then apply the fallback `['web']`.
+After canonical bootstrap source merging, `BootstrapSourceSnapshot::activeTargets()` returns the normalized configured application membership, or `null` when `activeTargets` is absent from every permitted source.
 
-The snapshot MUST NOT invent this fallback or use activeTargets to select a runtime AppTarget.
+Effective membership is derived through the following canonical snapshot accessors:
+
+- `BootstrapSourceSnapshot::effectiveActiveTargets()` returns the configured application membership or, exclusively when that membership is absent, the fallback `['web']`.
+- `BootstrapSourceSnapshot::effectiveProjectTargets()` returns the effective configured application membership plus the mandatory `console` source host, unique and sorted in canonical byte order.
+
+The membership fallback and mandatory Console membership are derived after source merging. They MUST NOT act as independent merge sources, modify configured `activeTargets`, overwrite source provenance, or change the precedence of any permitted bootstrap source.
+
+An explicitly configured empty membership list remains invalid and MUST NOT trigger the absent-membership fallback.
+
+Configuration-driven DependencySync installation and Console container composition consume effective project membership.
+
+Neither configured nor effective membership selects a runtime AppTarget. Runtime AppTarget selection remains explicit through `BootstrapInput::appTarget()`, and module resolution remains target-local.
+
+Preset-map entries and module override entries MUST NOT implicitly establish application membership.
+
+Effective project membership does not imply simultaneous runtime activation or successful ModulePlan resolution for every project target.
 
 ### presets: target-keyed replacement
 
 `presets` is a partial map of canonical AppTarget to validated preset name.
 
-| Input | Meaning |
+| Input                      | Meaning                              |
 |----------------------------|--------------------------------------|
-| Absent | Retain lower-priority target entries |
-| `{}` | No-op |
-| `{"web":"micro"}` | Replace only `presets.web` |
-| `{"worker":"hybrid"}` | Replace only `presets.worker` |
-| JSON list or nested object | Invalid |
+| Absent                     | Retain lower-priority target entries |
+| `{}`                       | No-op                                |
+| `{"web":"micro"}`          | Replace only `presets.web`           |
+| `{"worker":"hybrid"}`      | Replace only `presets.worker`        |
+| JSON list or nested object | Invalid                              |
 
 The global scalar `preset` is separate from `presets[target]`.
 
@@ -235,13 +250,13 @@ moduleOverrides.web.exclude
 
 For each target and field:
 
-| Input | Meaning |
-|-------|---------|
-| Field absent | Retain lower-priority field |
-| Whole map `{}` | No-op |
-| `{"web":["platform.logging"]}` | Replace only the selected target's corresponding list |
-| `{"web":[]}` | Explicitly clear only the selected target's corresponding list |
-| `{"web":{}}` | Invalid nested JSON shape |
+| Input                          | Meaning                                                        |
+|--------------------------------|----------------------------------------------------------------|
+| Field absent                   | Retain lower-priority field                                    |
+| Whole map `{}`                 | No-op                                                          |
+| `{"web":["platform.logging"]}` | Replace only the selected target's corresponding list          |
+| `{"web":[]}`                   | Explicitly clear only the selected target's corresponding list |
+| `{"web":{}}`                   | Invalid nested JSON shape                                      |
 
 `include` and `exclude` are independently replaced, never automatically concatenated or jointly cleared.
 

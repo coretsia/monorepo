@@ -897,7 +897,7 @@ CLI and Kernel regression fixtures:
   - [x] use the canonical composed handler for mapping integration scenarios
   - [x] MUST NOT introduce a second production mapping pipeline inside test support
 
-- [x] `packages/platform/cli/tests/Integration/CliRequiresExplicitConsoleModuleSelectionTest.php`
+- [x] `../../packages/platform/cli/tests/Integration/CliUsesMandatoryConsoleModuleSelectionTest.php`
   - [x] include `platform.errors` in synthetic module manifests and dependency closure
   - [x] preserve the existing missing-redaction failure assertion
   - [x] add independent missing-errors and explicit-errors-exclusion failure assertions
@@ -30223,3 +30223,3991 @@ N/A
   - [x] renderer selection MUST consume only the authorized canonical response-format preference and shared bounded Accept evaluation
   - [x] MUST NOT introduce new context keys, tags, exception contracts, redaction contracts, or runtime dependency relationships
   - [x] no secrets, PII, public diagnostic payloads, or stack traces in any environment
+
+---
+
+### 3.190.0 Documentation Release Synchronization (MUST) [IMPL+TOOLING+DOC]
+
+---
+type: docs
+phase: 3
+epic_id: "3.190.0"
+owner_path: "tools/"
+
+goal: "Запровадити детерміновану синхронізацію дозволеної документації Coretsia з coretsia/docs за моделлю split-пакетів, спільне з production releases тегування та єдину політику ADR/SSoT metadata без незалежних версій документів."
+provides:
+  - "Read-only coretsia/docs split repository with automatic main synchronization and immutable monorepo-aligned release tags."
+  - "Explicit documentation publication allowlist and deterministic, source-commit-bound documentation projection."
+  - "One production release lifecycle for packages and documentation; documentation-only changes never initiate a release."
+  - "Strict SSoT and ADR metadata contracts and deterministic index registration validation without document-local version counters."
+  - "Shared split publication orchestration for Composer packages and documentation, reusing existing authentication, main synchronization and release-tag publication."
+  - "Version-traceable documentation source for a future docs.coretsia.dev website."
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs:
+  - "docs/ssot/INDEX.md"
+---
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - none additional; requires the existing monorepo release, split-publish, repository gate and tooling test baselines.
+  - No dependency on a future Phase 3/Phase 4 runtime epic. Existing tooling is the implementation prerequisite; do not invent prerequisite epic IDs.
+  - This epic is one atomic implementation scope; no separate follow-up epic for metadata migration, gate migration, publishing integration or verification.
+
+- Required deliverables (exact paths):
+  - `.github/workflows/release.yml` — existing tag validation and source-only GitHub Release orchestration.
+  - `.github/workflows/split-publish.yml` — existing main/tag split publishing and GitHub App authentication.
+  - `.github/split-publish-packages.json` — existing Composer package publication allowlist.
+  - `.github/scripts/split-plan.php`, `.github/scripts/split-plan.schema.md` — canonical package-only split plan v1.
+  - `tools/release/release-line.json`, `tools/support/ReleaseLine.php` — canonical Composer release-line configuration and validation.
+  - `tools/release/sync_package_public_constraints.php`, `tools/release/sync_workspace_release_line.php` — existing package/workspace constraint synchronization.
+  - `tools/gates/package_publish_safety_gate.php` — existing package publication safety boundary.
+  - `tools/gates/doc_version_drift_gate.php`, `tools/tests/Unit/DocVersionDriftGateTest.php`, `tools/tests/Fixtures/DocVersion/` — migration source for the replacement metadata/index gate.
+  - `tools/support/GateRuntime.php`, `tools/support/RepositoryContext.php`, `tools/support/DeterministicFile.php`, `tools/support/ConsoleOutput.php`, `tools/support/ErrorCodes.php`, `tools/support/MarkdownSectionReader.php` — existing tooling support reused by the migrated documentation metadata gate.
+  - `tools/testing/phpunit.xml`, `tools/testing/run_packages_phpunit.php` — existing single PHPUnit harness.
+  - `composer.json`, `.github/workflows/ci.yml` — existing gate and test rails.
+  - `docs/adr/INDEX.md`, `docs/ssot/INDEX.md`, `docs/architecture/PACKAGING.md`, `docs/guides/releasing.md`, `docs/guides/packagist-split-publishing-guide.md`, `docs/guides/commands.md` — canonical documentation/release baseline.
+  - repo-root `LICENSE` and `NOTICE` — canonical legal files; MUST be copied byte-identically, never synthesized.
+  - repo-root `README.md`, `CHANGELOG.md`, `UPGRADE.md`, `CONTRIBUTING.md` — existing full-repository release/documentation baseline; the three latter files are required by the current release workflow but absent from the supplied working ZIP, so MUST be checked in the complete repository before release verification; do not invent replacements.
+  - Full Git history and actual `packages/**` are required for complete package/release CI verification, but not for authoring this epic or isolated documentation tooling tests. The supplied archive intentionally omits runtime packages and Git history.
+
+- Repository bootstrap (MUST):
+  - create or confirm the empty public repository `coretsia/docs` without independently generated initial README/license commits;
+  - install/authorize the existing split publisher GitHub App for that repository, with Contents read/write only for the selected target;
+  - configure branch/tag protection compatible with automated fast-forward main updates and immutable release tag creation;
+  - no Packagist submission, Composer manifest, independent repository version, additional publishing token or manually maintained mirror.
+  - These are operational deliverables of this epic, not prerequisites for offline implementation/testing.
+
+- Required config roots/keys:
+  - none (runtime).
+  - Existing repository Actions credentials: `vars.SPLIT_PUBLISH_APP_CLIENT_ID`, `secrets.SPLIT_PUBLISH_APP_PRIVATE_KEY`.
+
+- Required tags:
+  - none (runtime DI/discovery).
+  - Existing release Git tag format: `vMAJOR.MINOR.PATCH`.
+
+- Required contracts / ports:
+  - none (runtime).
+  - Existing tooling contracts and Git source-tree semantics only.
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- N/A — repository tooling and documentation; no new package or runtime dependency edge.
+- Existing tooling support, PHP 8.4 standard library, Git CLI; GitHub Actions workflow runtime.
+
+Forbidden:
+
+- New dependencies on any `packages/core/*`, `packages/platform/*`, `packages/integrations/*`, `packages/enterprise/*`, `packages/devtools/*` or application runtime package.
+- Adding `coretsia/docs` to Composer dependency discovery, package indexes, installation catalog, workspace path repositories, release-line constraint synchronization, deptrac layers or Packagist.
+- Duplicating the existing package discovery rules or introducing a second release-version source of truth.
+
+#### Uses ports (API surface, NOT deps)
+
+N/A
+
+### Entry points / integration points (MUST)
+
+- Tooling CLI (repo root):
+  - `composer doc-metadata:gate` → `tools/gates/doc_metadata_gate.php`.
+  - `composer doc-metadata:gate -- --path=<fixture-root>` → existing contained repository fixture-scan semantics.
+  - Existing `composer gates` and `composer ci` consume the replacement gate.
+- GitHub Actions:
+  - `.github/workflows/split-publish.yml` remains the shared publication orchestrator for all split targets.
+  - push to monorepo `main` → synchronize package and documentation split repositories.
+  - push monorepo tag `vMAJOR.MINOR.PATCH` → publish the corresponding package and documentation split branches and release tags using the existing publication flow.
+  - package targets use the existing Composer identity validation and `git subtree split`.
+  - documentation target uses `.github/scripts/split-docs.sh` to prepare its filtered split commit, then enters the existing shared publication steps.
+  - `.github/workflows/release.yml` retains its existing validation, dry-run and source-only GitHub Release behavior.
+- Publication destination: `https://github.com/coretsia/docs`, branch `main`, Git tags identical to monorepo release tags.
+- Runtime CLI / HTTP / Kernel hooks / DI tags / application artifacts: N/A.
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [x] `docs/README.md`
+  - [x] canonical source for the split repository root README, not the monorepo root framework README.
+  - [x] explain `main` = current development documentation; choose corresponding Git tag for any installed release, including examples `v0.17.0`, `v0.17.1` as examples until published.
+  - [x] links to ADR/SSoT indexes, architecture, guides and operations; link back to the monorepo and contribution process.
+  - [x] docs are not installable through Composer; no independent release process; published mirror not directly edited.
+  - [x] no promise that a tag/site already exists before real publication.
+
+Documentation split implementation:
+- [x] `.github/scripts/split-docs.sh`
+  - [x] tooling-only Git projection adapter invoked by the existing split-publish matrix for the documentation target.
+  - [x] exact invocation: `bash .github/scripts/split-docs.sh <source-commit-sha>`; returns the derived split commit SHA on stdout, non-zero exit on failure.
+  - [x] reads committed Git objects from the selected source commit and its history; no working-tree content, network access, credentials or remote publication.
+  - [x] explicit publication allowlist:
+    - [x] `docs/adr/**`
+    - [x] `docs/architecture/**`
+    - [x] `docs/guides/**`
+    - [x] `docs/ops/**`
+    - [x] `docs/ssot/**`
+    - [x] `docs/README.md`
+    - [x] `LICENSE`
+    - [x] `NOTICE`
+    - [x] `SECURITY.md`
+  - [x] strip the leading `docs/` prefix; preserve canonical legal files at the split repository root.
+  - [x] publish regular non-executable Markdown files from the allowed documentation directories and the three required root files only.
+  - [x] never include `docs/assets/**`, `docs/roadmap/**`, unknown directories, symlinks, gitlinks, unrelated root files or monorepo source history.
+  - [x] use Git object plumbing and an isolated temporary index to construct deterministic filtered trees; preserve published file bytes without Markdown transformation.
+  - [x] activation commit is the first main first-parent commit containing `.github/scripts/split-docs.sh`; introduce the adapter, docs README and metadata migration together.
+  - [x] derive documentation history from the selected source's main first-parent history, starting at activation; no historical backfill before activation.
+  - [x] create a derived commit only when the projected tree changes; unchanged documentation reuses the preceding derived commit, consistent with package subtree split behavior.
+  - [x] use fixed author/committer identity `coretsia-split-publisher[bot] <actions@users.noreply.github.com>`, source commit timestamp and deterministic commit message containing the originating source SHA. Disable commit signing.
+  - [x] missing required root files or unsupported file types/modes in the selected source fail before publication. Historical projection excludes non-allowlisted files and unsupported file types/modes without replaying metadata validation.
+  - [x] identical selected source and committed history produce identical split tree and commit IDs in independent clones.
+  - [x] preserve the projection algorithm and publication allowlist established at activation. Future changes MUST NOT retroactively alter previously published split commits or their history; such changes require an explicit compatibility decision outside this epic.
+  - [x] no independent configuration schema, release version, CI evidence format, metadata validator, link mapper or remote ref publisher.
+  - [x] use the existing repository license-header convention and clean temporary state on completion.
+
+- [x] `tools/gates/doc_metadata_gate.php`
+  - [x] read metadata only from the fenced `yaml` block immediately following the true document H1 (allow blank lines and existing license header before H1); this is the current repository format, not YAML front matter.
+  - [x] SSoT exact keys/order: `owner`; ADR exact keys/order: `status`, `owner`.
+  - [x] require one scalar value per key; reject missing, unknown, duplicate, empty or malformed metadata, legacy `ssotVersion` and `adrVersion`, SSoT `status`, and values outside ADR status allowlist.
+  - [x] owner must remain the existing package ID or `repo` (validate canonical lexical shape; do not require runtime package discovery in the documentation gate).
+  - [x] ADR status allowlist is exactly `proposed`, `accepted`, `superseded`, `rejected`, `deprecated`; no aliases.
+  - [x] for `superseded`, require exactly one `## Superseded by` section with one existing different ADR link; reuse canonical `MarkdownSectionReader::sections()` for section extraction; no additional metadata key; self-reference, missing replacement and supersession cycles are invalid.
+  - [x] migrate the existing documentation gate's metadata parsing, index registration, path containment and deterministic diagnostics; reuse `MarkdownSectionReader` for supersession section extraction.
+  - [x] do not interpret later YAML examples, runtime `status`, machine `schemaVersion` or code examples as document metadata.
+  - [x] both index files exempt from the document metadata block requirement.
+  - [x] index entry grammar for both indexes is exactly: `- [<title>](./<filename>.md) — owner: <package_id|repo> — scope: <tokens>`. No document version or duplicated ADR status column. Existing title, grouping and scope tokens retained; scope matches the existing canonical lower-case token vocabulary (comma-separated, no whitespace).
+  - [x] local registration targets must resolve to regular Markdown documents in their owning index directory. Keep canonical flat document layout; nested Markdown files unsupported until an explicit policy extension (fail instead of silently omitting).
+  - [x] require a non-empty index, every local document registered exactly once, existing targets, no malformed entry, no traversal/alias/symlink escape, no duplicate target, and byte-order `strcmp` sorting by relative path within existing sections.
+  - [x] owner in the index MUST equal document owner; preserve cross-index navigation references as navigation (not document registrations).
+  - [x] owner/status diagnostics MUST NOT echo raw metadata values; return sorted unique path/reason diagnostics.
+  - [x] uses canonical `GateRuntime` and contained optional `--path=<fixture-root>` semantics; read-only, no network, no source mutation.
+  - [x] pass: exit 0, stdout/stderr empty.
+  - [x] violation: exit 1, stdout empty, first stderr line `CORETSIA_DOC_METADATA_INVALID`, followed by sorted deduplicated safe diagnostics.
+  - [x] operational failure: exit 1, stdout empty, first stderr line `CORETSIA_DOC_METADATA_GATE_FAILED`; no raw exception message.
+  - [x] no version comparisons remain; retain all non-version integrity guarantees of the old gate.
+
+Test deliverables:
+- [x] `tools/tests/Unit/DocMetadataGateTest.php` — migrated and expanded metadata/index gate contract tests.
+- [x] `tools/tests/Fixtures/DocMetadata/` — replacement of the existing documentation-version fixtures.
+- [x] `tools/tests/Integration/DocumentationSplitPublicationTest.php` — filtered Git projection, deterministic split history and compatibility with the existing main/tag publication flow using temporary repositories and local bare remotes.
+
+#### Modifies
+
+Split publication orchestration:
+- [x] `.github/workflows/split-publish.yml`
+  - [x] retain existing push-to-main and release-tag triggers, release-tag validation, package split plan generation and package allowlist validation.
+  - [x] keep the existing Composer package matrix construction unchanged in meaning; add `kind: package` to package matrix entries.
+  - [x] append exactly one non-Composer matrix entry with `kind: docs`, `target_id: docs`, `split_repo: coretsia/docs`, `split_owner: coretsia`, and `split_repo_name: docs`.
+  - [x] use `name: "split publish / ${{ matrix.target_id || matrix.package_id }}"` for the existing publish job; preserve existing package job names and do not assign a fabricated Composer package ID or Composer name to documentation.
+  - [x] `Validate package composer identity` runs only for package targets.
+  - [x] `Create split branch` selects the target-specific split operation:
+    - [x] `kind: package` → existing `git subtree split --prefix="${PREFIX}" -b "${SPLIT_BRANCH}"`.
+    - [x] `kind: docs` → invoke `.github/scripts/split-docs.sh` with the checked-out source commit and create `${SPLIT_BRANCH}` from the returned derived commit.
+  - [x] both target kinds use the same existing GitHub App token creation, repository access verification, main push and release-tag push steps.
+  - [x] retain existing concurrency groups, tag immutability, bounded push retries and failure behavior.
+  - [x] documentation target participates in every main and release-tag publication run after activation, including when projected documentation content is unchanged.
+  - [x] split workflow success requires successful publication of all selected matrix targets.
+  - [x] no additional documentation workflow, reusable release workflow, separate preparation job, evidence transfer, remote ref recovery layer or Packagist integration.
+  - [x] existing package split identities, Composer dependencies and publication behavior MUST NOT change.
+
+Gate, errors and documentation metadata:
+- [x] `composer.json`
+  - [x] remove script `doc-version-drift:gate`.
+  - [x] add exact script `"doc-metadata:gate": "@php tools/gates/doc_metadata_gate.php"`.
+  - [x] replace `@doc-version-drift:gate` with `@doc-metadata:gate` in existing `gates` array, same position (after atomic-write gate, before license-header gate).
+  - [x] preserve other commands, dependencies, repository metadata and aggregate rails; no new package requirement.
+
+- [x] `tools/support/ErrorCodes.php`
+  - [x] remove `CORETSIA_DOC_VERSION_DRIFT`, `CORETSIA_DOC_VERSION_GATE_FAILED` from public constants and registry.
+  - [x] introduce exact `CORETSIA_DOC_METADATA_INVALID`, `CORETSIA_DOC_METADATA_GATE_FAILED` constants and registry values.
+  - [x] maintain existing exact deterministic registry contract and existing `tools/tests/Unit/ErrorCodesRegistryIsConsistentTest.php`.
+
+- [x] `docs/ssot/INDEX.md`
+  - [x] remain the canonical navigation entrypoint and owner of SSoT document metadata and index registration rules.
+  - [x] remove document-version invariant and version segment from every registration; retain owner/scope, section order, cross-references and unique sorted registration.
+  - [x] define the exact SSoT metadata contract: `owner` only; `ssotVersion` and document metadata `status` are forbidden.
+  - [x] define canonical index entry grammar, owner consistency, document registration completeness and deterministic ordering.
+  - [x] document that SSoT documents describe the current implementation of the selected monorepo source or release tag.
+  - [x] historical contract variants remain available through Git history and release tags, not parallel historical definitions in current SSoT documents.
+  - [x] refer to `docs/architecture/PACKAGING.md` for documentation publication policy and `docs/guides/releasing.md` for release version selection and procedures.
+  - [x] do not introduce an additional documentation-release SSoT document.
+
+- [x] `docs/adr/INDEX.md`
+  - [x] remain the canonical navigation entrypoint and owner of ADR document metadata and index registration rules.
+  - [x] remove document-version invariant and version segment from every registration; retain owner/scope, existing ADR IDs and ordering.
+  - [x] define the exact ADR metadata contract: `status`, followed by `owner`; `adrVersion` is forbidden.
+  - [x] define the canonical ADR status vocabulary and supersession-reference rules.
+  - [x] define canonical index entry grammar, owner consistency, document registration completeness and deterministic ordering.
+  - [x] ADR status describes the architectural decision lifecycle and is independent of monorepo release stability.
+  - [x] the index itself remains exempt from document metadata requirements.
+  - [x] do not create or register a new ADR solely for documentation publication synchronization.
+
+- [x] Every existing SSoT document listed below (57 in supplied archive, excluding INDEX):
+  - [x] remove `ssotVersion` and metadata-block `status` entirely; retain exact existing `owner`.
+  - [x] metadata block contains exactly `owner: <existing owner>`.
+  - [x] remove any normative prose about document-local version counters, specifically `docs/ssot/system-route-table.md` explanation of `ssotVersion`; preserve `SystemRouteTable::SCHEMA_VERSION` and all real artifact/contract versioning.
+  - [x] no mechanical rewriting of runtime contracts or unrelated `status` code fields. Existing SSoT content remains current and implementation-aligned.
+  - [x] `docs/ssot/application-dependency-sync.md`
+  - [x] `docs/ssot/artifact-generations.md`
+  - [x] `docs/ssot/artifacts-and-fingerprint.md`
+  - [x] `docs/ssot/artifacts.md`
+  - [x] `docs/ssot/cache-verify.md`
+  - [x] `docs/ssot/compiled-container.md`
+  - [x] `docs/ssot/config-and-env.md`
+  - [x] `docs/ssot/config-directives.md`
+  - [x] `docs/ssot/config-merge-order.md`
+  - [x] `docs/ssot/config-precedence-matrix.md`
+  - [x] `docs/ssot/config-roots.md`
+  - [x] `docs/ssot/context-keys.md`
+  - [x] `docs/ssot/context-lifecycle.md`
+  - [x] `docs/ssot/context-store.md`
+  - [x] `docs/ssot/database-contracts.md`
+  - [x] `docs/ssot/di-tags-and-middleware-ordering.md`
+  - [x] `docs/ssot/dto-policy.md`
+  - [x] `docs/ssot/error-descriptor.md`
+  - [x] `docs/ssot/errors-boundary.md`
+  - [x] `docs/ssot/filesystem-contracts.md`
+  - [x] `docs/ssot/http-app-dispatch.md`
+  - [x] `docs/ssot/http-middleware-catalog.md`
+  - [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] `docs/ssot/http-system-endpoints.md`
+  - [x] `docs/ssot/json-like-runtime-values.md`
+  - [x] `docs/ssot/logging-policy.md`
+  - [x] `docs/ssot/mail-contracts.md`
+  - [x] `docs/ssot/metrics-policy.md`
+  - [x] `docs/ssot/middleware-context-keys-map.md`
+  - [x] `docs/ssot/migrations-contracts.md`
+  - [x] `docs/ssot/modes.md`
+  - [x] `docs/ssot/modules-and-manifests.md`
+  - [x] `docs/ssot/observability-and-errors.md`
+  - [x] `docs/ssot/observability.md`
+  - [x] `docs/ssot/problem-details.md`
+  - [x] `docs/ssot/process-exec-descriptor-safety.md`
+  - [x] `docs/ssot/profiling-ports.md`
+  - [x] `docs/ssot/rate-limit-contracts.md`
+  - [x] `docs/ssot/reserved-path-matching.md`
+  - [x] `docs/ssot/reset-tags.md`
+  - [x] `docs/ssot/routing-and-http-app-contracts.md`
+  - [x] `docs/ssot/routing-artifact.md`
+  - [x] `docs/ssot/runtime-container-definitions.md`
+  - [x] `docs/ssot/runtime-drivers.md`
+  - [x] `docs/ssot/secrets-contracts.md`
+  - [x] `docs/ssot/sensitive-data-redaction.md`
+  - [x] `docs/ssot/stateful-services.md`
+  - [x] `docs/ssot/system-route-table.md`
+  - [x] `docs/ssot/tags.md`
+  - [x] `docs/ssot/time-ids-and-duration.md`
+  - [x] `docs/ssot/tracecontext.md`
+  - [x] `docs/ssot/uow-and-reset-contracts.md`
+  - [x] `docs/ssot/uow-outcome-policy.md`
+  - [x] `docs/ssot/uow-shapes.md`
+  - [x] `docs/ssot/validation-contracts.md`
+  - [x] `docs/ssot/worker-process-bootstrap.md`
+  - [x] `docs/ssot/worker-task-sources.md`
+
+- [x] Every existing ADR document listed below (46 in supplied archive, excluding INDEX):
+  - [x] remove `adrVersion`; metadata block contains exactly `status` then `owner`.
+  - [x] preserve existing owner, normative decision, rationale and ADR identity.
+  - [x] migrate `pre-accepted` after decision review: accepted for ratified decisions, proposed for decisions not yet accepted; superseded/rejected/deprecated only where actual decision history supports the status.
+  - [x] do not infer acceptance from runtime implementation or minor-version stability alone. All 46 current ADRs in the supplied archive have `pre-accepted`; no unresolved legacy value may remain after migration.
+  - [x] ADR status vocabulary:
+    - [x] `proposed` — Рішення запропоновано.
+    - [x] `accepted` — Рішення прийнято.
+    - [x] `superseded` — Рішення замінено іншим ADR.
+    - [x] `rejected` — Рішення відхилено.
+    - [x] `deprecated` — Рішення більше не рекомендоване.
+  - [x] where required, add replacement ADR links according to the new contract; no new YAML key.
+  - [x] `docs/adr/ADR-0001-module-descriptor-manifest-modepreset-ports.md`
+  - [x] `docs/adr/ADR-0002-config-env-source-tracking-directives-invariants.md`
+  - [x] `docs/adr/ADR-0003-observability-errordescriptor-health-profiling-ports.md`
+  - [x] `docs/adr/ADR-0004-foundation-json-like-runtime-values.md`
+  - [x] `docs/adr/ADR-0005-routing-httpapp-ports.md`
+  - [x] `docs/adr/ADR-0006-reset-interface-uow-hooks.md`
+  - [x] `docs/adr/ADR-0007-validation-ports.md`
+  - [x] `docs/adr/ADR-0008-filesystem-ports.md`
+  - [x] `docs/adr/ADR-0009-database-and-migrations-ports.md`
+  - [x] `docs/adr/ADR-0010-sensitive-data-redaction-boundary.md`
+  - [x] `docs/adr/ADR-0011-ratelimit-ports.md`
+  - [x] `docs/adr/ADR-0012-mail-port.md`
+  - [x] `docs/adr/ADR-0013-secrets-port.md`
+  - [x] `docs/adr/ADR-0014-di-container-tags-deterministic-order-reset-orchestration.md`
+  - [x] `docs/adr/ADR-0015-context-bag-context-store-correlation-id.md`
+  - [x] `docs/adr/ADR-0016-clock-ids-stopwatch.md`
+  - [x] `docs/adr/ADR-0017-persistent-worker-supervisor-application-worker.md`
+  - [x] `docs/adr/ADR-0018-platform-routing-compiled-routes.md`
+  - [x] `docs/adr/ADR-0019-enhanced-reset-long-running.md`
+  - [x] `docs/adr/ADR-0020-kernel-runtime-uow-spi.md`
+  - [x] `docs/adr/ADR-0021-unit-of-work-context-shape.md`
+  - [x] `docs/adr/ADR-0022-unit-of-work-result-outcome-policy.md`
+  - [x] `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`
+  - [x] `docs/adr/ADR-0024-kernel-module-plan-resolution.md`
+  - [x] `docs/adr/ADR-0025-kernel-conflicts-exclusion-policy.md`
+  - [x] `docs/adr/ADR-0026-config-kernel-merge-directives-reserved-namespaces.md`
+  - [x] `docs/adr/ADR-0027-runtime-driver-resolution.md`
+  - [x] `docs/adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md`
+  - [x] `docs/adr/ADR-0029-kernel-container-compile-artifact.md`
+  - [x] `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
+  - [x] `docs/adr/ADR-0031-atomic-artifact-generations.md`
+  - [x] `docs/adr/ADR-0032-process-exec-descriptor-safety.md`
+  - [x] `docs/adr/ADR-0033-application-dependency-sync-installation-intent.md`
+  - [x] `docs/adr/ADR-0034-cli-tag-first-command-catalog.md`
+  - [x] `docs/adr/ADR-0035-cli-composite-workflows.md`
+  - [x] `docs/adr/ADR-0036-platform-errors-errorhandler-exception-mapper.md`
+  - [x] `docs/adr/ADR-0037-platform-logging-psr3.md`
+  - [x] `docs/adr/ADR-0038-platform-tracing-w3c-propagation.md`
+  - [x] `docs/adr/ADR-0039-platform-metrics-noop-baseline.md`
+  - [x] `docs/adr/ADR-0040-platform-problem-details-http-adaptation.md`
+  - [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] `docs/adr/ADR-0042-system-route-table-and-reserved-path-matching.md`
+  - [x] `docs/adr/ADR-0043-platform-http-app-router-middleware-action-invoker.md`
+  - [x] `docs/adr/ADR-0044-cors-middleware.md`
+  - [x] `docs/adr/ADR-0045-method-override-middleware.md`
+  - [x] `docs/adr/ADR-0046-content-negotiation-middleware.md`
+
+Repository guides and ownership:
+- [x] `docs/guides/releasing.md`
+  - [x] reflect authoritative monorepo-wide release numbering for code and docs, main sync independent of release tags, no documentation-only versions.
+  - [x] clarify that the existing PATCH-level allowance for compatible docs fixes permits them *within* an eligible production release; documentation-only corrections do not justify creating a release.
+  - [x] document the shared split-publish workflow, documentation target and common main/tag publication behavior.
+  - [x] preserve the existing independent source-only GitHub Release workflow and its dry-run semantics.
+  - [x] documentation-only changes synchronize to main but do not justify creating a production release tag; release eligibility remains the existing maintainer release policy.
+  - [x] preserve current release-line bump rules, SemVer format and Packagist behavior.
+
+- [x] `docs/guides/packagist-split-publishing-guide.md`
+  - [x] distinguish package publication allowlist/plan from separate docs target.
+  - [x] document the additional documentation matrix target, shared main/tag publication steps, existing tag immutability policy, per-target GitHub App access and docs exclusion from Packagist.
+  - [x] preserve all Composer constraints and package identity policies; the normative documentation publication contract is owned by `docs/architecture/PACKAGING.md`.
+
+- [x] `docs/guides/commands.md`
+  - [x] replace Documentation version drift gate section with Documentation metadata and index gate; exact ID `tool.doc_metadata_gate`, CLI forms, fixture path, outputs/error codes and no version-comparison semantics.
+  - [x] replace old gate references in License header compliance gate section and Tooling gates rail item 21.
+  - [x] retain genuine build-icons `docs/assets/` source paths as monorepo-local tooling instructions, not public mirror links.
+
+- [x] `docs/architecture/PACKAGING.md`
+  - [x] extend §12 to cover split repository publication targets while preserving existing Composer-only package publication rules and their scope.
+  - [x] introduce §12.7 Documentation split publishing (MUST) as the canonical normative documentation publication contract.
+  - [x] monorepo `docs/` remains the single authoring source of truth; `coretsia/docs` is a read-only derived repository.
+  - [x] define documentation publication identity, explicit allowlist, path mapping, legal file ownership and exclusions.
+  - [x] define deterministic filtered Git projection, immutable release tags and reuse of the existing shared split publication mechanism.
+  - [x] unchanged documentation content may reuse the preceding split commit; release tags still correspond to the documentation state of their exact monorepo release source.
+  - [x] documentation follows the same publication failure and retry policy as existing package targets.
+  - [x] distinguish automatic main synchronization from release-tag propagation.
+  - [x] documentation is not a Composer package and MUST NOT participate in package discovery, dependency graphs, release-line constraint synchronization or Packagist publication.
+  - [x] refer to `docs/guides/releasing.md` for release eligibility, version selection and operational release procedures.
+  - [x] refer to `docs/ssot/INDEX.md` and `docs/adr/INDEX.md` for their respective metadata and registration contracts.
+  - [x] no competing documentation publication SSoT or independent documentation release lifecycle.
+
+- [x] `docs/architecture/STRUCTURE.md`
+  - [x] distinguish monorepo authoring docs layout from allowlisted derived documentation repository layout and publication boundary.
+
+- [x] `docs/guides/development-workflow.md`
+  - [x] code/contract/doc updates in the same change set where applicable; source-only edits in monorepo; public docs main sync does not mean a new production release.
+
+- [x] `docs/guides/onboarding.md`
+  - [x] distinguish monorepo-only roadmap access from public documentation; no dependency on missing roadmap in split repo.
+
+- [x] `README.md`
+  - [x] document `coretsia/docs`, current main vs exact-version Git tag, repository source of truth and link to docs publication policy.
+  - [x] preserve package/release model and runtime examples.
+
+- [x] `CONTRIBUTING.md` (full repository; not in supplied archive)
+  - [x] align existing contribution policy with canonical monorepo-only docs edits and synchronized publication, without inventing the rest of this missing source file.
+
+- [x] Audit existing source links in exact known files:
+  - [x] `docs/guides/cors.md` — Skeleton and HTTP package README links (3 occurrences).
+  - [x] `docs/guides/http-app.md` — Skeleton README (1).
+  - [x] `docs/architecture/runtime-driver-resolution.md` — Kernel PUBLIC_API (1).
+  - [x] `docs/adr/ADR-0027-runtime-driver-resolution.md` — Kernel PUBLIC_API (1).
+  - [x] preserve relative links between published documentation files.
+  - [x] replace broken cross-repository relative links with explicit monorepo-relative source-path references; do not introduce dynamic link rewriting or release-dependent Markdown transformation.
+  - [x] document in `docs/README.md` that monorepo source-path references must be inspected at the corresponding monorepo release tag, or main when reading development documentation.
+  - [x] audit published documentation links as part of this migration; remove broken navigation to excluded directories while preserving legitimate monorepo-local instructions.
+
+#### Deletes (MUST)
+
+- [x] `tools/gates/doc_version_drift_gate.php` — superseded by metadata/index gate, not silently disabled.
+- [x] `tools/tests/Unit/DocVersionDriftGateTest.php` — migrated to `DocMetadataGateTest.php`.
+- [x] `tools/tests/Fixtures/DocVersion/` — remove complete old fixture tree after migrating the relevant non-version cases.
+- [x] Remove obsolete command registrations, tool ID, version comparison diagnostics, index grammar and active policy references; no deprecated alias for the old gate.
+- [x] Do not delete actual `docs/assets/` or `docs/roadmap/` from the full repository; they are excluded from the mirror only.
+
+#### Explicit no-change boundaries (MUST)
+
+The supplied preliminary file list was audited. These files MUST remain unchanged for this epic unless a separately evidenced compatibility defect requires a narrowly scoped correction reviewed before implementation:
+
+- [x] `.github/workflows/release.yml` — existing source-only GitHub Release and dry-run workflow.
+- [x] `.github/workflows/ci.yml` — existing gate and PHPUnit rails already discover the migrated gate and new tooling tests.
+- [x] Existing package split-publish authentication, repository access verification, main/tag push steps, retry semantics and concurrency policy.
+- [x] `.github/split-publish-packages.json` — strict `coretsia.splitPublishPackages.v1` remains package-only.
+- [x] `.github/scripts/split-plan.php` and `.github/scripts/split-plan.schema.md` — strict `coretsia.splitPlan.v1` remains package-only; documentation does not introduce another split-plan schema or evidence format.
+- [x] `tools/gates/package_publish_safety_gate.php` — remains Composer package publish safety only.
+- [x] `tools/release/release-line.json` and `tools/support/ReleaseLine.php` — do not add docs version, docs dependency constraint or schema key; existing 0.16 values in the supplied snapshot are not bumped by this epic.
+- [x] `tools/release/sync_package_public_constraints.php` and `tools/release/sync_workspace_release_line.php` — remain package/workspace-only; no docs-specific branch or fake package identity.
+- [x] `tools/support/WorkspacePackageCatalog.php`, generated package index, installation catalog, deptrac configuration and any runtime/package production source or Composer package manifest.
+- [x] Existing package release numbering, dependency constraints, packagist submission policy and package split content.
+- [x] `LICENSE` and `NOTICE` canonical bytes.
+- [x] `tools/testing/phpunit.xml` already discovers `tools/tests`; no second PHPUnit config.
+- [x] No independent docs version manifest, Composer package, runtime config, reserved tag, public PHP API or new dependency introduced.
+
+#### Configuration (keys + defaults)
+
+- [x] Repository tooling configuration only:
+  - [x] documentation target declared within the existing split-publish matrix.
+  - [x] destination `coretsia/docs`; fixed mirror branch `main`.
+  - [x] explicit publication allowlist in `.github/scripts/split-docs.sh`.
+  - [x] reuse `vars.SPLIT_PUBLISH_APP_CLIENT_ID` and `secrets.SPLIT_PUBLISH_APP_PRIVATE_KEY`; only the selected repository token gets content-write capability.
+  - [x] no independent documentation configuration manifest or schema.
+- Runtime config roots, config keys/defaults and `config/rules.php`: N/A.
+
+#### Wiring / DI tags (when applicable)
+
+N/A.
+
+#### Artifacts / outputs (if applicable)
+
+- [x] Git outputs:
+  - [x] `coretsia/docs:refs/heads/main` — advancing current docs state.
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A.
+
+#### Observability (policy-compliant)
+
+N/A for runtime spans/metrics/logs. Repository tooling prints only safe deterministic diagnostics and bounded publication status.
+
+#### Errors
+
+- [x] use existing `GateRuntime`, `ConsoleOutput`, `ErrorCodes` and deterministic tool-error conventions.
+- [x] new error vocabulary:
+  - [x] `CORETSIA_DOC_METADATA_INVALID` — policy violation.
+  - [x] `CORETSIA_DOC_METADATA_GATE_FAILED` — metadata gate operational failure.
+- [x] no new runtime exception type, ErrorDescriptor, mapper or public error API.
+- [x] diagnostics are deterministic, repo-relative path + bounded reason token; safe fixed tag/commit/tree IDs allowed. No raw file/metadata contents, shell output containing credentials, exception messages, stack traces, absolute machine paths or uncontrolled input.
+- [x] failure must be non-zero and visible; no continuation after failed validation, and no swallowed remote publication failure.
+
+#### Security / Redaction
+
+- [x] read committed source objects; never copy ignored/untracked files, local secrets, unsafe symlinks, nested Git metadata, cache or release credentials.
+- [x] Validate destination, relative paths, source/tag and file types before publication; reject path traversal or collisions. Run Git subprocesses using explicit argv/validated refs, never interpolate raw untrusted input into executable shell.
+- [x] least privilege: source checkout read-only; `persist-credentials: false` for split operations; short-lived GitHub App token scoped to selected repository; GitHub Release contents-write only in the final release job.
+- [x] reuse existing GitHub App authentication and credential masking; no additional credentials, shell tracing, persisted tokens or credentials in documentation output.
+- [x] full projected Git history, not merely HEAD, MUST contain only allowed documentation/legal objects reachable as trees; never push monorepo history or excluded blobs.
+- [x] published remote release tags are immutable; no force-push or deletion of published remote refs. Preserve the existing local tag replacement behavior within the disposable split-publish checkout; manual edits to mirror prohibited and unexpected divergence fails closed.
+- [x] local CI tests use synthetic content and local Git remotes, never actual production secrets.
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+Runtime Context/UoW, reset tags, metrics/spans/logs, runtime redaction tests: N/A. The following repository policy tests are mandatory.
+
+- [x] `tools/tests/Unit/DocMetadataGateTest.php`:
+  - [x] success on valid metadata and indexes; exit 0, no output; valid all-five ADR status values with correct superseded reference.
+  - [x] legacy `ssotVersion`, `adrVersion`, SSoT `status`, invalid/legacy ADR statuses, missing/duplicate/incorrectly ordered metadata fields, empty/invalid owner, malformed/unclosed block, missing H1 or block → failure.
+  - [x] unknown later fenced YAML code sample / legitimate runtime `status` / actual `schemaVersion` not treated as metadata violations.
+  - [x] invalid owner agreement, unregistered document, missing target, malformed/duplicate registration (including malformed duplicate), empty index, ordering violation, nested documents, invalid filename, Markdown-named directory not counted as a document, symlink and traversal rejection.
+  - [x] cross-references between indexes not treated as registrations; all registration and membership checks previously provided by version gate remain covered.
+  - [x] invalid superseded targets, self-reference and cycles rejected.
+  - [x] deterministic sorted/deduplicated diagnostics and exact stable error code; no raw metadata/path leaks; operational failure emits correct code.
+  - [x] `--path` resolves an existing directory contained within the repository using `GateRuntime::resolveOptionalRepositoryScanRoot()`; invalid, empty, duplicated and outside-repository paths fail.
+  - [x] tested on Linux and Windows via existing PHPUnit/gate infrastructure.
+- [x] `tools/tests/Fixtures/DocMetadata/`
+  - [x] migrate useful old cases: Pass, DuplicateRegistration, EmptyIndex, InvalidIndexEntry, MalformedDuplicate, MarkdownNamedDirectory, MissingDocument, MissingMetadataBlock, SortedDiagnostics, UnregisteredDocuments, UnsortedIndex.
+  - [x] replace SsotVersionDrift and AdrVersionDrift with legacy-metadata rejection tests; new strict metadata/status/owner/supersession cases may be constructed from Pass in a temporary repository fixture, not a second test harness.
+  - [x] preserve original test intent not old error names or stale version format.
+- [x] `tools/tests/Integration/DocumentationSplitPublicationTest.php`:
+  - [x] synthetic Git history containing excluded `docs/assets`, `docs/roadmap`, unrelated documentation, package and tooling content; none appears in reachable published documentation trees.
+  - [x] exact allowed root layout and byte-identical `LICENSE` and `NOTICE`; no `docs/` wrapper or Composer manifest.
+  - [x] dirty/untracked working-tree content cannot affect committed source projection.
+  - [x] identical split commit/tree IDs in two independent full clones, including after subsequent monorepo changes.
+  - [x] history starts at activation; changes before activation are not published.
+  - [x] documentation-only changes, document deletions and combined code/documentation changes produce the expected fast-forward documentation history.
+  - [x] package-only or excluded-only changes do not create unnecessary documentation split commits.
+  - [x] missing required root files or unsupported selected source file types/modes fail; excluded historical entries do not permanently block corrected later sources.
+  - [x] main publication synchronizes documentation without creating release tags.
+  - [x] release-tag publication uses the exact projected documentation commit, including releases with no documentation content changes.
+  - [x] existing non-force branch publication and immutable tag creation are compatible with the documentation split commit.
+  - [x] existing package subtree projection remains unchanged.
+  - [x] verify that documentation is included exactly once in the existing publish matrix, uses the docs-specific split operation and enters the existing shared publication steps.
+  - [x] no network, production credentials or runtime package installation required for focused Git projection fixtures.
+  - [x] Git/Bash integration tests run through the existing PHPUnit harness; required Git, Bash, Git subtree and filesystem capabilities MUST be available; unavailable capabilities fail tests instead of skipping them.
+
+#### Test harness / fixtures (when integration is needed)
+
+- [x] Existing `tools/testing/phpunit.xml` and `tools/testing/run_packages_phpunit.php`; no alternate runtime app/fixture app required.
+- [x] Temporary local Git repositories, local bare remotes, deterministic fixture identities/timestamps and synthetic secret sentinels; cleanup afterwards.
+- [x] No dependency on omitted real packages for focused projection/ref tests. A synthetic fixture may contain minimal repository markers expected by RepositoryContext, including an empty packages directory, without implementing a real package. Full repo remains required for aggregate tests; do not claim complete `composer ci` success from the reduced ZIP.
+- [x] Run from complete monorepo with PHP 8.4:
+  - [x] `composer doc-metadata:gate`
+  - [x] `composer doc-metadata:gate -- --path=tools/tests/Fixtures/DocMetadata/Pass`
+  - [x] `composer gates`
+  - [x] `composer release-line:workspace:check`
+  - [x] `composer release-line:public-constraints:check`
+  - [x] `composer package-publish-safety:gate`
+- [x] Verify deterministic documentation projection and compatibility with the existing main/tag publication flow against local bare remotes; record selected source SHA, derived commit/tree and actual command results.
+- [x] Verify no active references to the retired gate, tool ID or document versions except intentional rejection test fixtures/validation rules. Do NOT globally ban `status`, `schemaVersion`, `pre-stable` prose or runtime version fields.
+- [x] Full-repository integration verification:
+  - [x] confirm all original package split targets still resolve and publish by existing rules;
+  - [x] verify successful docs main sync from actual merged monorepo main and check published root;
+  - [x] no synthetic production version/tag solely to test documentation; record first real release verification when eligible release is authorized. If it has not yet occurred, explicitly report real-release evidence pending, not passed.
+
+### DoD (MUST)
+
+- [x] All creates/modifies/deletes completed; exact paths verified against complete repository; no unrelated production package modifications.
+- [x] `coretsia/docs` exists, authorized for existing split publisher, source-only mirror with no Composer/Packagist identity.
+- [x] Current main synchronizes automatically, including documentation-only changes, without creating a release. Published content excludes docs/assets, docs/roadmap and non-allowlisted material throughout reachable history.
+- [x] SSoT metadata exactly owner; ADR metadata exactly status/owner, all current ADRs reviewed and migrated to allowed status; both indexes updated and complete.
+- [x] Old gate, commands, errors and old fixture tree retired; new gate retains deterministic registration, index and metadata safety checks on canonical CI rail.
+- [x] Links, legal bytes, source binding, publication allowlist and deterministic Git projection verified.
+- [x] Existing package-only split plan, allowlist, release constraints and package subtree split behavior remain unchanged; no new runtime dependencies or deptrac cycles.
+- [x] One existing split-publish matrix handles both package and documentation targets, with target-specific split preparation and shared authentication/main/tag publication steps.
+- [x] No additional release workflow, publication engine, remote ref recovery layer or documentation evidence schema introduced.
+- [x] Existing package publication retry, concurrency and immutable tag policies are preserved.
+- [x] Determinism: rerun-no-diff for existing package split plans and projected documentation Git objects; test evidence recorded.
+- [x] Migrated metadata gate tests, documentation projection integration tests and full monorepo CI successful; actual GitHub main publication verified and next authorized production release evidence recorded separately if not yet available before the upcoming release.
+- [x] Docs updated: root README, docs README, ADR and SSoT indexes, canonical packaging policy, releasing guide, commands, split guide and contributor guidance; no duplicate documentation-release policy document introduced.
+- [x] Future `docs.coretsia.dev` can consume `coretsia/docs` Git refs: main for development, exact version tag for released docs, latest for latest eligible release. Website, rendering, search, historical backfill before activation, independent documentation GitHub Releases, and new runtime package implementation are explicitly out of scope.
+- [x] Review and approve the complete epic before implementation; no placeholders or unowned deferred sub-epics.
+
+---
+
+### 3.200.0 Console Application Composition and Target-Aware Command Discovery (MUST) [IMPL]
+
+---
+type: package
+phase: 3
+epic_id: "3.200.0"
+owner_path: "packages/platform/cli/"
+
+package_id: "platform/cli"
+composer: "coretsia/platform-cli"
+kind: runtime
+module_id: "platform.cli"
+
+goal: "Забезпечити незалежну композицію Console application та детерміновану доступність CLI-команд для активних застосунків Coretsia через декларативні командні провайдери без автоматичної активації чужих runtime-модулів, порушення target-local конфігурації або дублювання Kernel і DependencySync policy."
+provides:
+  - "Target-aware selection of runtime modules through the four existing canonical presets and explicit Console role policy, including an HTTP-free Console-only application."
+  - "Mandatory Console source-host installation independently of configured application membership, with isolated target-local discovery failures and preserved project management availability."
+  - "Declarative package-owned Console command contributions from successfully resolved enabled module plans and explicitly declared installed-project providers without foreign runtime-module activation."
+  - "Deterministic Console command-provider contribution through the existing ContainerProviderPlan and provenance-aware integration with the canonical cli.command tag-first catalog and source/compiled provider composition."
+  - "Target-aware command availability, list/help output, direct and workflow dispatch validation, and target-local Routing, maintenance, and Worker operations with installation/runtime parity."
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: "docs/adr/ADR-0034-cli-tag-first-command-catalog.md"
+ssot_refs:
+  - docs/ssot/modes.md
+  - docs/ssot/modules-and-manifests.md
+  - docs/ssot/application-dependency-sync.md
+  - docs/ssot/runtime-container-definitions.md
+  - docs/ssot/compiled-container.md
+  - docs/ssot/config-and-env.md
+  - docs/ssot/config-merge-order.md
+  - docs/ssot/config-precedence-matrix.md
+  - docs/ssot/config-roots.md
+  - docs/ssot/tags.md
+  - docs/ssot/di-tags-and-middleware-ordering.md
+  - docs/ssot/http-middleware-wiring.md
+  - docs/ssot/artifacts-and-fingerprint.md
+  - docs/ssot/artifact-generations.md
+  - docs/ssot/cache-verify.md
+  - docs/ssot/observability.md
+  - docs/ssot/routing-artifact.md
+  - docs/ssot/runtime-drivers.md
+  - docs/ssot/worker-process-bootstrap.md
+  - docs/ssot/worker-task-sources.md
+  - docs/ssot/uow-and-reset-contracts.md
+  - docs/ssot/uow-shapes.md
+  - docs/ssot/sensitive-data-redaction.md
+---
+
+- [x] Schema versioning discipline (MUST):
+  - [x] preserve existing schema versions at `1` and update versioned baselines in place
+  - [x] preserve synthetic version-transition fixtures where applicable
+  - [x] MUST NOT document this internal implementation constraint in project documentation
+- [x] Constructor dependency discipline (MUST):
+  - [x] all constructor parameters introduced by this epic MUST be explicitly supplied, non-optional, and without default values
+  - [x] MUST NOT introduce nullable compatibility dependencies, `= null`, default policy instances, or fallback dependency construction
+  - [x] update all affected production DI definitions and existing test construction sites
+  - [x] preserve existing constructor dependency contracts unrelated to this epic
+- [x] Current-state documentation discipline (MUST):
+  - [x] project documentation MUST describe only the current canonical implementation, except explicitly designated reserved elements that MUST NOT be presented as implemented or supported
+  - [x] replace superseded requirements, decisions, contracts, examples, diagrams, and implementation descriptions in place
+  - [x] MUST NOT retain obsolete behavior, transitional logic, legacy compatibility descriptions, migration guidance, or parallel implementation descriptions
+  - [x] preserve unrelated valid requirements and normative references
+  - [x] MUST NOT reference internal epic identifiers or implementation planning documents
+  - [x] preserve release-aligned documentation versioning, document ownership, and canonical ADR status metadata; MUST NOT restore removed `ssotVersion`, `adrVersion`, or SSoT `status` fields
+
+### Scope / invariants (MUST)
+
+- [x] Preserve exactly four canonical AppTarget values: `web`, `api`, `console`, `worker`.
+- [x] Preserve exactly four canonical mode names: `micro`, `express`, `hybrid`, `enterprise`.
+- [x] Standard presets MUST define target-local default module selection according to application responsibilities:
+  - [x] Web and API own the default HTTP application stack in all four presets.
+  - [x] Console has no target-local preset roots; platform.cli remains mandatory exclusively through the existing Console role policy.
+  - [x] Worker has no target-local preset roots in Micro and Express.
+  - [x] Worker selects platform.worker only in Hybrid and Enterprise.
+  - [x] Common mandatory and selectable roots remain shared across all targets.
+  - [x] These defaults MUST remain declarative preset policy, not additional Kernel role restrictions.
+  - [x] Preserve explicit target-local module inclusion, exclusion and custom preset composition, including HTTP-enabled Worker targets and explicitly enabled Worker modules in other targets.
+  - [x] Target membership alone MUST NOT imply enablement of platform.worker or any HTTP runtime module.
+- [x] Console is a first-class application target with its own business logic, config, module plan, DI container, providers, paths, artifacts, and runtime context. It is also the normal project CLI source operations host.
+- [x] Console is the mandatory project CLI source operations host independently of whether console is explicitly included in activeTargets.
+- [x] Distinguish configured application membership from effective project composition membership, which additionally includes the mandatory Console source host.
+- [x] Configured DependencySync operations MUST include the Console ModulePlan in the physical installation union without enabling platform.cli in Web, API or Worker ModulePlans.
+- [x] The mandatory Console source host MUST NOT implicitly activate HTTP, Worker or any other application runtime.
+- [x] CLI availability MUST NOT require the application owner to declare console in activeTargets solely to execute project management commands.
+- [x] Distinguish physical Composer installation, target-local runtime module enablement, and Console command contribution availability; none of these states implicitly means the others.
+- [x] A module's command contribution MUST NOT add the module to `ModulePlan(console)`, import its entire runtime provider list or default config, or merge another target's runtime configuration into Console.
+- [x] A local Console business dependency MUST continue to be enabled through the ordinary explicit local module selection policy; command contribution metadata MUST NOT serve as an installation or runtime dependency declaration.
+- [x] Retain the canonical `apps/providers.php` mechanism for application-owned provider composition; no `routes/console.php`, no application provider filesystem scanner, no additional application command configuration file.
+- [x] Retain the canonical `cli.command` tag, one command catalog, one executable name, existing source-host/Kernel Ops boundaries, and lazy command service resolution.
+- [x] Implement and verify the Worker startup target-isolation regression after shared Kernel destination admission and Console contribution composition are complete.
+  - [x] Reuse the existing explicit target source-host composition pipeline.
+  - [x] Register WorkerCommandTargetResolver, the WorkerCommandTargetResolverInterface alias and WorkerStartCommand only in WorkerConsoleServiceProvider; MUST NOT add transitional command-side registrations to WorkerServiceProvider.
+  - [x] Verify actual Worker configuration, ModulePlan, RuntimePathContext and child-process artifact paths before completing the Worker package changes.
+- [x] Do not introduce a new package, a fifth preset, a second module graph resolver, a separate persistent command registry, new config roots, command cache/replay artifacts, automatic Composer operations, or a CLI-owned module-selection pipeline.
+- [x] Cross-package implementation scope is limited to the necessary Core contracts/Foundation/Kernel, CLI, HTTP, Routing, Worker, Skeleton, packaging/architecture tooling, and current-state documentation/tests described below. CLI remains the epic owner, not the owner of Core or external package semantics.
+- [x] HTTP worker pools hosted by Web or API are out of scope; MUST NOT change worker:start semantics to anticipate them.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.200.0 — Foundation declarative DI/container composition and canonical tag registry exist.
+  - 1.275.0 — deterministic JSON-like normalization and stable encoding exist.
+  - 2.20.0 — Kernel Ops façade and source operation boundaries exist.
+  - 2.25.0 — canonical sensitive-data redaction port and implementation exist.
+  - 2.30.0 — CLI tag-first catalog, descriptor validation, lazy dispatch, Kernel Ops integration, and safe output exist.
+  - 3.10.0 — shared platform errors boundary and canonical error mapping exist.
+  - 3.50.0 — HTTP runtime, middleware and source/compiled DI integration exist.
+  - Completed capabilities additionally required (validated by exact deliverables below): target-local Bootstrap Phase A, module graph/overrides, DependencySync installation catalog and fresh-process verification, canonical application providers, immutable artifact generations, composite workflows, Routing source-host commands, project-local Maintenance, Worker supervisor/child runtime. MUST NOT depend on future Database, Queue, Cache, Scheduler or other Phase 4 capabilities.
+
+- Required deliverables (exact paths):
+  - `packages/core/contracts/src/Module/ModePresetInterface.php` — existing public preset contract.
+  - `packages/core/contracts/src/Module/ModuleDescriptor.php` — immutable installed module metadata.
+  - `packages/core/contracts/src/Module/ModuleManifest.php` — validated installed manifest.
+  - `packages/core/kernel/src/Boot/AppTarget.php` — canonical explicit application target.
+  - `packages/core/kernel/src/Boot/BootstrapSourceResolver.php` — canonical configuration/environment source snapshot.
+  - `packages/core/kernel/src/Boot/BootstrapSourceSnapshot.php` — project-wide resolved source state.
+  - `packages/core/kernel/src/Boot/BootstrapConfigResolver.php` — target-local effective preset and overrides.
+  - `packages/core/kernel/src/Module/ModePresetSchemaValidator.php` — canonical preset schema policy.
+  - `packages/core/kernel/src/Module/ModuleSelectionFactory.php` — selected roots and explicit exclusions.
+  - `packages/core/kernel/src/Module/ComposerManifestReader.php` — Composer installed metadata discovery.
+  - `packages/core/kernel/src/Module/ModuleGraphResolver.php` — shared pure dependency/conflict/topological policy.
+  - `packages/core/kernel/src/Module/ModuleResolutionOrchestrator.php` — installed module-plan orchestration.
+  - `packages/core/kernel/src/Module/ModulePlan.php` — target-local immutable runtime module plan.
+  - `packages/core/kernel/src/DependencySync/ProjectPackagePlanner.php` — pre-install planning.
+  - `packages/core/kernel/src/DependencySync/Catalog/ReleaseInstallationCatalogLoader.php` — validated versioned installation catalog.
+  - `packages/core/kernel/resources/packaging/installation-catalog.php` — generated release metadata.
+  - `packages/core/kernel/src/DependencySync/Composer/InstalledProjectVerifier.php` — post-install parity verification.
+  - `packages/core/kernel/src/Container/Provider/ContainerProviderPlanResolver.php` — ordered module/application providers.
+  - `packages/core/kernel/src/Container/RuntimeContainerGraphCompiler.php` — canonical compiled container composition.
+  - `packages/core/kernel/src/Ops/KernelOpsHostBooter.php` — source operations-host composition.
+  - `packages/core/kernel/src/Artifacts/Operation/KernelArtifactOperation.php` — canonical compile/hash/verify operation boundary.
+  - `packages/core/kernel/src/Artifacts/Fingerprint/ContainerGraphFingerprintBucketBuilder.php` — canonical container graph identity.
+  - `packages/core/foundation/src/Container/ContainerBuilder.php` — source provider registration.
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionProviderInterface.php` — declarative provider boundary.
+  - `packages/core/foundation/src/Container/Definition/ContainerDefinitionBuilder.php` — descriptor/tag construction.
+  - `packages/core/foundation/src/Tag/TagRegistry.php`, `packages/core/foundation/src/Tag/TaggedService.php` — canonical tag registration and order.
+  - `packages/platform/cli/src/Provider/CliServiceProvider.php` — CLI and source-only Kernel Ops bindings.
+  - `packages/platform/cli/src/Catalog/CommandCatalog.php` — validated tag-backed catalog.
+  - `packages/platform/cli/src/Catalog/CommandTagSchema.php` — owner-defined static metadata.
+  - `packages/platform/cli/src/Runner/CommandRunner.php` — common normal/composite dispatch.
+  - `packages/platform/cli/src/Workflow/WorkflowCatalog.php`, `packages/platform/cli/src/Workflow/WorkflowRunner.php` — canonical sequential workflow composition/dispatch.
+  - `packages/platform/routing/src/Console/RoutesCommandTargetResolver.php` — target-local Routing source host.
+  - `packages/platform/http/src/Maintenance/MaintenanceStateStore.php` — application-root-local maintenance state.
+  - `packages/platform/worker/src/Console/WorkerStartCommand.php` — lazy owner-local supervisor startup.
+  - `packages/platform/worker/src/Runtime/WorkerRuntimeEntrypointGuard.php` — owner-local Worker entrypoint guard.
+  - `packages/platform/worker/bin/coretsia-worker` — canonical child launcher.
+  - `packages/framework/composer.json` — Kernel-only bootstrap package baseline.
+  - `packages/applications/skeleton/coretsia`, `packages/applications/skeleton/bin/dependency-sync.php` — explicit pre-CLI dependency synchronization entrypoint.
+  - `packages/applications/skeleton/config/app.php`, `packages/applications/skeleton/apps/providers.php` — application-owned target/config/provider intent.
+  - `tools/build/package_index.php`, `tools/build/installation_catalog.php`, `tools/build/deptrac_generate.php` — repository-owned generators; regenerate rather than hand-edit derived data.
+
+- Required config roots/keys:
+  - Bootstrap-only `activeTargets`, `preset`, `presets.<target>`, `moduleOverrides.<target>.include`, `moduleOverrides.<target>.exclude`, `artifactsCacheDir`, `appEnv`, `debug` — authoritative existing Phase A inputs; preserve current precedence and validation.
+  - `kernel.boot.default_preset` — existing default preset.
+  - `kernel.modules` — existing supported module discovery policy.
+  - `cli.commands.overrides` — presentation overlays only.
+  - `cli.workflows.definitions` — existing workflow declarations.
+  - `http.maintenance.enabled` — static HTTP middleware participation, not the shared maintenance state or CLI availability toggle.
+  - `worker` — effective target-local Worker configuration.
+
+- Required tags:
+  - `cli.command` — existing CLI-owned command discovery; priority 0; meta per CLI owner schema.
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Module\ModePresetInterface`
+  - `Coretsia\Contracts\Module\ManifestReaderInterface`
+  - `Coretsia\Contracts\Config\ConfigRepositoryInterface`
+  - `Coretsia\Contracts\Kernel\Ops\KernelOpsInterface`
+  - `Coretsia\Contracts\Cli\Command\CommandInterface`
+  - `Coretsia\Contracts\Cli\Input\InputInterface`
+  - `Coretsia\Contracts\Cli\Output\OutputInterface`
+  - `Coretsia\Contracts\Runtime\KernelRuntimeInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface`
+  - `Coretsia\Contracts\Security\SensitiveDataRedactorInterface`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on (platform/cli):
+
+- `core/contracts`
+- `core/foundation`
+- `core/kernel` — only established public Kernel API surfaces; no compile, module-resolution, provider-planning or DependencySync internals.
+- Existing Composer requirements `coretsia/platform-errors` and `coretsia/platform-redaction` remain explicit; production PHP consumes their contracts-level ports, not concrete implementations.
+- Existing PSR container/log interfaces.
+
+Forbidden:
+
+- `platform/http`, `platform/http-app`, `platform/routing`, `platform/worker`, `platform/logging`, `platform/metrics`, `platform/tracing`, `platform/problem-details`, concrete `platform/errors` or `platform/redaction` implementations, all other platform implementation packages, `integrations/*`, `applications/*`, `devtools/*`, repository tooling.
+- CLI MUST NOT import, enumerate, or special-case external command-owner classes, build module plans, parse Composer metadata, or boot individual target containers during list/help.
+- Core MUST NOT import `platform/cli` or any other platform implementation to implement target selection, contribution planning, provenance, catalog generation or artifact policy; the explicit canonical module ID `platform.cli` is policy data, not a PHP or Composer dependency of Kernel.
+- HTTP, Routing, and Worker MUST NOT gain a production dependency on `platform/cli` or on each other's implementation packages because of command contribution.
+- Foundation MUST NOT depend on Kernel or CLI; any origin tracking added at the Foundation registration boundary MUST remain generic and not interpret command scope.
+- Contracts MUST remain independent of Foundation, Kernel and Platform.
+- Preserve `coretsia/framework` as exactly the PHP + Kernel direct Composer bootstrap baseline; no permanent CLI or logging dependency added to it.
+- Preserve package-local dependency declarations, provider ownership, and cycle-free source dependencies. Test-only cross-package composed fixtures do not justify production dependencies.
+
+#### Uses ports (API surface, NOT deps)
+
+- PSR:
+  - `Psr\Container\ContainerInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Cli\Command\CommandInterface`
+  - `Coretsia\Contracts\Cli\Input\InputInterface`
+  - `Coretsia\Contracts\Cli\Output\OutputInterface`
+  - `Coretsia\Contracts\Kernel\Ops\KernelOpsInterface`
+  - `Coretsia\Contracts\Runtime\KernelRuntimeInterface`
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface`
+  - `Coretsia\Contracts\Security\SensitiveDataRedactorInterface`
+  - New `Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface` — delivered by this epic (not a prerequisite).
+- Foundation stable APIs:
+  - `Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface`
+  - `Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder`
+  - `Coretsia\Foundation\Container\Definition\ContainerValueReference`
+  - `Coretsia\Foundation\Tag\TagRegistry`
+  - `Coretsia\Foundation\Tag\ReservedTags::CLI_COMMAND`
+- Kernel public APIs:
+  - `Coretsia\Kernel\Ops\KernelOpsHostBooter`, `Coretsia\Kernel\Ops\KernelOpsHostInput` — target-local operation hosts, used by eligible domain owners; not CLI discovery.
+  - `Coretsia\Kernel\Boot\AppTarget`, `Coretsia\Kernel\Module\ModulePlan`, `Coretsia\Kernel\Runtime\RuntimePathContext` — existing owner-local runtime boundaries.
+
+### Entry points / integration points (MUST)
+
+- CLI (`packages/platform/cli/bin/coretsia`; normal host Console):
+  - `php coretsia list [--target=<app>]` → `platform/cli` `src/Command/ListCommand.php` — actual visible command catalog with effective scope and targets.
+  - `php coretsia help [command]` → `platform/cli` `src/Command/HelpCommand.php` — same availability model, command-specific help without instantiation.
+  - `php coretsia doctor` → `platform/cli` `src/Bootstrap/UltraEarlyDoctorRunner.php`, `src/Command/DoctorCommand.php` — preserve ultra-early diagnostic bypass when executable/package exists.
+  - `config:compile`, `config:validate`, `config:debug`, `config:hash`, `debug:modules`, `cache:verify` with existing mandatory `--target=<app>` → `platform/cli` existing classes under `src/Command/`; Kernel Ops owns operation semantics.
+  - `workflow:list`, `workflow:run <workflow>` → `platform/cli` `src/Command/WorkflowListCommand.php`, `src/Command/WorkflowRunCommand.php` — same catalog and validation for executed steps.
+  - `php coretsia routes:compile --app=web|api`, `routes:validate --app=web|api` → `platform/routing` `src/Console/RoutesCompileCommand.php`, `src/Console/RoutesValidateCommand.php`; preserve existing `--app` option.
+  - `maintenance:enable`, `maintenance:disable`, `maintenance:status` → `platform/http` `src/Console/MaintenanceEnableCommand.php`, `src/Console/MaintenanceDisableCommand.php`, `src/Console/MaintenanceStatusCommand.php`; preserve project-shared state, no target option.
+  - `worker:start` → `platform/worker` `src/Console/WorkerStartCommand.php`; fixed Worker startup destination, no `--target` option.
+  - `worker:stop`, `worker:status`, `worker:health` → `platform/worker` existing `src/Console/` lifecycle command classes; general project scope, no target selector or target admission, available through the declared installed-project provider.
+  - Application-owned Console business commands → `packages/applications/skeleton/apps/providers.php` (consumer-owned application providers); same tag/schema/runner, no package-specific discovery path.
+  - Tag/discovery: existing `cli.command`, priority `0`, meta per CLI owner schema; no new tag introduced.
+- Pre-CLI launcher:
+  - `php coretsia plan`, `php coretsia review`, `php coretsia apply` → `packages/applications/skeleton/coretsia` → `packages/applications/skeleton/bin/dependency-sync.php` → Kernel DependencySync.
+  - These remain launcher-owned operations, not `cli.command` registrations, not normal CLI UoWs, and not command entries fabricated by list/help.
+- HTTP: N/A (no new routes, middleware slots or HTTP transport entrypoints).
+- Kernel integration: explicit target-aware preset selection; existing installed module discovery, source-host boot, provider composition, compile/hash/verify, installation planning and fresh-process verification.
+- Other runtime discovery tags: N/A.
+- Artifacts: existing Kernel generation paths and Routing artifacts only; see Artifacts / outputs. Worker children MUST use the configured Worker target artifact root, not Console.
+- Notes:
+  - Command-owner packages provide their own services through the existing reserved tag. They MUST use `meta per owner schema` and MUST NOT introduce independent tag constants, owner schemas or catalog discovery semantics.
+
+### Deliverables (MUST)
+
+#### Creates
+
+Contracts:
+- [x] `packages/core/contracts/src/Cli/Discovery/CommandAvailabilityContextInterface.php`
+  - [x] Read-only contracts-level port for authoritative command availability input.
+  - [x] Exact API:
+    - [x] `public function projectTargets(): array`
+    - [x] `public function originForService(string $serviceId): ?array`
+  - [x] `projectTargets()` PHPDoc return: `non-empty-list<string>` containing exactly the effective project composition membership, including the mandatory Console source host, normalized in byte order, with no duplicates.
+  - [x] Project target membership MUST remain independent of successful ModulePlan resolution for non-Console targets.
+  - [x] A target being present in projectTargets() MUST NOT imply runtime readiness, successful configuration validation or owner-module enablement.
+  - [x] `originForService()` PHPDoc return: `array{kind: 'native'|'contribution'|'project-contribution'|'application', moduleId: string|null, providerClass: string, enabledTargets: list<string>}|null`.
+    - [x] kind native identifies a local runtime module provider.
+    - [x] kind contribution identifies an admitted enabled Console provider declaration.
+    - [x] kind project-contribution identifies an admitted installed-project Console provider declaration.
+    - [x] kind application identifies an application-owned provider.
+    - [x] project-contribution origin MUST preserve a validated owner module ID and actual enabledTargets, which may be empty.
+    - [x] project-contribution MUST NOT be interpreted as runtime-module enablement.
+    - [x] `moduleId` is a validated canonical module ID for module origins and null only for application-owned origins.
+    - [x] `providerClass` identifies the actual canonical provider registration internally; it is not public command output.
+    - [x] `enabledTargets` is the normalized actual owner-enabled target set, not the command's static scope or its calculated availability.
+    - [x] For application origin, enabledTargets identifies the actual application-provider composition target and MUST be ['console'].
+    - [x] Application-provider composition membership MUST NOT be interpreted as module enablement or destination-target applicability.
+    - [x] absent service origin returns null; actual catalog registrations missing trusted origin MUST fail validation, not be treated as generally available.
+  - [x] No implementation types from Kernel/Foundation/Platform, provider objects, containers, source snapshots, complete ModulePlans, config repositories, discovery methods, mutable registration API or service locator.
+  - [x] No output, environment reads, filesystem scans or implicit fallback values.
+
+Kernel — module and provider planning:
+- [x] `packages/core/kernel/src/Container/Provider/ConsoleCommandAvailabilityContext.php`
+  - [x] Final immutable @internal implementation of `CommandAvailabilityContextInterface`; implement the exact accessor signatures and origin record shape defined on the contract.
+  - [x] MUST NOT expose this implementation as part of the public Kernel API; external consumers depend exclusively on the contracts-level CommandAvailabilityContextInterface.
+  - [x] Construct only from validated effective project target membership and trusted actual service-registration evidence produced at canonical provider composition; all input dependencies explicit.
+  - [x] Preserve projectTargets independently of successfully resolved owner-enabled target membership.
+  - [x] Validate keys/values, origin kind, moduleId nullability, provider class identity and target membership against the composed plan; reject duplicate cross-origin claims and malformed records.
+  - [x] Store a deterministic bounded service-ID map; normalize enabledTargets and projectTargets independently of declaration order without changing provider or TagRegistry ordering.
+  - [x] Source and compiled composition MUST use the same deterministic descriptor-safe construction representation.
+    - [x] Service origins: ordered records with exact keys serviceId, kind, moduleId, providerClass and enabledTargets.
+    - [x] Project target membership and enabledTargets: `list<array{app: string}>`; MUST NOT use flat target-string arrays in canonical graph descriptors.
+    - [x] Service IDs and provider class identities remain validated string values, never nested descriptor-map keys.
+  - [x] Reconstruct the immutable internal service-ID lookup map and normalized target-string lists during context construction; reject duplicate serviceId records and malformed descriptor values.
+  - [x] Preserve the exact CommandAvailabilityContextInterface accessor result shapes; MUST NOT export the internal lookup map as a graph descriptor or introduce a separate compiled context implementation.
+  - [x] Preserve the existing Foundation and Kernel descriptor key, value, size and safety policies; MUST NOT weaken ContainerCompiler validation to admit the availability context.
+  - [x] Do not accept origin from CLI tag meta or app-supplied namespace guesses; absence returns null, never a synthetic permissive record.
+  - [x] No whole project plans, provider instances, raw config or source/installation paths retained; no mutation, discovery, service construction or output.
+  - [x] Supply normalized safe identity for source/compiled Console parity through canonical graph bindings/parameters and existing factories; not a second command registry or an additional persisted artifact.
+
+CLI — metadata, availability and dispatch:
+- [x] `packages/platform/cli/src/Catalog/CommandScope.php`
+  - [x] Immutable value for validated static scope, separate from computed effective target applicability.
+  - [x] Canonical static data shape: `array{kind: 'project'|'target'|'console', targets: list<array{app: string}>, selector: string|null}`; exact keys only.
+  - [x] Each static target entry MUST contain exactly the app key with one canonical application target token.
+  - [x] Represent static target membership as a deterministically ordered list of target records; MUST NOT store a flat list of target strings in canonical cli.command metadata.
+  - [x] Reject duplicate target identities, malformed records, unknown keys and non-canonical target tokens before constructing CommandScope.
+  - [x] Expose validated target membership through `public function targets(): array`, returning `list<string>` for runtime availability and dispatch calculations.
+  - [x] The descriptor-safe static representation MUST NOT change the public list/help targets representation, which remains `list<string>`.
+  - [x] Preserve existing ContainerCompiler callable-array rejection and descriptor safety policies without target-specific exceptions.
+  - [x] Canonical scope semantics:
+    - [x] kind project:
+      - [x] targets MUST be exactly [] and selector MUST be null.
+      - [x] Reject any non-empty static targets list.
+      - [x] The command performs one project-wide operation without selecting an execution target.
+      - [x] A project-scoped command MUST NOT obtain target-local runtime configuration by implicitly selecting an application.
+    - [x] kind console:
+      - [x] Static targets MUST be exactly [['app' => 'console']] and selector MUST be null.
+      - [x] The command executes against its local Console application services and configuration.
+      - [x] Availability in another application MUST NOT redirect its execution outside Console.
+    - [x] kind target:
+      - [x] targets MUST contain at least one canonical target.
+      - [x] A null selector declares a fixed execution target and is permitted only when the original static targets list contains exactly one target.
+      - [x] A non-null selector declares an explicitly selected execution target and MUST name a declared command option without leading dashes.
+      - [x] An explicitly selected target MUST remain mandatory even when effective applicability contains only one target.
+      - [x] Fixed-target identity MUST be derived from static scope, never from the first or only remaining effective target.
+  - [x] Effective applicability determines whether a command may execute; it MUST NOT determine the command's execution-target selection policy.
+  - [x] MUST NOT infer an execution target from installed packages, owner-enabled targets, project-target iteration order, preset declarations, effective target cardinality or the Console source-host identity.
+  - [x] Reject unknown kind, non-canonical target tokens, duplicate IDs, malformed values or inconsistent selector/kind combinations.
+  - [x] Normalize target sets deterministically; preserve declared selector identity and exact static metadata/constant parity after canonical normalization.
+  - [x] No provider-origin fields or effective availability embedded in the static tag schema.
+  - [x] Keep validated static scope and computed effective targets distinct and immutable throughout descriptor projection and presentation overlays.
+  - [x] Reuse the existing public Coretsia\Kernel\Boot\AppTarget::isKnown() and AppTarget::values() API for canonical target-token validation.
+  - [x] MUST NOT introduce a separate CLI AppTarget enum, independent canonical target allowlist or duplicate Kernel target-token policy.
+
+- [x] `packages/platform/cli/src/Catalog/CommandAvailabilityResolver.php`
+  - [x] Pure calculation from validated static descriptor scope and explicitly injected contracts-level CommandAvailabilityContextInterface; no dependency on Kernel plan internals, provider classes or external domain packages.
+  - [x] Resolve trusted origin by the actual tagged service ID; missing/invalid origin for a registered command fails closed.
+  - [x] For trusted project-contribution origin, require validated static kind project; empty targets and null selector are enforced by CommandScope.
+  - [x] Reject any incompatible scope declared by an installed-project provider through the existing invalid command metadata boundary.
+  - [x] Make valid project-contribution commands available independently of actual owner-enabled target membership; expose effective targets [].
+  - [x] MUST NOT extend this exception to ordinary enabled contributions or infer it from project scope alone.
+  - [x] MUST NOT introduce owner-specific exceptions for platform.worker, command names or other external implementation packages.
+  - [x] Calculate ordinary package-owned command availability using the following canonical rules:
+    - [x] For target scope, effective targets are the intersection of static targets, projectTargets() and actual owner-enabled targets obtained from successfully resolved ModulePlans.
+    - [x] For project scope, require at least one eligible owner-enabled project target; expose effective targets [] without selecting a destination application.
+    - [x] For console scope, require actual owner enablement in the Console ModulePlan; owner enablement exclusively in other targets is insufficient.
+  - [x] Evaluate protected native CLI commands and application-owned commands through their explicitly defined exceptions below.
+  - [x] Effective applicability MUST NOT create, change or infer an execution target.
+    - [x] Project scope MUST NOT bypass trusted origin admission or grant installed-project availability to ordinary enabled contributions.
+    - [x] Built-in CLI project commands remain project-scoped.
+    - [x] Protected built-in Kernel Ops target commands use projectTargets() independently of successful destination ModulePlan resolution or CLI module participation in destination plans.
+    - [x] An invalid destination ModulePlan MUST NOT remove that destination from built-in Kernel Ops diagnostic applicability.
+    - [x] Actual resolution/validation failures remain owned by the selected Kernel operation; catalog availability MUST NOT be represented as successful runtime readiness.
+    - [x] built-in exception based only on protected native CLI command identity and verified origin, never an arbitrary name, scope declaration or module namespace.
+    - [x] Protect the exact native identities of all built-in CLI commands receiving special project or target applicability semantics.
+    - [x] Built-in Kernel Ops applicability MUST require the exact canonical service ID, matching command identity and trusted platform.cli native origin.
+    - [x] Application-owned or contributed commands MUST NOT acquire built-in applicability merely by declaring a matching command name or static scope.
+    - [x] Application-owned commands originate exclusively from the selected Console application-provider declaration.
+    - [x] For application-owned Console scope, effective applicability is exactly ['console'] when the canonical Console source host has been composed successfully, independently of configured activeTargets.
+    - [x] For application-owned target scope, effective applicability is the intersection of static targets and projectTargets() supplied by CommandAvailabilityContextInterface; no fabricated module owner or module enablement is introduced.
+    - [x] Application-owned project-scope commands are available through their trusted Console application-provider registration and expose effective targets [].
+    - [x] Application-owned target-scoped commands remain responsible for using the canonical explicitly selected destination operation boundary and validating any runtime module participation required by that operation.
+    - [x] Application ownership MUST NOT bypass target admission, forge module participation or grant protected built-in CLI applicability semantics.
+  - [x] Apply identical scope availability rules to every ordinary package-owned command independently of its owner module ID, provider identity, command name or domain.
+  - [x] MUST NOT special-case platform.http, platform.routing, platform.worker or any other external command owner.
+  - [x] Preserve protected native CLI applicability semantics exclusively for their exact verified identities.
+  - [x] Apply installed-project applicability exclusively through trusted provider declaration origin, independently of built-in command exceptions.
+  - [x] Do not mutate the descriptor's static scope; return an immutable effective applicability result including safe owner token and effective targets, or an unavailable result.
+  - [x] Produce the canonical safe owner token from trusted origin: the canonical module ID for package-owned commands and exactly `application` for application-owned commands.
+  - [x] MUST NOT derive the application owner marker from provider names, service IDs, filesystem paths or command metadata.
+  - [x] No discovery, container boot, command instance creation, raw provider metadata output, fallback to installed package presence or ad hoc module activation.
+
+Domain-owned Console providers:
+- [x] `packages/platform/http/src/Provider/HttpConsoleServiceProvider.php`
+  - [x] Implement the canonical declarative provider contract; register only MaintenanceEnableCommand, MaintenanceDisableCommand, MaintenanceStatusCommand and minimal command-side shared state access.
+  - [x] Contribute all three maintenance commands through the existing installed-project availability policy independently of HTTP runtime-module enablement, configured Web/API membership, invalid Web/API ModulePlans and Console runtime-module exclusions.
+  - [x] MUST NOT boot, resolve or validate a Web/API target solely to read or mutate the existing project-root maintenance state.
+  - [x] Availability requires the owning package to remain physically installed with valid installed module metadata; MUST NOT implicitly retain or install the package solely because maintenance state exists.
+  - [x] Use existing MaintenanceStateStore semantics, authoritative application root and Foundation lock boundary; no new maintenance schema, target-specific flags or alternate store.
+  - [x] Register command-side maintenance state access through a dedicated package-internal service ID using the existing MaintenanceStateStore implementation.
+  - [x] Supply RuntimePathContext and the existing Foundation ScopedFileLock explicitly through canonical declarative class-service wiring.
+  - [x] Preserve the same authoritative application-root-local state directory, lock, state files and atomic operation semantics as the HTTP runtime MaintenanceStateStore.
+  - [x] The command-side service ID MUST NOT replace or alias the normal runtime MaintenanceStateStore binding.
+  - [x] An independently resolved service instance MUST NOT introduce a second physical maintenance state store, alternative state schema or independent locking policy.
+  - [x] Tag each actual command service with ReservedTags::CLI_COMMAND, actual priority 0, meta derived from its exact static constants including project scope.
+  - [x] No HTTP middleware/pipeline, PSR-17 factories, HttpKernel, request UoW, HTTP default config, exception mapper or reset/global-port binding just to expose commands.
+  - [x] No eager target host boot or root/path filesystem scanning; command availability is computed by generic catalog policy, not an HTTP-specific discovery path.
+
+- [x] `packages/platform/routing/src/Provider/RoutingConsoleServiceProvider.php`
+  - [x] Implement canonical declarative provider contract; register RoutesCompileCommand, RoutesValidateCommand and RoutesCommandTargetResolver with only required Console-side dependencies.
+  - [x] Tag the two actual commands using existing ReservedTags::CLI_COMMAND at priority 0, metadata from exact owner constants including target scope.
+  - [x] Resolve destination source host lazily through RoutesCommandTargetResolver at command execution; no local CompiledRouter/route table/runtime compiler registration to discover commands.
+  - [x] No need for platform.routing in ModulePlan(console), Routing defaults or active compiled artifacts just for availability.
+  - [x] Do not bind unrelated middleware, lifecycle hooks, shared ports or overwrite Kernel composition-owned inputs; preserve domain ownership of actual route compilation and artifact validation.
+
+- [x] `packages/platform/worker/src/Provider/WorkerConsoleServiceProvider.php`
+  - [x] Implement the existing canonical declarative provider contract.
+  - [x] Register only WorkerStartCommand and its minimal command-side WorkerCommandTargetResolver dependencies.
+  - [x] Register WorkerCommandTargetResolver through the existing owner-local declarative factory wiring.
+  - [x] Alias WorkerCommandTargetResolverInterface to WorkerCommandTargetResolver.
+  - [x] Inject WorkerCommandTargetResolverInterface explicitly into WorkerStartCommand.
+  - [x] MUST NOT register a command-side WorkerSupervisorResolverInterface replacement or duplicate native Worker runtime services.
+  - [x] Register the actual worker:start command using ReservedTags::CLI_COMMAND, priority 0 and exact typed command metadata including fixed Worker scope.
+  - [x] Resolve the actual Worker source host lazily at command execution.
+  - [x] MUST NOT register WorkerStopCommand, WorkerStatusCommand or WorkerHealthCommand.
+  - [x] MUST NOT instantiate WorkerPoolSpec, supervisor, drivers, task sources, ApplicationWorker, child processes or lifecycle control resources during composition or catalog discovery.
+  - [x] No foreign runtime configuration, runtime-module activation, duplicate Worker runtime service bindings or CLI implementation dependency.
+
+- [x] `packages/platform/worker/src/Provider/WorkerLifecycleConsoleServiceProvider.php`
+  - [x] Implement the existing canonical declarative provider contract.
+  - [x] Register only WorkerStopCommand, WorkerStatusCommand and WorkerHealthCommand using ReservedTags::CLI_COMMAND, priority 0 and exact typed project scope metadata.
+  - [x] Supply the existing WorkerControlClientInterface dependency explicitly to each lifecycle command without changing their existing constructor contracts.
+  - [x] Reuse WorkerControlClient, WorkerControlTransport, WorkerControlProtocol, WorkerLifecycleLock and WorkerLifecycleLocatorStore through the existing WorkerServiceFactory operations.
+  - [x] Own the canonical WorkerControlClient service definition under WorkerControlClient::class and the WorkerControlClientInterface alias targeting that service.
+  - [x] Own the corresponding WorkerControlClientInterface required-service declaration.
+  - [x] Register the existing stateless WorkerServiceFactory under a dedicated package-internal command-side service ID and reuse its existing workerControlClient() operation through canonical declarative serviceMethodFactory wiring.
+  - [x] Use dedicated command-side service identities for WorkerServiceFactory, WorkerControlTransport, WorkerControlProtocol, WorkerLifecycleLock and WorkerLifecycleLocatorStore because their native runtime bindings remain independently registered.
+  - [x] Consume existing shared Core observability and timing dependencies without replacing their bindings.
+  - [x] MUST NOT introduce an additional command-specific WorkerControlClient identity or competing WorkerControlClientInterface alias.
+  - [x] Preserve the existing authoritative application-root-local lifecycle paths, lock, private locator, process identity verification, deadlines and control protocol.
+  - [x] MUST NOT require WorkerCommandTargetResolver, KernelOpsHostBooter, Worker target admission, WorkerPoolSpec, Worker runtime configuration, current generation or native WorkerServiceProvider.
+  - [x] Catalog discovery MUST NOT resolve the control client, inspect lifecycle files, probe a running process or open a control socket.
+  - [x] MUST NOT introduce another lifecycle store, process-control implementation, supervisor identity or per-target lifecycle namespace.
+
+- [x] `packages/platform/worker/src/Internal/WorkerCommandTargetResolverInterface.php`
+  - [x] Declare a package-internal interface marked @internal, following the existing WorkerSupervisorResolverInterface ownership pattern.
+  - [x] Exact API:
+    - [x] `public function resolve(): ContainerInterface`
+  - [x] Return the admitted actual Worker source host through Psr\Container\ContainerInterface.
+  - [x] Remain exclusively responsible for Worker startup target-host resolution.
+  - [x] MUST NOT replace WorkerSupervisorResolverInterface or introduce supervisor, process, task-source or lifecycle-control operations.
+  - [x] MUST NOT become public Worker API, a cross-package production contract or a dependency of WorkerStopCommand, WorkerStatusCommand or WorkerHealthCommand; test-only implementations are permitted within Worker and CLI integration tests without introducing production package dependencies.
+
+- [x] `packages/platform/worker/src/Console/WorkerCommandTargetResolver.php`
+  - [x] Owner-local lazy worker:start execution adapter following the existing Routing source-host adapter pattern.
+  - [x] Implement WorkerCommandTargetResolverInterface as its sole production implementation; preserve final class semantics.
+  - [x] Exact public resolution API: `public function resolve(): ContainerInterface`.
+  - [x] Invoke KernelOpsHostBooter::bootForCommandTarget() with the authoritative application root, AppTarget::Worker and canonical platform.worker owner module ID.
+  - [x] Reuse the admitted actual Worker source host without performing an independent Bootstrap source read, module resolution or target membership calculation.
+  - [x] Return the admitted actual Worker source host without resolving WorkerPoolSpec, WorkerSupervisorResolverInterface, WorkerSupervisorInterface, ApplicationWorker, process drivers or task sources.
+  - [x] Leave startup service resolution and guard ordering to WorkerStartCommand using the returned Worker host.
+  - [x] Preserve actual Worker RuntimePathContext through the existing target-local runtime provider and factory wiring.
+  - [x] Preserve actual Worker artifact-root propagation through the admitted source host; MUST NOT resolve WorkerServiceFactory, construct WorkerPoolSpec or resolve other startup services whose ordering is owned by WorkerStartCommand.
+  - [x] Translate only the existing generic Kernel command-target admission failures through the Worker startup taxonomy:
+    - [x] command-target-ineligible → WorkerStartFailedException::targetInvalid() → worker-target-invalid.
+    - [x] command-owner-not-enabled → WorkerStartFailedException::moduleNotEnabled() → worker-module-not-enabled.
+  - [x] Preserve unrelated Kernel source-host failures unchanged at the target-resolver boundary; MUST NOT reclassify them as Worker target or owner-module admission failures.
+  - [x] MUST NOT provide lifecycle-control operations or be required by WorkerStopCommand, WorkerStatusCommand or WorkerHealthCommand.
+  - [x] No alternate runtime host, generic service locator, nested CLI UoW, fallback destination or replacement Worker runtime policy.
+
+Tests:
+- [x] `packages/platform/worker/tests/Support/RecordingCommandTargetResolver.php`
+  - [x] Implement WorkerCommandTargetResolverInterface exclusively as a Worker package test-support implementation.
+  - [x] Accept explicit ConfigRepositoryInterface, ModulePlan, WorkerRuntimeEntrypointGuard, WorkerServiceFactory and WorkerSupervisorResolverInterface dependencies.
+  - [x] Return a deterministic test Worker host through Psr\Container\ContainerInterface.
+  - [x] Reuse the existing test configuration, actual Worker runtime guard, WorkerServiceFactory and RecordingSupervisorResolver implementation.
+  - [x] Expose the explicitly supplied WorkerServiceFactory through the test Worker host; MUST NOT materialize WorkerPoolSpec while constructing the fixture or resolving the target host.
+  - [x] Record target-host resolution, WorkerServiceFactory access and supervisor-resolver access for ordering assertions.
+  - [x] MUST NOT provide a substitute WorkerPoolSpec service solely for WorkerStartCommand execution.
+  - [x] Permit explicitly supplied invalid target/module plans and incompatible driver configuration as negative test controls.
+  - [x] MUST NOT introduce a production fallback resolver, a second runtime container implementation or duplicate Worker startup policy.
+
+- [x] `packages/core/kernel/tests/Unit/ContainerProviderPlanConsoleContributionTest.php`
+  - [x] Construct actual target-local closure projections with installed-only, inactive, excluded and transitively enabled owners; assert exact eligible provider entries and owner-target sets.
+  - [x] Assert that Console provider composition rejects a target-local ModuleResolution with absent cross-target composition inputs instead of silently producing an incomplete contribution plan.
+  - [x] Assert that non-Console provider composition remains valid with explicitly empty cross-target inputs.
+  - [x] Assert one declaration per shared owner across targets, ModuleId byte-order group ordering and original provider-list ordering; permute target/manifest inputs and compare.
+  - [x] Explicit Console include enables full local module normally; Console exclude blocks contribution even if owner remains active elsewhere; no merged runtime graph or provider instantiation.
+  - [x] Assert ordinary enabled declarations remain unavailable for installed-only owners and explicitly Console-excluded owners.
+  - [x] Assert installed-project declarations remain admitted with empty successful owner-enabled target membership or Console runtime-module exclusion.
+  - [x] Assert both declaration variants reuse one existing provider plan, canonical module-ID group ordering and owner declaration order.
+  - [x] Assert project-operation contribution admission does not introduce runtime roots, foreign configuration imports or fabricated owner-enabled target membership.
+  - [x] Assert the exact six-key entry shape, canonical kind values and moduleOrder/providerOrder invariants, including mixed contribution kinds within one owner group.
+  - [x] Reject malformed entry shapes, unsupported origin kinds and invalid cross-tier ordering.
+
+- [x] `packages/core/kernel/tests/Unit/ModuleResolutionOrchestratorProjectPlansTest.php`
+  - [x] Supply one BootstrapSourceSnapshot and one installed ModuleManifest; count reads and assert effective per-target preset/override selection and real transitive closing sets.
+  - [x] Test absent configured membership fallback, mandatory Console project membership, isolation of invalid non-Console target graphs and no unrelated target DI/Phase B boot; reject non-Console CLI closure through shared policy.
+  - [x] Assert that ordinary target-local Console resolution does not resolve other project target plans.
+  - [x] Assert that an unrelated invalid target plan does not invalidate otherwise valid target-local Console resolution.
+  - [x] Assert that an invalid non-Console target is omitted from the successful plan projection without invalidating otherwise valid Console composition.
+  - [x] Assert that an invalid non-Console target remains present in projectTargets() while absent from projectModulePlans().
+  - [x] Assert that the Console projection entry is the same ModulePlan instance returned by ModuleResolution::plan().
+  - [x] Assert that ordinary target-local resolution supplies empty projectTargets() and projectModulePlans() independently of the selected target.
+  - [x] Assert that shared manifest failures, invalid Console resolution and unexpected implementation failures still fail closed.
+  - [x] Assert that direct target diagnostics reproduce the canonical target-local failure instead of returning a synthetic host-boot-failed result.
+  - [x] Assert that Console composition performs one installed-manifest read and emits exactly one canonical module-resolution span, counter increment and duration observation independently of the number of projected project targets.
+  - [x] Assert that an isolated expected non-Console ModuleResolutionException emits the existing safe warning without an additional module-resolution span or metric pair.
+  - [x] Preserve the existing requested-target observability outcomes and failure precedence.
+
+- [x] `packages/platform/cli/tests/Unit/CommandScopeTest.php`
+  - [x] Assert exact normalized static shape kind/targets/selector including project-wide, local Console, explicitly selected target and fixed-target variants.
+  - [x] Assert project scope requires targets [] and selector null.
+  - [x] Reject missing/extra keys, wrong types, invalid target, duplicate target, non-empty project targets, empty target scope, selector for project or console, multiple fixed targets, undeclared/optional-value/repeatable selector through owning schema.
+
+- [x] `packages/platform/cli/tests/Unit/CommandAvailabilityResolverTest.php`
+  - [x] Use trusted context records and static scopes to assert module-owner intersection, application-local/project/target applicability, unavailable results and protected builtin Kernel Ops project-target exception.
+  - [x] Reject missing or malformed origin; verify inactive fixed Worker and Routing-only Worker/Console unavailable.
+  - [x] Assert ordinary package-owned project commands require actual eligible owner enablement and expose effective targets [].
+  - [x] Assert application-owned project commands expose targets [] without fabricated module enablement.
+  - [x] Preserve installed-project availability and hidden presentation semantics.
+  - [x] Assert protected Kernel Ops target applicability remains available for a project member whose ModulePlan resolution failed.
+  - [x] Assert ordinary command applicability uses only successfully resolved owner-enabled target membership.
+  - [x] Assert installed-project contributions with exact general project scope remain available with empty enabledTargets.
+  - [x] Reject target-scoped or Console-scoped registrations from installed-project providers.
+  - [x] Assert that ordinary enabled contributions cannot acquire installed-project applicability merely by declaring project scope.
+
+- [x] `packages/core/contracts/tests/Contract/CommandAvailabilityContextInterfaceShapeContractTest.php`
+  - [x] Reflect exact projectTargets(): array and originForService(string): ?array signatures and documented canonical record shape, including trusted project-contribution origin; no Kernel/Platform type or mutable/discovery/service-locator API.
+
+- [x] `packages/core/kernel/tests/Contract/ConsoleContributionDoesNotChangeModulePlanContractTest.php`
+  - [x] Compare target-local ModulePlan/toArray/module-manifest before/after external command contribution; enabled modules, entries, dependency edges and schema unchanged.
+  - [x] Assert no foreign config roots and no serialized contribution plan in module-manifest.
+
+- [x] `packages/core/kernel/tests/Contract/ConsoleProviderOriginAdmissionContractTest.php`
+  - [x] Use actual ordered registration evidence incl source-only builtin/app/imported providers; assert trusted origin per actual service ID and reject cross-origin duplicate CLI service claims before generic dedup.
+  - [x] Reject spoofed origin/protected DI replacement; unrelated tag ordering/within-origin first-wins preserved.
+  - [x] Register an otherwise valid command through one provider, then replace its service binding through another provider without repeating the tag; assert rejection before catalog construction.
+  - [x] Repeat the replacement scenario through an alias and a source-only imperative registration.
+  - [x] Assert that compiled composition derives provider origin from existing ordered ContainerProviderPlan entries and actual provider-local descriptor operations.
+  - [x] Assert that source-only imperative duplicate claims are rejected before the unchanged TagRegistry collapses them.
+  - [x] Assert that direct mutable registry access cannot bypass admission during observed canonical provider registration.
+  - [x] Preserve ordinary standalone TagRegistry duplicate and ordering behavior without modifying TagRegistry.
+  - [x] Assert that unrelated non-command service override semantics remain unchanged.
+  - [x] Assert that repeated required-service declarations remain attributable to each declaring provider independently of shared required-service deduplication.
+  - [x] Exercise immediate contribution admission through the actual captured ContainerBuilder::registerProviders() lifecycle; assert that the admission callback receives only the current provider's declarative operations and local required-service declarations with operation offset 0.
+  - [x] Assert exact provider-local requiredServiceIds when consecutive providers declare distinct, overlapping and repeated required-service identities; preceding-provider declarations MUST NOT appear unless explicitly repeated by the current provider.
+  - [x] Assert that a provider declaring no required services receives an empty requiredServiceIds list even when preceding providers declared required services.
+  - [x] Preserve complete batch registration evidence and the final shared deduplicated required-service set; immediate local admission MUST NOT remove declarations, change operation order or execute providers twice.
+  - [x] Assert that a same-origin imperative binding followed by a declarative alias preserves canonical final binding semantics, while cross-origin command replacement and declarative service/alias collisions remain rejected.
+  - [x] Reject Console contribution dependencies satisfied exclusively by source-only imperative bindings; preserve canonical runtime seed references and the existing source-only Kernel Ops command registration exception.
+  - [x] Reject declarative command tags and command aliases resolving exclusively through source-only imperative bindings, including repeated same-origin imperative and declarative tag claims.
+  - [x] Reject indirect command bindings targeting protected runtime seeds or host-owned service identities through aliases; preserve direct source-only Kernel Ops command registrations.
+  - [x] Assert independently for native, Console contribution and application providers that compiled Console composition rejects provider tags targeting either protected availability-context service identity.
+
+- [x] `packages/platform/cli/tests/Contract/CommandScopeAndAvailabilityContractTest.php`
+  - [x] Assert exact seven-key owner schema, static/effective descriptor distinction, safe owner projection, scope unchangeable by presentation override.
+  - [x] Reject alternate registry, external provider CLI implementation dependency or accepting origin/targets from raw tag.
+
+- [x] `packages/platform/cli/tests/Contract/CliAvailabilityOutputSafetyContractTest.php`
+  - [x] Execute list/help JSON/table/plain on fixture catalog with safe target/owner projections; inject invalid selector/metadata/path/token/cookie/auth values; raw values never emitted.
+  - [x] Trigger redaction/format/error failure and assert fail closed using existing sink, no alternate output channel.
+
+- [x] `packages/platform/http/tests/Contract/HttpConsoleServiceProviderContractTest.php`
+  - [x] Inspect actual declarative registrations: 3 commands/priority 0/static project SCOPE, no tags on runtime provider.
+  - [x] Compose without platform.http defaults, HttpKernel or PSR-17 factories; optionally local HTTP enabled, no duplicate maintenance service binding.
+  - [x] Compose HttpServiceProvider and HttpConsoleServiceProvider simultaneously; assert distinct non-conflicting service identities and identical canonical physical maintenance state/lock semantics.
+  - [x] Enable maintenance through the command-side service and verify that the normal HTTP runtime state service observes the same state.
+  - [x] Assert installed-project contribution remains available without an enabled HTTP ModulePlan, including an invalid Web/API plan and an explicit Console HTTP exclusion.
+  - [x] Execute all three maintenance commands without resolving HTTP runtime services or booting any Web/API target.
+
+- [x] `packages/platform/routing/tests/Contract/RoutingConsoleServiceProviderContractTest.php`
+  - [x] Inspect actual registrations for 2 routes:* + lazy resolver, priority 0/static scope selector app; ordinary runtime provider no extracted tags.
+  - [x] No Console Routing defaults/router/compiler or platform-cli implementation import; command target host not booted by definition.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerConsoleServiceProviderContractTest.php`
+  - [x] Inspect WorkerConsoleServiceProvider and WorkerLifecycleConsoleServiceProvider through actual canonical declarative definitions.
+  - [x] Assert exactly one fixed-target startup registration and exactly three unscoped project lifecycle registrations, all with priority 0.
+  - [x] Assert ordinary Worker runtime provider contains no extracted command tags.
+  - [x] Assert lifecycle provider can be composed independently of the startup provider, Worker target membership, native WorkerServiceFactory binding and Worker runtime configuration.
+  - [x] Compose in minimal Console without supervisor/process/task/source generation construction; no mandatory CLI implementation import.
+  - [x] Resolve actual command-side lifecycle control services without the native WorkerServiceFactory binding or any Worker runtime provider.
+  - [x] Compose native Worker runtime and Worker command providers together and assert that their service identities do not replace each other.
+  - [x] Assert reuse of the existing WorkerServiceFactory lifecycle construction operations.
+  - [x] Assert that WorkerLifecycleConsoleServiceProvider exclusively defines the canonical WorkerControlClient service, WorkerControlClientInterface alias and corresponding required-service declaration.
+  - [x] Assert successful canonical control-client resolution without the native Worker runtime provider.
+  - [x] Compose the native Worker provider and lifecycle Console provider together; assert exactly one canonical WorkerControlClient binding and no replacement of native control-server, transport, protocol, lifecycle-lock or locator-store bindings.
+
+- [x] `packages/core/kernel/tests/Integration/TargetAwareCanonicalPresetSelectionTest.php`
+  - [x] Run all 16 preset × target combinations through actual selection and graph; assert independently defined exact selected roots and resolved dependency closures corresponding to the canonical preset file requirements.
+  - [x] Build the positive canonical preset matrix from real package module metadata through the existing manifest discovery boundary; MUST NOT maintain a separate handcrafted dependency graph for canonical package closures.
+  - [x] Preserve synthetic module descriptors only for deliberate negative controls and alternative composition scenarios requiring test-only dependencies or conflicts.
+  - [x] Assert Web/API HTTP runtime closure without platform.cli or platform.worker for all four canonical presets.
+  - [x] Assert Console role-required CLI closure without default HTTP, Routing or Worker runtime module enablement for all four canonical presets.
+  - [x] Assert exact default Worker dependency closures:
+    - [x] Micro/Express: core.foundation, core.kernel, platform.logging, platform.redaction.
+    - [x] Hybrid: core.foundation, core.kernel, platform.logging, platform.redaction, platform.worker.
+    - [x] Enterprise: core.foundation, core.kernel, platform.logging, platform.metrics, platform.redaction, platform.tracing, platform.worker.
+  - [x] Assert only Console role-required CLI, required CLI exclusion fails, non-Console explicit/transitive CLI rejected and custom targetModules exact schema enforced.
+  - [x] Assert explicit Worker-local inclusion of platform.worker under Micro/Express, explicit HTTP module inclusion under Worker and explicit Worker module inclusion under Web/API remain valid under ordinary module-selection and dependency-closure rules.
+  - [x] MUST NOT derive expected roots exclusively from the preset payload being tested or introduce test-only Kernel role restrictions for HTTP or Worker modules.
+
+- [x] `packages/core/kernel/tests/Integration/ConsoleContributionProviderCompositionTest.php`
+  - [x] Compose real provider tiers: local topo order → selected Console owners → app-owned selected Console declaration order; contributions dedup with full eligible targets.
+  - [x] Test installed-only, inactive, transitive, excluded and explicit local owners, conflicting modules isolated in different targets, duplicate classes/cross-origin claims fail; no foreign runtime/config or app-provider import.
+  - [x] Instrument target DI/provider construction to prove no unrelated target containers boot during discovery and no contributions in non-Console.
+  - [x] Assert exact contribution and terminal application moduleOrder values when the selected ModulePlan contains modules without native provider declarations.
+
+- [x] `packages/core/kernel/tests/Integration/ConsoleContributionSourceCompiledParityTest.php`
+  - [x] Compile and boot source/compiled Console with actual eligible command definitions/provenances; compare actual tag registration, effective availability and canonical graph identity.
+  - [x] Preserve established source-only Kernel Ops exceptions separately, reject protected binding override; non-Console artifact runtime never receives imported command providers.
+  - [x] Verify no full project plan, raw path, provider instances or contribution data serialized into module-manifest/config.
+  - [x] Compile and hydrate actual command metadata and availability context for every non-empty combination of canonical application targets, including all six distinct two-target combinations.
+  - [x] Assert successful compiled-container construction for Routing commands whose static target membership contains exactly API and Web and installed-project Maintenance commands whose static and effective target membership is empty.
+  - [x] Assert source/compiled equivalence of decoded static and effective target membership.
+  - [x] Assert that the existing raw callable-array rejection remains unchanged.
+
+- [x] `packages/core/kernel/tests/Integration/ConsoleContributionFingerprintTest.php`
+  - [x] Run real compile/hash/cache:verify with one effective snapshot/manifest per attempt; same inputs rerun-no-diff.
+  - [x] Exercise actual Console configuration containing valid prepare-web and prepare-api workflow definitions and a valid presentation override for config:hash.
+  - [x] Assert canonical source tracing emits hyphenated workflow key paths and the literal <key> placeholder for the colon-containing command map key, without manually constructing source records.
+  - [x] Assert successful Console config:compile, config:hash and cache:verify with identical expected and published generation identity.
+  - [x] Change a valid configuration value beneath one of these map keys and assert existing stale-artifact detection remains effective.
+  - [x] Vary active membership, effective owner-target set, ordered admitted provider identity and compiled command scope while keeping service IDs fixed; assert that the existing canonical graph fingerprint changes and stale verification fails.
+  - [x] Preserve the established source-only Kernel Ops exception: a command registration absent from the compiled graph MUST NOT be artificially inserted solely to affect its fingerprint.
+  - [x] Verify compiled availability context construction through the actual ContainerCompiler validation and compiled-container hydration pipeline.
+  - [x] Assert no additional foreign target artifact reads or new command artifact; ordinary non-Console composition remains local.
+  - [x] Compile Console with valid project target plans, then introduce an expected target-local resolution failure in a non-Console contributing target without changing configured project membership.
+  - [x] Assert normal Console discovery, config:hash, config:compile and cache:verify use the same resulting successful-plan contribution projection.
+  - [x] Assert previous Console artifacts become stale when the effective compiled graph changes because an owner contribution or owner-enabled target membership disappears.
+  - [x] Assert newly compiled Console artifacts verify successfully under the unchanged failing non-Console target configuration.
+  - [x] Restore the invalid target and assert that restored contributions affect the expected Console graph identity when canonical graph inputs change.
+  - [x] Assert that a target-local failure without a change to canonical Console graph inputs MUST NOT independently invalidate Console artifacts.
+  - [x] Assert debug:modules for the invalid target preserves its actual canonical module-resolution failure reason.
+
+- [x] `packages/platform/cli/tests/Integration/ConsoleOnlyApplicationCommandDiscoveryTest.php`
+  - [x] Use actual minimal Console-only configuration, default micro with no HTTP overrides, and own ConsoleServiceProvider declaring report:generate static kind console/targets [['app' => 'console']]/selector null.
+  - [x] Assert exact enabled module set core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction; no HTTP/Routing/Worker config/services or tags.
+  - [x] List/help expose 11 native commands plus actual report:generate, real business dispatch succeeds; no stale generation required.
+  - [x] Use an isolated installation or installed metadata fixture representing the actual minimal Console-only package set without physically installed platform.http or platform.worker.
+  - [x] MUST NOT assume that an owner package absent from ModulePlan(console) is also absent from the physically installed package set.
+
+- [x] `packages/platform/cli/tests/Integration/TargetAwareCommandCatalogTest.php`
+  - [x] Assert actual scope/owner/targets and command counts from matrix below using effective project targets and real module/provider/tag composition, without eager command construction.
+  - [x] Use isolated consumer installations or exact installed-package metadata fixtures derived from real package declarations for each availability matrix scenario.
+  - [x] MUST NOT use unrestricted monorepo Composer installed metadata as evidence of a fresh target-specific installation.
+  - [x] Assert physical command-owner package presence or absence independently of target-local module enablement.
+  - [x] Ensure actual CLI subprocesses observe the same installed-package metadata and configured target composition as the corresponding catalog assertions.
+  - [x] Test hidden presentation behavior, JSON/table/plain equivalence, exact list target filter, help same catalog, duplicate/invalid metadata failure and no fabricated launcher operations.
+  - [x] Assert all available project-scope commands appear in the unfiltered catalog and are excluded from every target-filtered list because their effective targets are empty.
+  - [x] Cover native, ordinary enabled package-owned, installed-project and application-owned project commands without introducing owner-specific filter exceptions.
+  - [x] Configure a valid presentation override for routes:compile, then make the only applicable Web ModulePlan invalid.
+  - [x] Assert that list/help and unrelated Kernel Ops diagnostics remain available, the Routing command is absent and the unapplied override does not invalidate the command catalog.
+  - [x] Restore valid Web module resolution and assert that the same unchanged override is applied to the available Routing descriptor.
+  - [x] Assert exact owner `application` for application-owned commands in both list and help structured output; preserve canonical module IDs for package-owned commands.
+  - [x] Exact availability matrix (default Micro unless specified; fresh configured installation without independently installed command-owner packages, no application commands or hidden overrides unless explicitly stated; installed-project contributions are determined by actual physical installation):
+
+    | Configured activeTargets / overrides | Normal catalog result |
+    |---|---|
+    | console | 11 native CLI commands; Kernel Ops targets console; no routes, maintenance or Worker commands |
+    | web only | 16 commands; Console source host available; Kernel Ops targets console, web; Routing applicable to web; Maintenance project-scoped |
+    | activeTargets omitted | Same result as Web-only; configured membership fallback web and mandatory Console source host |
+    | console, web | 16 commands; Routing applicable to web; Maintenance project-scoped; Kernel Ops targets console, web |
+    | api, console, web | 16 commands; Routing applicable to api, web; Maintenance project-scoped; Kernel Ops targets api, console, web |
+    | api, console, web; Console excludes platform.routing | 14 commands; no routes commands; existing Web/API Routing plans unchanged |
+    | worker only; Micro or Express | 11 native CLI commands; Kernel Ops targets console, worker; no HTTP, Routing or Worker commands |
+    | worker only; Hybrid or Enterprise | 15 commands; worker:start fixed worker; stop/status/health project-scoped; no Routing or Maintenance commands |
+    | worker only; Hybrid; Worker explicitly includes platform.http-app | 18 commands; worker:start fixed worker; stop/status/health and Maintenance project-scoped; no Routing commands despite platform.routing being enabled in Worker |
+    | worker only; Micro or Express; Worker explicitly includes platform.worker | 15 commands; worker:start fixed worker; stop/status/health project-scoped; no Routing or Maintenance commands |
+    | api, console, web, worker; Hybrid or Enterprise | 20 commands; worker:start fixed worker; stop/status/health and Maintenance project-scoped; Routing applicable to api, web |
+    | api, console, web; Hybrid or Enterprise | 16 commands; Routing applicable to api, web; Maintenance project-scoped; no Worker commands |
+    | api, console, web; Hybrid; Web and/or API explicitly includes platform.worker but Worker target absent | 19 commands; worker:start unavailable; stop/status/health remain available |
+    | console + application-owned report:generate | 12 commands; report:generate scope console |
+    | api, console, web, worker; Hybrid; Worker excludes platform.worker | 16 commands; no Worker commands |
+    | api, console, web, worker; Hybrid; Worker excludes platform.worker after installation while the Worker package remains physically installed | 19 commands; worker:start unavailable; stop/status/health remain available |
+    | api, console, web, worker; Web/API Hybrid, Console/Worker Micro | 16 commands; no Worker commands |
+    | api, console, web, worker; Hybrid; Console excludes platform.worker | 19 commands; worker:start unavailable; stop/status/health remain available |
+    | api, console, web, worker; Hybrid; invalid Worker ModulePlan after installation | 19 commands; worker:start unavailable; stop/status/health and Kernel Ops diagnostics for worker remain available |
+    | console; Micro; platform.worker remains physically installed after deactivation; platform.http not installed | 14 commands; native CLI plus stop/status/health; no worker:start or Maintenance |
+    | console; Micro; platform.worker and platform.http remain physically installed after deactivation | 17 commands; native CLI plus stop/status/health and Maintenance; no worker:start or Routing |
+    | web only; invalid Web ModulePlan after installation | 14 commands; native CLI and Maintenance remain available; Routing unavailable; Kernel Ops diagnostics retain web |
+    | console; Micro; platform.http remains physically installed after deactivation; platform.worker not installed | 14 commands; native CLI and Maintenance; no Routing or Worker commands |
+    | console; Micro; platform.http remains physically installed and Console excludes platform.http; platform.worker not installed | 14 commands; native CLI and Maintenance; HTTP runtime remains disabled |
+
+- [x] `packages/platform/cli/tests/Integration/CommandTargetDispatchGuardTest.php`
+  - [x] Use side-effect and service/UoW probes; deny missing/unknown/inactive/unavailable target/app or fixed scope before selected service resolution/UoW.
+  - [x] Positive valid explicit Web/API/Worker operation delegates to correct owner host; singleton scope does not infer target; stale source membership change fails closed before side effects.
+  - [x] Instrument the canonical input-validation boundary and assert exactly one CLI execution-validation pass per normal command and per executed workflow step.
+  - [x] Assert rejected direct command input produces no command span, command execution metric, completion log, Stopwatch start, selected service resolution or normal CLI UnitOfWork.
+  - [x] Assert rejected workflow admission produces no child-command observability events or child UnitOfWork while preserving existing composite invocation observability.
+  - [x] Assert that catalog workflow eligibility projection does not invoke command execution or owner services.
+  - [x] Assert that Kernel revalidates authoritative destination membership through its own single source snapshot without independently repeating CLI catalog applicability calculation.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowTargetAvailabilityGuardTest.php`
+  - [x] Invoke direct and workflow paths against same catalog; invalid/unavailable target steps cannot bypass shared normalized input/dispatch validation.
+  - [x] Assert no rejected owner service/UoW/side effects, existing fail-fast, no outer workflow UoW and one UoW per accepted executed normal step.
+  - [x] Use the actual Skeleton preparation workflow declarations in Console-only, Console+Web, Console+API, default Skeleton and Console-excluded Routing compositions.
+  - [x] Assert that workflow:list returns only complete currently executable workflows.
+  - [x] Assert that one unavailable workflow cannot suppress another available workflow.
+  - [x] Explicit execution of an unavailable workflow MUST fail before its first command service resolution, UnitOfWork or side effect.
+  - [x] Assert that a structural input failure or prohibited composite reference in a later known step takes precedence over an earlier command/target unavailability reason.
+  - [x] Assert the first failure within the same category is selected deterministically by canonical step declaration order.
+  - [x] Assert these workflow-local failures do not prevent listing or executing unrelated valid workflows.
+  - [x] Assert that valid but unavailable target selectors omit the workflow without suppressing unrelated valid workflows.
+  - [x] Assert explicit workflow execution reports workflow-command-unknown for an unavailable command descriptor and cli-target-invalid for a structurally valid unavailable target of an available descriptor.
+  - [x] Assert neither failure resolves or executes any workflow step.
+
+- [x] `packages/platform/worker/tests/Integration/WorkerCommandUsesWorkerTargetHostTest.php`
+  - [x] Reproduce the existing Worker startup regression with Console worker.workers = 4 and actual Worker worker.workers = 7, distinct providers and distinct target artifact roots.
+  - [x] Explicitly include platform.worker in the Console target for the configuration-isolation regression and assert actual module participation in both Console and Worker ModulePlans.
+  - [x] Keep the canonical Hybrid Worker startup scenario independent of this override; assert that its default Console ModulePlan does not enable platform.worker.
+  - [x] Assert worker:start uses 7 workers, actual Worker ModulePlan, actual Worker RuntimePathContext and Worker child artifact root rather than Console configuration or paths.
+  - [x] Exercise actual canonical Hybrid Worker composition with a compatible queue task source, no HTTP module inclusions, no HTTP factory configuration and no HTTP-specific module exclusions.
+  - [x] Assert successful Worker source-host composition and startup through the existing Worker runtime prerequisites without enabling platform.http, platform.http-app, platform.problem-details or platform.routing in the Worker ModulePlan.
+  - [x] Assert runtime guard precedes supervisor/task-source/process construction.
+  - [x] Capture child argv and verify Worker root; deny wrong-target plan, preserve foreground/driver/exit behavior.
+  - [x] stop/status/health use canonical existing project lifecycle locator without current generation, eager supervisor/spec/task source.
+  - [x] Start or simulate an admitted Worker supervisor and then corrupt its current startup configuration without changing valid Phase A target/module membership.
+  - [x] Assert that worker:start fails through the canonical startup/config validation boundary.
+  - [x] Boot the actual Worker source host with structurally valid but overlapping worker.state_path and worker.stop_flag_path values.
+  - [x] Assert that canonical Phase B configuration validation accepts the individually valid path values and that the actual Worker source host can be composed without eagerly constructing WorkerPoolSpec.
+  - [x] Assert that direct WorkerPoolSpec service resolution through the actual canonical container translates the domain exception into container-definition-factory-failed.
+  - [x] Execute worker:start through the canonical WorkerCommandTargetResolver and actual Worker source host; assert the original CORETSIA_WORKER_LIFECYCLE_FAILED error code and worker-invalid-state reason are preserved.
+  - [x] Assert no supervisor resolver, supervisor, task source or child process is resolved or constructed after this failure.
+  - [x] MUST NOT substitute RecordingCommandTargetResolver for the real Worker source-host and container exception-boundary regression.
+  - [x] Assert that worker:stop, worker:status and worker:health continue to use the existing canonical lock and locator without Worker Phase B config validation or destination runtime-container boot.
+  - [x] Start or simulate an admitted supervisor, then remove Worker from configured project membership.
+  - [x] Assert worker:start becomes unavailable while worker:stop, worker:status and worker:health remain available and use the existing authoritative lifecycle locator.
+  - [x] Repeat with platform.worker excluded from the Worker ModulePlan, excluded from Console and with an invalid Worker ModulePlan.
+  - [x] Assert lifecycle operations do not perform target host boot, target membership admission, Worker Phase B configuration validation or current-generation loading.
+  - [x] Assert the existing physical installation boundary: lifecycle command contributions disappear after explicit removal of the owning package.
+  - [x] Exercise the actual WorkerCommandTargetResolver directly with an ineligible Worker target, applicable Console owner exclusion and missing Worker module participation; assert exact Worker-owned admission failure codes and reasons.
+  - [x] Assert unrelated Kernel source-host failures retain their original exception identity and reason at the target-resolver boundary.
+
+- [x] `tools/tests/Integration/DependencySyncConsoleTargetCompositionTest.php`
+  - [x] Isolated consumer with only Kernel baseline: actual plan/review/apply for Console-only, Web-only and multi-target; verify target-local plans and approved union agree with installed graph.
+  - [x] Verify Web-only and absent activeTargets installations include the mandatory Console ModulePlan and physical CLI dependency closure without enabling platform.cli in the Web ModulePlan.
+  - [x] Execute actual normal list/help, prepare-web workflow, Kernel artifact compilation and Routing compilation in an independent Web-only consumer.
+  - [x] Verify Web runtime startup succeeds using the resulting canonical artifacts.
+  - [x] Retain Kernel-only pre-install plan/review/apply and Console-only/default Skeleton smoke coverage.
+  - [x] Change approved membership or module overrides and assert installation-plan drift fails closed.
+  - [x] Change only valid consoleProviders declarations or their order and assert unchanged installation-plan identity while canonical Console graph identity changes.
+  - [x] No runtime auto Composer or monorepo workspace reliance.
+
+#### Modifies
+
+Core contracts / Foundation:
+- [x] `packages/core/contracts/src/Kernel/Ops/Exception/KernelOpsFailedException.php`
+  - [x] Extend the existing fixed Kernel Ops error reason allowlist with:
+    - [x] `REASON_COMMAND_TARGET_INELIGIBLE = 'command-target-ineligible'`
+    - [x] `REASON_COMMAND_OWNER_NOT_ENABLED = 'command-owner-not-enabled'`
+  - [x] Preserve the existing error code, constructor and accessor signatures.
+  - [x] Update the reason() PHPDoc return contract.
+  - [x] These reasons describe generic command-target admission failures independently of any platform package.
+  - [x] MUST NOT expose target values, module IDs, config, paths or previous Throwable messages.
+
+- [x] `packages/core/contracts/src/Module/ModePresetInterface.php`
+  - [x] Extend the interface with exact method `public function targetModules(): array`; PHPDoc return `array<string, list<ModuleId>>` with the four canonical target keys.
+  - [x] Preserve existing accessor signatures, schemaVersion: 1 and required()/modules() semantics as common mandatory/selectable roots.
+  - [x] Update toArray() PHPDoc to include mandatory targetModules map; exported module IDs are canonical strings.
+  - [x] No AppTarget enum import, Kernel policy, Composer discovery, provider classes or runtime graph in Contracts.
+
+- [x] `packages/core/contracts/src/Cli/Command/CommandInterface.php`
+  - [x] Extend the documented tagged command class contract with mandatory `public const array SCOPE`.
+  - [x] Update the canonical command identity example to include a valid static SCOPE declaration.
+  - [x] Preserve the existing name() and run() signatures and portable exit-code contract.
+  - [x] Preserve platform/cli independence; MUST NOT import CommandScope, AppTarget, provider provenance services or CLI implementation types into Contracts.
+  - [x] Refer to the canonical cli.command owner schema rather than defining competing scope validation or availability semantics.
+  - [x] MUST NOT make SCOPE an interface constant with a permissive inherited default.
+
+- [x] `packages/core/foundation/src/Container/Definition/ContainerDefinitionBuilder.php`
+  - [x] Capture provider-local required-service declarations independently of the shared deduplicated required-service set, including declarations repeated by different providers.
+  - [x] Expose registration-local required-service capture through the existing builder without changing descriptor construction, operation ordering, required-service limits or ContainerDefinitionSet semantics.
+  - [x] MUST NOT introduce provider-origin fields, persistent registration evidence or a second definition model.
+
+- [x] `packages/core/foundation/src/Container/ContainerBuilder.php`
+  - [x] Preserve the existing declarative provider-registration lifecycle and shared definition collection.
+  - [x] Reuse the existing registerProviders() and registerDefinitionProvider() lifecycle as the single observable provider-registration boundary.
+  - [x] Reuse existing ContainerDefinitionBuilder::build(), ContainerDefinitionSet::toDescriptorStream() and provider-local operation offsets for declarative registration evidence.
+  - [x] Observe immediate imperative service, factory, instance and tag mutations only where they are not represented by the existing declarative descriptor stream.
+  - [x] Observe imperative tag claims before forwarding them to the unchanged TagRegistry, preserving conflicting claims before first-wins deduplication.
+  - [x] Declarative operations MUST NOT be independently captured a second time when the shared definition set is applied.
+  - [x] MUST NOT execute providers twice, introduce a parallel ContainerBuilder or maintain a complete per-provider container snapshot.
+  - [x] During explicitly observed canonical provider registration, prevent bypassing operation admission through direct mutable TagRegistry access.
+  - [x] Preserve ordinary standalone TagRegistry access and unrelated ContainerBuilder behavior outside the observed provider-registration boundary.
+  - [x] MUST NOT introduce persistent origin tracking, a second registry, provider-owned metadata fields or Kernel-specific provider identities into Foundation.
+  - [x] Any registration evidence MUST be transient, registration-local and generic; it MUST NOT become a persistent service registry or an additional container definition model.
+  - [x] Use provider-registration, operation-capture and registration-evidence terminology for generic registration mechanisms; do not expose observability-style method names implying metrics or tracing.
+  - [x] Preserve observability_naming_gate unchanged; MUST NOT introduce naming-policy exceptions for provider-registration evidence.
+  - [x] Preserve existing service override, alias, parameter, tag ordering and first-wins semantics.
+  - [x] MUST NOT import Kernel types, interpret cli.command metadata or introduce CLI-specific provider policies.
+
+Kernel — preset policy and target-local resolution:
+- [x] `packages/core/kernel/src/Module/ModePreset.php`
+  - [x] Require explicitly supplied targetModules map in construction; immutable validated property, targetModules() accessor matching ModePresetInterface.
+  - [x] Exact exported top-level keys: schemaVersion, name, description, required, modules, targetModules, featureBundles, metadata; schemaVersion remains 1.
+  - [x] Validate exact canonical keys api, console, web, worker; each list holds canonical unique ModuleIds; normalize key/set order without changing other map/list behavior.
+  - [x] Reject duplicate/noncanonical IDs and overlap between required, common selectable roots and same target's selectable roots; allow same module in different target lists.
+  - [x] Keep existing description/name/feature/metadata validation and constructor vs loader parity; no default/fallback target map, old shape or target membership inference.
+
+- [x] `packages/core/kernel/src/Module/ModePresetSchemaValidator.php`
+  - [x] Require exact eight-key preset schema matching ModePreset::toArray(), version 1; reject missing/extra targetModules or invalid map.
+  - [x] Validate each target key and list shape before constructing ModePreset; reject unknown/missing keys, malformed/duplicate/noncanonical IDs, overlap with required/common roots, paths/unsafe values.
+  - [x] Preserve existing canonical/custom namespace resolution, required/module rules, safety limits and deterministic failure taxonomy; apply overlap rules per target rather than between distinct target lists.
+  - [x] Canonical/consumer custom presets use one exact contract; no flat-schema compatibility or default Console-specific fallback.
+
+- [x] `packages/core/kernel/resources/modes/micro.php`
+  - [x] Keep schemaVersion 1 and name micro; preserve description/featureBundles/metadata unless needed to describe actual mode.
+  - [x] Exact common required roots: core.foundation, core.kernel.
+  - [x] Exact common selectable roots: platform.logging.
+  - [x] Exact targetModules:
+    - [x] api: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] console: [].
+    - [x] web: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] worker: [].
+  - [x] No platform.cli in any preset collection; preserve existing Web/API HTTP roots without selecting HTTP or Worker runtime modules for Worker by default.
+
+- [x] `packages/core/kernel/resources/modes/express.php`
+  - [x] Keep schemaVersion 1/name express and existing descriptive/feature/metadata policy.
+  - [x] Exact common required: core.foundation, core.kernel; common selectable: platform.logging.
+  - [x] Exact targetModules:
+    - [x] api: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] console: [].
+    - [x] web: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] worker: [].
+  - [x] No platform.cli in any preset collection; preserve existing Web/API HTTP roots without selecting HTTP or Worker runtime modules for Worker by default; no separate Console preset.
+
+- [x] `packages/core/kernel/resources/modes/hybrid.php`
+  - [x] Keep schemaVersion 1/name hybrid and existing descriptive/feature/metadata policy.
+  - [x] Exact common required: core.foundation, core.kernel; common selectable: platform.logging.
+  - [x] Exact targetModules:
+    - [x] api: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] console: [].
+    - [x] web: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] worker: platform.worker.
+  - [x] No platform.cli in any preset collection; select platform.worker by default exclusively for Worker without implicit HTTP runtime roots.
+
+- [x] `packages/core/kernel/resources/modes/enterprise.php`
+  - [x] Keep schemaVersion 1/name enterprise and existing descriptive/feature/metadata policy.
+  - [x] Exact common required: core.foundation, core.kernel.
+  - [x] Exact common selectable: platform.logging, platform.metrics, platform.tracing.
+  - [x] Exact targetModules:
+    - [x] api: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] console: [].
+    - [x] web: platform.http, platform.http-app, platform.problem-details, platform.routing.
+    - [x] worker: platform.worker.
+  - [x] No platform.cli in any preset collection; select platform.worker by default exclusively for Worker without implicit HTTP runtime roots. No resources/modes/console.php.
+
+- [x] `packages/core/kernel/src/Boot/BootstrapSourceSnapshot.php`
+  - [x] Preserve existing activeTargets(): ?array semantics, including the distinction between omitted configuration and explicitly declared target membership.
+  - [x] Introduce exact method `public function effectiveActiveTargets(): array`.
+  - [x] PHPDoc return: `non-empty-list<string>` containing canonical validated target tokens in deterministic byte order.
+  - [x] Return explicitly configured normalized activeTargets when present; otherwise return the existing canonical ['web'] fallback.
+  - [x] MUST NOT accept invalid or explicitly empty membership through fallback behavior.
+  - [x] MUST NOT infer targets from preset declarations, installed modules, application directories or entrypoint identity.
+  - [x] Use this existing immutable snapshot as the single owner of effective configured target membership.
+  - [x] Expose exact canonical effective project composition membership:
+    - [x] `public function effectiveProjectTargets(): array`
+    - [x] PHPDoc return: `non-empty-list<string>`.
+  - [x] Compute effectiveProjectTargets() exclusively from effectiveActiveTargets() plus AppTarget::Console, normalized without duplicates in canonical byte order.
+  - [x] MUST NOT modify the original configured activeTargets value or its existing nullable accessor.
+  - [x] An absent activeTargets value retains effectiveActiveTargets() == ['web'] and produces effectiveProjectTargets() == ['console', 'web'].
+  - [x] The effective project target set is shared by configured DependencySync planning, installed verification, Console contribution planning and CLI target applicability.
+  - [x] Expose exact canonical project membership assertion:
+    - [x] `public function assertProjectTarget(AppTarget $target): void`
+  - [x] Implement the assertion exclusively through effectiveProjectTargets().
+  - [x] Reject a destination outside effective project membership through the existing BootstrapException::REASON_INVALID_APP_TARGET boundary.
+  - [x] No runtime target selection, module resolution, platform implementation dependency or additional source resolution.
+
+- [x] `packages/core/kernel/src/Module/ModuleSelectionFactory.php`
+  - [X] Extend create() to consume an explicit canonical AppTarget in addition to preset and resolved module overrides; no missing-target default.
+  - [X] Select common required + role-required + common selectable + selected targetModules list + explicit includes, then apply explicit exclusions under existing precedence.
+  - [X] Add platform.cli as role-required only for Console independent of canonical/custom preset. Excluding role-required CLI fails using existing required-exclusion policy; redundant explicit include is deduplicated.
+  - [x] No automatic CLI root for Web/API/Worker; reject explicit non-Console selected CLI roots and ensure resulting graph role validation through shared orchestration.
+  - [X] Keep existing pure normalized ModuleSelection creation and required/exclude errors; do not resolve dependencies, inspect classes or read actual activeTargets from this layer.
+  - [X] Do not special-case or alter graph traversal; ModuleGraphResolver remains target-agnostic.
+  - [X] Own the complete canonical application-role module selection policy inside the existing ModuleSelectionFactory.
+  - [X] Represent role-required and role-forbidden module identities as bounded declarative policy data, not implementation class references.
+  - [X] Expose one shared role validation operation:
+    - [X] `public static function assertTargetModuleRole(AppTarget $target, array $moduleIds): void`
+    - [X] PHPDoc moduleIds input: `list<ModuleId>`.
+  - [x] Reuse this operation for selected roots and resolved dependency closures.
+  - [X] Reject forbidden role participation through the existing InvalidModuleSelectionException reason policy.
+  - [X] Within Kernel target-role module-selection policy, the canonical platform.cli module identifier MUST be declared in one location only.
+  - [x] All target-role selection and resolved-closure validation MUST reuse that policy.
+  - [X] This role-level module identity MUST NOT introduce a dependency on platform/cli implementation classes, CLI command identities, command metadata or command execution semantics.
+  - [X] MUST NOT introduce HTTP, Routing, Worker, Database, Queue or other command-owner-specific conditions into Kernel module selection.
+  - [X] No provider-class references, platform package imports, Composer requirements or command execution semantics.
+
+- [x] `packages/core/kernel/src/Module/ModuleResolutionOrchestrator.php`
+  - [x] Pass explicit target to shared ModuleSelectionFactory through resolveSelection(); preserve namespace-bound preset loading and phase-A/phase-B separation.
+  - [x] For installed result, request the canonical graph from the existing ModulePlanResolver and reject any non-Console resulting graph containing platform.cli, including transitive dependencies; apply identical role invariant in DependencySync planning.
+  - [x] Carry explicit already-resolved BootstrapSourceSnapshot where Console contribution planning is needed and reuse one installed ModuleManifest; no independent reread.
+  - [x] Separate canonical resolution of one target from Console cross-target composition orchestration.
+  - [x] Allow canonical target-local resolution using an explicitly supplied validated installed ModuleManifest without invoking ManifestReaderInterface again.
+  - [x] resolveForContainerComposition() MUST delegate requested Console target resolution to the existing resolve() operation exactly once; reuse its resulting ModuleManifest and ModulePlan in the project-wide projection.
+  - [x] Preserve the existing resolve() observability boundary with one kernel.modules_resolve span, one counter increment and one duration observation for the requested target, subject to existing observability failure isolation.
+  - [x] Resolve additional project target plans using the shared target-local selection and graph-resolution operations without invoking resolve() again, rereading the installed manifest or emitting additional module-resolution spans and metric pairs.
+  - [x] Reuse ModuleSelectionFactory::assertTargetModuleRole() for resolved installed dependency closure validation.
+  - [x] MUST NOT independently declare role-required or role-forbidden module identities or duplicate target-role conditions.
+  - [x] Preserve installed metadata discovery and failure-observability ownership in ModuleResolutionOrchestrator.
+  - [x] Preserve the existing resolve() operation as target-local module resolution independently of the requested AppTarget.
+  - [x] Expose the explicit internal resolveForContainerComposition() operation through the existing ModuleResolutionOrchestrator, separate from the retained target-local resolve() operation.
+  - [x] Construct the cross-target ModulePlan projection only when Console container composition or its canonical graph identity is required.
+  - [x] Both operations MUST reuse the same target-local selection, installed manifest and dependency-closure resolution mechanism.
+  - [x] Supply the already-resolved BootstrapSourceSnapshot, BootstrapConfigResolver and canonical bootstrap configuration inputs explicitly to the composition operation; MUST NOT introduce constructor dependencies solely to make target-local resolution aware of Console composition.
+  - [x] Target-local module diagnostics, configuration-only validation/explanation, installation verification and non-Console destination source-host composition MUST NOT construct the Console cross-target projection.
+  - [x] Every actual Console container composition and every operation calculating its canonical container graph identity MUST use resolveForContainerComposition(), independently of the caller's project-target admission policy.
+  - [x] Use explicitly supplied BootstrapConfigResolver, BootstrapSourceSnapshot and canonical Kernel bootstrap configuration inputs to resolve effective target-local BootstrapConfig values.
+  - [x] Resolve each member of effectiveProjectTargets() independently through the existing shared resolveSelection() and ModulePlanResolver operations using one validated installed ModuleManifest.
+  - [x] Reuse the already resolved requested target's BootstrapConfig and ModulePlan without replacing explicit BootstrapInput preset or other target-local overrides.
+  - [x] Return a deterministic target-indexed projection containing only successfully resolved target-local ModulePlans, ordered by canonical target token.
+  - [x] Preserve effective project target membership independently of successful target-local ModulePlan resolution.
+  - [x] Isolate expected target-local ModuleResolutionException and target-local BootstrapException failures for non-Console targets during contribution discovery.
+  - [x] An invalid non-Console target MUST NOT prevent valid Console source-host composition, list/help or unrelated command execution.
+  - [x] An invalid target contributes no owner-enabled module membership and MUST NOT receive a fabricated, empty-success or stale ModulePlan.
+  - [x] Report isolated expected non-Console ModuleResolutionException failures through the existing safe module-resolution warning boundary without emitting an additional span or metric pair.
+  - [x] Preserve direct target diagnostics for isolated ModuleResolutionException and BootstrapException failures; MUST NOT suppress shared-source, shared-manifest or unexpected implementation failures.
+  - [x] Kernel Ops diagnostics MUST remain available for that target and perform their own actual target-local resolution through the existing typed failure boundary.
+  - [x] MUST NOT suppress invalid shared installed metadata, invalid common Bootstrap source state, invalid Console ModulePlan or unexpected implementation failures.
+  - [x] MUST NOT weaken strict DependencySync planning, fresh-process installed verification or direct destination runtime composition because discovery can isolate non-Console target failures.
+  - [x] MUST NOT boot target containers, compile target Phase B configuration, instantiate provider classes or read target runtime artifacts to produce the projection.
+  - [x] MUST NOT introduce a separate ProjectModulePlansResolver service, duplicate module-selection orchestration or a circular orchestration dependency.
+  - [x] Non-Console module resolution remains target-local.
+  - [x] Do not recursively invoke full Console resolution for each target or construct a second graph planner; project resolver uses local shared selection/closure, and provider contribution selection is separate from ModulePlan.
+  - [x] Preserve explicit BootstrapInput target selection for non-CLI callers; activeTargets does not implicitly choose a runtime target.
+  - [x] Maintain existing module resolution observability, safe errors and deterministic plan identity.
+  - [x] Consume effective project target membership exclusively through BootstrapSourceSnapshot::effectiveProjectTargets(); no independent membership fallback policy.
+
+- [x] `packages/core/kernel/src/Module/ModuleResolution.php`
+  - [X] Preserve manifest() and plan() as the same installed discovery snapshot and target-local ModulePlan.
+  - [X] Carry explicitly supplied immutable internal cross-target composition inputs through the existing ModuleResolution value:
+    - [X] `public function projectTargets(): array` — PHPDoc return: `list<string>`.
+    - [X] `public function projectModulePlans(): array` — PHPDoc return: `array<string, ModulePlan>`.
+  - [x] For Console container-composition resolution:
+    - [x] projectTargets() contains the complete effective project target membership obtained from the authoritative BootstrapSourceSnapshot.
+    - [x] projectModulePlans() contains only successfully resolved target-local ModulePlans indexed by canonical target token.
+    - [X] Every projected ModulePlan MUST belong to projectTargets() and its app() MUST match the corresponding projection key.
+    - [X] The Console projection entry MUST reference the same ModulePlan instance returned by plan().
+  - [X] MUST NOT reconstruct effective project target membership from successfully resolved ModulePlans.
+  - [X] An absent target plan in the projection MUST NOT be interpreted as a successfully resolved empty module graph.
+  - [X] MUST NOT retain raw Throwable objects, exception messages or alternative fallback plans.
+  - [x] Ordinary target-local resolution and non-Console composition MUST explicitly supply empty projectTargets and projectModulePlans arrays.
+  - [X] A Console ModulePlan alone MUST NOT imply that a cross-target projection has been constructed or is required.
+  - [X] Use explicit immutable inputs, no constructor fallback, discovery, provider instances, configuration duplication or graph policy.
+  - [X] Do not export contribution entries as runtime ModulePlan/ModulePlanEntry fields or as module-manifest artifact payload.
+
+- [x] `packages/core/kernel/src/Module/ComposerManifestReader.php`
+  - [x] Read optional extra.coretsia.consoleProviders from Composer's existing installed metadata snapshot only.
+  - [x] An absent consoleProviders key normalizes to an empty declaration list; an explicitly present value MUST be a valid ordered list of exact provider declaration records.
+  - [x] Reuse the existing optional provider metadata representation: retain consoleProviders in ModuleDescriptor metadata only when the validated declaration list is non-empty.
+  - [x] Preserve the existing normalized metadata shape for modules without Console contributions.
+  - [x] Consumers MUST interpret an absent normalized consoleProviders metadata key as an empty declaration list.
+  - [x] Canonical declaration shape: `list<array{providerClass: string, availability: 'enabled'|'installed-project'}>`.
+  - [x] availability enabled declares ordinary command contributions requiring actual owner-module enablement in at least one successfully resolved project target.
+  - [x] availability installed-project declares independent project-operation contributions available while the owning package remains physically installed.
+  - [x] MUST NOT infer installed-project availability from command names, provider class names, package namespaces or static command scope alone.
+  - [x] Explicit null, scalar values, unknown/missing declaration keys, unsupported availability values, malformed provider class identities and duplicate provider identities MUST fail closed.
+  - [x] Reuse the existing ordered provider-class validation mechanism for the providerClass projection; no second provider FQCN syntax or ordering policy.
+  - [x] Preserve declaration order, case-insensitive provider uniqueness, existing bounded metadata constraints and owner-local diagnostics.
+  - [x] Reject overlap with the ordinary runtime providers list.
+  - [x] MUST NOT introduce a second metadata key, separate project-command registry or separate provider discovery mechanism.
+  - [x] Provider availability declarations MUST NOT participate in module dependency closure or physical installation root selection.
+  - [x] Preserve declaration order independently in ModuleDescriptor normalized metadata; keep existing providers list and ModuleInterface::providers() runtime-only.
+  - [x] A non-empty declaration indicates potential provider contribution, never proof of a command registration or a dependency requirement.
+  - [x] Do not scan class/source trees, require module classes, instantiate providers, infer capability from class names or add cli.commands capability duplication.
+  - [x] No runtime enabled-root changes, class instantiation or external platform implementation dependencies in installed metadata reader.
+
+Kernel — composition, trusted origin and artifacts:
+- [x] `packages/core/kernel/src/Container/Provider/ContainerProviderPlan.php`
+  - [x] Extend immutable provider entries with exactly these keys in canonical order: moduleId, providerClass, moduleOrder, providerOrder, kind, enabledTargets.
+  - [x] Reuse the canonical CommandAvailabilityContextInterface origin kind values: native, contribution, project-contribution and application.
+  - [x] MUST NOT introduce separate tier or declaration-kind fields; contribution and project-contribution belong to the same ordering tier.
+  - [x] Normalize enabledTargets into unique canonical target tokens in byte order; preserve actual owner membership without fabricated runtime enablement.
+  - [x] Represent ordered composition tiers distinctly: native runtime module providers, selected imported Console providers, application-owned providers.
+  - [x] Preserve the validated enabled or installed-project declaration identity for imported providers within the existing Console contribution tier.
+  - [x] MUST NOT introduce a separate provider tier, provider plan or ordering mechanism solely for installed-project declarations.
+  - [x] Validate canonical grouping/order and duplicate provider classes case-insensitively across all tiers; repeated declaration through different owners/tier is an error, not silently deduplicated.
+  - [x] Native runtime groups preserve topological/module declaration order; imported groups preserve sorted owner ID and declared provider order; application list remains terminal and ordered.
+  - [x] Preserve moduleOrder as one ascending group index across native modules, admitted contribution owners and the terminal application group.
+  - [x] Preserve existing native topological indices, including gaps for modules without provider declarations.
+  - [x] Assign the first admitted contribution-owner group moduleOrder equal to the count of all modules in ModulePlan::topologicalOrder(); increment it once per admitted contribution-owner group.
+  - [x] Assign the terminal application group moduleOrder equal to the count of all modules in ModulePlan::topologicalOrder() plus the count of admitted contribution-owner groups.
+  - [x] Both contribution kinds belonging to the same owner MUST share one ordering group and preserve their relative declaration order.
+  - [x] Preserve contiguous zero-based providerOrder values within each group.
+  - [x] No provider instances, mutable registry, raw config or fabricated native enabled module; expose ordered entries/providerClasses consistently.
+
+- [x] `packages/core/kernel/src/Container/Provider/ContainerProviderPlanResolver.php`
+  - [x] Produce the single canonical ContainerProviderPlan directly from the target-local ModuleResolution, its installed ModuleManifest, successfully resolved effective project ModulePlans and resolved Console exclusions.
+  - [x] Resolve Console contribution entries inside the existing provider-planning boundary; MUST NOT construct an intermediate provider plan, parallel provider registry or independent provider composition pipeline.
+  - [x] Reject Console provider composition when the supplied ModuleResolution contains only a target-local result without the required projectTargets() and projectModulePlans() composition inputs.
+  - [x] MUST NOT interpret an absent Console composition projection as an empty set of eligible cross-target contributions.
+  - [x] Preserve ordinary non-Console provider composition with explicitly empty cross-target inputs.
+  - [x] MUST NOT introduce another resolution operation, fallback projection or independent project-membership calculation inside the provider-plan resolver.
+  - [x] For Console composition, derive actual owner-enabled target membership from the union of successfully resolved effective project ModulePlans, including transitive dependencies and the existing Console ModulePlan.
+  - [x] For non-Console composition with empty cross-target inputs, native and application entries MUST use exactly the selected ModulePlan::app() target as their enabledTargets list, without resolving other targets.
+  - [x] Read consoleProviders exclusively from descriptors in the same validated installed ModuleManifest, interpreting an absent normalized metadata key as an empty declaration list.
+  - [x] Admit enabled declarations only when the owner has actual enabled-target membership and is not explicitly excluded through moduleOverrides.console.exclude.
+  - [x] Reuse the existing ModulePlan::hasExcludedModule() operation on the resolved Console ModulePlan to determine explicitly excluded contribution owners.
+  - [x] MUST NOT introduce a separate Console exclusion collection, override parser or module-ID exclusion policy.
+  - [x] Admit installed-project declarations independently of owner-enabled target membership and Console runtime-module exclusions.
+  - [x] An installed-project declaration MUST NOT enable the owning runtime module, import its default configuration or authorize its target-scoped operations.
+  - [x] Preserve actual owner-enabled target membership independently of contribution admission; never fabricate module enablement for installed-project declarations.
+  - [x] Combine repeated owner membership into one normalized enabled-target set; preserve declared provider order and group order by canonical module ID.
+  - [x] Admit each eligible declaration exactly once, including locally enabled Console owners.
+  - [x] Select both declaration variants through the same existing contribution-planning operation and ContainerProviderPlan.
+  - [x] MUST NOT construct contribution entries when composing a non-Console target.
+  - [x] MUST NOT inspect process state, lifecycle files, command names or provider instances to determine contribution eligibility.
+  - [x] Preserve the following canonical provider composition order:
+    - [x] local runtime providers in existing topological and module declaration order.
+    - [x] imported command providers ONLY for Console in the deterministic contribution order.
+    - [x] selected target's application-owned providers from apps/providers.php in their exact declaration order.
+  - [x] Check class-name syntax/existence and established declarative provider contract using current validation boundary before provider execution; reject collisions across all tiers/owners.
+  - [x] Do not read Web/API/Worker application providers to import business commands into Console; application origin is distinct and moduleId is null.
+  - [x] No filesystem scan, discovery by command names, CLI implementation imports or graph changes.
+
+- [x] `packages/core/kernel/src/Container/RuntimeContainerGraphCompiler.php`
+  - [x] Consume canonical ordered provider plan with selected Console contributions using the existing declarative provider execution path; non-Console graph receives no imported providers.
+  - [x] Reuse the existing per-provider ContainerProviderPlan entry, including its moduleId, providerClass and validated contribution declaration identity.
+  - [x] Associate actual provider-local descriptor operations with that existing plan entry before ContainerDefinitionSet::merge() and canonical graph compilation.
+  - [x] Derive command ownership from actual tag and service binding operations, not raw tag metadata, command names or namespace inference.
+  - [x] MUST NOT introduce Foundation-level provider-origin tracking for compiled graph composition or a second provider identity model.
+  - [x] Validate application and Console contribution definitions before admission; duplicate cross-origin CLI service-ID claims fail closed even when generic registry would collapse duplicates.
+  - [x] Partition origin correctly for native/runtime, imported and app-owned providers; include source/compiled parity evidence with the existing narrow source-only Kernel Ops registration exception.
+  - [x] Bind normalized immutable availability context to the existing compiled graph via canonical descriptors/parameters/factories only; include effective target/owner/provider identity needed to derive command availability and graph fingerprint.
+  - [x] Include normalized project-target membership, actual compiled command-origin records and the ordered admitted provider identity projection through existing canonical graph descriptors.
+  - [x] Obtain effective project membership exclusively from ModuleResolution::projectTargets(); MUST NOT infer it from successfully resolved ModulePlans, enabled modules or admitted providers.
+  - [x] Preserve provider declaration order in the graph-owned identity projection even when the resulting service IDs or normalized service definitions remain unchanged.
+  - [x] MUST NOT serialize the FQCN-keyed internal availability lookup map, complete ModulePlans or ContainerProviderPlan object into the graph.
+  - [x] Source-only Kernel Ops command registrations remain outside the compiled runtime command registration set.
+  - [x] No full project plans, provider objects, BootstrapSourceSnapshot or source paths in compiled payload; no new artifact/config root.
+  - [x] Preserve deterministic compile order, canonical definition graph, no new service scanning or eager command instantiation.
+
+- [x] `packages/core/kernel/src/Container/ContainerGraphCompletenessValidator.php`
+  - [x] Extend canonical admission/graph completeness checks to Console contribution definitions and protected availability context bindings.
+  - [x] Contributions may define command-related services and existing cli.command tags only; reject unrelated middleware, lifecycle/reset hooks, global port or Kernel-owned parameter/service overrides.
+  - [x] Require actual Console graph dependencies to be satisfiable through its own enabled runtime/local services; no implicit runtime owner import or config fallback.
+  - [x] Ensure application and contribution providers cannot forge origin/effective membership, override ownership bindings or silently replace protected services.
+  - [x] Validate trusted command ownership against both actual cli.command tag registrations and the final service/alias binding operations.
+  - [x] Reject a definition, factory, instance or alias registration that replaces a tagged command service ID from another provider origin, even when the replacing provider does not register cli.command.
+  - [x] Reject a command registration whose resolved service binding belongs to an unrelated provider origin.
+  - [x] Preserve canonical later-wins service and alias behavior for unrelated non-command services.
+  - [x] Protect both CommandAvailabilityContextInterface and its Kernel-owned concrete implementation and graph parameter identities against provider replacement, aliasing or forged origin registration.
+  - [x] Reject provider tags targeting either availability-context service identity in compiled Console composition for native, Console contribution and application providers alike; reuse the existing graph-completeness validation boundary and preserve unrelated provider admission rules.
+  - [x] Apply the same command-binding ownership admission to source composition before definition application and compiled composition before descriptor normalization.
+  - [x] Preserve existing application-provider validation, scope-independent Foundation contracts and safe deterministic definition failures.
+
+- [x] `packages/core/kernel/src/Ops/KernelOpsHostBooter.php`
+  - [x] Normal boot() uses explicit AppTarget::Console independently of whether console is declared in configured activeTargets.
+  - [x] Resolve the canonical Console ModulePlan, configuration and providers through the existing source-host composition pipeline.
+  - [x] MUST NOT mutate configured activeTargets, implicitly select another destination target or require a compiled Console generation.
+  - [x] Preserve explicit bootForTarget() target semantics for domain/programmatic callers; no implicit activation or global requirement to choose a configured runtime target outside normal CLI policy.
+  - [x] Expose a separate explicit command-target admission operation through the existing source-host booter:
+    - [x] `public function bootForCommandTarget(KernelOpsHostInput $input, AppTarget $target, string $ownerModuleId): ContainerInterface`
+  - [x] The command-target operation MUST reuse the existing internal source-host boot pipeline; it MUST NOT introduce a second source-host implementation.
+  - [x] bootForCommandTarget() MUST validate destination membership, applicable Console exclusion and actual owner-module enablement within the existing target source-host pipeline, before Phase B configuration compilation and destination provider execution.
+  - [x] Continue full source-host composition using the same admitted source, manifest and target-local ModulePlan without resolving them again.
+  - [x] MUST NOT introduce a public admission-only operation solely for project-scoped lifecycle commands.
+  - [x] Before target-side provider execution and domain service resolution, validate the requested destination against effective project membership using the same BootstrapSourceSnapshot.
+  - [x] Do not require explicit Console membership in configured activeTargets.
+  - [x] Validate the canonical owner module ID using the existing ModuleId contract.
+  - [x] Obtain effective Console exclusions through the existing BootstrapConfigResolver and ResolvedModuleOverrides::exclude() using the same authoritative BootstrapSourceSnapshot.
+  - [x] MUST NOT resolve an additional Console ModulePlan or construct a Console contribution projection solely to validate destination command admission.
+  - [x] Validate actual destination owner enablement through the existing ModulePlan::hasEnabledModule() operation.
+  - [x] MUST NOT introduce an independent override parser, module-membership resolver or second target-admission service.
+  - [x] Preserve bootForTarget() as the existing explicit programmatic target-composition API without the command-specific membership restriction.
+  - [x] Compute effective project-target membership and module-plan validation from one current source/manifest snapshot per operation; MUST NOT perform a preliminary independent source read followed by a second source-host resolution.
+  - [x] Use one resolved BootstrapSourceSnapshot, one installed manifest and the existing canonical provider composition pipeline.
+  - [x] Select the module-resolution operation exclusively according to the actual source-host target:
+    - [x] Console: ModuleResolutionOrchestrator::resolveForContainerComposition().
+    - [x] Web/API/Worker: ModuleResolutionOrchestrator::resolve().
+  - [x] Apply this composition rule consistently to boot(), bootForTarget() and bootForCommandTarget(), independently of requireProjectTarget.
+  - [x] Supply the complete effective project membership from ModuleResolution::projectTargets() to the trusted Console availability context.
+  - [x] Expose trusted immutable CommandAvailabilityContextInterface via host-owned DI after actual provider registration evidence; protect it from application/command providers.
+  - [x] Extend the existing HOST_OWNED_TAG_TARGETS protection with CommandAvailabilityContextInterface and ConsoleCommandAvailabilityContext; reuse assertNoHostOwnedTagTargets() without introducing a separate tag-admission mechanism.
+  - [x] Restrict the Contracts CLI dependency within Kernel Ops to CommandAvailabilityContextInterface exclusively for canonical Console source-host composition.
+  - [x] MUST NOT consume CLI command execution, input, output, rendering or dispatch contracts.
+  - [x] Capture native, imported and application tag origin including existing source-only Kernel Ops direct registrations; reject cross-origin duplicate CLI claims before loss of registration evidence.
+  - [x] Build normal source host without current generation/compiled artifacts or booting unrelated target containers for discovery; source/compiled declarations remain aligned except existing source-only Kernel Ops.
+  - [x] No extra CLI UoW, second graph/registry/config pipeline, Composer mutation, raw source diagnostic output or destination target inference.
+  - [x] Consume effective project target membership exclusively through BootstrapSourceSnapshot::effectiveProjectTargets(); no independent membership fallback or Console activation policy.
+  - [x] Select the explicit boolean requireProjectTarget input from the public boot operation.
+    - [x] boot(): true.
+    - [x] bootForTarget(): false, including explicit Console composition.
+    - [x] bootForCommandTarget(): false for subsequent destination source-host operation services.
+  - [x] bootForCommandTarget() MUST still perform authoritative one-time destination membership, applicable Console exclusion and owner-module enablement admission before destination Phase B configuration compilation and provider execution.
+  - [x] MUST NOT propagate owner-specific command-target admission into subsequent destination source-host operations.
+  - [x] Pass requireProjectTarget explicitly through the existing internal source-host boot pipeline and installHostOwnedFactories().
+  - [x] MUST NOT infer operation admission policy from ModulePlan::app(), provider presence or the source-host target.
+  - [x] Reuse BootstrapSourceSnapshot::assertProjectTarget() for command destination membership checks.
+  - [x] Translate only BootstrapException::REASON_INVALID_APP_TARGET raised by the authoritative project-membership assertion into KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE.
+  - [x] Preserve unrelated Bootstrap, module-resolution and provider-construction failures through their existing canonical failure boundaries.
+  - [x] Pass the explicit policy through the existing installHostOwnedFactories() and KernelServiceFactory operations without introducing a policy registry or a second source-host service.
+  - [x] Distinguish command-target admission failures from ordinary source-host construction failures.
+  - [x] Use command-target-ineligible for a destination outside effective project membership or an applicable enabled-owner Console exclusion.
+  - [x] Use command-owner-not-enabled when the admitted destination ModulePlan does not enable the required owner module.
+  - [x] Preserve these fixed KernelOpsFailedException reasons through the existing source-host exception boundary instead of converting them to host-boot-failed.
+  - [x] MUST NOT translate generic admission failures into Routing, Worker or other package-specific exceptions inside Kernel.
+
+- [x] `packages/core/kernel/src/Ops/KernelOpsSourceDefinitionProviderAdapter.php`
+  - [x] Preserve actual provider-local declaration offsets/origin through source-host composition, including imported and application contributions.
+  - [x] Reuse the existing descriptor-stream operation-offset mechanism and canonical ContainerBuilder registration evidence for application and Console contribution admission.
+  - [x] MUST NOT independently reconstruct declarative registration evidence already available through the shared provider-registration boundary.
+  - [x] Consume native imperative registration evidence through the same generic boundary for providers that bypass the definition-only adapter.
+  - [x] Associate actual registration evidence with the existing ContainerProviderPlan entry, including its trusted owner module ID; MUST NOT introduce a second provider ownership registry.
+  - [x] MUST NOT require provider ownership information to be embedded in Foundation definition objects or tag metadata.
+  - [x] Use the same canonical definition-contract/graph admission policy as compiled composition, preserving operation and provider order.
+  - [x] Do not derive origin from CLI meta; allow Kernel composition to reject cross-origin CLI duplicate claims before generic dedup.
+  - [x] Retain existing app-provider validation and source-only Kernel Ops distinctions; no CLI scope interpretation or second tag registry.
+
+- [x] `packages/core/kernel/src/Ops/KernelOpsExecutionServices.php`
+  - [x] Extend the existing immutable execution-services value with an explicitly supplied constructor parameter `private bool $requireProjectTarget`.
+  - [x] Expose the exact read-only accessor:
+    - [x] `public function requiresProjectTarget(): bool`
+  - [x] true requires canonical effective project target admission for subsequent Kernel Ops execution; false preserves unrestricted explicit programmatic target semantics.
+  - [x] Preserve all existing execution-service dependencies and accessor contracts.
+  - [x] MUST NOT introduce an admission-policy enum, interface, object, registry or independently constructed policy instance.
+  - [x] Preserve the existing @internal status.
+
+- [x] `packages/core/kernel/src/Ops/KernelOpsFacade.php`
+  - [x] Preserve target-local module resolution for validateConfig(), debugConfig() and debugModules().
+  - [x] Request Console container-composition resolution for hashConfig() only when the selected target is Console.
+  - [x] Reuse the same already-resolved BootstrapSourceSnapshot and installed manifest throughout each operation; no independent source or manifest reread.
+  - [x] Compile/config validate/debug/hash/cache verification operate on the correct effective preset and selected target.
+  - [x] Console config:hash MUST use the same canonical effective provider/identity projection and target-local failure isolation policy as Console compilation and cache verification.
+  - [x] Preserve diagnostic access to an invalid non-Console project target through its explicitly selected target-local Kernel Ops operation.
+  - [x] MUST NOT introduce a separate degraded Console mode, persisted target-failure marker or artifact schema.
+  - [x] For CLI-targeted operations preserve explicit target requests, authoritative eligibility checks at execution boundary and error taxonomy; do not silently choose another target or change unrelated programmatic target semantics.
+  - [x] Keep Kernel ownership of config/module/artifact operations and existing safe OpsResult; no imports of CLI, provider-origin leaks, or direct CLI artifact ownership.
+  - [x] Distinguish the normal Console command operation policy from unrestricted explicit programmatic Kernel Ops target semantics through explicitly supplied source-host composition inputs.
+  - [x] For normal Console command operations, revalidate the requested destination against effective project membership using the same BootstrapSourceSnapshot as module selection and actual operation execution.
+  - [x] Preserve diagnostic access to configured targets whose current ModulePlan cannot be resolved successfully.
+  - [x] MUST NOT require explicit Console membership or a successfully resolved discovery projection as a precondition for target-local Kernel diagnostics.
+  - [x] Preserve unrestricted explicit programmatic target semantics outside this policy.
+  - [x] MUST NOT resolve one source snapshot solely for target admission and a different snapshot for compile/hash/validate/debug/cache verification.
+  - [x] Consume effective project target membership exclusively through BootstrapSourceSnapshot::effectiveProjectTargets(); no independent membership fallback policy.
+  - [x] Receive an explicitly supplied immutable constructor parameter `private bool $requireProjectTarget` without a default value.
+  - [x] In prepareConfigOperation() and debugModules(), invoke BootstrapSourceSnapshot::assertProjectTarget() only when requireProjectTarget is true, using the same already-resolved BootstrapSourceSnapshot as the requested operation.
+  - [x] Reuse BootstrapSourceSnapshot::assertProjectTarget() for destination membership checks.
+  - [x] For compileConfig() and verifyCache(), delegate to the existing KernelArtifactOperation configured with the same admission policy.
+  - [x] MUST NOT perform an additional Bootstrap source resolution before delegating compile or cache verification.
+
+- [x] `packages/core/kernel/src/Config/Source/ConfigValueSourceArtifactHydrator.php`
+  - [x] Align CONFIG_PATH_PATTERN with canonical Kernel source-tracing map-key representations.
+  - [x] Accept hyphenated nested map-key segments and the literal <key> placeholder as a complete nested path segment.
+  - [x] Preserve existing initial-segment grammar, segment-length limits, numeric list-index grammar and complete path anchoring.
+  - [x] Preserve rejection of raw colon-containing keys, unknown or partially embedded placeholders, malformed paths, whitespace, absolute paths and traversal.
+  - [x] Preserve existing sourceId, path, directive, metadata and source-record validation independently of keyPath validation.
+  - [x] MUST NOT introduce CLI-specific key-path exceptions, a second path parser or an additional source-tracing abstraction.
+  - [x] MUST NOT change config artifact schemaVersion 1, ConfigValueSource contract, source precedence or canonical source serialization.
+
+- [x] `packages/core/kernel/src/Artifacts/Operation/KernelArtifactOperation.php`
+  - [x] Pass the same canonical resolved source and installed manifest inputs through target module selection, config compilation, provider composition, identity calculation and artifact operation.
+  - [x] Console compilation and cache verification MUST consume the same canonical container-composition projection as normal Console source-host composition.
+  - [x] When an expected target-local resolution failure occurs for a non-Console project target, omit that target's owner-enabled contributions using the existing ModuleResolutionOrchestrator isolation policy.
+  - [x] Preserve effective project target membership and independently admitted installed-project contributions.
+  - [x] Compile and verify the resulting valid Console graph without requiring successful resolution of every non-Console project target.
+  - [x] Compare existing Console artifacts against that actual effective graph using the existing fingerprint and stale-artifact verification policy.
+  - [x] Invalid Console ModulePlan, invalid shared installed manifest, provider admission failures and unexpected resolution failures MUST preserve the existing fail-closed boundary.
+  - [x] Successful Console compilation or cache verification MUST NOT be represented as successful readiness or artifact verification of another project target.
+  - [x] Non-Console compilation remains target-local and never imports Console command contributions.
+  - [x] Use existing generation transaction and cache verification contract; no new output kind, no new command cache, no unrelated target artifact reads or full graph hash.
+  - [x] Receive an explicitly supplied immutable constructor parameter `private bool $requireProjectTarget` without a default value.
+  - [x] Within the existing prepare() operation, invoke BootstrapSourceSnapshot::assertProjectTarget() only when requireProjectTarget is true, after resolving the single source snapshot and before target-local module resolution.
+  - [x] Reuse BootstrapSourceSnapshot::assertProjectTarget() for destination membership checks when admission is required; no explicit Console membership requirement.
+  - [x] Preserve the existing exact compile(BootstrapInput $input): array and verify(BootstrapInput $input): array operation signatures.
+  - [x] MUST NOT introduce parallel compile/verify methods, a second artifact-operation service or a preliminary independent source snapshot.
+
+- [x] `packages/core/kernel/src/Provider/KernelServiceFactory.php`
+  - [x] Wire explicit constructor dependencies for project-wide module-plan resolution and the existing ModuleResolutionOrchestrator, ContainerProviderPlanResolver and runtime container compilation services.
+  - [x] MUST NOT register an additional Console contribution-plan service or parallel provider-plan resolver.
+  - [x] Supply canonical availability context construction from explicit normalized composition inputs via compiler/source-host boundaries, not seed or fallback context fabrication.
+  - [x] Keep layer-safe dependency direction (Contracts/Foundation/Kernel only); no imports of CLI or owner package implementations.
+  - [x] Extend kernelOpsExecutionServices() and kernelArtifactOperation() with the explicitly supplied required boolean parameter `bool $requireProjectTarget`, without a default value.
+  - [x] Preserve the exact existing kernelOpsFacade() factory signature:
+    - [x] `public static function kernelOpsFacade(ContainerInterface $container): KernelOpsFacade`
+  - [x] Reuse the existing baseline execution container and KernelArtifactOperation service identity.
+  - [x] Within kernelOpsExecutionServices(), replace the existing baseline KernelArtifactOperation factory binding under the same service ID after baseline provider registration and before building or resolving services from that container.
+  - [x] Supply the same requireProjectTarget value to KernelOpsExecutionServices and KernelArtifactOperation through that existing factory wiring.
+  - [x] Construct KernelOpsFacade using requireProjectTarget obtained exclusively from the existing KernelOpsExecutionServices::requiresProjectTarget() accessor.
+  - [x] MUST NOT supply an independently chosen admission value to kernelOpsFacade() or derive it from the current source-host target.
+  - [x] Preserve the existing baseline configuration, final source-host observability overrides and shared KernelArtifactOperation service identity.
+  - [x] Ordinary Kernel artifact-operation wiring supplies false explicitly.
+  - [x] Normal Console source-host wiring supplies true explicitly.
+  - [x] Explicit destination/programmatic source-host wiring supplies false explicitly.
+  - [x] MUST NOT construct a second KernelArtifactOperation instance, admission-policy type, additional container, service ID, public Bootstrap input field or parallel artifact pipeline.
+
+- [x] `packages/core/kernel/src/Provider/KernelServiceProvider.php`
+  - [x] Register existing/new Kernel orchestration services with explicit dependencies; preserve seed/source/production graph ownership and established host-only service IDs.
+  - [x] Reserve trusted availability-context binding to Kernel canonical Console composition; do not expose project-wide discovery to non-Console runtime or install a second catalog.
+  - [x] No automatic provider scanning, duplicate runtime module registration or CLI implementation dependency.
+  - [x] Explicitly supply requireProjectTarget: false in the existing baseline KernelArtifactOperation factory registration.
+  - [x] Preserve the existing source-only operation factory boundary and service identity.
+
+DependencySync / release catalog:
+- [x] `packages/core/kernel/src/DependencySync/ProjectPackagePlanner.php`
+  - [x] Before packages are installed, use validated release catalog and same explicit target-aware selection/graph invariants as installed resolution, including mandatory Console CLI and non-Console CLI closure rejection.
+  - [x] Resolve exactly the applications and fixed presets supplied by the existing ProjectInstallationIntent.
+  - [x] Configured installation intent MUST contain the effective project target set, including Console independently of configured activeTargets.
+  - [x] Preserve explicit read-only planning intent without silently extending its selected application set.
+  - [x] MUST NOT append Console independently inside ProjectPackagePlanner or introduce a second configured installation policy.
+  - [x] Retain target-local preset/enabled/excluded results; physical desired roots are union of actual target-local dependency closures.
+  - [x] Preserve the existing approved module metadata identity containing composerName, requires and conflicts.
+  - [x] Command-provider declarations MUST NOT participate in installation-plan identity, runtime root selection or physical package reconciliation.
+  - [x] Ordinary enabled Console contribution owners participate in physical installation planning only through their actual enabled target-local ModulePlans.
+  - [x] Installed-project contribution declarations MUST NOT create installation roots or retain packages absent from all selected ModulePlans.
+  - [x] Preserve the existing ReleaseInstallationCatalog and ProjectPackagePlan contracts without command-provider metadata extensions.
+  - [x] No added runtime roots from command contributions; preserve the canonical Console role-required module selection.
+  - [x] Pre-install planning MUST NOT require platform.cli to be physically installed, load CLI implementation classes or instantiate command providers.
+  - [x] No source/manifest discrepancy fallback.
+  - [x] Preserve safe deterministic DependencySync failure mapping and protected project-owned requirements.
+  - [x] After the existing ModuleGraphResolver::resolveEntries() operation, invoke ModuleSelectionFactory::assertTargetModuleRole() with the actual resolved enabled module IDs.
+  - [x] Map role-validation failure through the existing DependencySync preset-policy error boundary.
+  - [x] MUST NOT duplicate canonical role-module identifiers, inspect command-provider metadata or introduce a target-specific graph resolver.
+
+- [x] `packages/core/kernel/src/DependencySync/Composer/InstalledProjectVerifier.php`
+  - [x] Read one validated installed ModuleManifest for the entire fresh-process verification attempt.
+  - [x] Resolve every approved target-local ModulePlan using the same effective BootstrapSourceSnapshot, installed ModuleManifest and canonical local-resolution operation used by ModuleResolutionOrchestrator.
+  - [x] Compare each actual enabled/excluded graph to its approved target-local plan.
+  - [x] MUST NOT construct Console provider contributions, inspect command registrations or resolve the complete Console project-target projection again while verifying installation/runtime module-plan parity.
+  - [x] Preserve existing installed module metadata verification against approved composerName, requires and conflicts.
+  - [x] Reuse ComposerManifestReader validation of installed consoleProviders metadata as part of the existing validated manifest read.
+  - [x] MUST NOT introduce a separate approved provider metadata comparison, command-provider loading or container composition during installation verification.
+  - [x] Changes to valid provider identities or declaration order remain observable through canonical Console container graph compilation and fingerprint verification.
+  - [x] Retain current required package/version/source/protected third-party checks and fresh-process verification; no provider instantiation or implicit repair.
+  - [x] Consume BootstrapSourceSnapshot::effectiveProjectTargets() for configured installation membership.
+  - [x] Compare the complete effective project target set and every target-local installed ModulePlan to the approved installation plan, including the mandatory Console ModulePlan.
+  - [x] MUST NOT independently append Console or reproduce configured project-membership derivation.
+
+- [x] `packages/core/kernel/src/DependencySync/ProjectDependencySync.php`
+  - [x] Use explicit authoritative configured/explicit intent and source snapshot across plan/review/apply/verify; preserve the existing ProjectPackagePlan contract and coordinator.
+  - [x] Preserve existing approval invalidation when effective installation intent, target-local module plans or Composer project state changes.
+  - [x] Do not extend installation approval identity with container provider declarations or command availability.
+  - [x] No automatic repair, provider loading, Composer execution outside explicit operation, or Worker stop/start.
+  - [x] Preserve protected project-owned Composer roots, managed requirement reconciliation, third-party protection, existing failure recovery and fresh-process verification.
+  - [x] Consume BootstrapSourceSnapshot::effectiveProjectTargets() when constructing the existing configuration-owned ProjectInstallationIntent.
+  - [x] Configured plan/review/apply MUST always include the canonical Console ModulePlan, including Web-only, API-only, Worker-only and absent activeTargets configurations.
+  - [x] Preserve explicitly selected read-only planning intent.
+  - [x] Explicit programmatic apply MUST continue to require equality with the complete configuration-owned installation intent, including its mandatory Console composition target.
+  - [x] MUST NOT append individual CLI package requirements outside the existing module-closure and managed Composer reconciliation mechanisms.
+  - [x] MUST NOT reproduce the configured active-target fallback policy locally.
+
+CLI — source host, catalog, scope and dispatch:
+- [x] `packages/platform/cli/src/Bootstrap/CliHostBootstrap.php`
+  - [x] Use the existing canonical Kernel Console source host.
+  - [x] Preserve the existing validation of ModulePlan app console and enabled platform.cli.
+  - [x] MUST NOT require console in configured activeTargets.
+  - [x] Normal CLI MUST remain available after successful configured installation for Web-only, API-only, Worker-only and Console-only applications.
+  - [x] Invalid actual Console source-host composition fails closed through CORETSIA_CLI_HOST_BOOT_FAILED.
+  - [x] Do not introduce additional module planning, target membership derivation or Composer policy.
+  - [x] Preserve the exact ultra-early doctor bypass when the executable/package exists.
+
+- [x] `packages/platform/cli/src/Catalog/CommandTagSchema.php`
+  - [x] Update exact CLI-owned tag metadata keys from six to seven: name, summary, group, hidden, arguments, options, scope; extend META_KEYS and CONSTANT_KEYS accordingly.
+  - [x] Require matching typed public array SCOPE on all normal and permitted composite command classes; canonicalize static scope through CommandScope with exact shape/kind/selector rules.
+  - [x] For target scope with non-null selector, verify selector names an actual declared option with mandatory value and repeatable false; dispatch still requires option presence (no singleton inference).
+  - [x] Reject missing/extra scope keys, class constant mismatch, invalid target tokens, duplicate target entries, unsafe values, invalid selector/kind combinations and non-zero actual priority through existing owner error family.
+  - [x] Keep exact class FQCN service ID, class existence/conformance checks, reserved composite service exception, metadata and identity validation; no eager service construction.
+  - [x] MUST NOT accept provider origin, effective targets, availability overrides, raw config, paths, callbacks, containers, or a second ownership/command registry in tag metadata.
+  - [x] Preserve existing argument/option/name/summary/group and output-safety constraints; no new tag identifier.
+
+- [x] `packages/platform/cli/src/Catalog/CommandDescriptor.php`
+  - [x] Store validated immutable static CommandScope alongside existing name/summary/group/hidden/arguments/options and executionKind; fromValidatedMetadata() consumes exact seven-key validated shape.
+  - [x] Keep separately computed immutable effective target set and safe owner token associated with an available descriptor, without altering original static metadata.
+  - [x] Expose read-only scope/availability accessors needed by list/help, shared target validation and workflow selection; preserve normal/composite identity derivation.
+  - [x] withCatalogView() MUST retain identical static scope, effective targets, origin/owner, service identity and arguments/options when changing summary/group/hidden.
+  - [x] Do not resolve services or compute module graph, infer ownership from FQCN or expose raw provider FQCNs in command output.
+
+- [x] `packages/platform/cli/src/Catalog/CommandCatalog.php`
+  - [x] Build final immutable available command index exclusively from actual TagRegistry::all(ReservedTags::CLI_COMMAND) records and canonical validation.
+  - [x] Validate every registration's priority, static schema, class identity, reserved builtin names, trusted origin and distinct command-name collisions BEFORE filtering unavailable descriptors; invalid inactive registration must not escape validation.
+  - [x] Apply presentation overrides to the complete canonical set of actual validated command registrations before discarding unavailable descriptors; structural override validation remains owned by CommandOverrides and independent of actual command registration.
+  - [x] Apply permitted presentation overlays without changing static scope, trusted ownership or computed applicability.
+  - [x] Filter unavailable descriptors only when producing the final immutable available command index.
+  - [x] Structurally valid presentation overrides referencing currently unregistered commands MUST NOT invalidate the catalog.
+  - [x] An unapplied presentation override MUST NOT create a command descriptor, restore an unavailable command or authorize command execution.
+  - [x] Preserve deterministic rejection of malformed command names, invalid override fields and invalid override values, including overrides referencing currently unregistered commands.
+  - [x] MUST NOT expose the pre-filter registration set as an independent public command catalog or allow presentation overrides to restore unavailable commands.
+  - [x] Use CommandAvailabilityResolver and explicitly injected availability context to calculate effective targets and owner; include only descriptors with valid applicable scope.
+  - [x] Preserve canonical TagRegistry traversal order; normalize target lists/group output deterministically without a separate registry or package-specific discovery path.
+  - [x] Maintain descriptors()/find()/require() as authoritative final catalog for CLI dispatch, list/help, workflow and suggestions; hidden remains presentation-only, not disabled.
+  - [x] No provider scanning, installed metadata parsing, target container boot, complete ModulePlans or command service construction during discovery; selected command alone is resolved during dispatch.
+  - [x] Extend canonical reserved built-in identity admission beyond doctor/help/list to every native built-in command whose identity or availability semantics are protected by this epic.
+
+- [x] `packages/platform/cli/src/Catalog/CommandOverrides.php`
+  - [x] Preserve the existing apply() operation and exact supported override fields: summary, hidden and group.
+  - [x] Validate every configured override command name, record shape, field name and field value independently of actual command registration.
+  - [x] Apply a validated override only when the corresponding command descriptor exists in the supplied canonical descriptor set.
+  - [x] A structurally valid override referencing an unregistered command MUST have no effect on the resulting descriptor set.
+  - [x] MUST NOT skip validation of malformed overrides solely because their command is not registered.
+  - [x] Preserve CliConfigInvalidException::REASON_COMMAND_OVERRIDES_INVALID for malformed override declarations.
+  - [x] Preserve descriptor identity, static scope, effective targets, trusted owner, execution kind and original command metadata.
+  - [x] MUST NOT introduce another command registry, unavailable-command descriptor, metadata discovery path or target-resolution dependency.
+
+- [x] `packages/platform/cli/src/Provider/CliServiceProvider.php`
+  - [x] Register CommandAvailabilityResolver and extend the existing CommandInputValidator wiring using explicit dependencies.
+  - [x] CommandCatalog and CommandInputValidator consume the contracts-level CommandAvailabilityContextInterface, never Kernel planning internals.
+  - [x] All native command registrations derive exact seven-key metadata from typed class constants incl SCOPE, actual priority 0 and existing ReservedTags::CLI_COMMAND.
+  - [x] Retain established source-only Kernel Ops registrations and compiled declarative registrations; origin supplied by canonical Kernel composition, not tag meta or namespace.
+  - [x] Preserve reserved names, existing service definitions/factories, workflow/output/redaction wiring and lazy service construction.
+  - [x] No external domain package imports, alternate command registry or automatic activation/config of other targets.
+
+- [x] `packages/platform/cli/src/Provider/CliServiceFactory.php`
+  - [x] Update commandCatalog(), commandTagSchema(), commandInputValidator(), commandRunner(), workflowCatalog(), workflowRunner() and other affected factory signatures/wiring to supply explicit validated context/scope/target validator dependencies as needed.
+  - [x] Preserve the existing listCommand(CommandCatalog $catalog): ListCommand factory signature; presentation-filter validation remains owned by the canonical CommandInputValidator execution boundary.
+  - [x] Construct catalog and validators from already supplied canonical context, not new default policies, global state, Composer lookup or incomplete context.
+  - [x] Preserve WorkflowSchema::normalize() within the existing lazy workflowCatalog() factory before constructing WorkflowCatalog.
+  - [x] MUST NOT introduce eager workflow normalization, a second workflow schema validator or deep workflow declaration validation within the Kernel configuration pipeline.
+  - [x] Keep affected constructors explicitly supplied/non-optional and update all production and test construction sites.
+  - [x] Preserve existing lazy resolution, output format, redaction, source-only operation adapter and exception wiring.
+
+- [x] `packages/platform/cli/src/Command/ListCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Add command-local option --target=<app>: optional presence, mandatory value when supplied, single-valued/non-repeatable.
+  - [x] Consume the normalized presentation filter already validated through the canonical CommandRunner and CommandInputValidator execution boundary.
+  - [x] MUST NOT independently validate project target membership or require CommandAvailabilityContextInterface as a constructor dependency.
+  - [x] Preserve the existing constructor dependency on CommandCatalog.
+  - [x] Unfiltered list includes each visible available descriptor once, preserving existing canonical groups/order; do not instantiate listed services.
+  - [x] Filtered list includes only available descriptors whose effective target set contains the requested project target.
+  - [x] Project-scope commands expose targets [] and therefore appear only in the unfiltered catalog.
+  - [x] Preserve public groups payload; each per-group record exact shape {name, summary, scope, targets, selector, owner}.
+    - [x] scope is the canonical kind token project/target/console.
+    - [x] targets is the normalized effective applicability list, not the execution-target selection policy.
+    - [x] selector is the original validated static scope selector, represented as its canonical option name or null.
+    - [x] owner is the canonical module ID or the fixed application marker `application`, obtained from the canonical effective descriptor without independent owner-token derivation.
+    - [x] All project-scope records contain targets [] and selector null.
+    - [x] Fixed-target and explicitly selected target commands MUST remain distinguishable even when both expose the same singleton effective target set.
+    - [x] Filtering the list by --target MUST NOT modify scope, selector, command input requirements or execution semantics.
+  - [x] Plain/table rendering makes Project, Console and target applicability explicit; JSON retains equivalent structured data. No provider objects, raw FQCNs, source paths or raw metadata.
+  - [x] Use existing output/UoW/redaction path; list succeeds without current generation and neither compiles targets nor mutates state.
+  - [x] Do not fabricate launcher-only plan/review/apply or unavailable commands; hidden=true omitted from default list, not disabled.
+
+- [x] `packages/platform/cli/src/Command/HelpCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Use same final catalog and effective descriptor view as ListCommand, no command service instantiation or foreign target container boot.
+  - [x] General help retains commands collection and includes {name, summary, group, scope, targets, selector, owner}; default visible records only.
+  - [x] Command-specific help retains existing args/options/group/applicable canonical notes and adds scope, effective targets, original static selector and owner.
+  - [x] Make project-wide execution, local Console execution, fixed-target execution and mandatory explicit target selection distinguishable.
+  - [x] Show the actual required command-specific selector for explicitly selected target commands; MUST NOT hide that requirement when only one target is currently applicable.
+  - [x] Explicit help for available hidden commands remains supported.
+  - [x] Do not show unavailable commands or fabricated launcher commands; use existing fixed unknown-command failure.
+  - [x] Preserve current output bounds/redaction, format behavior, no raw provider metadata and no artifact writes.
+
+- [x] `packages/platform/cli/src/Output/Formatter/TableFormatter.php`
+  - [x] Extend the existing command catalog table presentation to support canonical command records containing normalized targets lists.
+  - [x] Preserve one command record per table row within its existing command group.
+  - [x] Render scope, applicable targets and command target-selection requirements explicitly.
+  - [x] Project-wide, Console-local, fixed-target and explicitly selected target commands MUST be distinguishable in table output.
+  - [x] Render non-null selectors as their actual command option names; null MUST NOT be rendered as an inferred destination-target option.
+  - [x] Convert targets lists into presentation-only cells without mutating the canonical structured output.
+  - [x] Preserve existing general JSON-like table formatting behavior for unrelated payloads.
+  - [x] Preserve configured maximum table width, safe wrapping, ANSI policy, output ordering and final redaction boundary.
+  - [x] MUST NOT introduce another command-specific output formatter or modify JSON output to accommodate table presentation.
+
+- [x] `packages/platform/cli/src/Command/DoctorCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Retain reserved native descriptor and existing static metadata/command identity.
+  - [x] Preserve current ultra-early fixed diagnostics behavior and canonical output, no new target option or dependency on normal Console host for exact early doctor path.
+
+- [x] `packages/platform/cli/src/Command/WorkflowListCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Preserve existing workflow catalog projection, ordering, output and normal command UoW.
+  - [x] Only definitions using actual final catalog and valid target selectors are available; no new target option or alternate workflow discovery.
+
+- [x] `packages/platform/cli/src/Command/WorkflowRunCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Preserve existing composite built-in identity and workflow name input; no new global target selector.
+  - [x] Delegate to canonical WorkflowRunner; no outer CLI UoW, no direct owner service execution or bypass of effective command target validation.
+
+- [x] `packages/platform/cli/src/Command/CacheVerifyCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve required --target=<app> option and KernelOpsRequest delegation; target membership validated by common dispatch policy, not CLI installed in destination.
+  - [x] Retain existing cache verification output, generation semantics and error handling; no direct artifact inspection or target inference.
+
+- [x] `packages/platform/cli/src/Command/ConfigCompileCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve mandatory explicit --target=<app>, reject absent/inactive target through shared validation; no auto Console target or mode option.
+  - [x] Delegate compilation/publication to existing KernelOpsInterface; preserve owner-local result and error output, no CLI-owned artifact write.
+
+- [x] `packages/platform/cli/src/Command/ConfigDebugCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve target option, Kernel configuration diagnostics delegation, existing safe formatting/allowlists and no raw config/env exposure.
+  - [x] Use effective project targets for availability; do not infer a target or parse artifacts directly.
+
+- [x] `packages/platform/cli/src/Command/ConfigHashCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve explicit required --target=<app> and existing Kernel Ops hash semantics/canonical help note; no generation writes or direct artifact reads.
+  - [x] Use effective target eligibility independent of target-local CLI enablement.
+
+- [x] `packages/platform/cli/src/Command/ConfigValidateCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve explicit target option and Kernel validation request/owner-local results; missing, inactive or unavailable target rejected by shared policy.
+  - [x] No second configuration validation or command-owner inference.
+
+- [x] `packages/platform/cli/src/Command/DebugModulesCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'console'], ['app' => 'web'], ['app' => 'worker']], 'selector' => 'target']`.
+  - [x] Preserve required target selection and KernelOpsInterface delegation; display true target-local ModulePlan result, without pretending imported Console contributions are runtime enabled IDs.
+  - [x] No local graph reconstruction, raw manifest/provider paths or direct CLI module-selection policy.
+
+- [x] `packages/platform/cli/src/Kernel/KernelOpsRequestResolver.php`
+  - [x] Preserve the existing exact resolve(InputInterface $input): KernelOpsRequest signature and parameterless construction.
+  - [x] Preserve the existing structural request-projection boundary and fixed invalid-input diagnostics for independently invoked command implementations.
+  - [x] MUST NOT introduce CommandCatalog, CommandDescriptor, CommandAvailabilityContextInterface, ModulePlan or BootstrapSourceSnapshot dependencies.
+  - [x] MUST NOT validate configured project membership, effective command applicability or destination runtime-module enablement.
+  - [x] Convert the explicitly supplied structurally valid target token into the existing KernelOpsRequest.
+  - [x] Canonical CLI execution applicability remains owned by CommandInputValidator; authoritative destination admission and canonical Kernel target interpretation remain owned by Kernel.
+
+- [x] `packages/platform/cli/src/Input/CommandInputValidator.php`
+  - [x] Extend the existing canonical input validator with target-applicability validation against normalized input and the final known descriptor.
+  - [x] Supply CommandAvailabilityContextInterface through an explicit constructor and existing provider/factory wiring.
+  - [x] Remove the existing normalizeAndValidate(CommandDescriptor $descriptor, ArgvInput $input): ArgvInput operation after updating all production and test callers to the canonical normalization and validation boundaries.
+  - [x] MUST NOT retain a compatibility wrapper or introduce a replacement combined execution-validation operation.
+  - [x] Extract the existing input-normalization logic into one reusable operation:
+    - [x] `public function normalize(CommandDescriptor $descriptor, ArgvInput $input): ArgvInput`
+  - [x] normalize() performs canonical structural normalization only and MUST NOT perform target applicability validation.
+  - [x] normalizeForWorkflow() MUST reuse normalize() and the same internal structural/target validation mechanism.
+  - [x] Actual normal and workflow execution MUST perform CLI structural and target validation once at the common CommandRunner boundary.
+  - [x] Workflow catalog admission is a separate availability projection and MUST NOT introduce another execution-validation pipeline.
+  - [x] Extend the existing validation operation to accept the canonical contracts-level input port:
+    - [x] `public function validate(CommandDescriptor $descriptor, InputInterface $input): void`
+  - [x] Expose one shared workflow-admission operation:
+    - [x] `public function normalizeForWorkflow(CommandDescriptor $descriptor, ArgvInput $input): ?ArgvInput`
+  - [x] normalizeForWorkflow() MUST reuse the same existing structural normalization, structural validation and target-applicability validation mechanisms.
+  - [x] Return null only when structurally valid canonical input selects a currently unavailable target.
+  - [x] Missing, malformed, unknown or otherwise structurally invalid input MUST preserve the existing fixed CliInputInvalidException boundary.
+  - [x] Ordinary validate() MUST reject currently unavailable targets through the existing canonical input error boundary.
+  - [x] MUST NOT introduce a second normalization pipeline, parser, validator service or target-applicability policy.
+  - [x] MUST NOT introduce a separate CommandTargetValidator service, target parser or duplicate input-validation pipeline.
+  - [x] Require declared target selector presence where scope requires it, independently of option-value required semantics; no global parser target rule or implicit singleton inference.
+  - [x] Preserve domain option names, repeatable normalization, global format/color separation and existing invalid input error boundary.
+  - [x] Provide same validation path to direct CLI and workflow steps; do not resolve a command service or execute an operation while validating.
+  - [x] One CLI-owned validation mechanism for normalized command input and the final effective descriptor, used by both normal direct dispatch and workflow steps.
+  - [x] For target scope with declared selector, require its single-valued canonical target token; reject missing, unknown, inactive or not-applicable values (do not infer a singleton).
+  - [x] For fixed-target scope require the fixed target to be effectively available; no fabricated option or automatic fallback target.
+  - [x] For project/console scope preserve no-selector semantics; do not reinterpret unrelated domain options as target selectors.
+  - [x] Treat the protected native ListCommand --target option exclusively as an optional catalog presentation filter.
+  - [x] When provided, validate the list filter against CommandAvailabilityContextInterface::projectTargets() without requiring successful target-local ModulePlan resolution.
+  - [x] Perform list-filter validation before selected command service resolution and normal CLI UnitOfWork.
+  - [x] Preserve ListCommand project scope and null execution selector regardless of filter presence.
+  - [x] MUST NOT generalize the ListCommand presentation filter into an execution-target convention for other commands.
+  - [x] Use validated descriptor applicability, not installed packages, config directories, raw tag meta or owner-specific hard-coded dispatch branches.
+  - [x] Invalid input fails through existing CliInputInvalidException/fixed reason policy before command service resolution, normal CLI UoW or owner side effects.
+  - [x] No owner-domain service execution, extra UoW, separate parser, global --target or changes to global --format/--color handling.
+  - [x] Expose the same target-applicability calculation for workflow admission without duplicating selector parsing or effective-target intersection policy.
+  - [x] Distinguish malformed or missing target selectors from valid declared canonical selectors that are currently outside the effective available target set.
+  - [x] Ordinary dispatch MUST reject both categories before command service resolution and normal CLI UnitOfWork.
+  - [x] Workflow admission may classify the latter category as unavailable without converting malformed input into a valid workflow.
+  - [x] Reuse the existing Kernel AppTarget public validation API for canonical execution-target tokens.
+  - [x] Consume effective availability from validated descriptors and the contracts-level availability context; do not duplicate static target membership policy.
+
+- [x] `packages/platform/cli/src/Application/CliApplication.php`
+  - [x] Resolve the requested descriptor from the final available CommandCatalog and normalize input through CommandInputValidator::normalize().
+  - [x] Delegate execution to CommandRunner, which owns the common structural and target-validation boundary.
+  - [x] MUST NOT repeat target applicability validation before invoking CommandRunner.
+  - [x] Keep canonical unknown-command suggestion behavior using only final catalog; invalid/inactive/unavailable target fails without service construction, UoW or owner operation.
+  - [x] Preserve exact early doctor separation, portable exits, invocation-local buffer/redaction/format/exception pipeline; no separate target dispatch branch for package owners.
+
+- [x] `packages/platform/cli/src/Runner/CommandRunner.php`
+  - [x] Own the single common CLI execution-validation boundary through CommandInputValidator::validate().
+  - [x] Validate normalized input, command structure and target applicability exactly once per attempted command execution before selected command service resolution, cli.command span creation, Stopwatch start and normal CLI UnitOfWork.
+  - [x] Structural or target input validation failure MUST NOT emit cli.command spans, command execution metrics or command completion logs for the rejected command.
+  - [x] Preserve the existing safe exception rendering and accepted-command observability boundaries.
+  - [x] Apply the same boundary to ordinary CLI execution and workflow steps without depending on prior CliApplication validation.
+  - [x] Preserve the existing run() signature accepting the contracts-level InputInterface; invoke the explicitly injected canonical CommandInputValidator without downcasting to ArgvInput, reconstructing input or parsing argv again.
+  - [x] Use same validated effective descriptor and normalized input; no alternate owner routing or target inference.
+  - [x] Preserve existing normal/composite execution kind, exactly one CLI UnitOfWork per ordinary command, no outer workflow UoW, selected-service laziness, fixed error propagation, observability and portable exit codes.
+  - [x] Target host boot by owner is not another CLI UoW; do not change command attribution to destination target or merge target ContextStore.
+
+- [x] `packages/platform/cli/src/Workflow/WorkflowCatalog.php`
+  - [x] Consume the existing canonically normalized workflow definitions and the final available CommandCatalog.
+  - [x] A workflow is available only when every declared step references an available normal command and its explicitly declared target applicability is satisfied.
+  - [x] Omit the entire unavailable workflow from definitions(); MUST NOT silently omit individual steps, partially execute the workflow or rewrite its declared target selectors.
+  - [x] An unavailable command reference, prohibited composite reference or structurally invalid step input MUST NOT prevent listing or running unrelated valid available workflows.
+  - [x] Retain one immutable internal failure record per rejected workflow, indexed by its declared workflow name.
+  - [x] Exact failure record shape: `array{kind: 'definition'|'input', reason: string}`.
+  - [x] Store only existing allowlisted reason tokens; MUST NOT retain exception instances, command descriptors, rejected input values or a second executable workflow registry.
+  - [x] Distinguish workflow-local structural failures from command/target unavailability:
+    - [x] Structural failures take precedence over unavailability.
+    - [x] Within the same failure category, preserve the first failure in canonical step declaration order.
+    - [x] An unavailable earlier step MUST NOT suppress a structural failure or prohibited composite reference in a later known step.
+  - [x] The explicit require() operation MUST distinguish an undeclared workflow from a declared but rejected workflow.
+    - [x] Undeclared or malformed workflow names preserve the existing WorkflowNotFoundException boundary.
+    - [x] A command absent from the final CommandCatalog produces WorkflowDefinitionInvalidException::REASON_COMMAND_UNKNOWN (`workflow-command-unknown`).
+    - [x] A prohibited composite command reference produces WorkflowDefinitionInvalidException::REASON_COMMAND_COMPOSITE (`workflow-command-composite`).
+    - [x] A structurally invalid step input preserves its exact existing CliInputInvalidException reason.
+    - [x] A structurally valid but unavailable target selector produces CliInputInvalidException::REASON_TARGET_INVALID (`cli-target-invalid`).
+  - [x] Reconstruct the appropriate existing typed exception through its withReason() factory only when require() is called for the rejected workflow.
+  - [x] Expected workflow-local validation failures MUST NOT escape WorkflowCatalog construction and become container-factory failures.
+  - [x] MUST NOT catch arbitrary Throwable instances, suppress unexpected programming failures or unwrap generic container exceptions.
+  - [x] MUST NOT introduce new exception classes, fixed reason tokens or alternative exception-mapping mechanisms solely for rejected workflows.
+  - [x] A command name absent from the final CommandCatalog MUST NOT be classified through installed package metadata, raw DI tags or an alternative command registry.
+  - [x] Preserve the existing separation between Phase B structural configuration validation and lazy deep workflow declaration validation through WorkflowSchema::normalize().
+  - [x] Workflow-local error isolation applies only to canonically normalized workflow definitions.
+  - [x] MUST NOT move deep workflow declaration validation into Phase B, duplicate WorkflowSchema validation or eagerly resolve WorkflowCatalog during unrelated command execution.
+  - [x] Reuse WorkflowStepInputFactory and CommandInputValidator::normalizeForWorkflow() for canonical step normalization, structural validation and target applicability.
+  - [x] Omit the entire rejected workflow from definitions(); continue validating remaining known steps and unrelated workflow definitions without constructing or executing command services.
+  - [x] MUST NOT inspect raw tag registrations, introduce a second command catalog or duplicate target-selector validation.
+  - [x] Preserve deterministic workflow declaration order, no composite recursion, no service construction during validation and no workflow replay artifact.
+
+- [x] `packages/platform/cli/src/Workflow/WorkflowRunner.php`
+  - [x] Look up the actual available descriptor, project the step through the existing WorkflowStepInputFactory and normalize through CommandInputValidator::normalize().
+  - [x] Delegate structural and target execution validation exclusively to the common CommandRunner boundary.
+  - [x] MUST NOT repeat structural or target applicability validation before invoking CommandRunner.
+  - [x] Fail closed on unavailable/inactive/not-applicable target before rejected service/UoW, stop according to existing deterministic fail-fast workflow semantics; no separate domain dispatch.
+  - [x] Preserve one independent CLI UoW per executed ordinary step, no outer UoW, invocation-local buffer and parent final redaction/output.
+
+- [x] `packages/platform/cli/src/Exception/CliInputInvalidException.php`
+  - [x] Reuse canonical CORETSIA_CLI_INPUT_INVALID and fixed cli-target-invalid reason for missing/invalid/inactive/not-available target unless owner-reviewed additional fixed reason is needed.
+  - [x] No rejected raw value, runtime path, metadata record or Throwable message in exception payload; preserve existing input error contract.
+
+- [x] `packages/platform/cli/src/Exception/InvalidCommandTagMetaException.php`
+  - [x] Reuse canonical CORETSIA_CLI_INVALID_COMMAND_META taxonomy for invalid static scope, mismatch, unsupported selector, origin/collision validation as appropriate; update only fixed allowlisted reason tokens if necessary.
+  - [x] Do not include actual provider class, raw metadata, config or stack trace in public diagnostic; preserve reserved-name/identity/priority/name collision failure semantics.
+
+- [x] `packages/platform/cli/src/Mapper/CliExceptionMapper.php`
+  - [x] Map any new fixed owner reason via existing safe exception-to-ErrorDescriptor boundary; preserve canonical codes, safe output and no raw source metadata.
+  - [x] Do not introduce separate error mapper family, raw Throwable dumps or alternate output path.
+
+HTTP owner:
+- [x] `packages/platform/http/composer.json`
+  - [x] Add `extra.coretsia.consoleProviders: [{"providerClass":"Coretsia\\Platform\\Http\\Provider\\HttpConsoleServiceProvider","availability":"installed-project"}]`.
+  - [x] Keep existing providers runtime-only, requires/conflicts/defaultsConfigPath and Composer dependencies unchanged; no platform-cli dependency or cli.commands capability duplication.
+
+- [x] `packages/platform/http/src/Provider/HttpServiceProvider.php`
+  - [x] Move all three maintenance command service registrations and actual cli.command tags to HttpConsoleServiceProvider.
+  - [x] Retain owner-local HTTP runtime pipeline, middleware, factories and canonical MaintenanceStateStore definition/state semantics.
+  - [x] Coexist with command-only provider if HTTP explicitly selected in Console without duplicate command/state service or alias redefinition; no reliance on CLI runtime.
+
+- [x] `packages/platform/http/src/Console/MaintenanceEnableCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Use canonical shared project-root state/lock service; preserve existing input/message validation, idempotence, safe output and exit semantics.
+  - [x] No --target or target-specific maintenance state, no HTTP pipeline/runtime enablement in Console, no compiled artifact mutation.
+
+- [x] `packages/platform/http/src/Console/MaintenanceDisableCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Remove shared project maintenance state through existing idempotent owner boundary; preserve lock/atomic behavior and safe output.
+  - [x] No --target, separate flags, Console-local HTTP config requirement or artifact generation mutation.
+
+- [x] `packages/platform/http/src/Console/MaintenanceStatusCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Read existing shared project maintenance state and preserve output/exit/error policy; MUST NOT claim HTTP target membership, runtime readiness or http.maintenance.enabled based on the shared maintenance state.
+  - [x] No target selector, target container boot, per-target flag or artifact writes.
+
+Routing owner:
+- [x] `packages/platform/routing/composer.json`
+  - [x] Add `extra.coretsia.consoleProviders: [{"providerClass":"Coretsia\\Platform\\Routing\\Provider\\RoutingConsoleServiceProvider","availability":"enabled"}]`.
+  - [x] Preserve runtime providers list, existing requires/conflicts/default config and Composer boundaries; no platform-cli dependency.
+
+- [x] `packages/platform/routing/src/Provider/RoutingServiceProvider.php`
+  - [x] Remove routes:compile/routes:validate and command-target resolver registrations/tags to dedicated RoutingConsoleServiceProvider.
+  - [x] Retain runtime router, route compiler, registry, artifact/readiness services and all owner-local config/contracts.
+  - [x] No full Routing runtime in Console due to command contribution; when explicitly enabled in Console avoid duplicate command registrations.
+
+- [x] `packages/platform/routing/src/Provider/RoutingServiceFactory.php`
+  - [x] Relocate or adapt command-target resolver and command factory wiring for the extracted provider; use existing source-host API and explicit dependencies.
+  - [x] Preserve runtime Routing service factory behavior, authority of target ModulePlan and artifact paths; no default Console Routing config, target discovery or CLI implementation dependency.
+
+- [x] `packages/platform/routing/src/Console/RoutesCommandTargetResolver.php`
+  - [x] Retain explicit --app=web|api selection; lazily invoke KernelOpsHostBooter::bootForCommandTarget() with the authoritative application root, explicitly selected AppTarget and canonical platform.routing owner module ID.
+  - [x] Reuse authoritative destination membership and owner-module admission performed by KernelOpsHostBooter::bootForCommandTarget().
+  - [x] Preserve the Routing-owned Web/API destination restriction and actual returned source-host identity checks.
+  - [x] MUST NOT independently resolve project membership, Console exclusions or the destination ModulePlan before or after canonical source-host admission.
+  - [x] Preserve source-host / artifact-generation precondition and owner-specific fixed errors; no requirement that ModulePlan(console) contains Routing.
+  - [x] Fail closed when source membership/owner enablement changes between discovery and execution; no fallback to another target, no extra CLI UoW, no scans of other app providers.
+  - [x] Translate generic command-owner-not-enabled admission failure to the existing RoutesCommandTargetInvalidException::REASON_MODULE_NOT_ENABLED.
+  - [x] Translate generic command-target-ineligible admission failure through the existing Routing target-invalid policy.
+  - [x] Preserve unrelated Kernel source-host failures unchanged.
+  - [x] No independent source resolution or repeated ModulePlan construction to determine the rejection reason.
+
+- [x] `packages/platform/routing/src/Console/RoutesCompileCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'web']], 'selector' => 'app']`.
+  - [x] Keep existing required --app option; use RoutesCommandTargetResolver for the selected owner target.
+  - [x] Compile/publish only target's routes.php via canonical Routing artifact path/lock/safe output; never Console routing artifact solely for command availability.
+  - [x] No local Console Routing requirement, no target inference or CLI-owned artifact policy.
+
+- [x] `packages/platform/routing/src/Console/RoutesValidateCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'api'], ['app' => 'web']], 'selector' => 'app']`.
+  - [x] Keep required --app and existing validation/output/exit contract; resolve actual selected active target through owner resolver.
+  - [x] No artifact publication from validate, no requirement for local Console Routing, no extra UoW.
+
+Worker owner:
+- [x] `packages/platform/worker/composer.json`
+  - [x] Add exact ordered extra.coretsia.consoleProviders declarations:
+    - [x] providerClass `Coretsia\Platform\Worker\Provider\WorkerConsoleServiceProvider`, availability `enabled`.
+    - [x] providerClass `Coretsia\Platform\Worker\Provider\WorkerLifecycleConsoleServiceProvider`, availability `installed-project`.
+  - [x] The startup declaration MUST remain subject to actual Worker target/module eligibility and explicit Console exclusion.
+  - [x] The lifecycle declaration MUST remain independent of Worker target membership, Worker runtime-module enablement and Console runtime-module exclusion.
+  - [x] Neither declaration introduces an installation root or prevents explicit Composer package removal.
+  - [x] Preserve Worker runtime providers/dependencies and current Composer requirements; no platform-cli implementation dependency or synthetic capability flag.
+
+- [x] `packages/platform/worker/src/Provider/WorkerServiceProvider.php`
+  - [x] Move WorkerStartCommand registration/tag to WorkerConsoleServiceProvider and WorkerStopCommand, WorkerStatusCommand, WorkerHealthCommand registrations/tags to WorkerLifecycleConsoleServiceProvider.
+  - [x] Move the existing WorkerControlClient service definition, WorkerControlClientInterface alias and corresponding required-service declaration to WorkerLifecycleConsoleServiceProvider.
+  - [x] Preserve all actual Worker runtime, supervisor, process-driver, lifecycle and task-source definitions unrelated to command-side control-client resolution.
+  - [x] Preserve native WorkerControlServer, WorkerControlTransport, WorkerControlProtocol, WorkerLifecycleLock and WorkerLifecycleLocatorStore definitions.
+  - [x] MUST NOT retain an unused WorkerControlClient service definition or WorkerControlClientInterface binding in the completed native Worker runtime contribution.
+  - [x] Preserve owner-local config/driver/task-source/lifecycle policy and runtime graph; no eager runtime instantiation in Console for command discovery.
+  - [x] If Worker runtime explicitly enabled in Console, avoid duplicate command identity or redefinition; startup still targets explicit Worker only.
+  - [x] Module enablement in Web, API or Console MUST NOT establish an independent executable Worker application or additional worker pool.
+  - [x] The canonical Worker application remains the only supported startup destination for worker:start and the shipped worker child launcher.
+  - [x] Preserve one active project-root-local Worker supervisor/generation fence and lifecycle locator.
+  - [x] MUST NOT introduce target-prefixed lifecycle paths, per-target supervisors, per-target control locators or multi-pool orchestration.
+
+- [x] `packages/platform/worker/src/Provider/WorkerServiceFactory.php`
+  - [x] Keep workerPoolSpec()/supervisor/process factories owner-local; ensure command delegates startup service resolution through actual Worker host.
+  - [x] Preserve the existing workerChildCommandBuilder() and relativeArtifactRoot() implementation and their canonical path normalization semantics.
+  - [x] The Worker target source-host resolution MUST supply the actual Worker RuntimePathContext to the existing WorkerServiceFactory wiring.
+  - [x] MUST NOT introduce a hard-coded var/cache/worker path, a second artifact-root resolver or a Worker-specific configuration fallback.
+  - [x] Preserve existing authoritative child argv/driver/control/guardian/readiness/lifecycle policies; no alternative process manager or convenience default dependencies.
+  - [x] Reuse the existing workerLifecycleLock(), workerLifecycleLocatorStore(), workerControlTransport(), workerControlProtocol() and workerControlClient() construction operations for command-side lifecycle services.
+  - [x] Wire the stateless KernelOpsHostBooter explicitly through the owner-local command-target-resolver factory, following the established RoutingServiceFactory source-host adapter pattern.
+  - [x] MUST NOT register KernelOpsHostBooter as a compiled runtime graph service or require the complete native WorkerServiceProvider solely for lifecycle command availability.
+
+- [x] `packages/platform/worker/src/Console/WorkerStartCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'target', 'targets' => [['app' => 'worker']], 'selector' => null]`.
+  - [x] No added --target; delegate target-host resolution to the explicitly injected WorkerCommandTargetResolverInterface.
+  - [x] Exact constructor dependency:
+    - [x] `private WorkerCommandTargetResolverInterface $targetResolver`
+  - [x] Replace the existing constructor-supplied config, ModulePlan, runtime guard, WorkerServiceFactory and WorkerSupervisorResolverInterface dependencies with the single explicit target-host resolver dependency.
+  - [x] Preserve input validation before resolving the Worker target host.
+  - [x] Require active Worker and target-local platform.worker through the canonical target admission boundary.
+  - [x] The fixed startup destination is AppTarget::Worker, independently of the number or identity of other active targets enabling platform.worker.
+  - [x] If platform.worker is enabled in Web and/or API but absent from the Worker ModulePlan, worker:start MUST remain unavailable.
+  - [x] Worker startup MUST NOT select a Web or API ModulePlan, borrow their configuration, merge their application providers or infer the startup destination from module participation.
+  - [x] Command availability MUST NOT be interpreted as successful startup readiness, task-source availability, driver compatibility or current artifact-generation validity.
+  - [x] Resolve startup services exclusively from the admitted actual Worker source host in the following order:
+    - [x] obtain ModulePlan and WorkerRuntimeEntrypointGuard;
+    - [x] invoke assertWorkerTargetAllowed();
+    - [x] obtain ConfigRepositoryInterface and the native WorkerServiceFactory from the admitted Worker host, then invoke WorkerServiceFactory::workerPoolSpec() directly;
+    - [x] invoke assertEntrypointAllowed();
+    - [x] obtain the existing WorkerSupervisorResolverInterface and invoke resolve();
+    - [x] execute WorkerSupervisorInterface::run().
+  - [x] Preserve the existing actual Worker RuntimePathContext propagation through native Worker runtime factory wiring.
+  - [x] MUST NOT resolve WorkerSupervisorInterface directly, replace the existing lazy supervisor resolver or construct a fallback WorkerServiceFactory.
+  - [x] MUST NOT obtain WorkerPoolSpec through ContainerInterface::get() in WorkerStartCommand because canonical container factory exception translation replaces the original WorkerLifecycleFailedException.
+  - [x] Preserve the original Worker-owned error code and reason for WorkerPoolSpec domain-validation and process-capability failures, including overlapping runtime artifact paths and unavailable automatic process-driver selection.
+  - [x] Preserve the existing native WorkerPoolSpec service definition for other Worker runtime consumers, including the shipped child launcher.
+  - [x] MUST NOT modify Foundation container exception translation, unwrap previous exceptions to recover Worker failure reasons or duplicate WorkerPoolSpec validation.
+  - [x] Preserve guard-before-supervisor/task-source/process construction, foreground execution, owner-specific driver matrix/error taxonomy, portable exits and safe normalized output.
+  - [x] Never start Worker using Console cache/config/provider graph or fallback target; no nested CLI UoW, no process management in discovery.
+  - [x] Handle KernelOpsFailedException explicitly and emit its existing errorCode() and reason() unchanged, following RoutesCompileCommand; MUST NOT collapse Kernel source-host failures into worker-start-failed.
+
+- [x] `packages/platform/worker/src/Console/WorkerStopCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Preserve the existing explicit WorkerControlClientInterface constructor dependency.
+  - [x] MUST NOT require Worker target admission, runtime-module enablement or WorkerCommandTargetResolver.
+  - [x] Delegate directly to the existing project-root-local WorkerControlClientInterface boundary independently of current Worker application membership.
+  - [x] Preserve stop protocol, containment, idempotent/fixed error/output semantics; do not resolve pool spec, current generation, supervisor or task source solely to stop existing pool.
+  - [x] No --target, auto restart, replacement lifecycle locator or configuration fallback.
+
+- [x] `packages/platform/worker/src/Console/WorkerStatusCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Preserve the existing explicit WorkerControlClientInterface constructor dependency.
+  - [x] MUST NOT require Worker target admission, runtime-module enablement or WorkerCommandTargetResolver.
+  - [x] Resolve current Worker control boundary and canonical project-local lifecycle locator only; preserve status/exit/output semantics.
+  - [x] No new generation, pool spec/supervisor/task-source resolution or target selector for status; preserve the existing canonical lock, locator and supervisor identity validation.
+
+- [x] `packages/platform/worker/src/Console/WorkerHealthCommand.php`
+  - [x] Exact scope constant: `public const array SCOPE = ['kind' => 'project', 'targets' => [], 'selector' => null]`.
+  - [x] Preserve the existing explicit WorkerControlClientInterface constructor dependency.
+  - [x] MUST NOT require Worker target admission, runtime-module enablement or WorkerCommandTargetResolver.
+  - [x] Use the existing project-root-local lifecycle control/health boundary; preserve existing safe output, supervisor identity checks and portable exit semantics independently of Worker target membership.
+  - [x] No --target, eager startup/pool spec/current generation assumption or new health protocol.
+
+- [x] `packages/platform/worker/src/Runtime/WorkerRuntimeEntrypointGuard.php`
+  - [x] Extend the existing Worker-owned runtime entrypoint boundary with exact method:
+    - [x] `public function assertWorkerTargetAllowed(ModulePlan $modulePlan): void`
+  - [x] Require ModulePlan::app() == AppTarget::Worker->value.
+  - [x] Require enabled platform.worker in the supplied ModulePlan.
+  - [x] Reject Console/Web/API plans independently of platform.worker enablement.
+  - [x] Perform target and module participation validation without resolving WorkerPoolSpec, current Worker configuration, process drivers, supervisor or task sources.
+  - [x] The existing assertEntrypointAllowed() operation MUST reuse assertWorkerTargetAllowed() before delegating runtime-driver compatibility validation.
+  - [x] WorkerStartCommand and the shipped Worker child launcher MUST reuse the same target-only guard before resolving WorkerPoolSpec.
+  - [x] Preserve existing driver compatibility, exception ownership, guard-before-process/task-source behavior and safe deterministic diagnostics.
+  - [x] MUST NOT introduce a parallel Worker target validation policy.
+
+- [x] `packages/platform/worker/src/Exception/WorkerStartFailedException.php`
+  - [x] Add public typed reason constant `public const string REASON_TARGET_INVALID = 'worker-target-invalid'` under the existing CORETSIA_WORKER_START_FAILED error family.
+  - [x] Expose exact factory `public static function targetInvalid(): self`.
+  - [x] Include the reason in the existing fixed reason allowlist.
+  - [x] Preserve worker-module-not-enabled as a separate module participation failure.
+  - [x] MUST NOT emit the rejected target value, config payload, runtime paths or raw exception metadata.
+
+- [x] `packages/platform/worker/bin/coretsia-worker`
+  - [x] Boot only from effective Worker target artifact root supplied by canonical child-launch configuration; validate actual loaded plan app worker and enabled platform.worker before child resources/task-source resolution.
+  - [x] Reject a generation for Console or any other target even if platform.worker is enabled.
+  - [x] Preserve the existing child bootstrap protocol in which the authoritative application root is established through the explicitly configured child process working directory.
+  - [x] MUST NOT infer the destination application target or artifact root from the current working directory.
+  - [x] Validate the loaded ModulePlan target and platform.worker enablement immediately after obtaining the compiled runtime container and before resolving WorkerPoolSpec, ApplicationWorker, task sources or child lifecycle resources.
+  - [x] Apply the same existing Worker startup failure translation semantics to target-only admission and subsequent runtime-driver compatibility validation.
+  - [x] Map WorkerStartFailedException::REASON_TARGET_INVALID and WorkerStartFailedException::REASON_MODULE_NOT_ENABLED to the existing runtime-entrypoint-incompatible child failure reason.
+  - [x] Preserve runtime-driver-incompatible exclusively for existing Kernel runtime-driver matrix/config exceptions.
+  - [x] Preserve runtime-entrypoint-guard-failed for other existing applicable guard failures and preserve existing service-resolution and artifact-boot failure boundaries.
+  - [x] MUST NOT introduce a second independent Worker failure-mapping policy, new child protocol reason or raw exception output.
+  - [x] No fallback Console artifact root or alternate-generation inference.
+  - [x] Preserve existing child argv/protocol, readiness, control, platform drivers, containment and exit behavior.
+
+Skeleton / repository and configuration:
+- [x] `packages/applications/skeleton/apps/console/config/cli.php`
+  - [x] Preserve the existing prepare-web and prepare-api workflow definitions and their explicit ordered target options.
+  - [x] Do not add environment reads, target discovery, conditional Composer metadata inspection or another workflow activation configuration.
+  - [x] Document that WorkflowCatalog determines actual workflow availability from the final command catalog and effective target applicability.
+  - [x] Console-only applications and projects excluding platform.routing MUST remain valid without manually deleting the bundled preparation workflow declarations.
+
+- [x] `packages/core/kernel/config/kernel.php`
+  - [x] Replace the bootstrap configuration comment describing activeTargets membership as exclusively DependencySync policy.
+  - [x] Document configuration-owned activeTargets and the shared effective membership derivation through BootstrapSourceSnapshot.
+  - [x] Preserve explicit runtime AppTarget selection and existing preset precedence.
+  - [x] MUST NOT introduce new config defaults, configuration keys, per-target package preset defaults or executable membership logic in this file.
+
+- [x] `packages/applications/skeleton/config/app.php`
+  - [x] Retain defaults appEnv local, activeTargets ['api', 'console', 'web'], preset micro, debug false, artifactsCacheDir var/cache.
+  - [x] Remove default Console HTTP/Problem Details exclusions made redundant by target-aware preset policy; no generated exclude list, new key or hidden preset.
+  - [x] Explicit local moduleOverrides.console.include/exclude remains optional existing user-owned config, absent means no overrides; do not activate foreign modules simply for command contribution.
+  - [x] Document Console-only shape (same existing defaults except activeTargets ['console'], no HTTP overrides); actual minimal enabled set must be core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction.
+  - [x] Preserve current Phase A source precedence, config shape and explicitly configured activeTargets membership.
+  - [x] Derive mandatory Console project membership exclusively through BootstrapSourceSnapshot::effectiveProjectTargets(); MUST NOT mutate or independently extend configured activeTargets.
+
+- [x] `packages/applications/skeleton/apps/providers.php`
+  - [x] Preserve existing HomeServiceProvider declarations for Web/API and exact per-target declared ordering; provider declarations cannot activate targets or select runtime modules.
+  - [x] Document app-owned Console providers via `AppTarget::Console->value => [ConsoleServiceProvider::class]` as a consumer declaration, not a bundled nonexistent production class.
+  - [x] Console business commands use canonical cli.command tag and static scope with kind console, targets [['app' => 'console']], selector null (or explicitly declared project/target scope as allowed).
+  - [x] No default business demo command, placeholder provider, route/console file or import of Web/API/Worker application providers into Console.
+
+- [x] `packages/platform/cli/config/cli.php`
+  - [x] Keep existing CLI config keys and defaults; presentation overrides and workflow definitions remain unchanged in shape.
+  - [x] Update comments/examples to reflect effective catalog/target scopes where affected; do not introduce a scope/origin/target registry, new config root or CLI activation toggle.
+
+- [x] `composer.json`
+  - [x] Document ext-posix as a suggested extension required for POSIX process-group cleanup in HTTP development command integration tests.
+  - [x] Preserve existing Composer requirements, verification entrypoints, and platform dependency boundaries.
+
+Tests:
+- [x] `packages/platform/routing/tests/Integration/Support/RoutingIntegrationFixture.php`
+  - [x] Declare api and web in activeTargets.
+  - [x] Enable platform.cli only for Console; remove it from Web/API includes and from the Console exclusions.
+  - [x] Remove the local platform.routing include from Console.
+  - [x] Replace the invalid-host scenario that runs CLI inside a Web host; a Web host can no longer contain platform.cli.
+  - [x] Update assertCliTargetFailures(): missing --app and structurally valid but invalid target selector values MUST fail through shared CLI validation with CORETSIA_CLI_INPUT_INVALID and cli-target-invalid, with zero UnitOfWork invocations.
+  - [x] Preserve existing cli-option-invalid and cli-option-repeated expectations for malformed and repeated option inputs.
+  - [x] Preserve Routing-owned host-invalid and module-not-enabled expectations for failures reaching actual command execution.
+  - [x] Preserve the compiled Console host-invalid negative control without invoking CLI through a non-Console runtime host.
+  - [x] Preserve the stale discovery-host scenario for destination module deactivation, proving authoritative Kernel owner-module admission during execution.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHashInvalidConfigDoesNotBuildGraphTest.php`
+  - [x] Declare api in activeTargets explicitly, so that config:hash reaches target config validation instead of failing project membership admission.
+
+- [x] `packages/core/kernel/tests/Unit/ProjectDependencySyncTest.php`
+  - [x] Expect Console in the configured installation intent: absent activeTargets → [console, web]; [worker, web] → [console, web, worker].
+
+- [x] `tools/tests/Contract/SkeletonHttpEntrypointsContractTest.php`
+  - [x] Update SHA-256 values in the existing UNCHANGED_BASELINE_HASHES constant for intentionally modified files after their final implementation:
+    - [x] `packages/platform/cli/config/cli.php`
+    - [x] `packages/platform/cli/src/Workflow/WorkflowCatalog.php`
+    - [x] `packages/platform/cli/src/Workflow/WorkflowRunner.php`
+    - [x] `packages/platform/cli/src/Command/WorkflowListCommand.php`
+    - [x] `packages/platform/cli/src/Command/WorkflowRunCommand.php`
+  - [x] Refresh hashes only for files whose final bytes actually change; preserve unaffected baseline hashes and existing hash verification.
+  - [x] Preserve Skeleton preparation workflow declarations, target-local configuration ownership, HTTP entrypoint behavior and unrelated package-boundary assertions.
+  - [x] MUST NOT remove baseline assertions or dynamically derive expected hashes from the files under test.
+
+- [x] `packages/core/kernel/tests/Unit/KernelOpsFailedExceptionIsSafeTest.php`
+  - [x] Extend testPublicFailureSurfaceIsStableAndDoesNotRetainPreviousThrowable() with REASON_COMMAND_TARGET_INELIGIBLE and REASON_COMMAND_OWNER_NOT_ENABLED.
+  - [x] Extend testReasonsAreExactlyTheReviewedFailureReasons() with exact fixed reason tokens command-target-ineligible and command-owner-not-enabled in canonical order.
+  - [x] Assert exact constant values and unchanged CORETSIA_KERNEL_OPS_FAILED error code.
+  - [x] Preserve rejection of unsupported reasons and absence of raw values, paths and previous Throwable information.
+
+- [x] `packages/core/kernel/tests/Unit/ConfigValueSourceArtifactHydratorTest.php`
+  - [x] Assert successful hydration and unchanged keyPath round-trip for:
+    - [x] `cli.workflows.definitions.prepare-web`
+    - [x] `cli.workflows.definitions.prepare-api.steps[0].command`
+    - [x] `cli.commands.overrides.<key>`
+    - [x] `cli.commands.overrides.<key>.hidden`
+  - [x] Assert rejection of raw colon-containing map-key segments, unknown placeholders, partially embedded placeholders and placeholders used as the initial path segment.
+  - [x] Preserve rejection of malformed key paths, whitespace, absolute paths, traversal, invalid list indices and existing segment-length violations.
+  - [x] Preserve existing source-record validation, source ordering, metadata safety and fixed schema-invalid failure assertions.
+
+- [x] `packages/core/kernel/tests/Contract/KernelArtifactConfigSourceBoundaryContractTest.php`
+  - [x] Update the existing exact module-resolution source assertion to recognize canonical container-composition resolution within KernelArtifactOperation.
+  - [x] Preserve the prohibition against bypassing canonical ConfigSourceLocationBuilder using an empty or independently constructed source set.
+  - [x] Preserve existing exact compile()/verify() BootstrapInput signatures and canonical configuration source ownership.
+  - [x] Assert that Console composition uses the canonical project projection without introducing another bootstrap source resolution or configuration compilation pipeline.
+
+- [x] `packages/core/kernel/tests/Contract/KernelOpsHasNoRedactionOrCliDependencyContractTest.php`
+  - [x] Permit exactly `Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface` exclusively within `src/Ops/KernelOpsHostBooter.php` for canonical Console source-host composition.
+  - [x] Apply the exact file-specific and FQCN-specific exception consistently to the existing contracts-cli-namespace code and source patterns.
+  - [x] Preserve rejection of every other Contracts CLI type, including command, input and output interfaces.
+  - [x] Preserve the existing Contracts CLI namespace prohibition for all other scanned files, including KernelOpsFacade.php and KernelServiceFactory.php.
+  - [x] Verify that similarly named types, nested namespaces and additional Contracts CLI dependencies cannot bypass the exception.
+  - [x] Preserve existing platform, redaction, formatter, terminal and Symfony Console prohibitions unchanged.
+  - [x] Preserve existing Composer dependency prohibitions.
+  - [x] MUST NOT skip source-file inspection or replace the namespace prohibition with an unrestricted Contracts CLI allowlist.
+
+- [x] `packages/core/kernel/tests/Contract/KernelOpsDoesNotDuplicateConfigPipelineContractTest.php`
+  - [x] Extend the exact reviewed KernelOpsFacade dependency-method call inventory with the canonical ModuleResolutionOrchestrator container-composition resolution operation.
+  - [x] Preserve existing resolve() calls for target-local diagnostic and configuration-only operations.
+  - [x] Preserve EXPECTED_OPS_TYPES unchanged; the boolean project-target admission input MUST NOT introduce another Kernel Ops-local type.
+  - [x] Preserve exact reviewed source-host preparation dependencies, direct container resolution restrictions and existing forbidden lower-level configuration-pipeline dependencies.
+  - [x] MUST NOT replace exact dependency-method assertions with an unrestricted allowlist or permit a parallel module/configuration resolution pipeline.
+  - [x] Extend the exact reviewed KernelOpsHostBooter direct-composition class inventory with ConsoleCommandAvailabilityContext.
+  - [x] Preserve the existing exact hostBooterServiceIds() and containerGetArguments() inventories unchanged.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest.php`
+  - [x] Update the existing reflective installHostOwnedFactories() invocation with its explicit required requireProjectTarget boolean argument.
+  - [x] Exercise true and false values through the existing source-host wiring.
+  - [x] Assert KernelOpsExecutionServices::requiresProjectTarget() and the existing KernelArtifactOperation receive the identical boolean value.
+  - [x] Preserve exact final source-host logger, tracer, meter and Stopwatch identity assertions.
+  - [x] Preserve shared execution-service identity and absence of configuration, module-resolution or artifact-operation side effects during wiring.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrationTest.php`
+  - [x] Update the exact source assertion for `$moduleResolutionOrchestrator->resolve($targetBootstrapConfig)` to reflect canonical target-local and Console container-composition resolution.
+  - [x] Update affected exact provider-plan/source-provider registration call assertions to match the existing canonical provenance-aware composition boundary.
+  - [x] Preserve single Phase B config compilation and validation-before-provider-resolution, provider-instantiation, registration and final-container-build ordering.
+  - [x] Preserve runtime evidence that invalid Console configuration prevents application-provider autoloading and execution.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostRejectsTagsForHostOwnedWiringTest.php`
+  - [x] Extend the existing protected tag-target assertions with CommandAvailabilityContextInterface and ConsoleCommandAvailabilityContext.
+  - [x] Preserve rejection of tags targeting existing host-owned services and acceptance of unrelated external tags.
+  - [x] Update affected exact source-order assertions to accommodate canonical provenance-aware provider registration while preserving registration, host-owned tag validation, host-owned factory installation and final container construction ordering.
+
+- [x] `packages/platform/cli/tests/Integration/CliCanonicalErrorHandlerIntegrationTest.php`
+  - [x] Assert default Console composition excludes platform.http and platform.http-app runtime modules and their mapper registrations.
+  - [x] Replace the expected default Console error.mapper registration sequence containing HttpAppProblemMapper, CliExceptionMapper and HttpExceptionMapper with exactly CliExceptionMapper at priority 100 and meta [].
+  - [x] Assert imported command-only HTTP contributions MUST NOT register HTTP runtime error mappers.
+  - [x] Supply explicit validated availability context and updated construction dependencies in existing standalone source/compiled test fixtures.
+  - [x] Supply compiled fixture context through canonical test definition inputs; MUST NOT add a production runtime seed or fallback context solely to satisfy this test.
+  - [x] Preserve canonical ErrorHandlerInterface and SensitiveDataRedactorInterface identity, source/compiled mapper parity, earlier owner mapper precedence and fixed safe error/output behavior.
+  - [x] Verify both new Kernel Ops admission failure reasons through the existing canonical error mapper and output formatters.
+
+- [x] `packages/core/kernel/tests/Unit/InstalledProjectVerifierTest.php`
+  - [x] Replace the existing source assertion for `$snapshot->activeTargets() ?? [AppTarget::Web->value]` with `$snapshot->effectiveProjectTargets()`.
+  - [x] Assert that installed-project verification consumes canonical effective project membership including mandatory Console.
+  - [x] Preserve existing approved-plan identity, source precedence and fresh-process verification assertions.
+  - [x] Assert absence of an independently implemented activeTargets fallback.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowRunUsesSharedRepeatableOptionNormalizationTest.php`
+  - [x] Replace the existing source assertion for `$this->validator->normalizeAndValidate(` with `$this->validator->normalize(`.
+  - [x] Preserve canonical normalization before child output-buffer allocation and CommandRunner dispatch.
+  - [x] Assert structural and target execution validation occurs through CommandRunner without a repeated validation pass in WorkflowRunner.
+  - [x] Preserve actual repeatable-option normalization and executed child-input assertions.
+  - [x] Update testLaterStructuralValidationFailureStopsWithoutPartialRecordsOrAnotherUow() to assert rejection before any workflow step service construction, execution, output or UnitOfWork, including otherwise valid steps preceding the invalid step.
+  - [x] Replace the existing expectation of a structural validation exception originating from WorkflowRunner with rejection through WorkflowCatalog::require().
+  - [x] Assert the exact existing CORETSIA_CLI_INPUT_INVALID and cli-option-unknown error pair is preserved.
+  - [x] Assert valid workflows preserve ordered repeatable-option normalization and execution behavior.
+
+- [x] `packages/platform/cli/tests/Contract/CliCommandOutputBufferIsInvocationLocalContractTest.php`
+  - [x] Update direct CliApplication, CommandCatalog and CommandInputValidator construction with explicitly supplied required dependencies.
+  - [x] Supply canonical seven-key metadata and trusted origin inputs for valid tagged command fixtures.
+  - [x] Preserve invocation-local output buffering and repeated-dispatch isolation assertions.
+
+- [x] `packages/platform/cli/tests/Contract/OnlyWorkflowRunMayUseCompositeCommandInterfaceTest.php`
+  - [x] Update canonical metadata fixtures and direct descriptor construction with the required static scope and explicit availability inputs.
+  - [x] Add matching typed SCOPE declarations to valid test-only command classes and adversarial composite fixtures where necessary to isolate the intended rejection mechanism.
+  - [x] Preserve rejection of external composite commands, dual-interface commands, additional metadata keys and composite configuration overrides.
+
+- [x] `packages/platform/cli/tests/Fixture/ExternalCommand/ExternalCommandServiceProvider.php`
+  - [x] Supply canonical seven-key cli.command metadata using matching typed command SCOPE declarations.
+  - [x] Preserve external owner registration and intentional reserved-name negative fixtures.
+
+- [x] `packages/platform/cli/tests/Fixture/ExternalCommand/ExternalModeCommand.php`
+  - [x] Add an explicit typed SCOPE declaration matching the fixture's existing command-local execution semantics.
+  - [x] Preserve existing command identity, options and execution behavior.
+
+- [x] `packages/platform/cli/tests/Fixture/ExternalCommand/ReservedHelpCommand.php`
+  - [x] Add valid typed SCOPE metadata so that rejection remains attributable to the intentional reserved help command identity collision rather than missing scope metadata.
+
+- [x] `packages/platform/cli/tests/Integration/KernelCommandsRejectUndeclaredModeAndPresetOptionsTest.php`
+  - [x] Supply explicit CommandInputValidator availability context and valid target-aware command descriptors.
+  - [x] Preserve rejection of undeclared mode and preset options independently of target applicability.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowCatalogIsResolvedOnlyForWorkflowCommandsTest.php`
+  - [x] Update direct CommandCatalog construction and command metadata fixtures with explicit trusted availability context and canonical scope.
+  - [x] Replace assertions that an unavailable command reference prevents WorkflowCatalog construction with successful lazy catalog resolution and omission of the unavailable workflow.
+  - [x] Assert workflow:list succeeds and excludes the declared unavailable workflow.
+  - [x] Assert explicit workflow:run of that workflow fails with CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID and workflow-command-unknown rather than a generic internal CLI error.
+  - [x] Configure valid workflows alongside workflows containing unknown commands, prohibited composite references and structurally invalid step inputs.
+  - [x] Assert WorkflowCatalog construction succeeds for all canonically normalized declarations containing expected workflow-local failures.
+  - [x] Assert workflow:list succeeds and exposes only valid available workflows.
+  - [x] Assert explicit execution of each rejected workflow preserves its exact existing error code and reason rather than CORETSIA_CLI_INTERNAL_ERROR.
+  - [x] Assert unknown command, composite command, unknown option and invalid argument failures resolve or execute no workflow step services and start no step UnitOfWork.
+  - [x] Assert unexpected infrastructure failures remain subject to the existing fail-closed container boundary.
+  - [x] Preserve lazy WorkflowCatalog resolution for unrelated commands, malformed workflow-map rejection, safe output and absence of workflow step side effects.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowDefinitionsRequireNoFilesystemScanningTest.php`
+  - [x] Update workflow availability expectations where affected by canonical catalog projection.
+  - [x] Assert unavailable command references cannot be resolved by scanning unrelated files or configuration directories.
+  - [x] Preserve existing no-filesystem-discovery assertions, current-working-directory independence and undeclared-workflow error behavior.
+
+- [x] `packages/platform/cli/tests/Integration/Support/BoundaryScenarioCommand.php`
+  - [x] Add explicit typed SCOPE preserving the fixture's existing command execution and boundary scenarios.
+
+- [x] `packages/platform/cli/tests/Integration/Support/BoundaryScenarioFixture.php`
+  - [x] Supply canonical seven-key tagged command metadata and explicit trusted command-origin context.
+  - [x] Update CommandCatalog and shared application fixture construction without bypassing canonical validation.
+
+- [x] `packages/platform/cli/tests/Integration/Support/CliApplicationFixtureHarness.php`
+  - [x] Update explicit CliApplication, CommandInputValidator and CommandRunner construction dependencies.
+  - [x] Supply one consistent availability context through the existing shared harness.
+  - [x] Preserve selected-service resolution, UnitOfWork and output-buffer instrumentation.
+  - [x] MUST NOT fabricate a production fallback availability context or duplicate command applicability calculation in the fixture.
+
+- [x] `packages/platform/cli/tests/Integration/Support/CliDispatchIntegrationFixture.php`
+  - [x] Supply canonical scope metadata and explicit trusted origin records for registered fixture commands.
+  - [x] Update CommandCatalog construction and reuse the existing application fixture harness.
+
+- [x] `packages/platform/cli/tests/Integration/Support/ExternalOwnerCommand.php`
+  - [x] Add explicit typed SCOPE consistent with the intended fixture applicability; preserve command identity, input and output behavior.
+
+- [x] `packages/platform/cli/tests/Integration/Support/ExternalOwnerServiceProvider.php`
+  - [x] Include the registered command's typed SCOPE in canonical seven-key metadata.
+  - [x] Preserve actual external provider registration and existing owner identity.
+
+- [x] `packages/platform/cli/tests/Integration/Support/ExternalPackageCliFixture.php`
+  - [x] Extend the existing command metadata helper with canonical scope.
+  - [x] Supply explicit trusted availability context for external and protected native command registrations.
+  - [x] Preserve lazy service resolution and existing external package discovery evidence.
+
+- [x] `packages/platform/cli/tests/Integration/Support/RecordingOwnerCommand.php`
+  - [x] Add explicit typed SCOPE; preserve recorded invocation, input, output and side-effect behavior.
+
+- [x] `packages/platform/cli/tests/Integration/Support/ReservedBoundaryHelpCommand.php`
+  - [x] Add valid typed SCOPE while preserving the intentional reserved help identity collision.
+
+- [x] `packages/platform/cli/tests/Integration/Support/ReservedBoundaryHelpServiceProvider.php`
+  - [x] Supply canonical seven-key metadata for the intentional reserved-name negative fixture.
+  - [x] Ensure rejection originates from reserved command identity rather than missing scope.
+
+- [x] `packages/platform/cli/tests/Integration/Support/WorkflowExecutionProbeCommand.php`
+  - [x] Add explicit typed SCOPE matching the workflow probe's intended execution semantics.
+  - [x] Preserve input, execution, output-buffer and UnitOfWork recording behavior.
+
+- [x] `packages/platform/cli/tests/Unit/CliServiceFactoryReadsValidatedCliRootTest.php`
+  - [x] Update direct CliServiceFactory and CommandCatalog construction calls with explicit required availability and shared validator dependencies.
+  - [x] Preserve canonical validated cli config-root ownership and rejection of invalid configuration.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogRejectsNonClassServiceIdTest.php`
+  - [x] Supply canonical scope metadata and explicit trusted context inputs while preserving the intentionally invalid non-class service ID.
+  - [x] Assert rejection remains attributable to the invalid service identity.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogRejectsNonZeroTagPriorityTest.php`
+  - [x] Supply canonical scope metadata and explicit availability inputs for valid portions of the fixtures.
+  - [x] Preserve intentional non-zero priority, duplicate registration and priority metadata rejection assertions.
+
+- [x] `packages/platform/cli/tests/Unit/CommandRunnerCompositeExecutionTest.php`
+  - [x] Update CommandCatalog, CommandInputValidator, CommandRunner and WorkflowCatalog construction with explicit required dependencies.
+  - [x] Extend fixture command classes and metadata with typed SCOPE declarations and trusted origins.
+  - [x] Preserve composite execution, normal command validation, per-step UnitOfWork, observability and adversarial composite rejection assertions.
+  - [x] Update input() to supply the required workflow argument consistently in argv tokens and normalized arguments.
+  - [x] Update adversarialDescriptor() to use WorkflowRunCommand::ARGUMENTS and explicit canonical scope and availability inputs while preserving intentional composite identity violations.
+  - [x] Ensure identity, exit-code and observability assertions reach their intended execution boundaries after successful common input validation.
+
+- [x] `packages/platform/cli/tests/Unit/CommandRunnerValidatesCommandNameMatchesDescriptorTest.php`
+  - [x] Supply a valid static scope, effective applicability and explicit CommandRunner validation dependency.
+  - [x] Preserve intentional runtime command-name mismatch and assert the existing canonical identity failure is not masked by scope validation.
+
+- [x] `packages/platform/cli/tests/Unit/SmartSuggestorInputBoundsTest.php`
+  - [x] Update command fixtures, static SCOPE metadata and CommandCatalog construction with explicit availability inputs.
+  - [x] Preserve input length bounds and deterministic suggestion behavior.
+
+- [x] `packages/platform/cli/tests/Unit/SmartSuggestorTest.php`
+  - [x] Update fixture command identities, typed SCOPE metadata and explicit catalog availability inputs.
+  - [x] Preserve existing ranking, hidden command and deterministic suggestion assertions.
+  - [x] Assert unavailable commands are not exposed as suggestions from the available catalog.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowCatalogRejectsCompositeStepTest.php`
+  - [x] Supply canonical scope metadata, trusted origins and explicit WorkflowCatalog validation dependencies.
+  - [x] Replace constructor-level rejection assertions with successful WorkflowCatalog construction, omission of the rejected workflow from definitions() and rejection through require().
+  - [x] Assert the exact existing WorkflowDefinitionInvalidException::REASON_COMMAND_COMPOSITE reason.
+  - [x] Preserve rejection of composite references even when an earlier step makes the workflow unavailable.
+  - [x] Assert unrelated valid workflows remain available and no rejected workflow step is constructed or executed.
+  - [x] Preserve existing safe exception-message, no-recursion and descriptor execution-kind assertions.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowRunnerDiscardsThrowingChildBufferTest.php`
+  - [x] Update command fixtures, metadata, CommandCatalog, CommandInputValidator and CommandRunner construction.
+  - [x] Preserve throwing-child output-buffer discard and failure-isolation assertions.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowRunnerUsesFreshChildBufferPerStepTest.php`
+  - [x] Supply canonical scope metadata and explicit catalog, validator and runner availability dependencies.
+  - [x] Preserve one fresh output buffer per executed workflow step and existing output aggregation assertions.
+
+- [x] `packages/platform/cli/tests/Unit/CommandTagSchemaValidatesNameRegexTest.php`
+  - [x] Add the canonical scope field to the existing command metadata fixture.
+  - [x] Preserve intentionally invalid command names and assert the exact existing name/schema rejection behavior independently of missing metadata fields.
+
+- [x] `packages/core/kernel/tests/Integration/ModePresetLoaderDoesNotMergeOverrideWithDefaultTest.php`
+  - [x] Update valid default and override preset fixtures to the exact eight-key schema with explicit targetModules.
+  - [x] Preserve the assertion that override presets replace rather than merge the default preset.
+
+- [x] `packages/core/kernel/tests/Integration/ModePresetSchemaValidatorRejectsPathLeakingMetadataTest.php`
+  - [x] Supply valid targetModules in preset fixtures while preserving intentional path-like metadata.
+  - [x] Assert the existing exact path-like-value failure reason rather than an unrelated missing-key failure.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest.php`
+  - [x] Update preset fixtures with explicit targetModules and canonical target-local roots.
+  - [x] Preserve existing no-path metric label assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest.php`
+  - [x] Update preset fixtures and target-aware expected module plans.
+  - [x] Preserve existing metric names, label allowlist and outcome assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorEmitsPolicyCompliantSpanTest.php`
+  - [x] Update preset fixtures with explicit targetModules.
+  - [x] Preserve canonical span names, attributes and target-local resolution behavior.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorFailurePrecedenceTest.php`
+  - [x] Update otherwise valid preset fixtures to the exact target-aware schema.
+  - [x] Preserve deliberately invalid fixtures and existing deterministic failure precedence.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorIgnoresApplicationConfigModulesPhpTest.php`
+  - [x] Update preset fixtures with explicit targetModules.
+  - [x] Preserve rejection of application config/modules.php as a module selection source.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorLogsDoNotLeakPathsTest.php`
+  - [x] Update preset fixtures and expected target-local composition.
+  - [x] Preserve safe logging and path-redaction assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleGraphResolverRejectsMissingSelectedRootTest.php`
+  - [x] Supply an explicit AppTarget to the existing direct ModuleSelectionFactory::create() invocation.
+  - [x] Preserve canonical missing-selected-root failure for platform.logging independently of target-local CLI selection policy.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorTest.php`
+  - [x] Update expected selected roots and resolved module plans for the explicitly selected application target.
+  - [x] Update the existing source-structure assertion for the extracted resolveSelection() path to the shared target-local and Console composition implementation.
+  - [x] Preserve exactly one target-local selection/resolution per requested target, single installed manifest read and independence of resolveSelection() from installed manifest discovery and dependency-graph resolution.
+
+- [x] `packages/platform/worker/tests/Integration/WorkerArtifactTaskSourceMetadataE2ETest.php`
+  - [x] Update application preset fixtures with explicit targetModules and canonical Worker target-local module roots.
+  - [x] Preserve task-source metadata, artifact boot and Worker runtime behavior.
+
+- [x] `packages/platform/worker/tests/Integration/WorkerCompileArtifactBootE2ETest.php`
+  - [x] Update preset fixtures with explicit targetModules and separate Console/Worker runtime composition.
+  - [x] Update valid tagged command metadata and assert actual WorkerStartCommand resolution through the canonical Console provider and WorkerCommandTargetResolverInterface alias.
+  - [x] Preserve the native Worker runtime graph binding of WorkerSupervisorResolverInterface to ContainerWorkerSupervisorResolver.
+  - [x] Assert that the native Worker runtime graph does not register Console startup command services or WorkerCommandTargetResolverInterface solely for command availability.
+  - [x] Preserve the existing minimal custom-preset Worker compilation, verification, immutable artifact-only boot, missing task-source rejection, runtime service and process-driver resolution assertions.
+  - [x] Add a separate canonical Hybrid Worker generation scenario with a compatible application-owned queue task source and without HTTP runtime module inclusion, HTTP factory configuration or HTTP-specific exclusions.
+  - [x] Extend the isolated installed-package metadata and install-root fixtures with real platform.logging and platform.redaction package inputs required by canonical Hybrid Worker composition.
+  - [x] Supply the mandatory platform.cli and platform.errors package inputs for Console source-host composition without enabling these modules in the native Worker ModulePlan.
+  - [x] Compile, verify and boot the canonical Hybrid Worker generation; assert its exact HTTP-free dependency closure and successful resolution of the registered queue task source.
+  - [x] MUST NOT replace the existing missing task-source regression with the positive task-source scenario.
+  - [x] Assert worker:start consumes Worker target-local configuration, ModulePlan and artifact paths rather than Console inputs.
+  - [x] Replace the existing native Worker compiled-graph assertion requiring WorkerControlClientInterface to alias WorkerControlClient with assertions that neither the client definition nor its alias is present in the native Worker runtime graph.
+  - [x] Preserve compilation, verification and artifact-only boot without requiring Console lifecycle-provider services.
+
+- [x] `tools/tests/Integration/HelloRouteE2ETest.php`
+  - [x] Update custom application preset fixtures with explicit targetModules and canonical Web target-local module roots.
+  - [x] Preserve existing route compilation, artifact boot and HTTP response assertions.
+  - [x] MUST NOT enable platform.cli in the Web runtime ModulePlan solely to provide command execution.
+
+- [x] `packages/core/kernel/tests/Integration/ConfigSourceLocationBuilderBuildsCanonicalSourceSetTest.php`
+  - [x] Supply the explicit ModuleResolution project-plan projection input, empty for ordinary target-local resolution.
+  - [x] Preserve exact canonical configuration source-set construction and owner-local configuration loading.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostComposesEnabledProvidersInCanonicalPlanOrderTest.php`
+  - [x] Update direct ContainerProviderPlan construction to the exact canonical six-key entry shape with explicit moduleId, kind and enabledTargets values.
+  - [x] Preserve provider ordering, duplicate rejection and actual source-host registration assertions.
+  - [x] MUST NOT introduce fabricated Console contribution entries solely to satisfy constructor shape.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostSupportsDefinitionOnlyProviderThroughSourceAdapterTest.php`
+  - [x] Update direct ContainerProviderPlan fixture entries with explicit canonical kind, moduleId and enabledTargets values.
+  - [x] Preserve existing definition-only provider adaptation, registration order and provider-contract failure assertions.
+  - [x] Verify adapter reuse of canonical definition operations without a separate registration pipeline.
+
+- [x] `packages/platform/tracing/tests/Integration/TracingModuleSelectionAndFallbackTest.php`
+  - [x] Update direct ModuleResolution construction with the explicit canonical project-plan projection input and affected provider-plan resolution inputs.
+  - [x] Supply an empty project-plan projection for ordinary non-Console runtime composition.
+  - [x] Preserve tracing module selection, noop fallback and selected-module binding assertions.
+  - [x] Update exact ContainerProviderPlan::entries() assertions to the canonical six-key entry shape, including kind = 'native' and enabledTargets = ['api']; preserve existing provider identities and ordering assertions.
+
+- [x] `packages/platform/tracing/tests/Integration/TracingPropagationApplicationUsageSmokeTest.php`
+  - [x] Supply explicit target-local ModuleResolution and provider-plan composition inputs.
+  - [x] Preserve actual tracing propagation and application usage assertions without importing Console contribution services into the traced runtime.
+
+- [x] `packages/core/contracts/tests/Contract/KernelOpsContractsShapeContractTest.php`
+  - [x] Assert the two new fixed generic command-target admission reasons.
+  - [x] Preserve the existing exception API, error code and safe message contract.
+  - [x] Reject unsupported reason tokens and ensure no owner-specific platform exception types enter the Contracts API.
+
+- [x] `packages/core/kernel/tests/Integration/KernelArtifactOperationUsesCanonicalCompileInputsTest.php`
+  - [x] Supply the explicit operation admission policy; preserve canonical compile input and single-snapshot assertions.
+
+- [x] `packages/core/kernel/tests/Integration/KernelCompileArtifactBootUowResetE2ETest.php`
+  - [x] Supply the explicit programmatic artifact-operation policy; preserve compiled boot, UoW and reset evidence.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest.php`
+  - [x] Supply the explicit requireProjectTarget boolean to kernelOpsExecutionServices() and preserve the existing kernelOpsFacade(ContainerInterface $container) factory invocation.
+  - [x] Assert that KernelOpsFacade receives the admission value from the existing KernelOpsExecutionServices value rather than an independently supplied factory argument.
+  - [x] Assert that the existing shared KernelArtifactOperation uses the same policy as KernelOpsFacade.
+  - [x] Preserve baseline Kernel configuration isolation from the Console host Phase B configuration.
+
+- [x] `packages/core/kernel/tests/Integration/ArtifactOnlyBootHydratesConfigRepositoryTest.php`
+  - [x] Remove synthetic Console HTTP, HttpApp and Problem Details module exclusions from testHydratedEffectiveSourcesMatchBootedSourceHost().
+  - [x] Exercise the canonical default Micro Console composition without HTTP-specific module overrides.
+  - [x] Preserve exact configuration repository hydration and source/compiled ConfigValueSource parity assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ArtifactOnlyBootHydratesRuntimeDiagnosticsInputTest.php`
+  - [x] Remove synthetic Console HTTP module exclusions from the existing compile() fixture helper.
+  - [x] Preserve frozen environment, immutable generation selection, invalid artifact rejection and compile-host binding exclusion assertions under the canonical default Console composition.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsPublicOperationsE2ETest.php`
+  - [x] Remove synthetic Console HTTP module exclusions from testPublicOperationsExecuteThroughBootedSourceHost().
+  - [x] Assert the exact canonical six-module Micro Console closure and an empty excluded module set through the existing debugModules() operation.
+  - [x] Preserve existing configuration validation, debug, hash, compile and cache verification assertions, including generation identity parity and read-only operation guarantees.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHandledErrorsPreserveCanonicalKernelReasonsTest.php`
+  - [x] Supply explicit Kernel Ops admission policy and updated owner command dependencies; preserve canonical handled error reasons.
+  - [x] Declare api in config/app.php activeTargets for the testTargetLocalSourceHostAndRoutingFailuresPreserveAdmittedReasons() fixture before executing target-scoped Routing commands.
+  - [x] Preserve actual provider-invalid, definition-invalid, reference-invalid and required-service-invalid failure evidence; MUST NOT allow command-target-ineligible to mask the intended provider failures.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsOperationsRequireExplicitAppTargetTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve rejection of missing explicit operation target.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsRunsInsideExistingCallerUowWithoutNestingTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve existing caller UoW without nesting.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsUsesHostApplicationRootForTargetBootstrapTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve authoritative host application root.
+
+- [x] `packages/core/kernel/tests/Unit/KernelOpsFacadeContextBoundaryTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve context boundary assertions.
+
+- [x] `packages/core/kernel/tests/Unit/KernelOpsFacadeObservabilityTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve existing observability policy assertions.
+
+- [x] `packages/core/kernel/tests/Unit/KernelOpsObservabilityFailureDoesNotChangeOutcomeTest.php`
+  - [x] Supply explicit Kernel Ops admission policy; preserve observability failure isolation.
+
+- [x] `packages/platform/worker/tests/Fixtures/worker-command-harness.php`
+  - [x] Construct WorkerStartCommand with RecordingCommandTargetResolver using the existing harness configuration, Worker ModulePlan, runtime guard, WorkerServiceFactory and explicit supervisor resolver.
+  - [x] Preserve the existing custom child command, process-driver selection, supervisor construction and lifecycle resource behavior.
+  - [x] Preserve existing WorkerControlClientInterface construction for lifecycle commands.
+  - [x] Reuse the existing test autoloader and subprocess configuration protocol.
+  - [x] MUST NOT boot an unrelated real Worker source host, add production constructor fallback or substitute Console runtime configuration.
+
+- [x] `packages/platform/cli/tests/Unit/TableFormatterHonorsConfiguredMaxWidthTest.php`
+  - [x] Render actual target-aware command catalog group records with name, summary, scope, targets, selector and owner.
+  - [x] Assert readable command rows, explicit applicability and configured width compliance.
+  - [x] Preserve existing unrelated structured output, wrapping and formatting assertions.
+
+- [x] `packages/core/kernel/tests/Unit/BootstrapSourceSnapshotTest.php`
+  - [x] Assert existing nullable activeTargets() semantics remain unchanged.
+  - [x] Assert effectiveActiveTargets() returns the canonical ['web'] fallback only for absent membership.
+  - [x] Assert effectiveProjectTargets() always includes Console without modifying activeTargets() or effectiveActiveTargets().
+  - [x] Assert absent and explicitly Web-only membership both produce ['console', 'web'] project membership.
+  - [x] Assert explicit Console membership is deduplicated and invalid/empty configured membership does not become valid through mandatory Console inclusion.
+  - [x] Assert explicitly configured canonical target membership is returned in deterministic byte order.
+  - [x] Preserve rejection of invalid and explicitly empty membership.
+
+- [x] `packages/core/kernel/tests/Unit/ProjectPackagePlannerTest.php`
+  - [x] Assert exact target-specific closures and physical installation union for Console-only, Web-only, Worker-only, default Skeleton and mixed presets before CLI install; explicit read-only intent uses fixed preset and no forced Console.
+  - [x] Assert all 16 canonical preset × target combinations produce exact enabled and excluded module sets matching target-local runtime module resolution.
+  - [x] Assert that installation union and desired root requirements correspond to the resolved dependency closures of the selected applications.
+  - [x] Keep selected-root verification within the existing ModuleSelectionFactory and canonical preset selection tests; MUST NOT introduce additional ProjectPackagePlan accessors or expose intermediate selection state solely for testing.
+  - [x] Assert fresh configured Web/API-only Hybrid and Enterprise installations do not select platform.worker or require coretsia/platform-worker without an explicit inclusion or another selected module dependency.
+  - [x] Assert fresh configured Worker-only Hybrid and Enterprise installations include the mandatory Console CLI closure and Worker runtime closure without HTTP, HttpApp, Routing or Problem Details packages.
+  - [x] Assert Worker-only Micro/Express does not select platform.worker unless explicitly included or required by another selected module.
+  - [x] Update testPerTargetExclusionDoesNotRemovePackageRequiredByAnotherTarget() to use a valid custom Web preset explicitly selecting platform.worker before its Web-local exclusion, while the Worker target independently selects platform.worker through Enterprise.
+  - [x] Update exact per-target closure and installation-union assertions in existing mixed-preset, logging-exclusion and target-order tests; MUST NOT assume the Worker closure contains the Web/API HTTP closure.
+  - [x] Reject non-Console CLI closure and required Console CLI exclusion using the shared target-role policy.
+  - [x] Assert that command-provider declarations do not change desired package requirements, target-local module plans or approved installation metadata identity.
+
+- [x] `packages/platform/cli/tests/Unit/CommandTagSchemaTest.php`
+  - [x] Assert exact seven-key metadata and public typed SCOPE parity, all legal scope shapes/selector requirements; preserve class and argument/option behavior.
+  - [x] Reject project scope containing any non-empty targets list or non-null selector, including matching invalid metadata and SCOPE declarations.
+
+- [x] `packages/platform/cli/tests/Unit/CommandTagSchemaRejectsUnknownKeysTest.php`
+  - [x] Reject additional metadata (origin, effectiveTargets, owner) and unknown nested scope keys; no permissive metadata extension.
+
+- [x] `packages/platform/cli/tests/Unit/CommandTagSchemaRejectsPriorityMetadataKeyTest.php`
+  - [x] Reject priority embedded in metadata and nonzero actual tag priority even with valid scope.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogRejectsMetadataConstantMismatchTest.php`
+  - [x] Reject static SCOPE mismatch independently of availability; a malformed otherwise-inactive tagged service cannot bypass validation.
+
+- [x] `packages/platform/cli/tests/Integration/CliRejectsInvalidCommandOverridesDeterministicallyTest.php`
+  - [x] Update direct CommandDescriptor construction to the canonical seven-key metadata shape including SCOPE.
+  - [x] Replace rejection assertions for structurally valid overrides referencing unregistered command names with assertions that such overrides leave the catalog unchanged.
+  - [x] Preserve rejection of malformed command names, unknown override fields, invalid field values and invalid override record shapes.
+  - [x] Assert that malformed overrides referencing unregistered commands retain the existing structural and dynamic configuration failure boundaries.
+  - [x] Preserve existing safe diagnostic, redaction and host-bootstrap failure assertions for genuinely invalid configuration.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogDeterminismTest.php`
+  - [x] Compare final catalog and effective target/owner order for reordered source target lists while preserving canonical TagRegistry traversal and group overlays.
+  - [x] Assert that a valid presentation override for an actually registered but currently scope-unavailable command does not invalidate the catalog and cannot restore that command's availability.
+  - [x] Assert that structurally valid overrides referencing completely unregistered commands leave the canonical catalog unchanged.
+  - [x] Assert that malformed overrides referencing unregistered commands still fail through the existing deterministic configuration error boundary.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogDoesNotInstantiateCommandsForListTest.php`
+  - [x] Use throwing/counting command constructors; available and unavailable commands not instantiated by catalog/list, only actual tag metadata read.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogRejectsDuplicateNamesTest.php`
+  - [x] Distinct service IDs with same command name fail before availability filtering, including unavailable scoped descriptor.
+
+- [x] `packages/platform/cli/tests/Unit/CommandCatalogRejectsReservedExternalNamesTest.php`
+  - [x] External provider may not claim doctor/help/list or protected builtin exception via name/scope/forged owner; validate even if otherwise unavailable.
+
+- [x] `packages/platform/cli/tests/Unit/CommandDescriptorCompositeKindPreservesOverridesTest.php`
+  - [x] withCatalogView retains executionKind, static scope, owner, effective targets, service ID and options when summary/group/hidden change.
+
+- [x] `packages/platform/cli/tests/Unit/CommandInputValidatorSharedNormalizationTest.php`
+  - [x] Validate normalized target/app selector with existing repeatable/argument behavior; reject missing/inactive selector before command resolution.
+  - [x] Assert selected target option required, fixed Worker target valid without extra option, reject absent/unknown/inactive/not-applicable/repeatable values before any owner operation.
+  - [x] No singleton fallback, no global --target or alternative domain selector, preserve project/console input semantics and fixed safe cli-target-invalid error.
+  - [x] Assert that list --target=web filters catalog presentation without selecting Web as the execution host.
+  - [x] Reject an invalid or inactive list filter before service resolution and normal CLI UnitOfWork.
+  - [x] Assert that an unrelated command option named target is not an execution selector unless explicitly declared by its static scope.
+  - [x] Assert that an explicitly selected target command remains selector-required after effective target filtering reduces its applicability to one target.
+  - [x] Replace every normalizeAndValidate() test invocation with explicit normalize() followed by validate() where execution validation is under test.
+  - [x] Test normalizeForWorkflow() independently through the same canonical normalization and validation mechanisms.
+  - [x] Preserve existing repeatable-option, invalid-argument and invalid-option assertions; MUST NOT weaken them merely because the combined operation has been removed.
+
+- [x] `packages/platform/cli/tests/Unit/CommandRunnerResolvesOnlySelectedServiceTest.php`
+  - [x] Assert shared target guard precedes selected service lookup and normal UoW; denied command resolves zero services, valid command resolves selected service only.
+
+- [x] `packages/platform/cli/tests/Unit/CommandRunnerObservabilityTest.php`
+  - [x] Preserve existing cli.command span, metric names/labels, safe completion log and Console host attribution with valid targeted invocation.
+  - [x] Assert structurally invalid or unavailable-target input fails before command span creation, Stopwatch start, command execution metrics and completion logging.
+  - [x] Assert the same accepted command still produces the existing canonical observability events after successful validation.
+  - [x] Replace the undeclared secret option in fixture argv tokens and normalized input with a neutral probe-value option declared in ObservabilityCommand::OPTIONS as value-required and non-repeatable.
+  - [x] Update non-disclosure assertions to check the actual --probe-value input token and preserve RAW_ARG non-disclosure, exact telemetry payloads and event ordering.
+  - [x] MUST NOT weaken CommandTagSchema or the underlying Foundation static-safe metadata policy to admit the fixture.
+
+- [x] `packages/platform/cli/tests/Unit/CommandRunnerObservabilityFailureIsolationTest.php`
+  - [x] Injected observability failure still cannot change valid targeted command outcome or safe output; no new unbounded target metadata.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowCatalogRejectsUnknownCommandTest.php`
+  - [x] Assert that a workflow referencing an absent or unavailable command is excluded from the available workflow projection.
+  - [x] Assert that require() for a declared workflow referencing an absent or unavailable command throws WorkflowDefinitionInvalidException with the exact existing workflow-command-unknown reason.
+  - [x] Assert that require() for an undeclared workflow preserves the existing WorkflowNotFoundException boundary.
+  - [x] Assert deterministic first unavailability reason selection for workflows containing multiple unavailable steps, with structural workflow failures taking precedence over unavailability.
+  - [x] Assert that unrelated valid workflows remain available and executable.
+  - [x] No fallback or partial execution of unavailable workflow steps.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowCatalogDeterminismTest.php`
+  - [x] Preserve stable workflow catalog order after effective command filtering and explicit target-step validation.
+  - [x] Declare an optional variadic argument and the existing a-option and z-option options in WorkflowCatalogLazyProbeCommand metadata.
+  - [x] Declare a-option as a non-repeatable valueless flag and z-option as a repeatable value-required option.
+  - [x] Preserve exact workflow-name, step, argument, option-key and repeated-option-value ordering assertions, including empty-input workflows and zero command service construction.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowRunnerStopsOnFirstNonZeroExitCodeTest.php`
+  - [x] Preserve fail-fast on nonzero child result and invalid/unavailable target; rejected step and subsequent steps do not resolve services or execute UoWs.
+
+- [x] `packages/platform/cli/tests/Unit/WorkflowStepInputFactoryCanonicalProjectionTest.php`
+  - [x] Project explicit app/target option exactly without fallback target, preserve argument/repeatable normalization and leave missing selector for validation.
+
+- [x] `packages/platform/worker/tests/Unit/WorkerRuntimeEntrypointGuardTest.php`
+  - [x] Reject Console/Web/API plan with platform.worker enabled; permit actual Worker plan only with module enabled and existing driver matrix.
+  - [x] Assert that assertWorkerTargetAllowed() rejects Web/API/Console independently of WorkerPoolSpec construction.
+  - [x] Assert exact worker-target-invalid reason for a wrong-target ModulePlan containing platform.worker.
+  - [x] Assert distinct worker-module-not-enabled reason for a Worker ModulePlan without platform.worker.
+  - [x] Assert that assertEntrypointAllowed() delegates the target/module participation check to the same guard operation.
+
+- [x] `packages/platform/worker/tests/Unit/WorkerChildCommandBuilderTest.php`
+  - [x] Supply distinct effective Worker vs Console artifact roots; assert child argv uses actual Worker root, preserve existing process argument/path safety.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerExceptionTaxonomyContractTest.php`
+  - [x] Assert the new fixed worker-target-invalid reason under the existing Worker startup error code.
+  - [x] Preserve all existing Worker exception identities and reason contracts.
+
+- [x] `packages/core/contracts/tests/Contract/ModePresetInterfaceShapeContractTest.php`
+  - [x] Assert exact targetModules(): array API and exported map PHPDoc, no AppTarget enum import or changed unrelated accessor.
+
+- [x] `packages/core/kernel/tests/Contract/ModePresetConstructorPolicyContractTest.php`
+  - [x] Require an explicitly supplied targetModules map with exactly the four canonical target keys.
+  - [x] Reject unknown, missing or noncanonical target keys, non-list target module collections, duplicate or invalid ModuleId entries and prohibited root overlaps.
+  - [x] Accept the same valid ModuleId independently in distinct target lists.
+  - [x] Assert that independently supplied map and module-list ordering normalizes to the same immutable preset export.
+  - [x] No optional/default targetModules argument or old-shape fallback.
+
+- [x] `packages/core/kernel/tests/Contract/ModePresetExportShapeContractTest.php`
+  - [x] Assert exact 8-key normalized schema-1 export with canonical target keys/ID lists and preserved other metadata order.
+
+- [x] `packages/core/kernel/tests/Contract/ComposerManifestReaderPreservesProviderOrderContractTest.php`
+  - [x] Assert ordered providers and consoleProviders independently preserved; duplicate/overlap case-insensitive rejection.
+
+- [x] `packages/platform/cli/tests/Contract/WorkflowCommandsUseExactTagMetadataTest.php`
+  - [x] Assert actual workflow command tag meta exactly seven fields from constants; project targets []/selector null; composite identity unchanged.
+
+- [x] `packages/platform/cli/tests/Contract/CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest.php`
+  - [x] Assert compiled/source native registrations remain separated as today, all actual tags include correct static scope and trusted context is explicit.
+
+- [x] `packages/platform/cli/tests/Contract/CliDoesNotReferenceKernelCompileInternalsContractTest.php`
+  - [x] Assert CLI consumes contracts-level availability port only; no ModuleResolutionOrchestrator, contribution resolver, Composer metadata or compile/DependencySync imports.
+
+- [x] `packages/platform/cli/tests/Contract/JsonOutputSchemaContractTest.php`
+  - [x] Assert exact list groups record {name, summary, scope, targets, selector, owner}, help collections/specific metadata intact, existing result envelope/redaction safety retained.
+
+- [x] `packages/platform/http/tests/Contract/MaintenanceCommandContractTest.php`
+  - [x] Assert all three maintenance command scopes are project/empty targets/no selector; preserve existing options, shared state outputs and absence of separate target flags.
+
+- [x] `packages/platform/routing/tests/Contract/RoutingModuleComposerMetadataContractTest.php`
+  - [x] Assert exact declaration of RoutingConsoleServiceProvider independent of ordinary ordered providers, dependencies unchanged.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerServiceProviderCliCommandTaggingTest.php`
+  - [x] Assert no cli.command tags from the Worker runtime provider; exactly one startup and three lifecycle registrations from their declared Console providers with correct priority and seven-key owner metadata.
+  - [x] Assert that WorkerConsoleServiceProvider declares the canonical WorkerCommandTargetResolverInterface alias and injects it into WorkerStartCommand.
+  - [x] Assert neither the native Worker runtime provider nor WorkerLifecycleConsoleServiceProvider introduces competing target-resolver bindings.
+  - [x] Preserve the native WorkerSupervisorResolverInterface binding independently of Console command registration.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerCommandMetadataConstantsTest.php`
+  - [x] Assert exact typed public SCOPE fixed worker with null selector for worker:start.
+  - [x] Assert exact typed public SCOPE project with targets [] and selector null for worker:stop, worker:status and worker:health; preserve other constants and tag metadata parity.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerCommandsUseCliContractsOnlyTest.php`
+  - [x] Assert Worker commands/provider depend on existing CLI input/output/command ports plus permitted owner-local APIs, not concrete platform-cli.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerCommandExceptionTaxonomyContractTest.php`
+  - [x] Assert Kernel driver/target errors and Worker process/lifecycle errors preserve fixed distinct code/reason/output and no rejected raw config/path.
+  - [x] Construct WorkerStartCommand through RecordingCommandTargetResolver while preserving the existing injected failing supervisor implementation.
+  - [x] Preserve all existing exception taxonomy data-provider cases and exact safe output assertions.
+  - [x] Assert that KernelOpsFailedException raised during Worker target-host resolution preserves its original error code and reason in WorkerStartCommand output.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerInternalInterfacesAreNotPublicApiContractTest.php`
+  - [x] Add WorkerCommandTargetResolverInterface.php to the existing package-internal interface inventory.
+  - [x] Assert the required @internal marker.
+  - [x] Preserve existing internal-interface assertions and absence of obsolete Worker manager interfaces.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerStartCommandContractTest.php`
+  - [x] Assert target resolver must supply actual Worker config/plan/supervisor; guard before supervisor, existing no --target/portable exit.
+  - [x] Replace direct WorkerStartCommand construction with RecordingCommandTargetResolver while reusing the existing RecordingSupervisorResolver.
+  - [x] Assert that invalid command input does not resolve the target host.
+  - [x] Assert that wrong-target and missing-module failures occur before WorkerServiceFactory access or WorkerPoolSpec construction.
+  - [x] Assert that incompatible runtime-driver configuration fails after direct WorkerServiceFactory::workerPoolSpec() construction but before supervisor-resolver access.
+  - [x] Assert that invalid WorkerPoolSpec construction preserves the original Worker-owned error code and reason without resolving the supervisor.
+  - [x] Preserve successful foreground execution, readiness summary and exact supervisor exit-code assertions.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerStopCommandContractTest.php`
+  - [x] Assert shared lifecycle control can stop current active Worker with no pool-spec/current-generation/supervisor issue, general project scope without target admission.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerStatusCommandContractTest.php`
+  - [x] Assert status uses project-local locator, does not require startup resources/generation, general project scope without target admission and existing output.
+
+- [x] `packages/platform/worker/tests/Contract/WorkerHealthCommandContractTest.php`
+  - [x] Assert health uses canonical control/locator without startup resources; retain general project scope without target admission and existing output/exit.
+
+- [x] `packages/platform/worker/tests/Contract/CoretsiaWorkerChildLauncherContractTest.php`
+  - [x] Assert child launcher validates actual worker plan/module and uses effective Worker artifact root; rejects console generation even with worker module; preserve child protocol.
+  - [x] Assert that target-only Worker guard invocation precedes WorkerPoolSpec resolution and that runtime-driver compatibility validation precedes ApplicationWorker resolution.
+  - [x] Assert that REASON_TARGET_INVALID and REASON_MODULE_NOT_ENABLED both map to runtime-entrypoint-incompatible through the same failure-mapping policy.
+  - [x] Preserve distinct runtime-driver-incompatible and runtime-entrypoint-guard-failed mappings.
+  - [x] Update existing source-order assertions to distinguish pre-spec target admission from post-spec runtime-driver validation without weakening the canonical failure-taxonomy assertions.
+  - [x] Preserve tokenized TCP readiness, no direct output and existing Worker-owned entrypoint boundary prohibitions.
+
+- [x] `packages/core/kernel/tests/Integration/BootMicroPresetTest.php`
+  - [x] Assert actual Micro target-local plans: canonical HTTP/common roots for Web/API, exact six-module Console closure and exact four-module Worker closure containing core.foundation, core.kernel, platform.logging and platform.redaction.
+  - [x] Preserve existing compiled HTTP application boot assertions; no CLI outside Console and no default HTTP or Worker runtime modules in the Worker target.
+
+- [x] `packages/core/kernel/tests/Integration/BootExpressPresetTest.php`
+  - [x] Assert Express preserves canonical Web/API HTTP roots and uses the same exact target-local default selections and dependency closures as Micro.
+  - [x] Preserve existing compiled HTTP application boot assertions; no CLI outside Console and no default HTTP or Worker runtime modules in the Worker target.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleSelectionFactoryTest.php`
+  - [x] Assert explicit target-specific root selection for all four canonical presets and all four targets, role-required CLI, exclusions/dedup and custom preset target lists; no graph traversal in selector.
+  - [x] Assert explicit HTTP and Worker module inclusion remains governed by ordinary selection rules independently of the standard target-local preset defaults.
+
+- [x] `packages/core/kernel/tests/Integration/ModePresetSchemaValidatorEnforcesMicroAndExpressRulesTest.php`
+  - [x] Validate exact schema-1 common required/selectable roots and targetModules for all four canonical preset resources according to their file-specific requirements; preserve existing owner validation and reject old flat shape.
+  - [x] Assert Micro and Express retain identical implemented target-local selections, Hybrid adds platform.worker exclusively to the Worker target and Enterprise additionally selects common Metrics/Tracing roots.
+  - [x] Add malformed raw targetModules payload cases using otherwise valid schema-1 preset fixtures; assert exact existing ModePresetInvalidException reasons:
+    - [x] missing targetModules, non-map value, missing target key, unknown target key or noncanonical target key: REASON_PRESET_INVALID;
+    - [x] non-list target module collection: REASON_LIST_INVALID;
+    - [x] malformed, noncanonical, non-string or path-like module ID: REASON_MODULE_ID_INVALID;
+    - [x] duplicate module ID within one target list: REASON_MODULE_IDS_DUPLICATE.
+  - [x] Assert canonical map-key and module-list normalization without deriving expected ordering from the validated result.
+  - [x] Preserve overlap-specific negative and positive coverage in ModePresetSchemaValidatorRejectsOverlappingRequiredModulesTest.
+
+- [x] `packages/core/kernel/tests/Integration/ModePresetSchemaValidatorRejectsOverlappingRequiredModulesTest.php`
+  - [x] Reject required/common/same-target overlaps; allow IDs in independent distinct target lists.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorLoadsApplicationOnlyCustomPresetTest.php`
+  - [x] Use the application-owned worker-only custom preset with a complete targetModules map and explicit AppTarget::Worker selection.
+  - [x] Assert exact enabled modules, topological order and module-entry keys: core.foundation, core.kernel, platform.worker.
+  - [x] Assert the absence of platform.cli and HTTP runtime modules from the resolved Worker ModulePlan.
+  - [x] Replace the existing Web-specific fixture path and target assertions with their Worker equivalents.
+  - [x] Preserve application-only preset namespace isolation and the absence of legacy modules.php selection files.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSourceTest.php`
+  - [x] Assert explicit effective target preset/overrides and same snapshot source; no directory/installed presence or second selector.
+
+- [x] `packages/core/kernel/tests/Integration/ComposerManifestReaderReadsOnlyComposerMetadataTest.php`
+  - [x] Read declared consoleProviders from installed metadata only; spy against provider/class/source scanning/instantiation.
+
+- [x] `packages/core/kernel/tests/Integration/ComposerManifestReaderRejectsInvalidCoretsiaMetadataTest.php`
+  - [x] Reject scalar/associative/unsafe/duplicate/overlapping consoleProviders and explicitly supplied null values; no raw rejected metadata leak.
+  - [x] Assert that absent and explicitly empty valid consoleProviders declarations produce identical normalized ModuleDescriptor metadata without an additional empty metadata key.
+  - [x] Reject flat provider-class lists, missing/extra declaration keys, unsupported availability values, duplicate providerClass across declaration variants and overlap with ordinary runtime providers.
+  - [x] Preserve exact declared record order and validated availability values.
+
+- [x] `packages/core/kernel/tests/Integration/ComposerManifestReaderSortsModulesDeterministicallyTest.php`
+  - [x] Permute Composer record order, assert canonical module order and unchanged ordered provider lists.
+
+- [x] `packages/core/kernel/tests/Integration/DependencySyncInstallationCatalogCoversCanonicalPresetsTest.php`
+  - [x] Assert that the existing unchanged release installation catalog resolves all four preset × target closures through shared target-aware root selection, including the role-required Console CLI.
+  - [x] Preserve the exact existing installation catalog schema and module dependency metadata.
+
+- [x] `packages/core/kernel/tests/Integration/DependencySyncRealComposerMetadataTest.php`
+  - [x] Update the real Composer consumer expectations to reflect target-aware installation roots.
+  - [x] Assert that Web-only configured installation physically includes platform-cli through the mandatory Console ModulePlan while the Web ModulePlan and its dependency closure do not enable platform.cli.
+  - [x] Preserve existing approved-versus-installed composerName, requires and conflicts metadata comparison.
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanIncludesApplicationProvidersTest.php`
+  - [x] Application-owned selected target declarations remain terminal after local and Console contributions; never import app providers from another target.
+  - [x] Update exact ContainerProviderPlan::entries() assertions to the canonical six-key entry shape with native/application kinds and selected-target enabledTargets values.
+  - [x] Update applicationEntry() and its PHPDoc return shape to accept an explicitly supplied target and return the canonical six-key entry.
+  - [x] Use target-specific expected native entries for Web and API instead of reusing identical entries across both targets.
+  - [x] Preserve the existing terminal application group index, declared provider ordering and cross-target application-provider isolation assertions.
+  - [x] Supply valid Console composition projection inputs for the existing Console duplicate-provider negative control; MUST NOT allow a missing projection failure to replace the intended duplicate-provider rejection.
+  - [x] Preserve the existing application moduleOrder assertion for three enabled modules where only two contribute native providers.
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanPreservesDeclaredProviderOrderTest.php`
+  - [x] Assert runtime topo/provider order, imported owner-byte/provider-declaration order and app declared order independent of input membership permutation.
+  - [x] Update exact ContainerProviderPlan::entries() assertions to the canonical six-key entry shape, including kind = 'native' and enabledTargets = ['api']; preserve existing provider identities and ordering assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsDuplicateProviderTest.php`
+  - [x] Duplicate FQCN across native/imported/app and multiple owners rejected case-insensitively before provider execution.
+
+- [x] `packages/core/kernel/tests/Integration/RuntimeContainerGraphCompilerUsesProviderPlanTest.php`
+  - [x] Compile actual ordered plan incl eligible contributions through canonical definitions; no implicit foreign runtime activation or alternate graph compilation.
+
+- [x] `packages/core/kernel/tests/Integration/ApplicationProviderSourceCompiledParityTest.php`
+  - [x] Assert selected application provider definitions/origin match source and compiled path and cannot overwrite protected availability inputs.
+  - [x] Extend existing fail-fast application contribution admission coverage to the actual captured source-host registration path and compiled composition for Console and non-Console targets.
+  - [x] Assert that immediate application contribution admission validates only the current provider's requiredServiceIds; a preceding provider's declarations MUST NOT cause a false application contribution rejection.
+  - [x] Assert that an application provider repeating a forbidden required-service identity already declared by a preceding provider is rejected with the existing required-service-invalid reason; shared required-service deduplication MUST NOT hide the prohibited local declaration.
+  - [x] Assert that a rejected application contribution prevents subsequent provider define() execution and preserves the original definition-invalid, reference-invalid or required-service-invalid reason, even when a subsequent provider would fail with provider-invalid.
+  - [x] Preserve final cross-provider admission and graph completeness validation independently of immediate provider-local admission; MUST NOT weaken existing protected-service, ownership or required-service validation.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostBootsExplicitTargetTest.php`
+  - [x] Normal Console source-host boot succeeds independently of explicit configured Console membership; preserve explicit bootForTarget programmatic semantics and no unrelated non-Console contributions.
+  - [x] Assert that bootForTarget() retains existing explicit inactive-target programmatic composition semantics.
+  - [x] Assert that bootForCommandTarget() accepts otherwise valid destination admission without explicit configured Console membership and rejects an ineligible destination, applicable Console owner exclusion or missing destination module before domain service construction.
+  - [x] Replace the existing exact source assertion requiring boot() to delegate to bootForTarget() with an assertion that boot(), bootForTarget() and bootForCommandTarget() reuse the same canonical internal source-host pipeline.
+  - [x] Assert explicit requireProjectTarget values: true for boot(), false for bootForTarget() and false for subsequent bootForCommandTarget() operation services.
+  - [x] Rename testConsoleBootMatchesExplicitConsoleTargetAndDelegates() to reflect shared pipeline reuse rather than delegation between public entrypoints.
+  - [x] Remove platform.cli from the Console fixture exclusions while preserving unrelated target-local fixture exclusions.
+  - [x] Update the existing assertTarget() exact enabled-module assertion to account for the role-required Console CLI dependency closure.
+  - [x] Assert exact enabled Console module membership: core.foundation, core.kernel, platform.cli, platform.errors, platform.redaction.
+  - [x] Preserve the existing explicit Web/API module membership, target-local configuration isolation, frozen runtime paths and no-artifact-generation assertions.
+  - [x] Assert bootForCommandTarget() rejects an ineligible destination before Phase B compilation, destination provider execution or domain service construction.
+  - [x] Assert successfully admitted destination source-host operation services retain unrestricted programmatic operation semantics.
+  - [x] Assert only the normal boot() source host applies the project-target admission policy to subsequent Kernel Ops operations.
+  - [x] Compare boot() and bootForTarget(AppTarget::Console) against the same project configuration.
+  - [x] Assert identical canonical Console provider composition, admitted command origins and effective project membership for both operations when supplied with the same project configuration.
+  - [x] Assert that their differing operation admission policies MUST NOT alter Console command-provider composition or command applicability.
+  - [x] Assert that their operation admission policies remain distinct even when both source hosts have a Console ModulePlan.
+  - [x] Change effective target membership between source-host construction and operation execution; assert command-target denial through the operation's own single resolved source snapshot.
+  - [x] Assert unrestricted explicit programmatic operation semantics remain unchanged.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHostBootsWithoutCurrentGenerationTest.php`
+  - [x] Actual source Console with eligible contributions/list/help succeeds without current generation or cross-target artifact reads.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsValidateConfigUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] Preserve exactly one target-local module-resolution operation for validateConfig(), including explicit Console validation.
+  - [x] Assert that configuration-only validation does not construct the cross-target composition projection.
+  - [x] Preserve the existing single configuration compilation, canonical configuration source-set and source-snapshot assertions.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsDebugConfigUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] Preserve exactly one target-local module-resolution operation for debugConfig(), including explicit Console explanation.
+  - [x] Assert that configuration explanation does not construct the cross-target composition projection.
+  - [x] Preserve canonical configuration explanation, redaction, source-snapshot and configuration compilation assertions.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsReusesCanonicalConfigPipelineTest.php`
+  - [x] Update exact source-structure assertions to accommodate the mutually exclusive target-local and container-composition module-resolution operations.
+  - [x] Assert that validateConfig() and debugConfig() use target-local resolution while Console hashConfig() uses canonical container-composition resolution.
+  - [x] Assert exactly one authoritative source snapshot and one requested-target ModulePlan resolution per executed operation.
+  - [x] Preserve the existing single ConfigKernel compilation and canonical configuration source-set construction requirements.
+  - [x] MUST NOT permit sequential execution of both module-resolution operations for the same requested target.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsCompileUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] Compile Console using one source/manifest/target contribution projection; assert no second metadata read and correct generation.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] Verify Console expected graph with same source/manifest/contribution snapshot; reject drift with canonical error.
+
+- [x] `packages/core/kernel/tests/Integration/KernelOpsHashUsesSingleModuleResolutionSnapshotTest.php`
+  - [x] Compute expected Console generation identity from same composition snapshot, no artifact writes or current-generation requirement.
+
+- [x] `packages/core/kernel/tests/Integration/ConcurrentArtifactCompilationPublishesCompleteGenerationTest.php`
+  - [x] Supply explicit empty projectTargets and projectModulePlans inputs to the ModuleResolution constructed inside the generated compiler child-process script.
+  - [x] Preserve the existing Web target-local ModulePlan without constructing a Console contribution projection.
+  - [x] Preserve concurrent publication, immutable generation and complete artifact-set assertions.
+
+- [x] `packages/core/kernel/tests/Integration/CompilerAndVerifierUseSameGraphFingerprintTest.php`
+  - [x] Computed fingerprint matches compiler/verifier for unchanged eligible command graph including context; relevant scope/owner-target change invalidates expectation.
+
+- [x] `packages/platform/cli/tests/Integration/CoretsiaBinaryListCommandTest.php`
+  - [x] Assert actual proxy/wrapper output parity, exact public list group record fields/targets, optional --target filter, no eager services or generated artifact.
+  - [x] Assert successful list execution without explicit configured Console membership and with an invalid non-Console project target.
+  - [x] Reject target filters outside effective project membership; MUST NOT reject the mandatory Console project role merely because it is absent from configured activeTargets.
+
+- [x] `packages/platform/cli/tests/Integration/CoretsiaBinaryHelpCommandTest.php`
+  - [x] Actual binary help general and specific include effective scope/owner/targets, preserve options/args/summary, explicit hidden help; no unavailable command.
+
+- [x] `packages/platform/cli/tests/Integration/CliDefaultMicroCreateProjectBootTest.php`
+  - [x] Replace the existing assertion that platform.cli belongs to the shared Micro modules list with assertions for mandatory Console role-based CLI selection.
+  - [x] Assert that platform.cli is absent from every canonical preset root collection and present in the actual Console ModulePlan.
+  - [x] Preserve existing Micro logging selection and transitive Errors/Redaction dependency assertions.
+  - [x] Update the exact KernelOpsHostBooter module-resolution source assertion to reflect canonical Console container-composition resolution.
+  - [x] Preserve installed-consumer execution without generated artifacts, safe output, doctor behavior, logging exclusion and prohibition against implicit DependencySync execution.
+
+- [x] `packages/platform/cli/tests/Integration/CliRequiresExplicitConsoleModuleSelectionTest.php`
+  - [x] Rename to `packages/platform/cli/tests/Integration/CliUsesMandatoryConsoleModuleSelectionTest.php` and update the corresponding test class name and references.
+  - [x] Assert normal CLI succeeds with configured Web-only and absent activeTargets membership after successful installation.
+  - [x] Assert actual Console ModulePlan must enable platform.cli and role-required CLI exclusion fails closed.
+  - [x] Assert mandatory Console role membership is derived without modifying configured activeTargets.
+
+- [x] `packages/platform/cli/tests/Integration/DoctorBypassesKernelOperationsHostTest.php`
+  - [x] Exact ultra-early doctor invocation succeeds without valid Console source host when package/executable installed; no new UoW/dependency on catalog.
+
+- [x] `packages/platform/cli/tests/Integration/NormalCommandsBootKernelOperationsHostTest.php`
+  - [x] Ordinary commands execute the canonical Console source host with derived project membership and trusted contribution context, independently of explicit configured Console membership.
+  - [x] Preserve source-host execution without requiring a compiled Console generation or booting unrelated target containers.
+  - [x] Replace the successful boot() expectation in testExcludedModuleCannotBeResurrectedByConcreteClassAutowiring() with KernelOpsFailedException::REASON_HOST_BOOT_FAILED when the mandatory Console role-required platform.cli module is explicitly excluded.
+  - [x] Preserve the existing CORETSIA_CLI_HOST_BOOT_FAILED: host-boot-failed binary failure, source-host admission-before-CliApplication-resolution assertions and absence of generated artifacts.
+
+- [x] `packages/platform/cli/tests/Integration/NormalCommandExecutesExactlyOneKernelUowTest.php`
+  - [x] Valid explicit target operation or local business command receives exactly one CLI UoW; target source host boot does not create another.
+
+- [x] `packages/platform/cli/tests/Integration/CliCommandUowAttributesAreOwnedByCommandRunnerTest.php`
+  - [x] Preserve existing command/UoW context identity in Console, even when operation targets Web/API/Worker; no new context writes.
+
+- [x] `packages/platform/cli/tests/Integration/ExternalTaggedCommandDiscoveryTest.php`
+  - [x] Actual declared eligible external consoleProviders/app tag contributes scoped descriptor; installed-only/unavailable owner does not appear.
+
+- [x] `packages/platform/cli/tests/Integration/ExternalTaggedCommandIsLazyDiscoveredTest.php`
+  - [x] Instrument constructors to prove metadata discovery/list/help never constructs other scoped external command services.
+
+- [x] `packages/platform/cli/tests/Integration/ExternalPackageCommandWithOwnerServiceDispatchTest.php`
+  - [x] Real external scoped command resolves owner service via canonical eligible target/command provider wiring, not full foreign module import.
+
+- [x] `packages/platform/cli/tests/Integration/ReservedCommandNamesCollisionRejectedTest.php`
+  - [x] Reject reserved command name appropriation regardless of scope, unavailability or claimed origin.
+
+- [x] `packages/platform/cli/tests/Integration/UnknownCommandSuggestionsUseFinalCatalogTest.php`
+  - [x] Suggestions include visible available descriptors only; no unavailable or forged-origin command.
+
+- [x] `packages/platform/cli/tests/Integration/KernelCommandsRequireExplicitTargetTest.php`
+  - [x] Required --target for Kernel Ops is enforced even if only Console active; reject inactive/unknown targets before owner call.
+  - [x] Replace testMissingTargetIsRejectedByRequestResolverBeforeAnyKernelOperation() with a test asserting that CommandInputValidator::validate() rejects a missing --target with cli-target-invalid before command service resolution or KernelOpsInterface invocation.
+  - [x] Preserve separate direct command invocation coverage proving that KernelOpsRequestResolver independently rejects a missing target with the same fixed reason without invoking KernelOpsInterface.
+  - [x] Supply explicit canonical scope, descriptor availability inputs and CommandAvailabilityContextInterface dependencies in the existing validation fixtures.
+  - [x] Preserve cli-option-invalid for an explicitly empty target and the existing packaged binary failure assertions.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowRunKernelOpsStepsUseDefinitionTargetTest.php`
+  - [x] Retain explicit target from workflow step definition; deny target outside effective available set, no singleton/Console fallback.
+  - [x] Update testMissingRequiredTargetFailsThroughExistingKernelOpsResolver() and testInvalidDomainTargetUsesExistingKernelOpsResolver() to assert rejection through WorkflowCatalog::require() before any step service resolution, KernelOpsInterface call or step UnitOfWork; rename both methods accordingly.
+  - [x] Assert that only WorkflowRunCommand is resolved, no Kernel Ops calls occur and the runtime UnitOfWork invocation count is zero for both rejected workflows.
+  - [x] Preserve the exact CORETSIA_CLI_INPUT_INVALID and cli-target-invalid error pair, existing non-string target structural validation and distinct per-step target assertions for valid workflows.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowRunExecutesEveryStepThroughCommandRunnerTest.php`
+  - [x] All valid scoped workflow steps flow through shared validation and CommandRunner; rejected step cannot bypass owner/UoW boundary.
+  - [x] Replace the existing source assertion for `$this->validator->normalizeAndValidate(` with the canonical `$this->validator->normalize(` operation.
+  - [x] Assert execution validation remains exclusively at the shared CommandRunner boundary and no direct workflow command invocation is introduced.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowRunUsesOneKernelUowPerStepTest.php`
+  - [x] Preserve zero outer UoW, one per accepted normal executed step, zero for denied target.
+
+- [x] `packages/platform/cli/tests/Integration/WorkflowRunFinalOutputIsRedactedOnceTest.php`
+  - [x] Preserve single final workflow redaction on scope-aware output; no raw rejected target/provider/config values.
+
+- [x] `packages/platform/cli/tests/Integration/MaintenanceCommandsDoNotDirtyArtifactsTest.php`
+  - [x] Replace assertions requiring Maintenance commands to be absent when Console excludes platform.http with assertions that all three commands remain discoverable through CommandCatalog, list and help.
+  - [x] Execute actual Maintenance commands with platform.http excluded from the Console ModulePlan, without resolving HTTP runtime services or requiring compiled Console artifacts.
+  - [x] Remove the probe module's redefinition of Maintenance command service IDs; canonical cross-origin command-binding admission MUST remain enforced.
+  - [x] Replace the probe module's platform.http dependency with the actual core.foundation dependency required by its probe wiring.
+  - [x] Preserve the real HTTP runtime selection and required PSR-17 fixture bindings for Web and API artifact compilation.
+  - [x] Observe lazy command-side service construction through a test-only factory replacing the existing non-command ScopedFileLock binding and returning an actual ScopedFileLock instance.
+  - [x] Restrict maintenance-resolution probe evidence to Console composition and validate the active CLI UnitOfWork context before recording resolution; MUST NOT report unrelated Web/API lock resolution as command execution.
+  - [x] Preserve the exact resolve/after probe sequence for every admitted invocation, including handled semantic failures.
+  - [x] Preserve absence of resolution and UnitOfWork evidence for structurally rejected inputs, list/help discovery and unrelated artifact operations.
+  - [x] Declare web and api in the fixture activeTargets before executing target-scoped Kernel Ops commands.
+  - [x] Preserve shared physical maintenance state, independent application-root isolation, compiled Web/API generation identity, artifact bytes and current-generation pointers.
+  - [x] Rename testDiscoveryAndExecutionRequireExplicitConsoleModuleButNoHttpFactoriesOrArtifacts() to testInstalledMaintenanceCommandsAreDiscoverableAndExecutableWithoutConsoleHttpModuleOrArtifacts().
+
+- [x] `packages/platform/http/tests/Integration/DebugCacheUsesBootSelectedGenerationTest.php`
+  - [x] Remove synthetic Console HTTP module exclusions from the existing compile() fixture helper.
+  - [x] Preserve actual artifact-only boot, immutable selected-generation diagnostics, pointer mutation and read-only filesystem assertions using the canonical default Micro Console composition.
+
+- [x] `packages/platform/http/tests/Integration/DebugConfigShowsSourcesButNotSecretsTest.php`
+  - [x] Remove synthetic Console HTTP module exclusions from testActualSourceHostAndArtifactOnlyRepositoriesProduceIdenticalDiagnostics().
+  - [x] Preserve actual source/compiled configuration repository parity, effective source projection, disclosure restrictions and HTTP diagnostic handler assertions without HTTP runtime-module enablement in Console.
+
+- [x] `packages/platform/http/tests/Integration/HttpContainerSourceCompiledParityTest.php`
+  - [x] Preserve actual runtime HTTP definitions/pipeline and state parity after extraction; no runtime CLI tags and no duplicate state binding with contribution.
+  - [x] Remove Maintenance commands from the native HTTP service-definition, factory-descriptor and CLI tag contribution inventories; assert absence of native Maintenance command registrations and tags.
+  - [x] Remove assertions requiring Maintenance commands to resolve the same MaintenanceStateStore service instance as HTTP middleware.
+  - [x] Preserve native MaintenanceStateStore and MaintenanceMiddleware shared-instance assertions, source/compiled runtime parity, constructor dependency safety and physical maintenance-state behavior.
+  - [x] Verify dedicated command-side service wiring through HttpConsoleServiceProviderContractTest instead of retaining Maintenance command resolution in the native HTTP runtime graph.
+
+- [x] `packages/platform/http/tests/Integration/MaintenanceStateStoreTest.php`
+  - [x] Canonical project-root enabled/message.json/maintenance.lock semantics preserved from Console command and HTTP runtime, no per-target state.
+
+- [x] `packages/platform/http/tests/Integration/MaintenanceEnabledReturns503ForNonBypassedRoutesTest.php`
+  - [x] Existing HTTP static middleware participation/read shared state behavior preserved; no HTTP pipeline dependency introduced by CLI command availability.
+
+- [x] `packages/platform/routing/tests/Integration/CliRoutesCompileCommandWritesArtifactTest.php`
+  - [x] Actual routes:compile --app selects active Web/API plan and owner routes.php/lock under target cache; never Console artifact, no local Routing runtime needed.
+
+- [x] `packages/platform/routing/tests/Integration/CliRoutesValidateCommandTest.php`
+  - [x] Actual routes:validate uses selected eligible target source host, denies missing/inactive/not-enabled target without publication; no local Console Routing.
+
+- [x] `packages/platform/routing/tests/Integration/RoutingSourceCompiledContainerParityTest.php`
+  - [x] Preserve actual Routing runtime source/compiled graph after command extraction, separate eligible Console contribution definitions.
+  - [x] Assert RoutesCompileCommand and RoutesValidateCommand by explicit registration through Container::serviceIds(): present in the Console container and absent from source and compiled Web containers; successful get() alone MUST NOT prove registration.
+
+- [x] `packages/platform/cli/tests/Integration/WorkerCommandsAreDiscoverableWhenWorkerPackageEnabledTest.php`
+  - [x] Assert worker:start requires Worker project membership, actual target-local platform.worker enablement and applicable Console contribution admission.
+  - [x] Assert worker:stop, worker:status and worker:health remain available through the declared installed-project provider while the Worker package is physically installed.
+  - [x] Assert startup remains unavailable for Worker enabled exclusively in Web/API or installed-only Worker.
+
+- [x] `packages/platform/cli/tests/Integration/WorkerStartDispatchesThroughCommandCatalogTest.php`
+  - [x] Fixed worker:start discovered/selected via same tag catalog; lazy actual Worker host and guard; foreground/exit semantics retained.
+  - [x] Replace direct WorkerStartCommand construction with an explicit test implementation of WorkerCommandTargetResolverInterface wrapping the actual Worker target host and substituting only the existing supervisor resolver with the fake supervisor behavior.
+  - [x] MUST NOT supply Console configuration or Console ModulePlan as Worker startup inputs.
+  - [x] Assert rejected CLI input does not resolve the command target host, WorkerPoolSpec or supervisor.
+  - [x] Preserve existing readiness-output buffering, shared CLI execution boundary and foreground completion assertions.
+  - [x] MUST NOT introduce a dependency on another package's test-support namespace or modify production Composer dependencies for test substitution.
+  - [x] Replace the existing `return $this->supervisor()->run(` source assertion with an assertion that foreground supervisor execution uses WorkerSupervisorResolverInterface obtained from the resolved Worker host.
+  - [x] Preserve existing buffered readiness-output, blocking supervisor execution and forbidden direct process/stdio operation assertions.
+
+- [x] `packages/platform/cli/tests/Integration/WorkerCommandMetadataCompatibilityTest.php`
+  - [x] Verify exact seven-key scope/constant parity, no external concrete platform-cli dependency, --target remains undeclared and global format/color preserved.
+
+- [x] `packages/platform/worker/tests/Integration/WorkerStartCommandResolvesSupervisorLazilyTest.php`
+  - [x] Assert actual target guard/driver validation precedes resolution of Worker supervisor and task source; denied target never creates startup resources.
+  - [x] Replace the existing source assertions tied to the direct supervisorResolver constructor dependency with assertions for the new target-host resolution path.
+  - [x] Assert target-host resolution → target/module guard → native WorkerServiceFactory access → direct workerPoolSpec() invocation → runtime-driver guard → existing WorkerSupervisorResolverInterface resolution → supervisor execution.
+  - [x] Assert that WorkerStartCommand does not resolve WorkerPoolSpec through ContainerInterface::get().
+
+- [x] `packages/platform/worker/tests/Integration/CompiledWorkerGraphContainsRequiredRuntimeServicesTest.php`
+  - [x] Remove WorkerControlClient from the native WorkerServiceProvider required runtime-service inventory.
+  - [x] Assert absence of WorkerControlClient service definition, WorkerControlClientInterface alias and corresponding required-service declaration from the native Worker definition set.
+  - [x] Preserve required native Worker control-server, transport, protocol, lifecycle-lock and locator-store definitions.
+  - [x] Preserve all unrelated canonical factory-signature, required-service and forbidden-bootstrap-primitive assertions.
+
+- [x] `packages/platform/worker/tests/Integration/WorkerProviderSourceDefinitionsParityTest.php`
+  - [x] Verify runtime source/compiled provider definitions parity after CLI extraction and minimal command provider availability without runtime activation.
+  - [x] Replace the existing WorkerControlClient source-presence assertion with an assertion of its absence from the native WorkerServiceProvider contribution.
+  - [x] Assert canonical WorkerControlClient definition and WorkerControlClientInterface alias ownership by WorkerLifecycleConsoleServiceProvider.
+  - [x] Preserve native runtime definition parity and existing control-server, supervisor, process-driver and task-source assertions.
+
+- [x] `packages/platform/worker/tests/Integration/CoretsiaWorkerChildBootsCurrentGenerationTest.php`
+  - [x] Boot actual Worker generation at effective target root; reject Console generation even containing platform.worker, preserve current-generation and readiness behavior.
+  - [x] Extend the existing child launcher execution-order assertion to require successful artifact boot → target/module admission → WorkerPoolSpec resolution → runtime-driver compatibility validation → ApplicationWorker resolution → readiness preflight → readiness publication → worker execution.
+
+- [x] `tools/tests/Integration/DependencySyncConsumerProjectTest.php`
+  - [x] Independent consumer Kernel-only baseline, explicit plan/review/apply with actual target-local dependency closures and existing installation metadata parity; configured Web-only installation includes the mandatory Console CLI closure.
+  - [x] Extend createConsumerTemplate() with the real coretsia/platform-metrics and coretsia/platform-tracing package repositories using the existing isolated package-copy and release-version policy.
+  - [x] Preserve the Kernel-only initial installation; additional package repository availability MUST NOT introduce unconditional root requirements.
+  - [x] Update testShippedSkeletonSynchronizesWithoutApplicationProviderComposition() to use independently defined canonical Micro Web/API and Console dependency closures.
+  - [x] Assert the exact nine-module Web/API closure without platform.cli and the exact six-module Console closure without HTTP, HttpApp, Problem Details or Routing.
+  - [x] Derive the expected physical installation union and managed root requirements from all selected target-local closures; MUST NOT reuse the Web closure as the complete installation union.
+  - [x] Preserve existing application-provider independence, protected nyholm/psr7 identity, logging exclusion/removal/restoration and stable synchronization assertions.
+  - [x] Replace Web-only Hybrid as an implicit Worker installation fixture with explicit configured Worker membership and a Worker-local Hybrid preset wherever actual Worker package installation is required.
+  - [x] Update testRealConsumerHybridInstallsPlatformWorkerWhenCatalogProvidesIt() to prove Worker-only Hybrid installs platform.worker and the mandatory Console CLI closure without installing HTTP runtime packages.
+  - [x] Add the complementary fresh Web/API-only Hybrid and Enterprise installation assertions: no platform.worker in target-local plans, installation union, managed root requirements or physically installed packages.
+  - [x] Exercise fresh independent Worker-only consumers under both Hybrid and Enterprise with actual configured plan/review/apply and physical installation assertions.
+  - [x] Provide a consumer-local autoloadable application-owned queue task source and its Worker-target provider declaration through apps/providers.php.
+  - [x] Execute config:compile --target=worker, cache:verify --target=worker and worker:start through the installed consumer CLI without monorepo autoloading or HTTP runtime dependencies.
+  - [x] Assert execution and successful settlement of a real test task through the existing Worker task contracts.
+  - [x] Use bounded process execution, cooperative shutdown and guaranteed cleanup; preserve existing process capability requirements.
+  - [x] MUST NOT introduce a production task-source adapter, synthetic no-op tasks or HTTP module exclusions solely to satisfy the Worker-only consumer regression.
+  - [x] Assert testTwoConfiguredTargetsShareOneComposerGraphButRetainSeparatePlans() preserves separate Web HTTP and Worker HTTP-free runtime closures with one physical installation union and mandatory Console membership.
+  - [x] Update exact configured application-set and effective-preset assertions in testRealConsumerMicroSyncProducesConsistentLockVendorAndPlan(), testPhpAndDotenvBootstrapMapsProduceEquivalentConfiguredInstallationPlans(), testChangingOneTargetInHigherDotenvLayerPreservesAllActiveTargets() and testTemporaryPlanningPresetAppliesOnlyToItsDeclaredTarget() to include mandatory Console composition.
+  - [x] Assert that changing the Worker-local preset from Micro to Hybrid adds platform.worker to the Worker closure without modifying the Web or Console closures.
+  - [x] Preserve PHP/dotenv source equivalence and temporary preset applicability exclusively to its declared target.
+  - [x] Update testPolicyChangeRemovesOnlyStaleManagedRoot() and testRemovedManagedRootMayRemainInstalledAsProjectOwnedTransitiveDependency() to retain configured Web/Worker membership while changing the Worker-local preset from Hybrid to Micro.
+  - [x] Preserve the exact stale managed Worker root removal, protected project-owned requirement and independently installed transitive Worker package assertions.
+  - [x] Supply configured Web/Worker membership with Worker-local Hybrid selection in the existing Worker-package-induced Composer conflict, recovery and protected-root scenarios:
+    - [x] testIncompatiblePreservedRootPackageConstraintFailsVisibly();
+    - [x] testInducedComposerFailureRetainsDocumentedRecoveryState();
+    - [x] testProtectedThirdPartyRootKeepsExactLockedAndInstalledIdentity();
+    - [x] testInstalledProtectedDevelopmentRootKeepsExactIdentity();
+    - [x] testSolveRequiringProtectedRootChangeFailsInsteadOfUpdatingIt().
+  - [x] Preserve meaningful Composer mutation, failure recovery, protected package identity and physical installation assertions; MUST NOT weaken these scenarios into successful no-op synchronizations.
+
+- [x] `tools/tests/Integration/DependencySyncFreshProcessVerificationTest.php`
+  - [x] Compare fresh-process installed target-local module plans and existing dependency metadata against the approved plan.
+  - [x] Preserve testValidInputWithChangedPolicyFailsWithInstalledPlanMismatch() as a preset-identity drift regression even when Web Micro and Web Hybrid produce identical module closures.
+  - [x] Extend createConsumerTemplate() with the real coretsia/platform-worker package repository without adding it to the initial unconditional root requirements.
+  - [x] Configure Worker membership with a Worker-local Hybrid preset and complete actual configured dependency synchronization before constructing the approved verification input.
+  - [x] Assert successful fresh-process verification of the approved Worker-enabled installation.
+  - [x] Change only the Worker-local preset from Hybrid to Micro without another Composer synchronization; assert actual target-local module-closure drift and the existing INSTALLED_PLAN_MISMATCH result.
+  - [x] MUST NOT satisfy this regression through missing package metadata, unavailable package repositories or invalid initial installation state.
+  - [x] Assert that malformed installed consoleProviders metadata fails through existing manifest validation without requiring a separate provider metadata approval contract.
+
+- [x] `tools/tests/Integration/DependencySyncFailureRecoveryTest.php`
+  - [x] Preserve existing failure recovery/approval/protected roots with changed plan identity, no silent retry/runtime Composer or worker lifecycle side effects.
+
+- [x] `tools/tests/Integration/SkeletonHttpDevelopmentCommandsTest.php`
+  - [x] Default Skeleton keeps Web/API serve/smoke/prepare behavior with normal Console API and no local HTTP exclusions; preserve explicit setup before normal CLI.
+
+- [x] `tools/tests/Integration/SkeletonHttpTransportE2ETest.php`
+  - [x] Real Web/API HTTP transport and route/artifact behavior remains functional with no CLI in their runtime module plans.
+  - [x] Extend the generated WorkflowFailureProbe application-owned command fixture with the exact typed scope constant:
+    - [x] `public const array SCOPE = ['kind' => 'console', 'targets' => [['app' => 'console']], 'selector' => null]`.
+  - [x] Register the seventh canonical cli.command metadata field `'scope' => self::SCOPE` directly from the fixture command constant.
+  - [x] Replace the existing assertions requiring the shipped Console HTTP/Problem Details exclusions with assertions that the shipped configuration contributes no explicit Console module inclusions or exclusions.
+  - [x] Handle absent Console override declarations according to the existing empty-override semantics; MUST NOT require synthetic empty exclusion configuration solely for test compatibility.
+  - [x] Preserve existing workflow failure-probe output, redaction, exit semantics, Skeleton application ownership and HTTP transport assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ArtifactPipelineTestSupport.php`
+  - [x] Supply explicit updated module-resolution and provider-composition inputs; preserve single-snapshot artifact test construction.
+
+- [x] `packages/core/kernel/tests/Support/ModeInfrastructureTestSupport.php`
+  - [x] Supply explicit target-aware preset declarations and updated module-resolution construction dependencies.
+
+- [x] `packages/core/kernel/tests/Support/AppBuilder.php`
+  - [x] Generate canonical targetModules preset fixtures and explicitly configured active-target membership; no obsolete preset-shape fallback.
+  - [x] Make the existing bootstrapConfig() fixture helper consume an explicit AppTarget instead of hardcoding AppTarget::Web.
+  - [x] Preserve existing Web artifact compilation and boot coverage in bootMicro() and bootExpress(); reuse the existing target-local resolution pipeline for additional preset/target plan assertions.
+  - [x] Update resolveApplicationOnlyPreset() to select AppTarget::Worker and declare platform.worker exclusively in targetModules.worker, with core.foundation and core.kernel as common required roots.
+  - [x] Supply actual platform.worker module metadata in the existing test manifest fixture; MUST NOT introduce platform.cli into the custom Worker preset.
+  - [x] Preserve existing Web artifact-path helpers; do not introduce a parallel artifact compilation harness solely for target-local plan assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ModuleResolutionContainsManifestAndPlanTest.php`
+  - [x] Preserve manifest/plan identity assertions and distinguish target-local runtime resolution from Console contribution inputs.
+  - [x] Supply the mandatory canonical targetModules map in the existing Micro preset fixture.
+  - [x] Preserve the existing explicit API target and single installed-manifest read.
+  - [x] Assert empty projectTargets() and projectModulePlans() for the target-local ModuleResolution result.
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanUsesTopologicalModuleOrderTest.php`
+  - [x] Update explicit ModuleResolution construction while preserving native topological provider ordering.
+  - [x] Update exact ContainerProviderPlan::entries() assertions to the canonical six-key entry shape, including kind = 'native' and enabledTargets = ['api']; preserve existing provider identities and ordering assertions.
+
+- [x] `packages/core/kernel/tests/Integration/ContainerProviderPlanRejectsNonDefinitionProviderTest.php`
+  - [x] Update explicit composition inputs and preserve provider contract rejection.
+
+- [x] `packages/core/kernel/tests/Integration/ApplicationProviderDeclarationAdmissionTest.php`
+  - [x] Update explicit ModuleResolution construction and preserve canonical application provider admission.
+
+- [x] `packages/platform/worker/tests/Support/WorkerArtifactPipelineTestSupport.php`
+  - [x] Supply updated canonical module-resolution inputs and explicit Worker target identity.
+  - [x] Extend the existing copyPackageInputs() operation to support runtime packages without defaultsConfigPath, including platform.redaction.
+  - [x] Always preserve real package composer.json metadata; copy declared configuration defaults and rules only when applicable under the existing package configuration contract.
+  - [x] Preserve rejection of malformed defaultsConfigPath declarations and missing required configuration files.
+  - [x] MUST NOT synthesize configuration roots or modify production package metadata for test purposes.
+
+- [x] `packages/platform/tracing/tests/Integration/TracingProviderSourceCompiledParityTest.php`
+  - [x] Update explicit ModuleResolution construction while preserving tracing runtime source/compiled parity.
+
+- [x] `packages/platform/problem-details/tests/Integration/ProblemDetailsSelectedModuleBindingParityTest.php`
+  - [x] Supply updated explicit module-resolution inputs; preserve selected-module binding parity.
+
+- [x] `packages/platform/metrics/tests/Integration/MetricsSelectedModuleBindingParityTest.php`
+  - [x] Supply updated explicit module-resolution inputs; preserve selected-module binding parity.
+  - [x] Update exact ContainerProviderPlan::entries() assertions to the canonical six-key entry shape, including kind = 'native' and enabledTargets = ['api']; preserve existing provider identities and ordering assertions.
+
+Docs:
+- [x] `packages/core/kernel/PUBLIC_API.md`
+  - [x] Document the exact bootForCommandTarget() signature and its command-specific admission semantics.
+  - [x] Extend the complete KernelOpsFailedException reason set with command-target-ineligible and command-owner-not-enabled.
+  - [x] Document command-target-ineligible as rejection of a destination outside effective project membership or an applicable enabled-owner Console exclusion.
+  - [x] Document command-owner-not-enabled as rejection of a destination ModulePlan that does not enable the required owner module.
+  - [x] Distinguish bootForCommandTarget() admission failures from ordinary boot() and bootForTarget() source-host construction failures.
+  - [x] Preserve the existing CORETSIA_KERNEL_OPS_FAILED error code, ordinary source-host failure reasons and operation-failed execution-facade boundary.
+  - [x] Preserve the existing bootForTarget() programmatic composition contract.
+  - [x] Describe boot() as the normal Console source-host entrypoint available independently of explicit configured Console membership, subject to successful canonical Console role and module-plan composition.
+  - [x] No additional public container, module planner or general cross-target service-locator API.
+  - [x] Replace the existing statement that boot() delegates to bootForTarget() with the canonical shared internal source-host pipeline description; distinguish normal Console project-target admission from unrestricted explicit programmatic target composition.
+
+- [x] `docs/architecture/PACKAGING.md`
+  - [x] Extend the existing canonical extra.coretsia runtime metadata description with optional consoleProviders declarations.
+  - [x] Document the exact ordered declaration shape and enabled/installed-project availability values according to the canonical installed module metadata contract.
+  - [x] Distinguish runtime providers from Console command-only contribution providers.
+  - [x] Document that consoleProviders does not declare installation roots, dependency closure edges, additional runtime-module enablement or default-config participation.
+  - [x] Preserve physical Composer installation ownership, runtime package generation rules, release installation catalog semantics and existing package dependency boundaries.
+  - [x] MUST NOT introduce mandatory empty consoleProviders declarations for packages without command contributions.
+
+- [x] `docs/architecture/STRUCTURE.md`
+  - [x] Update all four preset composition descriptions to distinguish common module roots, exact target-local default roots and role-required Console CLI.
+  - [x] Document implemented Web/API HTTP selection and HTTP-free Worker defaults according to the canonical preset resources; preserve explicitly reserved future package descriptions without presenting them as currently implemented or selected.
+  - [x] Remove platform.cli from unconditional preset module membership descriptions.
+  - [x] Preserve the existing four preset names, package inventory and unrelated architecture descriptions.
+
+Documentation — ADRs:
+- [x] `docs/adr/ADR-0014-di-container-tags-deterministic-order-reset-orchestration.md`
+  - [x] Replace the existing six-key cli.command metadata description with the canonical seven-key owner schema reference.
+  - [x] Clarify that command-specific conflicting-origin admission occurs before canonical tag deduplication without changing generic Foundation first-wins and ordering semantics.
+  - [x] Preserve unrelated DI, tag and reset orchestration decisions.
+
+- [x] `docs/adr/ADR-0034-cli-tag-first-command-catalog.md`
+  - [x] Update accepted owner ADR in place: first-class Console application and mandatory project source-host role independently of explicit configured Console membership, seven-key metadata, trusted availability context, scope/dispatch and actual tag-based discovery.
+  - [x] Document the distinction between effective project membership and successfully resolved owner-enabled targets.
+  - [x] Document isolation of non-Console target-local resolution failures during discovery while preserving actual Kernel Ops diagnostics for failed targets.
+  - [x] Document enabled and installed-project contribution declaration semantics within the same canonical provider discovery mechanism.
+  - [x] Define project scope as a non-target-selecting project-wide operation with empty static/effective targets and null selector.
+  - [x] Document that owner-enabled target membership affects ordinary contribution admission but does not become project-command target applicability.
+  - [x] Document the single CLI execution-validation boundary and separate authoritative Kernel destination admission.
+  - [x] Document the read-only CommandAvailabilityContextInterface as the canonical composition-data boundary between Kernel and CLI while preserving transport-neutral Kernel Ops execution and the prohibition against CLI implementation dependencies.
+  - [x] Document native/imported/application provider origin, no full foreign module activation, no eager class construction, same catalog for list/help/workflows/suggestions.
+  - [x] Preserve existing source-only Kernel Ops and ultra-early doctor exceptions, one-UoW workflow/normal command policies, Kernel-only DependencySync launcher distinction, and safe output.
+  - [x] Remove superseded six-key schema, stale CLI-in-every-preset claims and outdated metapackage baseline; preserve unrelated accepted requirements and owner.
+  - [x] Document that structurally valid command presentation overrides remain unapplied while the referenced command is not registered; malformed override declarations retain the canonical configuration error boundary.
+
+- [x] `docs/adr/ADR-0001-module-descriptor-manifest-modepreset-ports.md`
+  - [x] Update preset contract with mandatory canonical targetModules and version-1 shape; required/common/target-local roots distinct.
+  - [x] Document separate ordered consoleProviders metadata and actual enabled vs installed semantics; no command names/capability duplication or new runtime graph edges.
+
+- [x] `docs/adr/ADR-0024-kernel-module-plan-resolution.md`
+  - [x] Replace the exact seven-key preset schema and existing root-selection formula with the canonical eight-key schema and target-aware selection defined by ModePresetSchemaValidator and ModuleSelectionFactory.
+  - [x] Document common required/selectable roots, selected targetModules roots, role-required roots and explicit include/exclude precedence.
+  - [x] Distinguish standard target-local preset defaults from mandatory role policy; HTTP and Worker default root selection remains declarative preset data and MUST NOT introduce additional Kernel role prohibitions.
+  - [x] Document Console-required CLI, non-Console CLI rejection and ordinary target-agnostic dependency-graph traversal.
+  - [x] Keep ModulePlan truly local; describe separate contribution projection from the same source/installed manifest and successfully resolved project target plans, no CLI-owned graph policy.
+  - [x] Replace the existing two-tier provider-order policy with the canonical native runtime, admitted Console contribution and selected application-provider tiers.
+  - [x] Document canonical class admission, ordering within each tier and case-insensitive duplicate provider class rejection across the complete provider plan.
+  - [x] Replace the existing exact four-field ContainerProviderPlan entry definition and application moduleOrder invariant with the canonical extended entry shape and ordering invariants defined by ContainerProviderPlan.
+  - [x] Document enabled and installed-project declaration admission within the same Console contribution tier; MUST NOT introduce a separate installed-project provider tier.
+  - [x] Preserve ModuleResolutionOrchestrator::resolve() as the target-local resolution operation and document resolveForContainerComposition() as the canonical Console container-composition operation.
+  - [x] Replace the requirement that KernelArtifactOperation always invokes ModuleResolutionOrchestrator::resolve(): Console uses resolveForContainerComposition(), while non-Console targets use resolve().
+  - [x] Preserve exactly one requested-target resolution per artifact operation, reuse of the same installed ModuleManifest and the existing target-local ModulePlan.
+  - [x] Extend the documented ModuleResolution accessors with projectTargets(): array and projectModulePlans(): array, distinguishing complete effective project membership from successfully resolved target-local ModulePlans.
+  - [x] Document that ordinary target-local resolution and non-Console composition supply empty projectTargets and projectModulePlans arrays.
+  - [x] Scope the existing module-resolution span, metric and outcome requirements to the requested-target resolve() operation.
+  - [x] Document isolated expected non-Console ModuleResolutionException failures during Console composition through the existing safe warning boundary without additional module-resolution spans, metrics or outcome emissions.
+
+- [x] `docs/adr/ADR-0025-kernel-conflicts-exclusion-policy.md`
+  - [x] Document Console exclusion blocking enabled command contributions in addition to local runtime-root selection.
+  - [x] Explicitly distinguish installed-project contributions, which do not require runtime-module enablement and remain available independently of Console runtime-module exclusions.
+  - [x] Preserve target-local exclusion semantics and independently resolved physical installation union.
+  - [x] Preserve existing required/transitive exclude/error precedence, distinct target graph conflicts and no merged foreign graphs.
+  - [x] Replace the statement that app does not influence runtime module selection: the selected AppTarget determines target-local preset roots and role policy, while dependency-graph traversal remains target-agnostic.
+
+- [x] `docs/adr/ADR-0023-kernel-bootstrap-phase-a.md`
+  - [x] Document explicit runtime target selection, configured activeTargets source precedence and the canonical BootstrapSourceSnapshot effectiveActiveTargets() and effectiveProjectTargets() accessors.
+  - [x] Replace the DependencySync-owned membership fallback and the prohibition against BootstrapSourceSnapshot deriving installation membership; preserve the prohibitions against determining runtime AppTarget, inferring membership from unrelated inputs or constructing an independent installation identity.
+  - [x] Update the KernelArtifactOperation preparation flow: Console uses resolveForContainerComposition(), non-Console targets use resolve().
+  - [x] Console source-host composition MUST NOT require explicit configured Console membership.
+  - [x] Preserve programmatic explicit target selection independently of project membership.
+  - [x] Describe snapshot reuse across Console composition and target-local effective preset/overrides; preserve existing Phase A/Phase B boundaries.
+
+- [x] `docs/adr/ADR-0027-runtime-driver-resolution.md`
+  - [x] Extend the Worker ownership decision with explicit AppTarget::Worker identity validation before platform.worker participation validation and WorkerPoolSpec construction.
+  - [x] Document distinct worker-target-invalid and worker-module-not-enabled startup failures.
+  - [x] Preserve Worker-owned contribution mapping and delegation of canonical runtime-driver compatibility validation to RuntimeDriverResolver after WorkerPoolSpec materialization.
+  - [x] Preserve the existing Kernel matrix ownership and prohibition against inferring owner prerequisites from ModulePlan.
+
+- [x] `docs/adr/ADR-0028-kernel-artifacts-fingerprint-cache-verify.md`
+  - [x] Update the container@1 production flow and associated normative descriptions with admitted Console contribution definitions between native runtime module and selected application provider definitions.
+  - [x] Document that compile, hash and verify operations calculating the Console container graph identity consume the same canonical Console composition projection; non-Console composition remains target-local.
+  - [x] Document that admitted Console contribution definitions participate in the existing canonical DefinitionGraph and container-graph fingerprint bucket.
+  - [x] Preserve the existing single ModuleResolution snapshot, configuration compilation, provider-plan resolution, fingerprint and cache-verification boundaries.
+  - [x] MUST NOT introduce separate Console contribution fingerprint fields, fingerprint buckets, artifacts or independent provider composition operations.
+
+- [x] `docs/adr/ADR-0029-kernel-container-compile-artifact.md`
+  - [x] Replace the existing two-tier provider composition description with the canonical ordered native runtime, admitted Console contribution and selected application-provider tiers.
+  - [x] Update provider collection diagrams, normative ordering requirements, implementation consequences and verification assertions consistently.
+  - [x] Document actual registration provenance and descriptor-safe compiled Console availability context through existing canonical container definitions.
+  - [x] Document that Console contribution identity participates in existing canonical graph identity without adding separate provider-plan fingerprint fields or command artifacts.
+  - [x] Preserve target-local non-Console compilation, artifact-only runtime boot, existing graph safety rules and source-only Kernel Ops distinctions.
+  - [x] MUST NOT describe parallel provider composition or artifact compilation implementations.
+
+- [x] `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
+  - [x] Document deterministic three provider tiers, trusted origin capture before duplicate loss and protected context wiring in source/compiled Console.
+  - [x] Preserve normal source-only Kernel Ops exception, generic Foundation ordering and non-Console provider graph; no second registry or new artifact.
+  - [x] Remove Worker commands and cli.command tags from the WorkerServiceProvider runtime contribution inventory.
+  - [x] Document WorkerConsoleServiceProvider and WorkerLifecycleConsoleServiceProvider as the canonical owners of Worker startup and lifecycle command contributions respectively.
+  - [x] Replace the WorkerHealthCommand verification requirement with an assertion of its canonical Console lifecycle-provider ownership and absence from the native Worker runtime provider contribution.
+  - [x] Preserve existing native Worker runtime, supervisor, task-source and declarative definition ownership requirements.
+  - [x] Replace the native Worker required-service verification requirement referring to the live control client interface with canonical WorkerLifecycleConsoleServiceProvider ownership of that binding.
+  - [x] Preserve the native Worker required-service declarations for the deferred supervisor interface, task-source resolver, selected task-source interface and canonical tag registry.
+  - [x] Replace the existing application moduleOrder invariant and class-names-and-ordering-only ContainerProviderPlan description with the canonical six-key entry shape, trusted origin kind, enabled-target membership and ordering invariants defined by ContainerProviderPlan.
+
+- [x] `docs/adr/ADR-0033-application-dependency-sync-installation-intent.md`
+  - [x] Replace the existing configured installation-membership decision with effective configured application membership plus mandatory Console source-host composition.
+  - [x] Document the existing absent activeTargets fallback ['web'] separately from the resulting effective project membership ['console', 'web'].
+  - [x] Preserve configuration-owned installation authority and explicit read-only planning intent.
+  - [x] Document that configured installation, approval comparison and fresh-process installed verification reuse the same canonical effective project membership derivation.
+  - [x] Preserve one existing physical package union derived from complete target-local dependency closures; no separately managed CLI installation mechanism.
+  - [x] Clarify that project membership informs CLI destination/contribution applicability but MUST NOT activate multiple runtime targets or replace explicit BootstrapInput::appTarget().
+  - [x] Preserve existing release catalog generation, approved installation metadata, review/apply/fresh-process verification, Kernel-only baseline and explicit Composer operation boundaries.
+  - [x] Document that consoleProviders metadata belongs to installed runtime composition and does not participate in installation-plan identity.
+
+- [x] `docs/adr/ADR-0035-cli-composite-workflows.md`
+  - [x] Document final available catalog and shared normalized target validation for workflow step inputs and actual dispatch.
+  - [x] Document workflow-local isolation of unavailable commands, prohibited composite references and structurally invalid step inputs during WorkflowCatalog construction.
+  - [x] Document omission of rejected workflows from workflow:list and preservation of exact existing typed error codes/reasons through explicit workflow:run.
+  - [x] Document deterministic failure selection and rejection of the entire invalid workflow before its first step executes.
+  - [x] Preserve Phase B structural configuration validation and runtime step failure semantics for admitted workflows.
+  - [x] Preserve one independent normal CLI UoW per executed step, no outer composite UoW, fail-fast behavior and final shared redaction.
+  - [x] Replace the exact six-key cli.command metadata description with the canonical seven-key owner schema reference; preserve the internal derived normal/composite execution kind and existing composite-command restriction.
+
+- [x] `docs/adr/ADR-0017-persistent-worker-supervisor-application-worker.md`
+  - [x] Separate Worker startup contribution, project lifecycle contribution and actual Worker runtime services.
+  - [x] Define worker:start as fixed Worker target scope requiring actual Worker configuration, ModulePlan, runtime-module enablement and artifact root.
+  - [x] Define worker:stop, worker:status and worker:health as general project operations using the existing authoritative project-local supervisor lifecycle boundary.
+  - [x] Preserve lifecycle command availability after Worker target deactivation, runtime-module exclusion or invalid Worker startup configuration while the owning package remains installed.
+  - [x] Preserve existing supervisor/control/locator/process/task-source semantics.
+  - [x] Document the operator requirement to stop the active pool before physically removing the Worker package through Composer or configured DependencySync apply.
+  - [x] Update all startup and child-entrypoint descriptions, sequence diagrams, ownership declarations and verification requirements so Worker target/module admission precedes WorkerPoolSpec construction, while runtime-driver compatibility validation follows it.
+  - [x] Document worker-target-invalid separately from worker-module-not-enabled; preserve existing Kernel runtime-driver failure taxonomy.
+  - [x] Document that WorkerCommandTargetResolver translates command-target-ineligible and command-owner-not-enabled into worker-target-invalid and worker-module-not-enabled respectively, preserving Worker-owned startup error taxonomy.
+  - [x] Document that worker:start preserves the original error code and reason of all remaining KernelOpsFailedException instances propagated through the Worker target-host resolution boundary.
+  - [x] Preserve concrete WorkerException error codes and reasons; other unknown throwables retain the existing safe CORETSIA_WORKER_START_FAILED: worker-start-failed fallback.
+  - [x] Include WorkerCommandTargetResolverInterface in the package-internal interface inventory.
+  - [x] Replace descriptions of WorkerStartCommand receiving config, ModulePlan or WorkerSupervisorResolverInterface directly through its constructor with the canonical WorkerCommandTargetResolverInterface dependency.
+  - [x] Distinguish Worker target-host resolution from the existing lazy supervisor resolution within the admitted Worker host.
+  - [x] Preserve WorkerSupervisorResolverInterface as the canonical package-internal supervisor-resolution boundary with unchanged API and ownership.
+  - [x] MUST NOT document WorkerCommandTargetResolverInterface as a public application extension API.
+  - [x] Document WorkerLifecycleConsoleServiceProvider as the canonical owner of the WorkerControlClient service definition, WorkerControlClientInterface alias and corresponding required-service declaration.
+  - [x] Remove WorkerControlClient and WorkerControlClientInterface from native Worker runtime contribution, alias and required-service inventories.
+  - [x] Preserve native WorkerControlServer, WorkerControlTransport, WorkerControlProtocol, lifecycle-lock and locator-store ownership.
+  - [x] Replace statements requiring the control-client binding in the native runtime graph solely because of worker:stop, worker:status and worker:health.
+
+- [x] `docs/adr/ADR-0018-platform-routing-compiled-routes.md`
+  - [x] Document extracted Routing Console provider; routes:* available for actual active Web/API with Routing even when Console has no Routing module.
+  - [x] Preserve explicit --app, target-local source host and route artifact paths/lock/validation.
+  - [x] Replace the existing RoutesCommandTargetResolver reference to KernelOpsHostBooter::bootForTarget() with the canonical bootForCommandTarget() admission boundary.
+
+- [x] `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md`
+  - [x] Separate HttpConsoleServiceProvider from HttpServiceProvider; preserve HTTP runtime pipeline/factories/middleware and shared application-root maintenance state.
+  - [x] Describe installed-project maintenance commands with empty target applicability, independent of HTTP runtime participation, Web/API ModulePlan validity and middleware static toggle.
+
+Documentation — SSoT:
+- [x] `docs/ssot/modes.md`
+  - [x] Cement exact schemaVersion 1 eight-key preset export and targetModules map; document exact common roots, target-local roots, role-required roots and resolved dependency closures for all 16 canonical preset × AppTarget combinations.
+  - [x] Replace preset-wide HTTP and Worker root/closure tables with the canonical target-local composition defined by the four preset resources.
+  - [x] Document Web/API HTTP defaults, empty Console targetModules, empty Worker targetModules under Micro/Express and Worker-only platform.worker defaults under Hybrid/Enterprise.
+  - [x] Explain that Worker membership under Micro/Express does not enable the Worker runtime without explicit module selection.
+  - [x] Preserve custom preset and explicit moduleOverrides flexibility; standard preset defaults do not prohibit alternative valid target-local compositions.
+  - [x] Document Console-required CLI policy, no non-Console CLI graph, actual canonical root/closure examples and target-local overrides; replace previous HTTP-specific Console exclusion examples.
+  - [x] Replace the existing normative statement defining activeTargets as the complete project-wide DependencySync installation target set.
+  - [x] Define activeTargets as configuration-owned application membership, preserving the existing ['web'] fallback when absent.
+  - [x] Define effective project composition/installation membership as configured effective membership plus the mandatory Console source host.
+  - [x] Explicitly distinguish configured application membership, effective project membership, target-local runtime activation and CLI command applicability.
+  - [x] Document that effective project membership does not imply runtime multi-target activation or successful ModulePlan resolution.
+  - [x] Document that configured Web-only installation includes the separate Console CLI dependency closure without enabling CLI in Web.
+  - [x] Preserve custom preset namespace/validation and deterministic graph semantics; no separate console.php or historical parallel schema.
+
+- [x] `docs/ssot/modules-and-manifests.md`
+  - [x] Document exact optional installed consoleProviders metadata shape/normalization, separation from ordered runtime providers and requires/conflicts/defaults.
+  - [x] Define physical installation, target-local enablement and Console contribution availability independently.
+  - [x] Document exact consoleProviders declaration records with providerClass and availability keys and the canonical enabled/installed-project values.
+  - [x] Define enabled contribution admission through successfully resolved owner-enabled target membership and applicable Console exclusions.
+  - [x] Define installed-project contribution admission through validated installed declarations independently of runtime-module enablement.
+  - [x] Neither declaration variant introduces a foreign runtime root, dependency edge, configuration import or independent installation retention policy.
+  - [x] Keep ModulePlan/ModulePlanEntry artifact shape, graph independence and no package/source scans.
+
+- [x] `docs/ssot/application-dependency-sync.md`
+  - [x] Preserve the existing exact catalog schema-1 module metadata, approved installation-plan identity and installed dependency verification contract.
+  - [x] Document that command-provider declarations do not select packages, extend dependency closure or participate in installation approval.
+  - [x] Define configured installation membership through the canonical effective project target set, including mandatory Console composition.
+  - [x] Replace Web-only examples that omit the CLI physical installation closure while preserving CLI absence from the Web runtime ModulePlan.
+  - [x] Document that installed-project declarations do not retain otherwise removable Composer packages.
+  - [x] Configured apply MUST NOT inspect running processes or implicitly retain packages based on active lifecycle resources.
+  - [x] Update current configured/explicit intent, canonical root/physical union examples, Console-only/Web-only/Worker-only/multi-target package expectations and explicit plan/review/apply launcher ownership.
+  - [x] Document that Web/API-only Hybrid and Enterprise do not install the Worker package solely because of the selected preset name.
+  - [x] Document that configured Worker-only Hybrid and Enterprise install the mandatory Console CLI closure and Worker runtime closure without implicit HTTP runtime packages.
+  - [x] Update mixed-preset installation examples to use exact target-local dependency closures and their physical union, including Worker-local Enterprise selection without HTTP dependencies.
+  - [x] Remove claims that every target receives CLI; preserve Kernel-only baseline, managed/protected roots, explicit approval, fresh-process and deterministic failure contracts.
+
+- [x] `docs/ssot/runtime-container-definitions.md`
+  - [x] Define target-local runtime tier, Console contribution tier and application-owned tier with deterministic order, class duplicate and origin admission rules.
+  - [x] Document source/compiled composition parity and actual registration provenance, protected availability context port, no CLI policy in Foundation or foreign runtime import.
+  - [x] Preserve existing source-only Kernel Ops exception and strict canonical definition/graph completeness boundaries.
+  - [x] Replace the existing statement that boot() delegates to bootForTarget() with the canonical shared internal source-host pipeline description; distinguish normal Console project-target admission from unrestricted explicit programmatic target composition.
+  - [x] Remove WorkerStartCommand, WorkerStopCommand, WorkerStatusCommand and WorkerHealthCommand from the WorkerServiceProvider runtime contribution inventory.
+  - [x] Document WorkerConsoleServiceProvider and WorkerLifecycleConsoleServiceProvider as the canonical owners of their respective Console command definitions and tags.
+  - [x] Remove RoutesCommandTargetResolver, RoutesCompileCommand and RoutesValidateCommand from the RoutingServiceProvider runtime contribution inventory.
+  - [x] Document RoutingConsoleServiceProvider as the canonical owner of these command-side definitions and tags.
+  - [x] Limit existing sole-contribution statements for native Worker and Routing providers to their respective runtime graphs.
+  - [x] Update command-presence verification requirements to assert actual admitted Console provider contribution instead of command presence in native Worker or Routing runtime graphs.
+  - [x] Preserve native Worker supervisor-resolution, Routing artifact, runtime-service and source/compiled definition-parity requirements.
+  - [x] Document WorkerLifecycleConsoleServiceProvider as the canonical owner of the WorkerControlClient service definition, WorkerControlClientInterface alias and corresponding required-service declaration.
+  - [x] Remove WorkerControlClient and WorkerControlClientInterface from native Worker runtime contribution, alias and required-service inventories.
+  - [x] Preserve native WorkerControlServer, WorkerControlTransport, WorkerControlProtocol, lifecycle-lock and locator-store ownership.
+  - [x] Replace statements requiring the control-client binding in the native runtime graph solely because of worker:stop, worker:status and worker:health.
+  - [x] Replace the existing application moduleOrder invariant and class-names-and-ordering-only ContainerProviderPlan description with the canonical six-key entry shape, trusted origin kind, enabled-target membership and ordering invariants defined by ContainerProviderPlan.
+
+- [x] `docs/ssot/compiled-container.md`
+  - [x] Describe compiled Console graph inclusion of normalized eligible provider/context identity through canonical descriptors, no extra artifact or persisted command registry; non-Console graphs remain local.
+  - [x] Preserve existing graph/schema/seed/factory/application-provider constraints and source-only host exception.
+  - [x] Update the mandatory provider admission and processing sequence to reflect the canonical ordered native runtime, admitted Console contribution and selected application-provider tiers.
+  - [x] Preserve exact ContainerProviderPlan order and provider instantiation only at the corresponding ordered definition-collection step.
+  - [x] Apply Console contribution admission exclusively to Console container composition; non-Console provider processing remains target-local.
+  - [x] Document descriptor-safe target membership records used by Console command metadata and availability-context construction without changing generic compiled descriptor admission rules.
+
+- [x] `docs/ssot/di-tags-and-middleware-ordering.md`
+  - [x] Document capture of actual provider origin before duplicate collapse for CLI admission while preserving generic tag order, priority and first-wins behavior.
+  - [x] No unrelated tag/middleware order change or competing CLI schema; reference tags.md as canonical owner metadata source.
+
+- [x] `docs/ssot/tags.md`
+  - [x] Update cli.command canonical exact seven-key owner schema, static scope shape and SCOPE constant parity, actual priority 0 and identity/name validation.
+  - [x] Document project/target/console scope, explicit/fixed selector requirements, static vs effective targets, canonical trusted origin not in meta, allowed presentation overrides and actual catalog behavior.
+  - [x] Preserve other tag owner schemas and existing normal/composite reserved identity contract.
+  - [x] Distinguish static execution-target selection from effective target applicability.
+  - [x] Document project-wide, Console-local, fixed-target and explicitly selected target command semantics.
+  - [x] Define project scope exclusively as targets [] and selector null; MUST NOT document target-restricted project scope.
+  - [x] Distinguish project-scope execution semantics from enabled and installed-project provider admission policies.
+  - [x] A null selector MUST NOT mean an unspecified or automatically selected execution target.
+  - [x] A singleton effective target set MUST NOT remove an explicitly declared selector requirement.
+  - [x] Document static scope.targets as an ordered list of exact target records containing app; distinguish the descriptor-safe metadata representation from the normalized runtime and public output target-string lists.
+  - [x] Preserve the existing compiled-container prohibition of raw callable-shaped arrays; no CLI-specific compiler exception.
+
+- [x] `docs/ssot/config-merge-order.md`
+  - [x] Replace the existing rule that only DependencySync applies the absent activeTargets fallback.
+  - [x] Document that BootstrapSourceSnapshot::activeTargets() preserves the nullable merged configuration-owned membership.
+  - [x] Document that BootstrapSourceSnapshot::effectiveActiveTargets() resolves the absent membership fallback to ['web'] and effectiveProjectTargets() independently derives mandatory Console project membership.
+  - [x] Preserve whole-list replacement, explicit empty-list rejection, source precedence and explicit runtime AppTarget selection.
+
+- [x] `docs/ssot/config-precedence-matrix.md`
+  - [x] Replace the DependencySync-only absent membership fallback with the canonical BootstrapSourceSnapshot effective membership accessors.
+  - [x] Distinguish configured activeTargets, effective configured application membership and effective project membership including mandatory Console.
+  - [x] Preserve all existing precedence rules, explicit list replacement and invalid empty membership rejection.
+
+- [x] `docs/ssot/config-and-env.md`
+  - [x] Replace the DependencySync-owned absent activeTargets fallback and the prohibition against BootstrapSourceSnapshot deriving application membership with the canonical effectiveActiveTargets() and effectiveProjectTargets() accessors.
+  - [x] Preserve the absent ['web'] fallback for effective configured membership, existing bootstrap source precedence, explicit runtime AppTarget selection and target-local override resolution.
+  - [x] Remove stale examples suggesting CLI availability from package installation or implicit preset activation; no new environment/config key.
+
+- [x] `docs/ssot/config-roots.md`
+  - [x] Preserve exact bootstrap/Phase B root ownership; clarify command contributions do not load foreign module defaults into Console.
+  - [x] Describe CLI override limits (summary/hidden/group), no scope/availability config registry or new root.
+
+- [x] `docs/ssot/artifacts-and-fingerprint.md`
+  - [x] Describe effective Console contribution and availability identity as canonical graph fingerprint input; changes affecting owner membership/scope/provider order invalidate expected Console identity.
+  - [x] Preserve schema 1, deterministic hashing, safe summaries, target-local non-Console fingerprints and no extra project-wide artifact scan or command artifact.
+  - [x] Update the KernelArtifactOperation preparation flow: Console uses resolveForContainerComposition(), non-Console targets use resolve(); preserve one requested-target resolution and the existing shared manifest/configuration preparation boundary.
+
+- [x] `docs/ssot/artifact-generations.md`
+  - [x] Preserve current immutable generation files and atomic publish/current policy; explain Console compiled graph can contain eligible contributions without extending runtime module-manifest or config roots.
+  - [x] No new generation kind, replay state, or cross-target artifact merge.
+
+- [x] `docs/ssot/cache-verify.md`
+  - [x] Specify compile/hash/verify use same effective source/manifest and canonical provider graph identity for target, including Console context.
+  - [x] Document that Console compile/hash/verify use successfully resolved project target plans and independently admitted installed-project contributions under the canonical target-local failure isolation policy.
+  - [x] Successful Console verification does not assert readiness of any other target; stale detection remains based on actual canonical Console graph identity.
+  - [x] Retain verifier behavior and safe output; list/help are source operations, not freshness or runtime-health assertions.
+
+- [x] `docs/ssot/observability.md`
+  - [x] Explicitly scope the existing module-resolution span, metric and outcome requirements to the requested-target resolve() operation.
+  - [x] Document that isolated expected non-Console ModuleResolutionException failures during resolveForContainerComposition() emit only the existing safe warning without an additional kernel.modules_resolve span, metric pair or outcome emission.
+  - [x] Preserve existing metric names, span names, allowed attributes, outcome tokens, safe logging and observability failure-isolation policy.
+
+- [x] `docs/ssot/http-middleware-wiring.md`
+  - [x] Add HttpConsoleServiceProvider to the documented implementation boundary as the canonical owner of maintenance command definitions and cli.command tags.
+  - [x] Replace the requirement that maintenance commands consume the same shared MaintenanceStateStore service instance as the HTTP middleware.
+  - [x] Document the dedicated package-internal command-side service identity using the existing MaintenanceStateStore implementation, authoritative application root, canonical state directory, state files and Foundation ScopedFileLock boundary.
+  - [x] Preserve the native shared MaintenanceStateStore binding consumed by HTTP middleware independently of the Console contribution.
+  - [x] Document that the separate service identities MUST NOT introduce a second physical state store, state schema or locking policy.
+  - [x] Preserve unrelated middleware, state-store, factory-readiness and feature-enablement requirements.
+
+- [x] `docs/ssot/routing-artifact.md`
+  - [x] Update routes:* command ownership and explicit active Web/API target checks via target source host; no Console-local Routing module required.
+  - [x] Preserve actual routes.php/lock target-local owner path, no new generation membership or alternate writer.
+  - [x] Replace the existing RoutesCommandTargetResolver reference to KernelOpsHostBooter::bootForTarget() with the canonical bootForCommandTarget() admission boundary.
+
+- [x] `docs/ssot/runtime-drivers.md`
+  - [x] Document canonical Worker startup ordering: assertWorkerTargetAllowed() → WorkerPoolSpec construction → assertEntrypointAllowed() → RuntimeDriverResolver.
+  - [x] Replace the existing verification requirement that WorkerPoolSpec is constructed before WorkerRuntimeEntrypointGuard is invoked.
+  - [x] Distinguish target/module admission from subsequent runtime-driver compatibility validation requiring an already materialized WorkerPoolSpec.
+  - [x] Extend the Worker-owned prerequisite boundary with AppTarget::Worker identity validation.
+  - [x] Document CORETSIA_WORKER_START_FAILED: worker-target-invalid separately from worker-module-not-enabled, including deterministic failure precedence.
+  - [x] Preserve the existing Kernel runtime-driver matrix, contribution mapping, Kernel reason tokens and owner-package dependency boundaries.
+
+- [x] `docs/ssot/worker-process-bootstrap.md`
+  - [x] Require Worker target identity and enabled module for startup/child loading; describe Worker effective artifact root instead of Console root.
+  - [x] Distinguish fixed-target Worker startup from project-scoped stop/status/health.
+  - [x] Lifecycle control MUST NOT require target admission, current Worker ModulePlan, current startup configuration or current artifact generation.
+  - [x] Preserve existing project-root-local lock, private locator and active-supervisor control identity independently of current configured Worker participation.
+  - [x] Preserve current child protocol, generation validation, drivers and lifecycle boundaries; reject wrong-target generation even when Worker module present.
+
+- [x] `docs/ssot/worker-task-sources.md`
+  - [x] Clarify task-source resolution occurs only in actual Worker target runtime, not for Console contribution discovery or stop/status/health.
+  - [x] Preserve existing task source, supervisor, UoW/reset and settlement contracts.
+  - [x] Document that an HTTP task source MUST NOT invoke HttpKernelInterface inside the UnitOfWork opened by ApplicationWorker.
+
+Documentation — guides and READMEs:
+- [x] `docs/guides/commands.md`
+  - [x] Describe the actual Console catalog available independently of explicit configured Console membership, project/target/Console scope, list --target and help output.
+  - [x] Provide unfiltered/filtered examples with target applicability, owner and safe JSON/table/plain projections; distinguish launcher-only plan/review/apply and ultra-early doctor.
+  - [x] Document explicit --target Kernel Ops, --app Routing, project-level Maintenance and fixed Worker (no synthetic target option), plus available business commands via apps/providers.php.
+  - [x] Explain that list --target is a presentation filter rather than an execution-target selector.
+  - [x] All project-scope commands expose targets [] and appear only in the unfiltered command catalog; target-filtered listings contain commands applicable to the requested target.
+  - [x] Document worker:start as a fixed-target Worker startup operation.
+  - [x] Document worker:stop, worker:status and worker:health as project-scoped operations addressing the existing single project-local supervisor independently of current Worker target membership.
+  - [x] Document that list/help applicability is not proof of successful runtime configuration or target readiness.
+  - [x] Explain that a target-local resolution failure does not remove Kernel Ops diagnostics for that target.
+  - [x] Show that maintenance:enable performs one project-wide operation independently of Web/API membership or runtime readiness; maintenance commands have no target selector and remain outside target-filtered command listings.
+  - [x] Show that routes:compile --app remains explicitly target-selected even when only one Routing target is currently available.
+  - [x] Explain that module enablement in multiple applications does not imply the existence of multiple executable command destinations.
+  - [x] Document that normalized workflows containing unavailable commands, unavailable target selectors, prohibited composite references or structurally invalid step inputs are omitted from workflow:list without failing the listing of unrelated valid workflows.
+  - [x] Document that explicit workflow:run of a rejected workflow preserves its corresponding existing error code and reason before the first step executes.
+  - [x] Preserve fail-closed handling of the complete workflow definition map when rejected by WorkflowSchema::normalize().
+  - [x] Replace CommandInputValidator::normalizeAndValidate() references with canonical normalizeForWorkflow() catalog admission, normalize() step-input normalization and common CommandRunner execution validation.
+  - [x] Remove requirements to enable platform.http, platform.routing or platform.worker in the Console ModulePlan solely for command availability.
+  - [x] Document that Routing commands require applicable target-local Routing enablement, worker:start requires actual Worker target enablement, and installed-project maintenance and Worker lifecycle commands remain independent of runtime-module enablement.
+  - [x] Explain command availability under canonical target-local preset defaults: Worker-only Micro/Express requires explicit platform.worker inclusion for worker:start; Worker-only Hybrid/Enterprise enables Worker startup without default HTTP or Routing modules.
+  - [x] Explain that selecting Hybrid or Enterprise for Web/API alone does not install platform.worker by default or enable Worker commands in a fresh installation.
+  - [x] Explicit Worker module selection in Web/API or independent physical installation of the Worker package permits project-scoped Worker lifecycle commands only; worker:start remains unavailable without an eligible Worker target enabling platform.worker.
+  - [x] Distinguish previously installed Worker lifecycle command availability from fresh preset-driven command availability.
+  - [x] Replace the existing RoutesCommandTargetResolver reference to KernelOpsHostBooter::bootForTarget() with the canonical bootForCommandTarget() admission boundary.
+
+- [x] `docs/guides/custom-mode-presets.md`
+  - [x] Replace flat examples with exact version-1 targetModules map including four keys; show common required/selectable and target-local roots and Console role-required CLI.
+  - [x] Update the my-web example and its corresponding selected-root and dependency-closure explanation to use common Kernel/Foundation requirements, common Logging selection and explicit Web-local HTTP runtime roots without declaring platform.cli in preset collections.
+  - [x] Update the exact schema table, validation rules and invalid-schema troubleshooting examples to require all eight top-level keys and all four canonical targetModules keys.
+  - [x] Explain that required roots, common selectable roots and each target's selectable roots must satisfy their canonical overlap rules; the same module may appear independently in distinct target lists.
+  - [x] Distinguish configured activeTargets from effective project installation membership, including mandatory Console composition when only web or worker is explicitly configured.
+  - [x] Document that Console role-required platform.cli cannot be excluded and cannot be selected in non-Console runtime plans, including through a custom preset or transitive dependency.
+  - [x] Explain explicit local include/exclude and that provider contributions do not activate full foreign modules; no legacy/custom console.php fallback.
+  - [x] Show an HTTP-free queue Worker composition and explicit target-local module inclusion for applications requiring additional Worker or HTTP functionality; distinguish an empty targetModules list from an empty complete ModulePlan.
+
+- [x] `docs/guides/quickstart.md`
+  - [x] Use independent Skeleton Kernel-only composer create-project then explicit plan/review/apply; document default api/console/web and Console-only/Web-only configurations.
+  - [x] Describe normal CLI availability after successful configured apply independently of explicit Console membership.
+  - [x] Demonstrate Web-only and absent activeTargets configuration using the existing prepare-web workflow and Web startup without manually adding Console to activeTargets.
+
+- [x] `docs/guides/routing.md`
+  - [x] Update routes compile/validate examples to require active explicit web/api plus Routing in actual target, not Routing in Console; preserve canonical routes.php location and no extra CLI UoW.
+
+- [x] `docs/guides/http-app.md`
+  - [x] Clarify HTTP runtime/provider configuration stays in active Web/API target; maintenance command contribution does not enable HTTP runtime in Console.
+  - [x] Keep existing routes, middleware, HTTP startup and artifact preparation behavior.
+  - [x] Remove the requirement and configuration example selecting platform.cli and platform.routing in the Console target solely to validate or compile routes.
+  - [x] Require platform.routing in the selected Web/API target; document canonical Console command availability independently of explicit configured Console membership.
+
+- [x] `docs/guides/error-pages.md`
+  - [x] Scope the shipped Micro HTTP, HttpApp and Problem Details module-selection description to the canonical Web/API targets.
+  - [x] Preserve explicit target-local module selection, DependencySync reconciliation and existing error-page configuration requirements.
+
+- [x] `docs/architecture/runtime-driver-resolution.md`
+  - [x] Replace the Worker integration flow beginning with an already materialized WorkerPoolSpec with the canonical target/module admission followed by WorkerPoolSpec construction and driver compatibility validation.
+  - [x] Document worker-target-invalid separately from worker-module-not-enabled.
+  - [x] Preserve existing Worker-owned contribution mapping, Kernel matrix delegation and lazy supervisor/child runtime execution boundaries.
+
+- [x] `docs/architecture/worker.md`
+  - [x] Describe separate Worker startup and project lifecycle provider declarations through the same canonical consoleProviders metadata.
+  - [x] Document fixed Worker startup scope, actual Worker configuration, ModulePlan and artifact root.
+  - [x] Document project-scoped lifecycle control independently of current Worker target membership, module enablement, startup configuration or artifact generation.
+  - [x] Retain process driver/child/locator architecture and operator requirement to stop the active pool before physical Worker package removal.
+  - [x] Establish Worker as the sole canonical worker startup application target independently of platform.worker participation in Web/API/Console module plans.
+  - [x] Preserve one project-root-local active supervisor, lifecycle generation fence and private lifecycle locator.
+  - [x] Distinguish Worker startup requiring authoritative target admission, target-local runtime configuration and artifacts from project lifecycle control requiring only the existing application-root-local active-supervisor control boundary.
+  - [x] Multiple simultaneously active target-specific Worker pools are outside the canonical runtime model.
+  - [x] Update all startup and child-entrypoint descriptions, sequence diagrams, ownership declarations and verification requirements so Worker target/module admission precedes WorkerPoolSpec construction, while runtime-driver compatibility validation follows it.
+  - [x] Document worker-target-invalid separately from worker-module-not-enabled; preserve existing Kernel runtime-driver failure taxonomy.
+  - [x] Include WorkerCommandTargetResolverInterface in the package-internal interface inventory.
+  - [x] Replace descriptions of WorkerStartCommand receiving config, ModulePlan or WorkerSupervisorResolverInterface directly through its constructor with the canonical WorkerCommandTargetResolverInterface dependency.
+  - [x] Distinguish Worker target-host resolution from the existing lazy supervisor resolution within the admitted Worker host.
+  - [x] Preserve WorkerSupervisorResolverInterface as the canonical package-internal supervisor-resolution boundary with unchanged API and ownership.
+  - [x] MUST NOT document WorkerCommandTargetResolverInterface as a public application extension API.
+  - [x] Document WorkerLifecycleConsoleServiceProvider as the canonical owner of the WorkerControlClient service definition, WorkerControlClientInterface alias and corresponding required-service declaration.
+  - [x] Remove WorkerControlClient and WorkerControlClientInterface from native Worker runtime contribution, alias and required-service inventories.
+  - [x] Preserve native WorkerControlServer, WorkerControlTransport, WorkerControlProtocol, lifecycle-lock and locator-store ownership.
+  - [x] Replace statements requiring the control-client binding in the native runtime graph solely because of worker:stop, worker:status and worker:health.
+
+- [x] `docs/ops/maintenance-mode.md`
+  - [x] Document installed-project maintenance commands as project-wide operations available while platform.http remains physically installed with valid module metadata, independently of Web/API membership, target ModulePlan validity and Console HTTP runtime exclusions.
+  - [x] Preserve one project-root state/lock and distinguish shared maintenance state from target-local http.maintenance.enabled and HTTP runtime readiness.
+  - [x] No per-target flag, --target, Console HTTP prerequisite or artifact dirtiness claim; preserve existing owner state/error policy.
+
+- [x] `README.md`
+  - [x] Update project-level quickstart and architecture descriptions to reflect mandatory Console source-host composition, target-aware presets and Kernel-only pre-install baseline; configured installation always includes CLI without enabling it in other runtime targets; DependencySync remains launcher-owned.
+  - [x] Replace the statement that the default Micro preset selects platform.cli and platform.logging as excludable runtime roots; document common selectable logging, target-local preset roots and mandatory non-excludable Console CLI role selection.
+  - [x] Preserve unrelated capabilities and current links.
+
+- [x] `packages/core/contracts/README.md`
+  - [x] Document ModePresetInterface targetModules and minimal CommandAvailabilityContextInterface discovery input contract; no concrete Kernel/Platform API imports.
+  - [x] Extend the KernelOpsFailedException description with deterministic command-target admission failures, distinguishing them from unexpected Kernel operation and source-host construction failures.
+
+- [x] `packages/core/kernel/README.md`
+  - [x] Describe shared target-aware root selection, installed vs runtime vs contribution semantics, ordered Console composition, effective project target planning, DependencySync parity and unchanged ModulePlan/artifact ownership.
+  - [x] Document canonical target-local preset defaults and distinguish Worker target membership from Worker runtime module enablement; reference the exact preset composition and dependency-closure matrix owned by docs/ssot/modes.md.
+  - [x] Replace the existing statement that boot() delegates to bootForTarget() with the canonical shared internal source-host pipeline description; distinguish normal Console project-target admission from unrestricted explicit programmatic target composition.
+  - [x] Replace the exact seven-key preset field list, DependencySync-owned activeTargets fallback and two-tier provider-plan descriptions with the canonical current contracts.
+  - [x] Scope module-resolution span, metric and outcome statements to the requested-target resolve() operation; document isolated non-Console resolution failures during Console composition according to the canonical observability policy.
+
+- [x] `packages/platform/cli/README.md`
+  - [x] Describe canonical Console source host, mandatory Console source-host composition independently of configured Console membership, scope metadata/actual catalog and list/help/dispatch/workflow availability.
+  - [x] Describe workflow-local failure isolation, complete workflow admission before execution and preservation of existing fixed error reasons when explicitly executing a rejected workflow.
+  - [x] Clarify Kernel-only framework baseline, launcher-only plan/review/apply and doctor exception; remove obsolete six-key and universal CLI preset statements.
+  - [x] Document that structurally valid command presentation overrides remain unapplied while the referenced command is not registered; malformed override declarations retain the canonical configuration error boundary.
+
+- [x] `packages/platform/http-app/README.md`
+  - [x] Remove the requirement to explicitly select CLI and Routing runtime modules in the Console target solely to compile routes.
+  - [x] Document canonical routes:compile and routes:validate availability through the admitted Routing Console provider when applicable Web/API runtime targets enable Routing.
+  - [x] Preserve explicit --app target selection, actual target-local Routing configuration and artifact ownership.
+  - [x] Preserve HTTP/HTTP App runtime readiness, driver, factory and application-handler requirements independently of Console command contribution.
+
+- [x] `packages/platform/http/README.md`
+  - [x] Describe separate HTTP runtime and installed-project maintenance command contribution providers, project-scoped state, empty target applicability and availability independent of HTTP runtime enablement.
+
+- [x] `packages/platform/routing/README.md`
+  - [x] Document declared Routing Console provider, target-local route compile/validate, explicit --app and actual target paths; remove Console-local Routing requirement.
+  - [x] Replace the existing RoutesCommandTargetResolver reference to KernelOpsHostBooter::bootForTarget() with the canonical bootForCommandTarget() admission boundary.
+
+- [x] `packages/platform/worker/README.md`
+  - [x] Document Worker command contribution and fixed active Worker target, startup using Worker configuration/generation, project-scoped lifecycle operations independent of target deactivation and stop-before-physical-package-removal discipline.
+  - [x] Document the complete Worker target preparation sequence:
+    - [x] configure worker in activeTargets;
+    - [x] select Hybrid or Enterprise for the Worker target, or explicitly include platform.worker in the Worker-local ModulePlan under another preset;
+    - [x] configure additional target-local modules only when required by the selected workload or task-source implementation;
+    - [x] configure the actual Worker target through apps/worker/config/worker.php where overrides are required;
+    - [x] provide a compatible real task source through the canonical worker.task_source tag, using the worker declaration in apps/providers.php for application-owned providers;
+    - [x] complete configured DependencySync plan/review/apply to install the required package closure;
+    - [x] execute php coretsia config:compile --target=worker;
+    - [x] execute php coretsia cache:verify --target=worker to verify the prepared generation;
+    - [x] execute php coretsia worker:start.
+  - [x] Document that a Worker target enabling platform.http MUST provide the required PSR-17 factory bindings through the existing canonical HTTP factory-selection policy.
+  - [x] Document explicit built-in factory selection through apps/worker/config/http.php, including required Composer installation of the selected implementation, or explicit application-owned declarative factory bindings when http.factory remains external.
+  - [x] Document that none of the four canonical presets selects HTTP runtime modules for Worker by default.
+  - [x] Document that the default queue Worker does not require HTTP factory configuration or HTTP-specific module exclusions.
+  - [x] Document that HTTP task-source implementations may require explicit target-local HTTP module inclusion or their own declared runtime dependencies; preserve normal dependency-closure and exclusion rules for custom compositions.
+  - [x] MUST NOT introduce automatic HTTP factory selection, inherited Web/API factory configuration, implicit HTTP module exclusion or a direct platform/worker dependency on platform/http.
+  - [x] Update all startup and child-entrypoint descriptions, sequence diagrams, ownership declarations and verification requirements so Worker target/module admission precedes WorkerPoolSpec construction, while runtime-driver compatibility validation follows it.
+  - [x] Document worker-target-invalid separately from worker-module-not-enabled; preserve existing Kernel runtime-driver failure taxonomy.
+  - [x] Document that WorkerCommandTargetResolver translates command-target-ineligible and command-owner-not-enabled into worker-target-invalid and worker-module-not-enabled respectively, preserving Worker-owned startup error taxonomy.
+  - [x] Document that worker:start preserves the original error code and reason of all remaining KernelOpsFailedException instances propagated through the Worker target-host resolution boundary.
+  - [x] Preserve concrete WorkerException error codes and reasons; other unknown throwables retain the existing safe CORETSIA_WORKER_START_FAILED: worker-start-failed fallback.
+  - [x] Include WorkerCommandTargetResolverInterface in the package-internal interface inventory.
+  - [x] Replace descriptions of WorkerStartCommand receiving config, ModulePlan or WorkerSupervisorResolverInterface directly through its constructor with the canonical WorkerCommandTargetResolverInterface dependency.
+  - [x] Distinguish Worker target-host resolution from the existing lazy supervisor resolution within the admitted Worker host.
+  - [x] Preserve WorkerSupervisorResolverInterface as the canonical package-internal supervisor-resolution boundary with unchanged API and ownership.
+  - [x] MUST NOT document WorkerCommandTargetResolverInterface as a public application extension API.
+  - [x] Replace statements that WorkerServiceProvider contributes all Worker commands with six metadata fields and that their discovery requires platform.worker in the Console ModulePlan with the canonical Console provider ownership, seven-key metadata and command availability policies.
+  - [x] Document that enabling platform.http in the Worker target does not serve Web/API routes: routing artifacts exist only for web and api, and an HTTP worker pool requires a separately designed Web/API-hosted startup path.
+
+- [x] `packages/framework/README.md`
+  - [x] Preserve exact Kernel-only Composer bootstrap explanation; normal CLI availability follows successful configured DependencySync installation including mandatory Console composition, not the metapackage baseline or explicit Console membership.
+
+- [x] `packages/applications/skeleton/README.md`
+  - [x] Document default active api/console/web configuration without synthetic HTTP exclusions; Console-only and Web-only examples, apps/providers.php business registration, target-aware list and explicit plan/review/apply.
+  - [x] Replace the shared Micro runtime-root description with the canonical target-local defaults; explain that enabling the Worker target alone under Micro does not select platform.worker.
+  - [x] Distinguish the absence of default Coretsia HTTP runtime modules in Console-only and Worker-only compositions from application-owned Composer dependencies.
+  - [x] Document that the shipped Skeleton's explicit nyholm/psr7 requirement remains protected during DependencySync even when no HTTP runtime target is configured; removal remains an explicit application-owner Composer decision.
+  - [x] Preserve independent create-project setup, Web/API startup/smoke paths and no bundled placeholder business command.
+
+- [x] `docs/ssot/uow-shapes.md`
+  - [x] Describe canonical UnitOfWork types, context and result fields, and extension limit policy without internal epic references; preserve existing runtime contracts.
+
+#### Configuration (keys + defaults)
+
+- [x] Files:
+  - [x] `packages/core/kernel/resources/modes/micro.php` — target-aware Micro roots per file requirements in Modifies.
+  - [x] `packages/core/kernel/resources/modes/express.php` — target-aware Express roots per file requirements in Modifies.
+  - [x] `packages/core/kernel/resources/modes/hybrid.php` — target-aware Hybrid roots per file requirements in Modifies.
+  - [x] `packages/core/kernel/resources/modes/enterprise.php` — target-aware Enterprise roots per file requirements in Modifies.
+  - [x] `packages/applications/skeleton/config/app.php` — existing Phase A defaults only.
+  - [x] `packages/applications/skeleton/apps/providers.php` — existing application composition declaration, not an additional config root.
+  - [x] `packages/platform/cli/config/cli.php` — existing CLI defaults; no scope or availability config.
+  - [x] `packages/platform/cli/config/rules.php` — exact existing config and override restrictions.
+- [x] Keys (dot):
+  - [x] `activeTargets` = `['api', 'console', 'web']` in default Skeleton; ['web'] remains the effective configured application membership fallback when absent.
+  - [x] Effective project composition membership additionally includes the mandatory Console source host through the canonical BootstrapSourceSnapshot operation.
+  - [x] MUST NOT introduce a separate configuration key or Console activation toggle.
+  - [x] `preset` = `micro` in Skeleton.
+  - [x] `moduleOverrides.console.include` / `moduleOverrides.console.exclude` = no additional defaults; absent means empty target-local override. No generated automatic exclusion list.
+  - [x] `artifactsCacheDir` = `var/cache`; Kernel appends selected target.
+  - [x] `cli.commands.overrides` = existing presentation overrides only; MUST NOT accept scope/target/origin/enablement settings.
+  - [x] `cli.workflows.definitions` = existing workflow schema/defaults.
+  - [x] No new Phase B config root, target-discovery config key, command registry key, or environment variable is introduced.
+- [x] Rules:
+  - [x] Phase A shape/precedence remain owned by existing BootstrapOverridesLoader/BootstrapSourceResolver/BootstrapConfigResolver.
+  - [x] Preset schema is owned by ModePresetSchemaValidator/ModePreset; installed consoleProviders metadata validation is owned by ComposerManifestReader, not by Phase B rules or the release installation catalog.
+  - [x] `packages/platform/cli/config/rules.php` and canonical CLI owner validation preserve the existing exact override/workflow schema; target scope is descriptor metadata, not config.
+  - [x] HTTP, Routing and Worker config defaults/rules remain owner-local; do not load their config roots into Console solely due to command contribution.
+
+#### Wiring / DI tags (when applicable)
+
+- [x] Tags introduced (this epic is the OWNER):
+  - [x] N/A (uses existing `cli.command`; owner: platform/cli; schema updated by this owner epic).
+  - [x] No new constant in ReservedTags. Existing `ReservedTags::CLI_COMMAND = 'cli.command'` remains canonical.
+- [x] ServiceProvider wiring evidence:
+  - [x] Kernel extends the existing ModuleResolutionOrchestrator and ContainerProviderPlanResolver wiring for target-aware project projection and Console provider contribution; no additional project-plan or contribution-plan orchestration service.
+  - [x] Canonical composition supplies `Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface` to CLI through explicit dependency wiring.
+  - [x] CLI registers catalog availability and extends its existing CommandInputValidator wiring via the canonical provider/factory; all built-in commands use priority 0, meta per owner schema.
+  - [x] HttpConsoleServiceProvider registers three installed-project maintenance commands and project-root-local state access; tag `cli.command` priority 0 meta per owner schema.
+  - [x] RoutingConsoleServiceProvider registers routes commands and lazy target resolver; tag `cli.command` priority 0 meta per owner schema.
+  - [x] WorkerConsoleServiceProvider registers worker:start and the lazy Worker target resolver; tag `cli.command` priority 0 meta per owner schema.
+  - [x] WorkerLifecycleConsoleServiceProvider registers worker:stop, worker:status, worker:health and their existing project-root-local control dependencies; tag `cli.command` priority 0 meta per owner schema.
+  - [x] WorkerLifecycleConsoleServiceProvider participates through installed-project availability without requiring Worker runtime-module enablement or startup-provider admission.
+  - [x] Application-owned Console providers register concrete command services with the same tag/priority/schema; preserve ordered app contribution validation.
+  - [x] No contribution provider registers another tag owner schema or binds a second catalog/runtime.
+- [x] Compliance delta:
+  - [x] This package MUST NOT introduce owner constants for tags it does not own.
+  - [x] Runtime code MUST use the existing allowed Foundation `ReservedTags::CLI_COMMAND` constant for all tag registrations/consumption.
+  - [x] No new mirror constant is necessary; any existing package-internal mirror MUST equal the canonical tag string exactly and MUST NOT become public API.
+  - [x] Non-owner packages MUST NOT define competing tag constants, independent meta-schemas or consumer/discovery semantics.
+  - [x] Raw tag literals are allowed in docs/tests/fixtures for readability, not as the preferred runtime-code pattern.
+
+#### Artifacts / outputs (if applicable)
+
+- [x] No new persisted command artifact.
+- [x] Existing Kernel generation outputs (schemaVersion 1, canonical publication/verification policy unchanged):
+  - [x] `packages/applications/skeleton/var/cache/<app>/generations/<generationId>/module-manifest.php` — genuine target-local module plan only.
+  - [x] `packages/applications/skeleton/var/cache/<app>/generations/<generationId>/config.php` — genuine target-local config only.
+  - [x] `packages/applications/skeleton/var/cache/<app>/generations/<generationId>/container.php` — canonical graph; Console includes eligible declarative command contributions and safe required identity.
+  - [x] `packages/applications/skeleton/var/cache/<app>/generations/<generationId>/generation-manifest.php` and `packages/applications/skeleton/var/cache/<app>/current` — existing generation transaction/verification.
+  - [x] Read/write only via existing Kernel operation paths; no CLI direct cache file reading or artifact publication.
+- [x] Existing Routing owner artifact output from `routes:compile --app=web|api` is `packages/applications/skeleton/var/cache/<web|api>/routes.php` (default base), with existing owner-local `routes.lock` and no dependency on the Kernel current-generation pointer; remains on the selected target's canonical route artifact path; no route compilation for Console solely for CLI availability.
+- [x] Worker children read only the selected Worker artifact root and existing validated generation, default `packages/applications/skeleton/var/cache/worker/`; no fallback to Console.
+- [x] Existing release catalog output `packages/core/kernel/resources/packaging/installation-catalog.php` preserves its current schema and module dependency metadata; regeneration MUST produce no changes solely because of command-provider declarations.
+- [x] list/help/availability planning do not create artifacts, modify source config, update dependencies, change current generation or start other runtime targets. Preserve existing safe output formatters and JSON-like bounded output contract.
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [x] No new ContextKeys, new context writes, reset tags, or reset contract introduced.
+- [x] Preserve the existing normal CLI command UoW and command identity attributes; Console remains the CLI execution host.
+- [x] Target source-host boot is composition, not an extra CLI UoW. Domain operations use the correct target paths/config/services without changing CLI's host context or creating nested CLI/HTTP requests.
+- [x] `workflow:run` retains no outer UoW and exactly one CLI UoW per executed ordinary step. Reject invalid scope/target before the rejected command's UoW/service construction.
+- [x] Worker task execution and settlement keep existing independent Worker UoW and reset contracts. No new stateful mutable catalog/availability service; immutable per-composition context.
+
+#### Observability (policy-compliant)
+
+- [x] No new spans, metrics or logging categories/labels; preserve existing `cli.command`, `cli.command_total`, `cli.command_duration_ms` and Kernel module resolution policies.
+- [x] Target availability, list/help and failure handling MUST NOT emit raw config, env, package metadata, filesystem paths, arbitrary rejected target strings or provider objects to diagnostics.
+- [x] Preserve existing invocation-local output buffering, observability failure isolation, allowlisted context/labels and shared defense-in-depth redaction.
+- [x] Do not add observability merely to instrument each discovered provider or target plan; no new context/reset/metrics contract tests for mechanisms not introduced here.
+
+#### Errors
+
+- [x] No new public error family is required; extend existing owner-specific fixed reason allowlists where necessary.
+- [x] Invalid preset/required/excluded roots, invalid manifest/provider graph and invalid project intent use existing Kernel-owned typed exception boundaries; preserve deterministic graph conflict/missing-dependency precedence.
+- [x] Invalid static scope, conflicting origin, tag/constant mismatch, non-zero priority and name collisions fail catalog/composition via canonical invalid tag/definition diagnostic; no provider class, raw metadata or paths in public error payload.
+- [x] CLI missing/invalid/inactive/unavailable target uses canonical `CliInputInvalidException`/existing mapper with fixed safe code/reason; a rejected command MUST NOT produce owner output or side effects.
+- [x] Preserve fixed canonical CLI error codes `CORETSIA_CLI_INPUT_INVALID`, `CORETSIA_CLI_INVALID_COMMAND_META`, and `CORETSIA_CLI_HOST_BOOT_FAILED`; reuse the existing `cli-target-invalid` reason for rejected target applicability unless an owner-reviewed fixed reason is required.
+- [x] Worker runtime/driver failures preserve existing Kernel-vs-Worker taxonomy; Routing target errors and maintenance state errors remain owned by those packages.
+- [x] Kernel DependencySync failures use existing approved-plan/metadata/verification error boundaries; no catch-and-ignore default fallback.
+
+#### Security / Redaction
+
+- [x] All new metadata, availability records, output and diagnostics are safe by construction; only canonical application IDs, validated command name/summary/group, safe owner module IDs/application marker and bounded structured data are exposed.
+- [x] MUST NOT leak auth/cookies/session IDs, tokens, SQL, raw payloads, Composer source/installation paths, raw environment/config values, raw tag metadata, unvalidated target text, exception messages/traces, or internal provider objects.
+- [x] Preserve `SensitiveDataRedactorInterface` use in final CLI output boundary; no second redactor or streaming bypass. Redaction is defense in depth, not permission for unsafe producer data.
+- [x] Cross-target scope and exclusion checks cannot be bypassed via config overlays, forged origin meta, duplicate tags, direct invocation or workflows. Scope is operational availability, not a replacement for application authorization where applicable.
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [x] Context writes: N/A (none introduced); preserve existing CLI/Worker identity tests.
+- [x] kernel.reset: N/A (no new reset wiring).
+- [x] Observability: no new instruments; rerun existing CommandRunner observability/failure-isolation and CLI UoW identity tests; preserve names, label/data allowlists, best-effort policy.
+- [x] Redaction: add target/provenance/invalid input coverage to existing CLI safe-output pipeline tests; assert no raw rejected values, paths, metadata, token/cookie/auth or throwable text escapes in JSON/table/plain output; verify fail closed rather than only checking redacted success.
+- [x] Architecture: fail if CLI imports any external command-owner implementation, Kernel/Foundation imports CLI, owner's runtime providers still register extracted command tags, command provider requires an unselected target's full runtime services, or an alternative discovery/graph/registry is introduced.
+- [x] Preserved boundaries (no production implementation changes required solely to satisfy these invariants):
+  - [x] `packages/core/contracts/src/Module/ModuleDescriptor.php` — preserve the existing generic immutable metadata contract; no Console-specific accessors, properties or provider metadata interpretation.
+  - [x] `packages/core/kernel/src/Artifacts/Fingerprint/ConfigFingerprintInputBuilder.php` — reuse the existing canonical container-graph fingerprint input without introducing a separate Console fingerprint input.
+  - [x] `packages/core/kernel/src/Artifacts/Fingerprint/ContainerGraphFingerprintBucketBuilder.php` — existing schema-1 stable hashing of DefinitionGraph::toArray() remains the canonical graph identity mechanism.
+  - [x] `packages/core/kernel/src/Module/Exception/ModuleManifestInvalidException.php` — reuse the existing providersInvalid() factory and canonical module-manifest-providers-invalid reason for invalid Console provider declarations.
+  - [x] `packages/core/kernel/src/Module/ModuleGraphResolver.php` — remains target-agnostic pure graph engine; no CLI or command-contribution policy.
+  - [x] `packages/core/kernel/src/Module/ModulePlan.php` — existing exact target-local runtime export; no imported owner IDs, provider provenance or command availability field.
+  - [x] `packages/core/kernel/src/Module/ModulePlanEntry.php` — no contribution metadata or additional graph edge.
+  - [x] `packages/core/kernel/src/DependencySync/Catalog/ReleaseInstallationCatalog.php` — preserve existing installation graph metadata independent of provider composition.
+  - [x] `packages/core/kernel/src/DependencySync/Catalog/ReleaseInstallationCatalogLoader.php` — preserve the existing exact release catalog schema.
+  - [x] `packages/core/kernel/src/DependencySync/ProjectPackagePlan.php` — preserve existing approved dependency metadata and plan identity.
+  - [x] `packages/core/kernel/src/DependencySync/Verification/DependencySyncVerificationCodec.php` — preserve the existing verification payload and envelope contracts.
+  - [x] `packages/core/kernel/src/Container/ContainerCompiler.php` — preserve canonical graph compilation, callable-array rejection and descriptor safety policies.
+  - [x] `packages/core/foundation/src/Tag/ReservedTags.php` — reuse existing CLI_COMMAND constant; no new identifier.
+  - [x] `packages/core/foundation/src/Tag/TagRegistry.php` — preserve the existing public API, first-wins duplicate semantics, canonical ordering and priority handling unchanged; provider-origin admission remains outside TagRegistry.
+  - [x] `packages/core/foundation/src/Container/Definition/ContainerDefinitionSet.php` — existing immutable descriptor stream and merge semantics remain unchanged; Kernel owns provider-origin association.
+  - [x] `packages/platform/cli/src/Workflow/WorkflowStepInputFactory.php` — reuse existing canonical workflow step input projection without target inference or owner-specific parsing.
+  - [x] `packages/platform/cli/src/UX/SmartSuggestor.php` — consume the final available CommandCatalog through its existing descriptor-based suggestion mechanism; no independent availability filtering.
+  - [x] `packages/platform/cli/config/rules.php` — preserve the existing structural configuration schema; deep presentation override and workflow applicability validation remain in their canonical CLI owner services.
+  - [x] `packages/platform/worker/src/Runtime/WorkerLifecyclePaths.php` — preserve canonical project-root-local lifecycle lock, locator and temporary locator paths; no target-specific lifecycle namespace.
+  - [x] `packages/platform/worker/src/Runtime/WorkerLifecycleLock.php` — preserve the single canonical project-local worker generation fence.
+  - [x] `packages/platform/worker/src/Runtime/WorkerLifecycleLocator.php` — preserve the existing private locator schema and active-supervisor control identity; no target-specific pool registry.
+  - [x] `packages/framework/composer.json` — remains exactly PHP + Kernel direct Composer baseline; no CLI, Logging or additional managed runtime dependencies.
+  - [x] `packages/applications/skeleton/coretsia` — preserve existing launcher-only routing; plan/review/apply before ordinary CLI, no automatic CLI install or Console membership.
+  - [x] `packages/applications/skeleton/bin/dependency-sync.php` — preserve Kernel-only dependency sync entrypoint and explicit operation contract; no normal CLI catalog integration.
+  - [x] `tools/testing/package-index.php` — run the canonical generator and verify unchanged derived package metadata.
+  - [x] `tools/testing/deptrac.yaml` — run the canonical generator and verify unchanged package dependency boundaries; no additional layer permission or package dependency.
+  - [x] `coretsia` — repository-root wrapper must not inject Console membership or select a preset; developer binary tests supply explicit configured consumer or valid Bootstrap sources.
+- [x] Preset/role: all four target × four canonical preset combinations with exact target-local roots and dependency closures; HTTP defaults exclusively in Web/API; Worker runtime defaults exclusively in Hybrid/Enterprise Worker; common roots preserved; custom preset exact schema; explicit alternative HTTP/Worker composition permitted; no CLI in non-Console plans; mandatory Console CLI; explicit CLI exclusion fails.
+- [x] Contribution: ordinary enabled and explicit installed-project declarations; installed-only ordinary owner rejection; independent project recovery availability; failed non-Console target isolation; explicit exclusions; transitive/shared/local owners; independent target graphs; no provider instantiation until canonical composition; actual catalog tags only.
+- [x] Identity: duplicate provider names, cross-origin same tag/service ID, reserved command collision, duplicate command names, malformed declared metadata, invalid scope/selector, first-wins preservation for unrelated tags; no spoofed owner.
+- [x] Commands: list/help/target filter/JSON-table-plain parity, hidden semantics, unknown suggestions, no eager command construction, direct and workflow target denial prior to side effects, owner-specific domain validation.
+- [x] Artifact identity: actual scope/owner-target changes alter expected Console graph identity even when service IDs are unchanged; compile/hash/verify parity; deterministic rerun; list/help no generated artifact write; Worker cannot boot Console generation.
+- [x] DependencySync: minimal Kernel-only pre-install baseline, Console-only/Web-only/Worker-only/absent-membership configured installation with mandatory Console CLI closure, exact target-local default dependency closures and multi-target project union, HTTP-free Worker-only installation, no implicit Worker package installation in Web/API-only Hybrid/Enterprise projects, exclusions/local includes, catalog metadata mismatch/fresh-process verification and actual independent-consumer artifact preparation/startup.
+
+#### Test harness / fixtures
+
+- [x] Use existing composed consumer test harness / temporary application roots, actual config/app.php, apps/providers.php, custom preset and installed metadata fixtures; preserve test-only isolated packages and avoid real production test routes/commands.
+- [x] `packages/platform/cli/tests/Integration/Support/TaggedCommandApplicationFixture.php`
+  - [x] Compose explicit membership and eligible/unavailable owner module fixtures via real targetModules and consoleProviders metadata, with actual seven-key tagged commands/provider origins.
+- [x] `packages/platform/cli/tests/Integration/Support/KernelOpsIntegrationTestCase.php`
+  - [x] Update direct CommandDescriptor::fromValidatedMetadata() construction to include the mandatory seventh scope key derived from the command class SCOPE constant.
+  - [x] Assert canonical target scope, explicit target selector and preserved target-only command option metadata.
+  - [x] Preserve existing restrictions against CLI-owned Kernel configuration, module-resolution and artifact-processing implementations.
+- [x] `packages/platform/cli/tests/Integration/Support/KernelOpsCommandFixture.php`
+  - [x] Supply effective project membership, valid preset schema and call recording for required target operations; cover omitted configured Console membership, invalid destination resolution and denied destination probes.
+- [x] `packages/platform/cli/tests/Integration/Support/WorkflowIntegrationFixture.php`
+  - [x] Supply final catalog descriptors with actual static SCOPE and effective target setup; positive/negative step selectors, existing UoW/output recording preserved.
+- [x] `packages/platform/cli/tests/Integration/Support/WorkerComposedTestCase.php`
+  - [x] Compose separate Console and Worker startup fixtures with correct target-local preset/config/artifact roots and actual startup/lifecycle provider declarations.
+  - [x] Include inactive, excluded and invalid Worker target cases while preserving physically installed lifecycle contribution fixtures.
+- [x] `packages/platform/cli/tests/Integration/Support/FakeWorkerSupervisor.php`
+  - [x] Reuse existing fake and call recording to prove actual Worker target resolution, guard-before-construction and no startup for denied selection.
+- [x] `packages/platform/worker/tests/Support/WorkerCommandHarness.php`
+  - [x] Reuse the existing subprocess harness, configuration exchange, child-command injection and lifecycle assertions unchanged.
+  - [x] Keep WorkerStartCommand dependency construction exclusively in tests/Fixtures/worker-command-harness.php.
+  - [x] Use RecordingCommandTargetResolver and the existing recording supervisor fixtures for startup service-resolution assertions without introducing a second subprocess protocol.
+- [x] Reuse existing call-recording CLI/Kernel Ops fixtures to prove no owner side effects on denied target.
+- [x] Where integration requires Composer metadata before installation, use existing DependencySync isolated consumer/fresh-process tooling; no dependency on an already installed CLI in initial baseline.
+- [x] Test fixture-only commands must implement the same seven-key typed metadata contract; preserve synthetic version-transition and intentional malformed-input fixtures.
+- [x] No new tracer/metric/reset fakes unless required to extend existing regression assertions.
+- [x] Repository-wide audit of actual constructor call sites, custom preset payloads, command registration/metadata fixtures, generated/derived baselines and current-state documentation referencing obsolete flat presets, CLI in non-Console plans, six-key schema, HTTP-specific Console excludes and Worker startup via Console paths.
+  - [x] Include documentation referencing the DependencySync-owned activeTargets fallback, exact seven-key preset schema, two-tier provider plans and resolve() as the only artifact-composition resolution operation.
+  - [x] Include all test fixtures, exact module-closure assertions, physical package requirements, command availability matrices and current-state documentation assuming default HTTP roots in Worker or implicit platform.worker installation through Web/API Hybrid or Enterprise selection.
+  - [x] Preserve the original behavioral purpose of affected tests by selecting actual Worker membership or explicit target-local module inclusion where required; MUST NOT replace meaningful installation, exclusion or failure scenarios with vacuous assertions.
+  - [x] Record all additional affected existing files by exact path and their concrete implementation or verification requirements; do not silently omit discovered sites or retain old schema fallback.
+  - [x] Preserve unrelated valid requirements, normative links, current document metadata and intentional negative/version-transition fixtures.
+  - [x] Verify the complete call-site inventory against the actual repository and ensure all affected construction sites satisfy the canonical constructor contracts.
+  - [x] Include indirect test harness construction and standalone support fixtures, not only tests whose filenames match the changed production class names.
+  - [x] Update every valid command fixture to explicitly supply typed SCOPE and trusted availability inputs; preserve deliberately malformed metadata fixtures as meaningful negative controls.
+  - [x] Verify affected consumers outside core/kernel and platform/cli, including tracing, metrics, problem-details and Worker integration tests.
+
+### DoD (MUST)
+
+- [x] Run existing deptrac generator and enforcement, package index, installation catalog verification, Composer audit, contracts-only ports, Kernel public API, reserved tags registry, artifact schema, no Skeleton default mode/module bundles, dependency/package compliance, documentation metadata and repository text gates.
+- [x] Exact existing gate entrypoints to verify against: `tools/gates/kernel_public_api_gate.php`, `tools/gates/contracts_only_ports_gate.php`, `tools/gates/reserved_tags_registry_gate.php`, `tools/gates/artifact_header_schema_gate.php`, `tools/gates/composer_audit_gate.php`, `tools/gates/package_compliance_gate.php`, `tools/gates/no_skeleton_mode_presets_default_gate.php`, `tools/gates/no_skeleton_modules_default_gate.php`, `tools/gates/doc_metadata_gate.php`, `tools/gates/observability_naming_gate.php`.
+- [x] Update owner-local gates only if a now-superseded invariant is actually encoded; no new allowlist exception or weakened gate to conceal forbidden dependencies or artifact/schema regressions.
+- [x] Run repository-owned Composer quality gates and affected package/integration suites on PHP 8.4; regenerate canonical outputs twice and prove rerun-no-diff.
+- [x] Deliverables complete (creates+modifies), exact paths verified; no placeholders, partial implementations or speculative future package dependencies.
+- [x] Preconditions satisfied (no forward references); all new paths/contracts delivered in this epic, all existing constructor sites and owner-local DI updated.
+- [x] Exactly four AppTargets and four presets remain. No Console-specific fifth preset or router-based command registry.
+- [x] All presets use one exact target-aware schema and canonical application-specific default roots; Core graph remains target-agnostic; Console CLI required by role, no CLI in non-Console runtime plans.
+- [x] Web/API retain canonical HTTP runtime defaults without implicit Worker enablement; Worker has no default HTTP runtime modules in any canonical preset, and selects platform.worker by default exclusively under Hybrid/Enterprise.
+- [x] Fresh minimal Worker-only Hybrid/Enterprise consumers without independently owned HTTP requirements install the mandatory Console CLI closure and Worker runtime dependencies, compile and verify the Worker generation, and execute a compatible queue Worker without Coretsia HTTP runtime packages or HTTP factory configuration.
+- [x] Preserve independently owned Composer requirements, including HTTP implementation libraries, without implicitly enabling their corresponding runtime modules.
+- [x] Fresh configured Web/API-only Hybrid/Enterprise consumers do not install platform.worker solely because of the selected preset; installed-project lifecycle command availability remains governed by actual physical installation.
+- [x] Explicit target-local module inclusion/exclusion and valid custom preset composition remain supported without new HTTP/Worker role restrictions, package dependencies or Kernel-specific command-owner policies.
+- [x] Console-only Micro resolves the specified six-module graph and runs its own business commands without HTTP, Routing, or Worker.
+- [x] Configured installation always includes the mandatory Console source-host ModulePlan independently of explicit configured Console membership; Web-only and absent activeTargets consumers retain normal CLI and artifact preparation.
+- [x] Pre-install plan/review/apply work without installed CLI, the framework Composer baseline remains Kernel-only and ultra-early doctor remains unchanged when executable exists.
+- [x] Invalid non-Console target-local ModulePlans do not disable valid CLI discovery, unrelated commands or Kernel Ops diagnostics for failed targets.
+- [x] Ordinary enabled contributions require successfully resolved actual owner-module membership and applicable Console exclusion admission.
+- [x] Explicit installed-project contributions remain available while their owning package is physically installed without enabling that runtime module, retaining Composer packages or importing foreign runtime configuration.
+- [x] Worker startup uses only the canonical Worker destination; Worker lifecycle commands are installed-project operations independent of target deactivation, invalid startup configuration or missing current generation.
+- [x] Maintenance commands are installed-project operations independent of HTTP runtime enablement, Web/API target membership, invalid HTTP target plans and Console HTTP runtime exclusions; both operation families require their owning packages to remain physically installed.
+- [x] Actual command execution uses one canonical CLI validation boundary and one authoritative Kernel destination admission boundary where applicable.
+- [x] Existing TagRegistry implementation, canonical ordering and first-wins semantics remain unchanged.
+- [x] Provider ordering, duplicate rejection, trusted provenance, canonical tag metadata and source/compiled composition are deterministic and verified.
+- [x] list/help show actual effective available commands with unambiguous project/target/Console scope; target filtering and dispatch restrictions use the same model. No stale or fabricated registry.
+- [x] Normal/direct and workflow commands retain lazy service construction, explicit domain target scope, one CLI UoW per ordinary executed command, safe output/error boundaries and existing portable exits.
+- [x] Routing operates on the explicitly selected Web/API; Maintenance remains project-shared without HTTP runtime import; Worker uses actual Worker configuration/plan/path and children reject wrong-target artifacts.
+- [x] DependencySync selection, physical union, review/apply identity and fresh-process installed verification match runtime source policy; no automatic Composer or process lifecycle side effects.
+- [x] ModulePlan and immutable artifact generation meanings preserved; compile/hash/cache:verify share the effective source snapshot and canonical composition identity; no new command artifact.
+- [x] Dependencies/forbidden respected (deptrac; no cycles); no unnecessary cross-platform production dependency or widened architecture exception.
+- [x] Required tests and verification evidence present, meaningful negative controls proven, relevant existing regressions passed; PHP 8.4 and independent consumer validation passed.
+- [x] Determinism: rerun-no-diff for generated catalog, graph/artifacts and structured outputs with identical inputs.
+- [x] Docs updated:
+  - [x] README and all affected package/consumer guides
+  - [x] ssot_refs revised in place where affected, no stale parallel contracts
+  - [x] owner ADR and affected existing ADRs revised in place
+  - [x] documentation metadata and release-linked version policy preserved; no internal planning constraints/epic references in project documentation

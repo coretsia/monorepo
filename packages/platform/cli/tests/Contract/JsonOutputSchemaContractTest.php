@@ -18,8 +18,32 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Contract;
 
+use Coretsia\Contracts\Cli\Command\CommandInterface;
+use Coretsia\Foundation\Container\ContainerBuilder;
+use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
+use Coretsia\Platform\Cli\Catalog\CommandCatalog;
+use Coretsia\Platform\Cli\Catalog\CommandOverrides;
+use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
+use Coretsia\Platform\Cli\Command\ConfigHashCommand;
+use Coretsia\Platform\Cli\Command\HelpCommand;
+use Coretsia\Platform\Cli\Command\ListCommand;
+use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Output\Ansi\AnsiDecorator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
 use Coretsia\Platform\Cli\Output\Formatter\JsonFormatter;
+use Coretsia\Platform\Cli\Output\Formatter\PlainFormatter;
+use Coretsia\Platform\Cli\Output\Formatter\TableFormatter;
+use Coretsia\Platform\Cli\Output\OutputFormatter;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
+use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalCommandServiceProvider;
+use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalModeCommand;
+use Coretsia\Platform\Redaction\Redaction\DefaultSensitiveDataRedactor;
+use Coretsia\Platform\Redaction\Redaction\SensitiveKeyClassifier;
+use Coretsia\Platform\Redaction\Redaction\SensitiveValueClassifier;
+use Coretsia\Platform\Redaction\Redaction\StableRedactionHasher;
 use PHPUnit\Framework\TestCase;
 
 final class JsonOutputSchemaContractTest extends TestCase
@@ -50,6 +74,122 @@ final class JsonOutputSchemaContractTest extends TestCase
             self::assertTrue(self::conforms($document, $schema, $schema), 'Rendered JSON violates cli_output@1.json.');
             self::assertSame($schema->properties->schema->const, $document->schema);
         }
+    }
+
+    public function testActualListAndHelpOutputPreservesCanonicalScopeAndOwnerMetadata(): void
+    {
+        $catalog = self::commandCatalog();
+
+        $hash = [
+            'name' => ConfigHashCommand::NAME,
+            'owner' => 'platform.cli',
+            'scope' => 'target',
+            'selector' => 'target',
+            'summary' => ConfigHashCommand::SUMMARY,
+            'targets' => ['console', 'web'],
+        ];
+        $help = [
+            'name' => HelpCommand::NAME,
+            'owner' => 'platform.cli',
+            'scope' => 'project',
+            'selector' => null,
+            'summary' => HelpCommand::SUMMARY,
+            'targets' => [],
+        ];
+        $list = [
+            'name' => ListCommand::NAME,
+            'owner' => 'platform.cli',
+            'scope' => 'project',
+            'selector' => null,
+            'summary' => ListCommand::SUMMARY,
+            'targets' => [],
+        ];
+        $external = [
+            'name' => ExternalModeCommand::NAME,
+            'owner' => 'test.external',
+            'scope' => 'console',
+            'selector' => null,
+            'summary' => ExternalModeCommand::SUMMARY,
+            'targets' => ['console'],
+        ];
+
+        self::assertSame(
+            [
+            'groups' => [
+                'config' => [$hash],
+                'core' => [$help, $list],
+                'external' => [$external],
+            ],
+        ],
+            self::renderCommandPayload(
+                new ListCommand($catalog),
+                new ArgvInput(['list'], 'list', [], []),
+            )
+        );
+
+        self::assertSame(
+            [
+            'groups' => [
+                'config' => [$hash],
+            ],
+        ],
+            self::renderCommandPayload(
+                new ListCommand($catalog),
+                new ArgvInput(['list', '--target=web'], 'list', [], ['target' => 'web']),
+            )
+        );
+
+        self::assertSame(
+            [
+            'commands' => [
+                ['group' => 'config', ...$hash],
+                ['group' => 'core', ...$help],
+                ['group' => 'core', ...$list],
+                ['group' => 'external', ...$external],
+            ],
+        ],
+            self::renderCommandPayload(
+                new HelpCommand($catalog),
+                new ArgvInput(['help'], 'help', [], []),
+            )
+        );
+
+        self::assertSame(
+            [
+            'arguments' => [],
+            'group' => 'config',
+            'name' => ConfigHashCommand::NAME,
+            'note' => 'Calculates the expected generation ID without writing artifacts or inspecting current.',
+            'options' => CommandTagSchema::normalize(['options' => ConfigHashCommand::OPTIONS])['options'],
+            'owner' => 'platform.cli',
+            'scope' => 'target',
+            'selector' => 'target',
+            'summary' => ConfigHashCommand::SUMMARY,
+            'targets' => ['console', 'web'],
+        ],
+            self::renderCommandPayload(
+                new HelpCommand($catalog),
+                new ArgvInput(['help', 'config:hash'], 'help', ['config:hash'], []),
+            )
+        );
+
+        self::assertSame(
+            [
+            'arguments' => CommandTagSchema::normalize(['arguments' => HelpCommand::ARGUMENTS])['arguments'],
+            'group' => 'core',
+            'name' => HelpCommand::NAME,
+            'options' => [],
+            'owner' => 'platform.cli',
+            'scope' => 'project',
+            'selector' => null,
+            'summary' => HelpCommand::SUMMARY,
+            'targets' => [],
+        ],
+            self::renderCommandPayload(
+                new HelpCommand($catalog),
+                new ArgvInput(['help', 'help'], 'help', ['help'], []),
+            )
+        );
     }
 
     public function testResourceSchemaRejectsMissingFieldsWrongOutcomeExtraKeysAndUnsafeRecords(): void
@@ -93,6 +233,129 @@ final class JsonOutputSchemaContractTest extends TestCase
             $mutate($candidate);
             self::assertFalse(self::conforms($candidate, $schema, $schema));
         }
+    }
+
+    private static function commandCatalog(): CommandCatalog
+    {
+        $nativeCommands = [
+            ConfigHashCommand::class,
+            HelpCommand::class,
+            ListCommand::class,
+        ];
+        $builder = new ContainerBuilder();
+        $builder->register(
+            new CliServiceProvider(),
+            new ExternalCommandServiceProvider(),
+        );
+
+        $registry = new TagRegistry();
+
+        foreach ($builder->tagRegistry()->all(ReservedTags::CLI_COMMAND) as $tag) {
+            if (!\in_array($tag->id(), [...$nativeCommands, ExternalModeCommand::class], true)) {
+                continue;
+            }
+
+            $registry->add(
+                ReservedTags::CLI_COMMAND,
+                $tag->id(),
+                $tag->priority(),
+                $tag->meta(),
+            );
+        }
+
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+            ],
+            serviceOrigins: [
+                ...\array_map(
+                    static fn (string $class): array => [
+                        'serviceId' => $class,
+                        'kind' => 'native',
+                        'moduleId' => 'platform.cli',
+                        'providerClass' => CliServiceProvider::class,
+                        'enabledTargets' => [['app' => 'console']],
+                    ],
+                    $nativeCommands,
+                ),
+                [
+                    'serviceId' => ExternalModeCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.external',
+                    'providerClass' => ExternalCommandServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availability),
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private static function renderCommandPayload(CommandInterface $command, ArgvInput $input): array
+    {
+        $buffer = new CommandOutputBuffer();
+        $exitCode = $command->run($input, $buffer);
+
+        self::assertSame(0, $exitCode);
+
+        $redactor = new DefaultSensitiveDataRedactor(
+            new SensitiveKeyClassifier(),
+            new SensitiveValueClassifier(),
+            new StableRedactionHasher(),
+        );
+        $ansi = new AnsiDecorator();
+        $formatter = new OutputFormatter(
+            $redactor,
+            new JsonFormatter(),
+            new TableFormatter(120, $ansi),
+            new PlainFormatter($ansi),
+        );
+        $formatted = $formatter->format(
+            $buffer->finalize(),
+            $command->name(),
+            $exitCode,
+            'json',
+            false,
+        );
+
+        self::assertSame('', $formatted->stderrBytes());
+        self::assertFalse(\str_ends_with($formatted->stdoutBytes(), "\n"));
+
+        $schema = self::schema();
+        $document = \json_decode($formatted->stdoutBytes(), false, flags: JSON_THROW_ON_ERROR);
+
+        self::assertTrue(self::conforms($document, $schema, $schema));
+        self::assertStringNotContainsString(
+            \json_encode(CliServiceProvider::class, JSON_THROW_ON_ERROR),
+            $formatted->stdoutBytes(),
+        );
+        self::assertStringNotContainsString(
+            \json_encode(ExternalCommandServiceProvider::class, JSON_THROW_ON_ERROR),
+            $formatted->stdoutBytes(),
+        );
+
+        $decoded = \json_decode($formatted->stdoutBytes(), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame('coretsia.cli-output@1', $decoded['schema']);
+        self::assertSame([
+            'command' => $command->name(),
+            'exit_code' => 0,
+            'outcome' => 'success',
+        ], $decoded['meta']);
+        self::assertCount(1, $decoded['data']['records']);
+        self::assertSame(['payload', 'type'], \array_keys($decoded['data']['records'][0]));
+        self::assertSame('json', $decoded['data']['records'][0]['type']);
+
+        return $decoded['data']['records'][0]['payload'];
     }
 
     private static function schema(): object

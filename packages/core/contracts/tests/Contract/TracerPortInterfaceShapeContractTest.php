@@ -101,7 +101,7 @@ final class TracerPortInterfaceShapeContractTest extends TestCase
 
     public function testTracerImplementationCanRunCallbackInsideSpan(): void
     {
-        $tracer = new class() implements TracerPortInterface {
+        $tracer = new class () implements TracerPortInterface {
             private ?SpanInterface $current = null;
 
             /**
@@ -109,7 +109,7 @@ final class TracerPortInterfaceShapeContractTest extends TestCase
              */
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
-                $this->current = new class($name, $attributes) implements SpanInterface {
+                $this->current = new class ($name, $attributes) implements SpanInterface {
                     /**
                      * @param array<string,mixed> $attributes
                      */

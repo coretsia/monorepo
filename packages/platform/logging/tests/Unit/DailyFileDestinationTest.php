@@ -367,7 +367,7 @@ PHP_CODE;
         array $dates = ['2026-10-31T12:00:00Z'],
         string $driver = 'file',
     ): array {
-        $config = new class($directory, $format, $service, $stem, $driver) implements ConfigRepositoryInterface {
+        $config = new class ($directory, $format, $service, $stem, $driver) implements ConfigRepositoryInterface {
             public array $hasReads = [];
             public array $getReads = [];
             private array $values;
@@ -418,7 +418,7 @@ PHP_CODE;
                 return [];
             }
         };
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public int $calls = 0;
 
             public function redactValue(string $value, RedactionKind $kind, RedactionContext $context): RedactedValue
@@ -432,7 +432,7 @@ PHP_CODE;
                 return $value;
             }
         };
-        $classifier = new class() implements SensitiveKeyClassifierInterface {
+        $classifier = new class () implements SensitiveKeyClassifierInterface {
             public array $keys = [];
 
             public function classify(string $key): ?RedactionKind
@@ -441,7 +441,7 @@ PHP_CODE;
                 return $key === 'password' ? RedactionKind::Secret : null;
             }
         };
-        $clock = new class($dates) implements ClockInterface {
+        $clock = new class ($dates) implements ClockInterface {
             private int $index = 0;
 
             public function __construct(private array $dates)
@@ -457,7 +457,7 @@ PHP_CODE;
         };
         $logger = LoggingServiceFactory::createLogger(
             $config,
-            new class() implements ContextAccessorInterface {
+            new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -468,7 +468,7 @@ PHP_CODE;
                     throw new \LogicException('no-uow');
                 }
             },
-            new class() implements CorrelationIdProviderInterface {
+            new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -477,7 +477,7 @@ PHP_CODE;
             $redactor,
             $classifier,
             $clock,
-            new class($app) implements AppTargetProviderInterface {
+            new class ($app) implements AppTargetProviderInterface {
                 public function __construct(private string $value)
                 {
                 }

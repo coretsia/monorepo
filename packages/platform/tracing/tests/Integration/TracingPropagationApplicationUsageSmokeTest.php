@@ -209,7 +209,12 @@ final class TracingPropagationApplicationUsageSmokeTest extends TestCase
             $enabled ? [] : [ModuleId::fromString('platform.tracing')],
         );
         $modulePlan = new ModuleGraphResolver(new TopologicalSorter())->resolve('api', $manifest, $selection);
-        $resolution = new ModuleResolution($manifest, $modulePlan);
+        $resolution = new ModuleResolution(
+            manifest: $manifest,
+            plan: $modulePlan,
+            projectTargets: [],
+            projectModulePlans: [],
+        );
         $providerClasses = new ContainerProviderPlanResolver()
             ->resolve($resolution, $applicationRoot)
             ->providerClasses();

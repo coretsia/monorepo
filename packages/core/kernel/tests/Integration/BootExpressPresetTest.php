@@ -28,6 +28,7 @@ use Coretsia\Contracts\Security\SensitiveKeyClassifierInterface;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Provider\FoundationServiceProvider;
 use Coretsia\Kernel\Artifacts\Php\PhpArtifactReader;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Provider\KernelServiceFactory;
@@ -55,7 +56,6 @@ final class BootExpressPresetTest extends TestCase
                 [
                     'core.foundation',
                     'core.kernel',
-                    'platform.cli',
                     'platform.errors',
                     'platform.http',
                     'platform.http-app',
@@ -75,7 +75,6 @@ final class BootExpressPresetTest extends TestCase
                     'core.kernel',
                     'platform.redaction',
                     'platform.errors',
-                    'platform.cli',
                     'platform.http',
                     'platform.logging',
                     'platform.problem-details',
@@ -91,10 +90,60 @@ final class BootExpressPresetTest extends TestCase
                 self::assertArrayHasKey($name, $result->artifactPaths());
                 self::assertFileExists($result->artifactPaths()[$name]);
             }
+            self::assertOtherTargetPlans($result, 'express');
             self::assertInstanceOf(ContainerInterface::class, $result->container());
             self::assertLoggingRuntimeIdentity($result);
         } finally {
             AppBuilder::removeTree($result->applicationRoot());
+        }
+    }
+
+    private static function assertOtherTargetPlans(AppBuilderBootResult $result, string $preset): void
+    {
+        foreach (
+            [
+                'api' => [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.errors',
+                    'platform.http',
+                    'platform.http-app',
+                    'platform.logging',
+                    'platform.problem-details',
+                    'platform.redaction',
+                    'platform.routing',
+                ],
+                'console' => [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.cli',
+                    'platform.errors',
+                    'platform.logging',
+                    'platform.redaction',
+                ],
+                'worker' => [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.logging',
+                    'platform.redaction',
+                ],
+            ] as $app => $expectedModules
+        ) {
+            $plan = AppBuilder::resolvePresetPlan(
+                applicationRoot: $result->applicationRoot(),
+                preset: $preset,
+                appTarget: AppTarget::from($app),
+            );
+
+            self::assertSame($app, $plan->app());
+            self::assertSame(
+                $expectedModules,
+                \array_map(
+                    static fn (ModuleId $id): string => $id->value(),
+                    $plan->enabled(),
+                ),
+            );
+            self::assertSame($expectedModules, \array_keys($plan->modules()));
         }
     }
 

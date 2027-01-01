@@ -102,7 +102,29 @@ Application provider composition does not select or activate runtime modules. It
 
 An unselected HttpApp module contributes neither its canonical middleware pair nor its mapper; package installation does not implicitly enable it.
 
-The selected HTTP target MUST have its intended runtime driver, compatible effective `ResponseFactoryInterface` and `StreamFactoryInterface` bindings, and a ready boot-selected Routing artifact (`routes@1`) coordinated with its Kernel generation. Routing owns compilation and artifact admission; HTTP owns entrypoint readiness and the terminal request handler. Select CLI and Routing in the command-owning Console target when compiling routes through the canonical Routing commands. The Console plan does not select the HTTP target's application services.
+The selected HTTP target MUST have its intended runtime driver, compatible effective `ResponseFactoryInterface` and `StreamFactoryInterface` bindings, and a ready boot-selected Routing artifact (`routes@1`) coordinated with its Kernel generation. Routing owns compilation and artifact admission; HTTP owns entrypoint readiness and the terminal request handler.
+
+The canonical `routes:validate` and `routes:compile` commands are contributed through the admitted Routing Console provider when applicable Web or API project targets successfully resolve module plans enabling `platform.routing`.
+
+For the configured Web target:
+
+```bash
+php coretsia routes:validate --app=web
+php coretsia routes:compile --app=web
+```
+
+For the configured API target:
+
+```bash
+php coretsia routes:validate --app=api
+php coretsia routes:compile --app=api
+```
+
+The `--app` selector remains explicit even when only one Routing target is available. Route declaration discovery, configuration, compilation, and artifact publication use the selected Web or API source host and its authoritative target-local artifact root.
+
+Neither `platform.http-app` nor `platform.routing` needs to be selected in the Console runtime plan solely to make Routing commands available. Console receives its mandatory CLI dependency closure independently of explicit configured Console membership.
+
+Console command contribution does not select the HTTP target's application services or replace HTTP runtime-driver, PSR-17 factory, Routing artifact, middleware, or application-handler readiness requirements.
 
 Canonical Problem Details participation is mandatory: `HttpErrorHandlingMiddleware` MUST be registered under its canonical service id with `ReservedTags::HTTP_MIDDLEWARE_SYSTEM_PRE` (`http.middleware.system_pre`), priority `1000`, metadata `[]`, and its exact runtime class MUST occupy the actual outermost effective middleware position. The HTTP composition boundary rejects missing, substituted, or incorrectly placed required roles before request execution.
 

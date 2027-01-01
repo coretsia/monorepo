@@ -85,15 +85,16 @@ Composer runtime module metadata MAY additionally provide compile-time container
 
 ```text
 extra.coretsia.providers
+extra.coretsia.consoleProviders
 ```
 
-`providers` is not module identity input and is not a module graph edge.
+Neither provider metadata field is module identity input or a module graph edge.
 
 `extra.coretsia.requires` and `extra.coretsia.conflicts` are Composer metadata inputs for runtime module graph resolution.
 
-`extra.coretsia.providers` is compile-time provider-planning metadata.
+`extra.coretsia.providers` declares ordered runtime-module container providers.
 
-`extra.coretsia.defaultsConfigPath` declares logical package-relative config-source metadata and does not carry a physical package installation path.
+`extra.coretsia.consoleProviders` declares ordered potential Console command-provider contributions with explicit availability policies.
 
 None of these fields is a module identity input.
 
@@ -305,6 +306,86 @@ Provider metadata does not authorize contracts code to load classes, instantiate
 
 Class existence, instantiability, declarative-provider compatibility, global duplicate detection, and module/provider plan ordering are Kernel-owned compile-time policies defined by ADR-0024.
 
+## Console provider metadata
+
+The canonical Composer metadata field for potential Console command-provider contributions is:
+
+```text
+extra.coretsia.consoleProviders
+```
+
+This field is optional. An absent field or an explicitly empty list declares no Console contributions.
+
+When present, its value MUST be a PHP/JSON list of records containing exactly:
+
+```text
+providerClass
+availability
+```
+
+The canonical record shape is:
+
+```text
+array{
+    providerClass: string,
+    availability: 'enabled'|'installed-project'
+}
+```
+
+`providerClass` MUST satisfy the same safe FQCN grammar, length limit, and case-insensitive ASCII duplicate identity rules as runtime `providers`.
+
+`availability` MUST be exactly one of:
+
+- `enabled`: contribution admitted through actual owner-module enablement in successfully resolved project target plans.
+- `installed-project`: project-operation contribution admitted through validated physically installed module declarations, independently of runtime-module enablement.
+
+Missing or extra record keys, unsupported availability values, invalid provider identities, explicit `null`, duplicate provider classes, or a provider class declared in both `providers` and `consoleProviders` of the same module MUST fail through `ModuleManifestInvalidException::providersInvalid()`.
+
+Provider class duplication is checked using case-insensitive ASCII class-name identity, independently of the declared availability value.
+
+Declaration order MUST be retained exactly. Records MUST NOT be sorted, collapsed, or inferred from runtime provider declarations.
+
+A non-empty normalized list is stored under:
+
+```text
+ModuleDescriptor::metadata()['consoleProviders']
+```
+
+An absent or empty declaration list is consumed as an empty list. The generic descriptor metadata normalization preserves record-list order and sorts each record's map keys canonically.
+
+These declarations are validated by the manifest reader and interpreted by the Kernel provider-planning owner. `ModuleDescriptor` remains a generic immutable metadata contract.
+
+## Console contribution availability
+
+Physical installation, runtime-module enablement, and Console contribution availability are independent:
+
+- Physical installation is represented by validated installed `ModuleManifest` entries.
+- Runtime-module enablement is represented by the resolved target-local `ModulePlan`.
+- Console contribution availability is determined by validated installed declarations and the canonical Console provider composition policy.
+
+Console composition uses effective project membership, including the mandatory Console source host, together with successfully resolved target-local module plans derived from the same Bootstrap source snapshot and installed manifest.
+
+An expected non-Console target-local resolution failure excludes that target's plan from the successful-plan projection without removing its effective project membership. Shared manifest failures and invalid Console resolution remain fail-closed.
+
+For each installed module declaring `consoleProviders`:
+
+- An `enabled` declaration is admitted only when its owner module is enabled by at least one successfully resolved project target plan and is not explicitly excluded from the Console runtime plan.
+- An `installed-project` declaration is admitted independently of the owner's enabled target set and independently of Console runtime-module exclusion.
+- An admitted declaration retains its actual owner module identity and actual successful owner-enabled target membership. An installed-project contribution MAY have an empty enabled target set.
+- An owner shared across multiple target plans contributes each admitted declaration only once.
+
+Console contribution groups are ordered by canonical module id, using byte-order `strcmp`, and retain their admitted provider declaration order.
+
+The canonical `ContainerProviderPlan` combines these groups after the selected Console runtime-module providers and before selected application-owned providers.
+
+Contribution declarations do not add runtime roots, dependency or conflict edges, foreign package default-config sources, foreign application providers, or physical package retention policy.
+
+Non-Console provider composition remains target-local and does not admit Console contribution declarations.
+
+Manifest discovery and eligibility calculation MUST NOT instantiate providers, scan package or application source directories for commands, or boot another target's runtime container.
+
+Class admission, provider definition safety, global duplicate detection among admitted providers, and executable command applicability remain governed by `docs/ssot/runtime-container-definitions.md` and `docs/ssot/tags.md`.
+
 ## Application-owned provider composition boundary
 
 `extra.coretsia.providers` describes container definition providers owned by installed runtime packages.
@@ -334,7 +415,7 @@ Application-owned provider declarations are a separate compile-time provider-pla
 
 They are combined with package-owned providers through the existing canonical `ContainerProviderPlan`, using the same `ModuleResolution` snapshot and the application target selected by `ModulePlan::app()`.
 
-Application providers participate after all enabled module providers and retain their exact selected-target declaration order.
+Application providers participate after all enabled target-local module providers and, for Console, after all admitted Console contribution providers. They retain their exact selected-target declaration order.
 
 No application provider metadata is added to Composer manifests or runtime module descriptors.
 
@@ -369,7 +450,22 @@ topologicalOrder
 
 `ModulePlan::SCHEMA_VERSION` is `1`. `enabled` and `excluded` are sorted, unique and disjoint; `topologicalOrder` contains each enabled module exactly once, in dependency-first graph order, and `modules` contains exactly the enabled entries. The plan does not carry provider class lists, provider instances, provider-order indexes, complete installed `ModuleManifest`, preset source metadata, filesystem paths, or compile-host services.
 
-Provider metadata remains available through the manifest of the same `ModuleResolution` snapshot. `ContainerProviderPlanResolver` consumes that snapshot at compile time; no provider-planning context is added to the artifact-ready `ModulePlan`.
+Each `ModulePlanEntry` exports exactly:
+
+```text
+composerName
+conflicts
+moduleId
+requires
+```
+
+Entries describe enabled runtime modules and their canonical dependency metadata only.
+
+Runtime provider metadata and Console contribution declarations remain available through the installed manifest of the same `ModuleResolution` snapshot. `ContainerProviderPlanResolver` consumes the target-local plan and, for Console composition, the effective project membership and successful-plan projection at compile time.
+
+Neither contribution admission nor command availability changes the target-local enabled set, module entries, dependency edges, conflict edges, or exported `ModulePlan` shape.
+
+Provider-planning context, command origins, effective project membership, and cross-target plan projections MUST NOT be serialized into the `module-manifest@1` payload.
 
 Detailed failure precedence and deterministic graph resolution are defined in:
 
@@ -421,6 +517,7 @@ Composer metadata MAY additionally provide:
 extra.coretsia.requires
 extra.coretsia.conflicts
 extra.coretsia.providers
+extra.coretsia.consoleProviders
 extra.coretsia.defaultsConfigPath
 ```
 
@@ -432,6 +529,7 @@ The canonical semantics are:
 - `requires`: duplicate-collapsed and `strcmp`-sorted module-id set;
 - `conflicts`: duplicate-collapsed and `strcmp`-sorted module-id set;
 - `providers`: duplicate-free declaration-ordered FQCN list;
+- `consoleProviders`: duplicate-free declaration-ordered records containing exactly `providerClass` and `availability`;
 - `defaultsConfigPath`: optional validated logical package-relative `config/<root>.php` string.
 
 Repository package-index fields such as physical `path` are tooling/build metadata.
@@ -533,10 +631,11 @@ requires
 conflicts
 ```
 
-Compile-time provider metadata, when provided by a manifest reader, MUST be stored under:
+Compile-time provider metadata, when provided by a manifest reader, MUST be stored under the independent descriptor metadata keys:
 
 ```text
 providers
+consoleProviders
 ```
 
 Package default-config metadata, when provided by a manifest reader, MUST be stored under:
@@ -589,7 +688,11 @@ A missing `metadata.defaultsConfigPath` means the module contributes no package 
 
 Missing `metadata.providers` MUST be treated as an empty provider list by its Kernel planning owner.
 
-The `providers` metadata key MUST NOT affect module identity, module selection, dependency closure, conflict detection, or `ModulePlan` exported shape.
+`metadata.consoleProviders` MUST be a declaration-ordered list of validated records containing exactly `providerClass` and `availability`.
+
+Missing `metadata.consoleProviders` MUST be treated as an empty declaration list by its Kernel planning owner.
+
+Neither the `providers` nor `consoleProviders` metadata key may affect module identity, module selection, dependency closure, conflict detection, or `ModulePlan` exported shape.
 
 `metadata.requires` MUST be a deterministic list of module id strings.
 
@@ -781,6 +884,14 @@ its value MUST be a list of safe provider FQCN strings.
 When descriptor metadata contains:
 
 ```text
+consoleProviders
+```
+
+its value MUST be a declaration-ordered list of records containing exactly a safe `providerClass` FQCN and an `availability` value of `enabled` or `installed-project`.
+
+When descriptor metadata contains:
+
+```text
 defaultsConfigPath
 ```
 
@@ -793,6 +904,15 @@ For `providers`:
 - sorting is forbidden;
 - duplicates are invalid;
 - the list MUST NOT contain provider instances or callable values.
+
+For `consoleProviders`:
+
+- declaration order is semantic;
+- list order MUST be preserved;
+- duplicate provider class identities are invalid;
+- provider class identities MUST NOT overlap with runtime `providers` within the same module;
+- the availability value MUST NOT be inferred or defaulted;
+- records MUST NOT contain provider instances, callable values, dependency declarations, runtime configuration, or target membership.
 
 For `requires` and `conflicts`, metadata values are deterministic module-id sets:
 
@@ -965,19 +1085,24 @@ ModuleDescriptor.metadata()['conflicts']
 
 as deterministic lists of module id strings.
 
-When a manifest reader implementation consumes Composer provider metadata, it MUST normalize `extra.coretsia.providers` as an ordered provider list.
+When a manifest reader implementation consumes Composer provider metadata, it MUST independently normalize `extra.coretsia.providers` as an ordered runtime provider list and `extra.coretsia.consoleProviders` as an ordered Console provider declaration list.
 
-When the normalized list is non-empty, it MUST be stored under:
+Non-empty normalized lists MUST be stored under their corresponding keys:
 
 ```text
-ModuleDescriptor.metadata()['providers']
+ModuleDescriptor::metadata()['providers']
+ModuleDescriptor::metadata()['consoleProviders']
 ```
 
-A missing or explicitly empty provider list MAY be represented by an absent `providers` metadata key and MUST be consumed as an empty list.
+Absent or explicitly empty lists MAY be represented by absent descriptor metadata keys and MUST be consumed as empty lists.
 
-Provider declaration order MUST be preserved exactly.
+Both lists MUST preserve declaration order exactly.
 
-The manifest reader MUST NOT sort provider FQCNs.
+The manifest reader MUST validate Console declaration records and provider class identities, including duplication within the Console declaration list and overlap with the same module's runtime provider list.
+
+Invalid Console provider metadata MUST fail through `ModuleManifestInvalidException::providersInvalid()`.
+
+The manifest reader MUST NOT sort provider FQCNs, instantiate provider classes, evaluate command availability, or reinterpret provider metadata as runtime module dependency metadata.
 
 Manifest reader contracts MUST NOT expose Composer raw payloads.
 
@@ -1014,9 +1139,10 @@ Within each descriptor:
 
 ```text
 metadata.providers
+metadata.consoleProviders
 ```
 
-MUST retain the original declared provider order.
+each list MUST retain its original declared provider order independently.
 
 Sorting manifest modules MUST NOT reorder provider lists.
 
@@ -1057,6 +1183,7 @@ Kernel-owned Composer metadata discovery MAY normalize runtime graph and compile
 extra.coretsia.requires
 extra.coretsia.conflicts
 extra.coretsia.providers
+extra.coretsia.consoleProviders
 extra.coretsia.defaultsConfigPath
 ```
 
@@ -1066,6 +1193,7 @@ into descriptor metadata keys:
 requires
 conflicts
 providers
+consoleProviders
 defaultsConfigPath
 ```
 
@@ -1093,7 +1221,7 @@ ConfigSourceLocationBuilder
   -> physical location handoff
 ```
 
-Kernel-owned Composer discovery MUST preserve `providers` list order and MUST continue canonical sorting only for `requires` and `conflicts`.
+Kernel-owned Composer discovery MUST preserve the declaration order of `providers` and `consoleProviders`. Canonical module-id set sorting applies to `requires` and `conflicts`, not to provider declaration lists.
 
 Kernel-owned Composer metadata discovery MUST NOT expose Composer raw payloads, Composer install paths, filesystem layout, secrets, or PII through `ModuleDescriptor`, `ModuleManifest`, diagnostics, or generated ModulePlan inputs.
 
@@ -1163,7 +1291,7 @@ Descriptor and manifest metadata MUST NOT expose Composer install paths.
 
 Runtime graph metadata stored under `requires` and `conflicts` MUST contain only module id strings.
 
-Compile-time provider metadata stored under `providers` MUST contain only safe provider FQCN strings.
+Compile-time provider metadata stored under `providers` MUST contain only safe provider FQCN strings. Metadata stored under `consoleProviders` MUST contain only validated declaration records with a safe provider FQCN and canonical availability value.
 
 Provider metadata MUST NOT contain:
 
@@ -1186,6 +1314,10 @@ Physical package planning and installed runtime planning share module identities
 DependencySync MAY use the package-distributed installation catalog before Composer. After Composer, verification MUST use current installed metadata in a fresh process and resolve one `ModulePlan` per explicit target.
 
 Composer package dependency edges remain Composer solver input. Runtime selected modules remain `ModuleGraphResolver` policy. One MUST NOT be inferred from the other.
+
+Runtime provider declarations and Console contribution declarations are not installation-catalog module fields or approved dependency identity inputs.
+
+Neither an enabled contribution nor an installed-project contribution independently selects or retains a Composer package. Installed-project contribution availability ends when its owning package is no longer physically installed.
 
 The normative synchronization lifecycle is defined in `docs/ssot/application-dependency-sync.md`.
 

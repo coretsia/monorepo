@@ -51,7 +51,7 @@ final class SpanExporterInterfaceShapeContractTest extends TestCase
 
     public function testSpanExporterAcceptsIterableOfSpanInterfaces(): void
     {
-        $span = new class() implements SpanInterface {
+        $span = new class () implements SpanInterface {
             /**
              * @var array<string,mixed>
              */
@@ -112,7 +112,7 @@ final class SpanExporterInterfaceShapeContractTest extends TestCase
             }
         };
 
-        $exporter = new class() implements SpanExporterInterface {
+        $exporter = new class () implements SpanExporterInterface {
             /**
              * @var list<SpanInterface>
              */

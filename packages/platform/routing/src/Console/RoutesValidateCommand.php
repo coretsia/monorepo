@@ -52,6 +52,14 @@ final readonly class RoutesValidateCommand implements CommandInterface
             'repeatable' => false,
         ],
     ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'app',
+    ];
 
     public function __construct(private RoutesCommandTargetResolver $targets)
     {

@@ -47,6 +47,7 @@ final class ModePresetInterfaceShapeContractTest extends TestCase
                 'description',
                 'required',
                 'modules',
+                'targetModules',
                 'featureBundles',
                 'metadata',
                 'toArray',
@@ -65,6 +66,7 @@ final class ModePresetInterfaceShapeContractTest extends TestCase
         self::assertMethodReturnType('description', 'string', true);
         self::assertMethodReturnType('required', 'array', false);
         self::assertMethodReturnType('modules', 'array', false);
+        self::assertMethodReturnType('targetModules', 'array', false);
         self::assertMethodReturnType('featureBundles', 'array', false);
         self::assertMethodReturnType('metadata', 'array', false);
         self::assertMethodReturnType('toArray', 'array', false);
@@ -75,9 +77,37 @@ final class ModePresetInterfaceShapeContractTest extends TestCase
         self::assertMethodDocContains('name', '@return non-empty-string');
         self::assertMethodDocContains('required', '@return list<ModuleId>');
         self::assertMethodDocContains('modules', '@return list<ModuleId>');
+        self::assertMethodDocContains('targetModules', '@return array<string, list<ModuleId>>');
         self::assertMethodDocContains('featureBundles', '@return array<string,mixed>');
         self::assertMethodDocContains('metadata', '@return array<string,mixed>');
-        self::assertMethodDocContains('toArray', '@return array<string,mixed>');
+
+        foreach (
+            [
+                '@return array{',
+                'schemaVersion: int,',
+                'name: string,',
+                'description: string|null,',
+                'required: list<string>,',
+                'modules: list<string>,',
+                'targetModules: array<string, list<string>>,',
+                'featureBundles: array<string, mixed>,',
+                'metadata: array<string, mixed>',
+            ] as $field
+        ) {
+            self::assertMethodDocContains('toArray', $field);
+        }
+    }
+
+    public function testModePresetInterfaceDoesNotDependOnKernelAppTarget(): void
+    {
+        $path = new ReflectionClass(ModePresetInterface::class)->getFileName();
+
+        self::assertIsString($path);
+
+        $source = \file_get_contents($path);
+
+        self::assertIsString($source);
+        self::assertStringNotContainsString('Coretsia\\Kernel\\Boot\\AppTarget', $source);
     }
 
     private static function assertMethodReturnType(string $methodName, string $expectedName, bool $allowsNull): void

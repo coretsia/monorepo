@@ -153,7 +153,7 @@ final class PipelineServiceResolutionTest extends TestCase
         yield 'stringable' => [
             [
                 'first',
-                new class() implements \Stringable {
+                new class () implements \Stringable {
                     public function __toString(): string
                     {
                         return 'middleware';
@@ -189,7 +189,7 @@ final class PipelineServiceResolutionTest extends TestCase
         yield 'callable' => [static fn (): null => null];
         yield 'class-name' => [MiddlewareInterface::class];
         yield 'handler-only' => [
-            new class() implements RequestHandlerInterface {
+            new class () implements RequestHandlerInterface {
                 public function handle(ServerRequestInterface $request): ResponseInterface
                 {
                     throw new \LogicException('unexpected-handler-entry');
@@ -231,10 +231,10 @@ final class PipelineServiceResolutionTest extends TestCase
     public static function containerFailures(): iterable
     {
         yield 'not-found' => [
-            new class('missing-service') extends \RuntimeException implements NotFoundExceptionInterface {},
+            new class ('missing-service') extends \RuntimeException implements NotFoundExceptionInterface {},
         ];
         yield 'container-error' => [
-            new class('construction-failed', 7) extends \RuntimeException implements ContainerExceptionInterface {},
+            new class ('construction-failed', 7) extends \RuntimeException implements ContainerExceptionInterface {},
         ];
         yield 'admission' => [new \InvalidArgumentException('container-service-id-invalid')];
         yield 'same-token' => [new \InvalidArgumentException('http-middleware-instance-invalid')];
@@ -427,7 +427,7 @@ final class PipelineServiceResolutionTest extends TestCase
 
     private static function container(\ArrayObject $calls, \Closure $resolve): ContainerInterface
     {
-        return new class($calls, $resolve) implements ContainerInterface {
+        return new class ($calls, $resolve) implements ContainerInterface {
             public function __construct(private \ArrayObject $calls, private \Closure $resolve)
             {
             }

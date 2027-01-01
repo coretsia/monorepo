@@ -48,18 +48,16 @@ final class ModuleResolutionOrchestratorLoadsApplicationOnlyCustomPresetTest ext
             );
 
             self::assertFalse(
-                \is_file($applicationRoot . '/apps/web/config/modules.php'),
+                \is_file($applicationRoot . '/apps/worker/config/modules.php'),
                 'app-local module selection fixture must not be required',
             );
-            self::assertSame('web', $modulePlan->app());
+            self::assertSame('worker', $modulePlan->app());
 
             self::assertSame(
                 [
                     'core.foundation',
                     'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.redaction',
+                    'platform.worker',
                 ],
                 self::moduleIdValues($modulePlan->enabled()),
             );
@@ -68,9 +66,7 @@ final class ModuleResolutionOrchestratorLoadsApplicationOnlyCustomPresetTest ext
                 [
                     'core.foundation',
                     'core.kernel',
-                    'platform.redaction',
-                    'platform.errors',
-                    'platform.cli',
+                    'platform.worker',
                 ],
                 self::moduleIdValues($modulePlan->topologicalOrder()),
             );
@@ -79,12 +75,22 @@ final class ModuleResolutionOrchestratorLoadsApplicationOnlyCustomPresetTest ext
                 [
                     'core.foundation',
                     'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.redaction',
+                    'platform.worker',
                 ],
                 \array_keys($modulePlan->modules()),
             );
+
+            foreach (
+                [
+                    'platform.cli',
+                    'platform.http',
+                    'platform.http-app',
+                    'platform.problem-details',
+                    'platform.routing',
+                ] as $moduleId
+            ) {
+                self::assertFalse($modulePlan->hasEnabledModule($moduleId));
+            }
         } finally {
             AppBuilder::removeTree($result->applicationRoot());
         }

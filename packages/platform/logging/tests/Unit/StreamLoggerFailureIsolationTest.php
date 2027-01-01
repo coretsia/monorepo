@@ -493,7 +493,7 @@ PHP_CODE;
         $directory = self::temporaryDirectory();
         try {
             foreach ([new JsonLineFormatter(), new LogfmtLineFormatter()] as $formatter) {
-                $redactor = new class() implements SensitiveDataRedactorInterface {
+                $redactor = new class () implements SensitiveDataRedactorInterface {
                     public int $calls = 0;
 
                     public function redactValue(
@@ -510,7 +510,7 @@ PHP_CODE;
                         return $value;
                     }
                 };
-                $classifier = new class() implements SensitiveKeyClassifierInterface {
+                $classifier = new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         throw new \RuntimeException('private-classifier-diagnostic');
@@ -533,7 +533,7 @@ PHP_CODE;
         $directory = self::temporaryDirectory();
         try {
             foreach ([new JsonLineFormatter(), new LogfmtLineFormatter()] as $formatter) {
-                $redactor = new class() implements SensitiveDataRedactorInterface {
+                $redactor = new class () implements SensitiveDataRedactorInterface {
                     public int $calls = 0;
 
                     public function redactValue(
@@ -551,7 +551,7 @@ PHP_CODE;
                         return $value;
                     }
                 };
-                $classifier = new class() implements SensitiveKeyClassifierInterface {
+                $classifier = new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         if ($key === 'secret') {
@@ -575,7 +575,7 @@ PHP_CODE;
     /** @return array{LogRecordPolicy, object, object} */
     private static function policy(?\Closure $transform = null): array
     {
-        $redactor = new class($transform) implements SensitiveDataRedactorInterface {
+        $redactor = new class ($transform) implements SensitiveDataRedactorInterface {
             public int $calls = 0;
             public array $inputs = [];
 
@@ -595,7 +595,7 @@ PHP_CODE;
                 return $this->transform === null ? $value : ($this->transform)($value);
             }
         };
-        $classifier = new class() implements SensitiveKeyClassifierInterface {
+        $classifier = new class () implements SensitiveKeyClassifierInterface {
             public array $keys = [];
 
             public function classify(string $key): ?RedactionKind
@@ -610,7 +610,7 @@ PHP_CODE;
     /** @param list<string|\Throwable> $dates */
     private static function clock(array $dates): ClockInterface
     {
-        return new class($dates) implements ClockInterface {
+        return new class ($dates) implements ClockInterface {
             public int $calls = 0;
 
             public function __construct(private array $dates)
@@ -655,7 +655,7 @@ PHP_CODE;
     private static function processor(): ContextBagProcessor
     {
         return new ContextBagProcessor(
-            new class() implements ContextAccessorInterface {
+            new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -666,7 +666,7 @@ PHP_CODE;
                     throw new \LogicException('no-uow');
                 }
             },
-            new class() implements CorrelationIdProviderInterface {
+            new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;

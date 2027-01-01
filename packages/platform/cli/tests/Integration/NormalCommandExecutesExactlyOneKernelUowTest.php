@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Cli\Tests\Integration;
 use Coretsia\Platform\Cli\Tests\Integration\Support\BoundaryScenarioCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\BoundaryScenarioFixture;
 use Coretsia\Platform\Cli\Tests\Integration\Support\CliIntegrationTestCase;
+use Coretsia\Platform\Logging\Record\LogRecordPolicy;
 
 final class NormalCommandExecutesExactlyOneKernelUowTest extends CliIntegrationTestCase
 {
@@ -35,6 +36,65 @@ final class NormalCommandExecutesExactlyOneKernelUowTest extends CliIntegrationT
         self::assertTrue(BoundaryScenarioCommand::$ranInUow);
         self::assertFalse($fixture->runtime->active);
         self::assertSame('', $result['stderr']);
+    }
+
+    public function testTargetCommandBootsDestinationSourceHostWithoutStartingAnotherUow(): void
+    {
+        $root = self::consumer();
+        try {
+            self::write($root . '/config/app.php', "<?php return ['activeTargets' => ['web']];\n");
+            self::write(
+                $root . '/config/logging.php',
+                "<?php return ['driver' => 'stream', 'format' => 'jsonl', 'level' => 'info'];\n",
+            );
+
+            $result = self::execute($root . '/vendor/bin/coretsia', [
+                'routes:validate',
+                '--app=web',
+                '--format=json',
+            ]);
+
+            self::assertSame(0, $result['exit'], $result['stderr']);
+            $document = self::jsonRecord($result['stdout']);
+            self::assertSame(0, $document['meta']['exit_code']);
+            self::assertSame('success', $document['meta']['outcome']);
+            self::assertSame([
+                'app' => 'web',
+                'route_count' => 0,
+                'valid' => true,
+            ], $document['data']['records'][0]['payload']);
+
+            self::assertNotSame('', $result['stderr']);
+            $lifecycle = [];
+
+            foreach (\explode("\n", \rtrim($result['stderr'], "\n")) as $line) {
+                $record = \json_decode($line, true, flags: \JSON_THROW_ON_ERROR);
+                self::assertIsArray($record);
+                self::assertTrue(LogRecordPolicy::isValidCanonicalRecord($record));
+
+                if (\in_array($record['message'], ['kernel.uow', 'cli.command'], true)) {
+                    $lifecycle[] = $record;
+                }
+            }
+
+            self::assertSame(['kernel.uow', 'cli.command'], \array_column($lifecycle, 'message'));
+            self::assertSame(['console', 'console'], \array_column($lifecycle, 'app_target'));
+            self::assertSame(['console', 'console'], \array_column($lifecycle, 'service_name'));
+            self::assertSame('cli', $lifecycle[0]['uow_type']);
+            self::assertSame('cli', $lifecycle[0]['context']['operation']);
+            self::assertSame('success', $lifecycle[0]['context']['outcome']);
+            self::assertSame('routes:validate', $lifecycle[1]['context']['operation']);
+            self::assertSame('success', $lifecycle[1]['context']['outcome']);
+            self::assertSame(0, $lifecycle[1]['context']['exit_code']);
+
+            self::assertNoArtifacts($root);
+            self::assertFalse(
+                \file_exists($root . '/var/cache/web')
+                || \is_link($root . '/var/cache/web'),
+            );
+        } finally {
+            self::removeTree($root);
+        }
     }
 
     public function testThrownCommandAndInvalidExitCodeNeverStartAnotherUow(): void

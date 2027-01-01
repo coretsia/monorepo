@@ -57,7 +57,7 @@ final class RuntimeDriverResolverIgnoresOwnerScopedRuntimeInputsTest extends Tes
 
     public function testResolveDoesNotReadWorkerTaskType(): void
     {
-        $cfg = new class() implements ConfigRepositoryInterface {
+        $cfg = new class () implements ConfigRepositoryInterface {
             public function has(string $keyPath): bool
             {
                 if ($keyPath === 'worker.task_type') {

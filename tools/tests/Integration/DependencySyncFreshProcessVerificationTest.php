@@ -24,6 +24,7 @@ use Coretsia\Kernel\DependencySync\Composer\ComposerSyncCoordinator;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncErrorCodes;
 use Coretsia\Kernel\DependencySync\Process\DependencySyncProcessRunner;
 use Coretsia\Kernel\DependencySync\ProjectDependencySync;
+use Coretsia\Kernel\DependencySync\ProjectPackagePlan;
 use Coretsia\Kernel\DependencySync\Verification\DependencySyncVerificationCodec;
 use Coretsia\Tools\Support\ReleaseLine;
 use PHPUnit\Framework\Attributes\Group;
@@ -304,23 +305,297 @@ final class DependencySyncFreshProcessVerificationTest extends TestCase
         }
     }
 
-    public function testValidInputWithChangedPolicyFailsWithInstalledPlanMismatch(): void
+    public function testMalformedInstalledConsoleProvidersMetadataFailsWithInstalledMetadataInvalid(): void
     {
         $root = self::consumer();
 
         try {
             $input = self::verificationInput($root);
 
-            \file_put_contents(
-                $root . '/config/app.php',
-                "<?php\n\n"
-                . "return ['preset' => 'hybrid'];\n",
+            self::assertSuccessfulInstalledVerification($root, $input);
+
+            $path = $root . '/vendor/composer/installed.json';
+            $document = \json_decode(
+                (string) \file_get_contents($path),
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertIsArray($document['packages'] ?? null);
+
+            $index = \array_search(
+                'coretsia/platform-http',
+                \array_column($document['packages'], 'name'),
+                true,
+            );
+
+            self::assertIsInt($index);
+            self::assertSame(
+                'installed-project',
+                $document['packages'][$index]['extra']['coretsia']
+                ['consoleProviders'][0]['availability'],
+            );
+
+            foreach (
+                [
+                    'enabled' => null,
+                    'invalid-console-provider-availability' => DependencySyncErrorCodes::INSTALLED_METADATA_INVALID,
+                ] as $availability => $expectedCode
+            ) {
+                $document['packages'][$index]['extra']['coretsia']
+                ['consoleProviders'][0]['availability'] = $availability;
+
+                self::assertIsInt(
+                    \file_put_contents(
+                        $path,
+                        \json_encode(
+                            $document,
+                            \JSON_THROW_ON_ERROR
+                            | \JSON_PRETTY_PRINT
+                            | \JSON_UNESCAPED_SLASHES,
+                        ) . "\n",
+                    ),
+                );
+
+                if ($expectedCode === null) {
+                    self::assertSuccessfulInstalledVerification($root, $input);
+
+                    continue;
+                }
+
+                self::assertSame(
+                    $expectedCode,
+                    self::directVerifierErrorCode($root, $input),
+                );
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testValidInputWithChangedPolicyFailsWithInstalledPlanMismatch(): void
+    {
+        $root = self::consumer();
+
+        try {
+            $input = self::verificationInput($root);
+            $approved = DependencySyncVerificationCodec::decodeEnvelope($input)['plan'];
+            $modulePlans = self::verificationInput($root, true);
+
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'micro'],
+                $approved->effectivePresetsByTarget(),
+            );
+            self::assertSuccessfulInstalledVerification($root, $input);
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    "<?php\n\n"
+                    . "return ['presets' => ['web' => 'hybrid']];\n",
+                ),
+            );
+
+            $changed = self::runAdapter($root, ['plan'], 0)['result'];
+
+            self::assertSame($approved->applications(), $changed['applications']);
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'hybrid'],
+                $changed['effectivePresetsByTarget'],
+            );
+            self::assertSame(
+                $approved->enabledModuleIdsByTarget(),
+                $changed['enabledModuleIdsByTarget'],
+            );
+            self::assertSame(
+                $approved->unionModuleIds(),
+                $changed['unionModuleIds'],
+            );
+            self::assertSame($modulePlans, self::verificationInput($root, true));
+
+            self::assertSame(
+                DependencySyncErrorCodes::INSTALLED_PLAN_MISMATCH,
+                self::directVerifierErrorCode($root, $input),
+            );
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testValidInputWithChangedWorkerPresetFailsWithInstalledPlanMismatch(): void
+    {
+        $root = self::consumer();
+
+        try {
+            $package = 'coretsia/platform-worker';
+
+            $manifest = \json_decode(
+                (string) \file_get_contents($root . '/composer.json'),
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertArrayNotHasKey($package, $manifest['require']);
+            self::assertDirectoryDoesNotExist($root . '/vendor/' . $package);
+            self::assertFileExists($root . '/repository/coretsia-platform-worker/composer.json');
+
+            $bootstrap = "<?php\n\n"
+                . "return ['activeTargets' => ['web', 'worker'], "
+                . "'presets' => ['worker' => '%s']];\n";
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    \sprintf($bootstrap, 'hybrid'),
+                ),
+            );
+
+            $planned = self::runAdapter($root, ['plan'], 0)['result'];
+            $reviewed = self::runAdapter($root, ['review'], 0)['result'];
+
+            self::assertSame(['console', 'web', 'worker'], $planned['applications']);
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'micro', 'worker' => 'hybrid'],
+                $planned['effectivePresetsByTarget'],
+            );
+            self::assertSame($planned, $reviewed['plan']);
+            self::assertFalse($reviewed['changed']);
+            self::assertSame(
+                [$package => $planned['desiredRootRequirements'][$package]],
+                $reviewed['managedRequireWrites'],
+            );
+            self::assertSame([], $reviewed['managedRequireRemovals']);
+
+            $applied = self::runAdapter($root, ['apply'], 0)['result'];
+
+            self::assertTrue($applied['changed']);
+            self::assertSame($planned, $applied['plan']);
+            self::assertSame(
+                $reviewed['managedRequireWrites'],
+                $applied['managedRequireWrites'],
+            );
+            self::assertSame([], $applied['managedRequireRemovals']);
+            self::assertFileExists($root . '/vendor/' . $package . '/composer.json');
+            self::assertNoRecoveryReceipts($root);
+
+            $input = self::verificationInput($root);
+            $approved = DependencySyncVerificationCodec::decodeEnvelope($input)['plan'];
+
+            self::assertSame($planned['applications'], $approved->applications());
+            self::assertSame(
+                $planned['effectivePresetsByTarget'],
+                $approved->effectivePresetsByTarget(),
+            );
+            self::assertSame(
+                $planned['enabledModuleIdsByTarget'],
+                $approved->enabledModuleIdsByTarget(),
+            );
+            self::assertSame(
+                $planned['unionModuleIds'],
+                $approved->unionModuleIds(),
+            );
+            self::assertSame(
+                [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.logging',
+                    'platform.redaction',
+                    'platform.worker',
+                ],
+                $approved->enabledModuleIdsByTarget()['worker'],
+            );
+            self::assertSame(
+                $package,
+                $approved->expectedModuleMetadataById()['platform.worker']['composerName'],
+            );
+
+            $before = \json_decode(
+                self::verificationInput($root, true),
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertInstalledModulePlansMatchApproval($before, $approved);
+            self::assertSuccessfulInstalledVerification($root, $input);
+
+            $installation = [];
+
+            foreach (
+                [
+                    'composer.json',
+                    'composer.lock',
+                    'vendor/composer/installed.json',
+                    'vendor/composer/installed.php',
+                    'vendor/coretsia/platform-worker/composer.json',
+                ] as $path
+            ) {
+                $bytes = \file_get_contents($root . '/' . $path);
+
+                self::assertIsString($bytes);
+
+                $installation[$path] = $bytes;
+            }
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    \sprintf($bootstrap, 'micro'),
+                ),
+            );
+
+            $changed = self::runAdapter($root, ['plan'], 0)['result'];
+            $expectedEnabled = $approved->enabledModuleIdsByTarget();
+
+            $expectedEnabled['worker'] = [
+                'core.foundation',
+                'core.kernel',
+                'platform.logging',
+                'platform.redaction',
+            ];
+
+            self::assertSame($approved->applications(), $changed['applications']);
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'micro', 'worker' => 'micro'],
+                $changed['effectivePresetsByTarget'],
+            );
+            self::assertSame($expectedEnabled, $changed['enabledModuleIdsByTarget']);
+            self::assertSame(
+                \array_values(
+                    \array_diff($approved->unionModuleIds(), ['platform.worker']),
+                ),
+                $changed['unionModuleIds'],
+            );
+            self::assertArrayNotHasKey($package, $changed['desiredRootRequirements']);
+
+            $after = \json_decode(
+                self::verificationInput($root, true),
+                true,
+                512,
+                \JSON_THROW_ON_ERROR,
+            );
+
+            self::assertSame($approved->applications(), \array_keys($after));
+            self::assertSame($before['console'], $after['console']);
+            self::assertSame($before['web'], $after['web']);
+            self::assertSame($expectedEnabled['worker'], $after['worker']['enabled']);
+            self::assertSame(
+                $expectedEnabled['worker'],
+                \array_keys($after['worker']['modules']),
             );
 
             self::assertSame(
                 DependencySyncErrorCodes::INSTALLED_PLAN_MISMATCH,
                 self::directVerifierErrorCode($root, $input),
             );
+
+            foreach ($installation as $path => $bytes) {
+                self::assertSame($bytes, \file_get_contents($root . '/' . $path));
+            }
+
+            self::assertNoRecoveryReceipts($root);
         } finally {
             self::remove($root);
         }
@@ -542,10 +817,9 @@ PHP,
             $decoded = DependencySyncVerificationCodec::decodeEnvelope($input);
             $plan = $decoded['plan'];
 
-            $expectedModules = [
+            $webModules = [
                 'core.foundation',
                 'core.kernel',
-                'platform.cli',
                 'platform.errors',
                 'platform.http',
                 'platform.http-app',
@@ -554,10 +828,30 @@ PHP,
                 'platform.redaction',
                 'platform.routing',
             ];
+            $consoleModules = [
+                'core.foundation',
+                'core.kernel',
+                'platform.cli',
+                'platform.errors',
+                'platform.logging',
+                'platform.redaction',
+            ];
+            $expectedModules = \array_values(
+                \array_unique([...$consoleModules, ...$webModules]),
+            );
 
-            self::assertSame(['web'], $plan->applications());
+            \sort($expectedModules, \SORT_STRING);
+
+            self::assertSame(['console', 'web'], $plan->applications());
             self::assertSame(
-                ['web' => $expectedModules],
+                ['console' => 'micro', 'web' => 'micro'],
+                $plan->effectivePresetsByTarget(),
+            );
+            self::assertSame(
+                [
+                    'console' => $consoleModules,
+                    'web' => $webModules,
+                ],
                 $plan->enabledModuleIdsByTarget(),
             );
             self::assertSame($expectedModules, $plan->unionModuleIds());
@@ -617,13 +911,7 @@ PHP,
                 \JSON_THROW_ON_ERROR,
             );
 
-            self::assertSame(['web'], \array_keys($actualPlans));
-            self::assertSame('web', $actualPlans['web']['app']);
-            self::assertSame($expectedModules, $actualPlans['web']['enabled']);
-            self::assertSame(
-                $expectedModules,
-                \array_keys($actualPlans['web']['modules']),
-            );
+            self::assertInstalledModulePlansMatchApproval($actualPlans, $plan);
 
             self::assertTrue(\mkdir($root . '/apps/web/config', 0777, true));
 
@@ -1011,6 +1299,54 @@ PHP,
         self::assertFalse(\is_link($root . '/var/dependency-sync'));
 
         self::assertNull(new ComposerManifestStore()->inspectRecoveryStorage($root));
+    }
+
+    /** @param array<string, mixed> $actualPlans */
+    private static function assertInstalledModulePlansMatchApproval(
+        array $actualPlans,
+        ProjectPackagePlan $plan,
+    ): void {
+        self::assertSame($plan->applications(), \array_keys($actualPlans));
+
+        foreach ($plan->applications() as $target) {
+            $enabled = $plan->enabledModuleIdsByTarget()[$target];
+
+            self::assertSame($target, $actualPlans[$target]['app']);
+            self::assertSame($enabled, $actualPlans[$target]['enabled']);
+            self::assertSame(
+                $plan->excludedModuleIdsByTarget()[$target],
+                $actualPlans[$target]['excluded'],
+            );
+            self::assertSame($enabled, \array_keys($actualPlans[$target]['modules']));
+
+            foreach ($enabled as $moduleId) {
+                $metadata = $plan->expectedModuleMetadataById()[$moduleId];
+
+                self::assertSame(
+                    [
+                        'composerName' => $metadata['composerName'],
+                        'conflicts' => $metadata['conflicts'],
+                        'moduleId' => $moduleId,
+                        'requires' => $metadata['requires'],
+                    ],
+                    $actualPlans[$target]['modules'][$moduleId],
+                );
+            }
+        }
+    }
+
+    private static function assertSuccessfulInstalledVerification(
+        string $root,
+        string $input,
+    ): void {
+        $result = self::runInstalledVerifier($root, $input);
+
+        self::assertSame(0, $result['exitCode'], $result['stderr']);
+        self::assertFalse($result['timedOut']);
+        self::assertSame(
+            '{"schemaVersion":1,"status":"ok"}',
+            $result['stdout'],
+        );
     }
 
     private static function verificationInput(
@@ -1460,6 +1796,11 @@ PHP;
                     $repoRoot . '/packages/platform/routing',
                     $releaseVersion,
                 ],
+                [
+                    'coretsia/platform-worker',
+                    $repoRoot . '/packages/platform/worker',
+                    $releaseVersion,
+                ],
             ] as [$name, $source, $version]
         ) {
             $repositories[] = self::copyPackageRepository(
@@ -1561,7 +1902,7 @@ PHP;
 
         $planned = self::runAdapter($root, ['plan'], 0);
 
-        self::assertSame(['web'], $planned['result']['applications']);
+        self::assertSame(['console', 'web'], $planned['result']['applications']);
         self::assertNoRecoveryReceipts($root);
 
         $reviewed = self::runAdapter($root, ['review'], 0);
@@ -1595,7 +1936,7 @@ PHP;
         );
 
         self::assertSame('ok', $payload['status'] ?? null);
-        self::assertSame(['web'], $payload['result']['plan']['applications'] ?? null);
+        self::assertSame(['console', 'web'], $payload['result']['plan']['applications'] ?? null);
         self::assertTrue($payload['result']['changed']);
         self::assertSame($planned['result'], $payload['result']['plan']);
         self::assertNoRecoveryReceipts($root);

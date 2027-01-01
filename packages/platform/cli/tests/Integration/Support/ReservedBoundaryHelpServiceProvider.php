@@ -44,11 +44,14 @@ final class ReservedBoundaryHelpServiceProvider implements
             'hidden' => ReservedBoundaryHelpCommand::HIDDEN,
             'arguments' => ReservedBoundaryHelpCommand::ARGUMENTS,
             'options' => ReservedBoundaryHelpCommand::OPTIONS,
+            'scope' => ReservedBoundaryHelpCommand::SCOPE,
         ]);
         $builder->registerDefinitionProvider($this);
     }
 
-    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
-    {
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
     }
 }

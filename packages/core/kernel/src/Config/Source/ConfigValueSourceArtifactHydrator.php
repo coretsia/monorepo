@@ -34,7 +34,7 @@ use Coretsia\Kernel\Artifacts\Exception\ArtifactInvalidException;
 final readonly class ConfigValueSourceArtifactHydrator
 {
     private const int MAX_SAFE_STRING_BYTES = 512;
-    private const string CONFIG_PATH_PATTERN = '/\A[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}|\[[0-9]{1,9}])*\z/';
+    private const string CONFIG_PATH_PATTERN = '/\A[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.(?:[A-Za-z_][A-Za-z0-9_\-]{0,63}|\x3Ckey\x3E)|\[[0-9]{1,9}])*\z/';
 
     /**
      * @var array<string, true>

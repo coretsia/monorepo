@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Cli\Tests\Unit;
 use Coretsia\Platform\Cli\Exception\WorkflowDefinitionInvalidException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
 use Coretsia\Platform\Cli\Workflow\WorkflowSchema;
+use Coretsia\Platform\Cli\Workflow\WorkflowStep;
 use Coretsia\Platform\Cli\Workflow\WorkflowStepInputFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -97,6 +98,26 @@ final class WorkflowStepInputFactoryCanonicalProjectionTest extends TestCase
         self::assertSame(['external:mode', '--item=single'], $input->tokens());
         self::assertSame(['item' => 'single'], $input->options());
         self::assertSame([], $input->arguments());
+    }
+
+    public function testFactoryProjectsOnlyExplicitSelectorsWithoutChoosingATarget(): void
+    {
+        foreach (
+            [
+                [['app' => 'api'], ['external:mode', '--app=api']],
+                [['target' => 'web'], ['external:mode', '--target=web']],
+                [[], ['external:mode']],
+            ] as [$options, $tokens]
+        ) {
+            $input = new WorkflowStepInputFactory()->create(new WorkflowStep('external:mode', [], $options));
+
+            self::assertSame('external:mode', $input->commandName());
+            self::assertSame($tokens, $input->tokens());
+            self::assertSame($options, $input->options());
+            self::assertSame([], $input->arguments());
+            self::assertSame(\array_key_exists('app', $options), $input->hasOption('app'));
+            self::assertSame(\array_key_exists('target', $options), $input->hasOption('target'));
+        }
     }
 
     #[DataProvider('invalidOptionValues')]

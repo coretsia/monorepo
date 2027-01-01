@@ -46,9 +46,94 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Composer\InstalledVersions;
+use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Foundation\Container\ContainerBuilder;
+use Coretsia\Foundation\Module\FoundationModule;
+use Coretsia\Foundation\Provider\FoundationServiceProvider;
+use Coretsia\Kernel\Boot\AppTarget;
+use Coretsia\Kernel\Boot\BootstrapConfigResolver;
+use Coretsia\Kernel\Boot\BootstrapInput;
 use Coretsia\Kernel\DependencySync\ProjectDependencySync;
+use Coretsia\Kernel\Module\ComposerInstalledMetadataProvider;
+use Coretsia\Kernel\Module\ComposerManifestReader;
+use Coretsia\Kernel\Module\KernelModule;
+use Coretsia\Kernel\Module\ModuleResolutionOrchestrator;
+use Coretsia\Kernel\Provider\KernelServiceProvider;
 
-$plan = ProjectDependencySync::create()->planConfigured(dirname(__DIR__));
+$root = dirname(__DIR__);
+$plan = ProjectDependencySync::create()->planConfigured($root);
+
+$installedEnabled = null;
+$installedExcluded = null;
+$installedMetadata = null;
+
+if (InstalledVersions::isInstalled('coretsia/platform-cli')) {
+    $foundationRoot = InstalledVersions::getInstallPath(FoundationModule::COMPOSER_PACKAGE);
+    $kernelRoot = InstalledVersions::getInstallPath(KernelModule::COMPOSER_PACKAGE);
+
+    $foundationConfig = require $foundationRoot . '/config/foundation.php';
+    $kernelConfig = require $kernelRoot . '/config/kernel.php';
+
+    $builder = new ContainerBuilder(
+        config: [
+            FoundationModule::CONFIG_ROOT => $foundationConfig,
+            KernelModule::CONFIG_ROOT => $kernelConfig,
+        ],
+    );
+    $builder->register(
+        new FoundationServiceProvider(),
+        new KernelServiceProvider(),
+    );
+    $container = $builder->build();
+
+    $configResolver = $container->get(BootstrapConfigResolver::class);
+    $orchestrator = $container->get(ModuleResolutionOrchestrator::class);
+    $snapshot = $configResolver->sourceResolver()->resolveApplicationRoot($root, $kernelConfig);
+    $manifest = new ComposerManifestReader(
+        new ComposerInstalledMetadataProvider(),
+    )->read();
+
+    $installedEnabled = [];
+    $installedExcluded = [];
+    $installedMetadata = [];
+
+    foreach ([AppTarget::Console, AppTarget::Web] as $target) {
+        $config = $configResolver->resolve(
+            new BootstrapInput(
+                applicationRoot: $root,
+                appTarget: $target,
+            ),
+            $kernelConfig,
+            $snapshot,
+        );
+        $runtimePlan = $orchestrator->resolve($config, $manifest)->plan();
+
+        $installedEnabled[$target->value] = array_map(
+            static fn (ModuleId $id): string => $id->value(),
+            $runtimePlan->enabled(),
+        );
+        $installedExcluded[$target->value] = array_map(
+            static fn (ModuleId $id): string => $id->value(),
+            $runtimePlan->excluded(),
+        );
+
+        foreach ($runtimePlan->modules() as $moduleId => $entry) {
+            $installedMetadata[$moduleId] = [
+                'composerName' => $entry->composerName(),
+                'requires' => array_map(
+                    static fn (ModuleId $id): string => $id->value(),
+                    $entry->requires(),
+                ),
+                'conflicts' => array_map(
+                    static fn (ModuleId $id): string => $id->value(),
+                    $entry->conflicts(),
+                ),
+            ];
+        }
+    }
+
+    ksort($installedMetadata, SORT_STRING);
+}
 
 echo json_encode(
     [
@@ -58,7 +143,13 @@ echo json_encode(
         'applications' => $plan->applications(),
         'presets' => $plan->effectivePresetsByTarget(),
         'modules' => $plan->unionModuleIds(),
+        'enabledByTarget' => $plan->enabledModuleIdsByTarget(),
+        'excludedByTarget' => $plan->excludedModuleIdsByTarget(),
         'requirements' => $plan->desiredRootRequirements(),
+        'metadata' => $plan->expectedModuleMetadataById(),
+        'installedEnabled' => $installedEnabled,
+        'installedExcluded' => $installedExcluded,
+        'installedMetadata' => $installedMetadata,
     ],
     JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
 );
@@ -74,8 +165,48 @@ PHP,
             self::assertTrue($decoded['frameworkInstalled']);
             self::assertFalse($decoded['cliInstalled']);
             self::assertFalse($decoded['loggingInstalled']);
-            self::assertSame(['web'], $decoded['applications']);
-            self::assertSame(['web' => 'micro'], $decoded['presets']);
+            self::assertSame(['console', 'web'], $decoded['applications']);
+            self::assertSame(
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                ],
+                $decoded['presets'],
+            );
+            self::assertSame(
+                [
+                    'console' => [
+                        'core.foundation',
+                        'core.kernel',
+                        'platform.cli',
+                        'platform.errors',
+                        'platform.logging',
+                        'platform.redaction',
+                    ],
+                    'web' => [
+                        'core.foundation',
+                        'core.kernel',
+                        'platform.errors',
+                        'platform.http',
+                        'platform.http-app',
+                        'platform.logging',
+                        'platform.problem-details',
+                        'platform.redaction',
+                        'platform.routing',
+                    ],
+                ],
+                $decoded['enabledByTarget'],
+            );
+            self::assertSame(
+                [
+                    'console' => [],
+                    'web' => [],
+                ],
+                $decoded['excludedByTarget'],
+            );
+            self::assertNull($decoded['installedEnabled']);
+            self::assertNull($decoded['installedExcluded']);
+            self::assertNull($decoded['installedMetadata']);
             self::assertSame(
                 [
                     'core.foundation',
@@ -143,6 +274,14 @@ PHP,
             self::assertSame($decoded['applications'], $planResponse['result']['applications']);
             self::assertSame($decoded['presets'], $planResponse['result']['effectivePresetsByTarget']);
             self::assertSame($decoded['modules'], $planResponse['result']['unionModuleIds']);
+            self::assertSame(
+                $decoded['enabledByTarget'],
+                $planResponse['result']['enabledModuleIdsByTarget'],
+            );
+            self::assertSame(
+                $decoded['excludedByTarget'],
+                $planResponse['result']['excludedModuleIdsByTarget'],
+            );
             self::assertSame($decoded['requirements'], $planResponse['result']['desiredRootRequirements']);
 
             $applied = $runner->runPhpScript($root, $root . '/coretsia', ['apply'], 300);
@@ -165,6 +304,30 @@ PHP,
             self::assertTrue($installed['cliInstalled']);
             self::assertTrue($installed['loggingInstalled']);
             self::assertSame($decoded['modules'], $installed['modules']);
+            self::assertSame($decoded['applications'], $installed['applications']);
+            self::assertSame($decoded['presets'], $installed['presets']);
+            self::assertSame($decoded['requirements'], $installed['requirements']);
+
+            self::assertSame(
+                $decoded['enabledByTarget'],
+                $installed['installedEnabled'],
+            );
+            self::assertSame(
+                $decoded['excludedByTarget'],
+                $installed['installedExcluded'],
+            );
+            self::assertSame(
+                $decoded['metadata'],
+                $installed['installedMetadata'],
+            );
+            self::assertContains(
+                'platform.cli',
+                $installed['installedEnabled']['console'],
+            );
+            self::assertNotContains(
+                'platform.cli',
+                $installed['installedEnabled']['web'],
+            );
 
             $cli = $runner->runPhpScript($root, $root . '/coretsia', ['list', '--format=json'], 60);
 

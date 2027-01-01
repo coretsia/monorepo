@@ -495,7 +495,7 @@ PHP_CODE;
     /** @return array{object, array<string, object>} */
     private static function fixture(array $overrides = [], string $target = 'web'): array
     {
-        $config = new class(self::defaults()) implements ConfigRepositoryInterface {
+        $config = new class (self::defaults()) implements ConfigRepositoryInterface {
             public array $hasReads = [];
             public array $getReads = [];
             public ?string $throwOnGet = null;
@@ -546,7 +546,7 @@ PHP_CODE;
         return [
             $config,
             [
-                'context' => new class() implements ContextAccessorInterface {
+                'context' => new class () implements ContextAccessorInterface {
                     public function has(string $key): bool
                     {
                         return false;
@@ -557,13 +557,13 @@ PHP_CODE;
                         throw new \LogicException('no-uow');
                     }
                 },
-                'correlations' => new class() implements CorrelationIdProviderInterface {
+                'correlations' => new class () implements CorrelationIdProviderInterface {
                     public function correlationId(): ?string
                     {
                         return null;
                     }
                 },
-                'redactor' => new class() implements SensitiveDataRedactorInterface {
+                'redactor' => new class () implements SensitiveDataRedactorInterface {
                     public function redactValue(
                         string $value,
                         RedactionKind $kind,
@@ -577,19 +577,19 @@ PHP_CODE;
                         return $value;
                     }
                 },
-                'classifier' => new class() implements SensitiveKeyClassifierInterface {
+                'classifier' => new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         return null;
                     }
                 },
-                'clock' => new class() implements ClockInterface {
+                'clock' => new class () implements ClockInterface {
                     public function now(): \DateTimeImmutable
                     {
                         return new \DateTimeImmutable('2026-10-31T12:00:00Z');
                     }
                 },
-                'target' => new class($target) implements AppTargetProviderInterface {
+                'target' => new class ($target) implements AppTargetProviderInterface {
                     public int $calls = 0;
                     public bool $throw = false;
 

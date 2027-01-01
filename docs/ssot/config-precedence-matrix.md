@@ -103,14 +103,14 @@ Bootstrap Phase A has its own logical-key source precedence. It is resolved befo
 
 Initial `appEnv` selection uses the following order, strongest first:
 
-| Priority | Source | Condition |
+| Priority | Source                               | Condition                                             |
 |---------:|--------------------------------------|-------------------------------------------------------|
-| 1 | Explicit `BootstrapInput::appEnv()` | Present and valid |
-| 2 | Process `CORETSIA_BOOT_APP_ENV` | Explicit `BootstrapEnvSourcePolicy::AllowSystem` only |
-| 3 | `.env.local` `CORETSIA_BOOT_APP_ENV` | Present and valid |
-| 4 | `.env` `CORETSIA_BOOT_APP_ENV` | Present and valid |
-| 5 | `config/app.php` `appEnv` | Present and valid |
-| 6 | `kernel.boot.default_env` | Package fallback |
+|        1 | Explicit `BootstrapInput::appEnv()`  | Present and valid                                     |
+|        2 | Process `CORETSIA_BOOT_APP_ENV`      | Explicit `BootstrapEnvSourcePolicy::AllowSystem` only |
+|        3 | `.env.local` `CORETSIA_BOOT_APP_ENV` | Present and valid                                     |
+|        4 | `.env` `CORETSIA_BOOT_APP_ENV`       | Present and valid                                     |
+|        5 | `config/app.php` `appEnv`            | Present and valid                                     |
+|        6 | `kernel.boot.default_env`            | Package fallback                                      |
 
 The process environment MUST NOT select appEnv merely because the subsequently selected production-like environment defaults to `allow_system`.
 
@@ -134,20 +134,47 @@ The effective `BootstrapEnvSourcePolicy` is selected exactly once, after appEnv 
 
 For normalized bootstrap override values other than the frozen appEnv and source policy, the effective source order is:
 
-| Priority | Source | Behavior |
+| Priority | Source                                 | Behavior                                                            |
 |---------:|----------------------------------------|---------------------------------------------------------------------|
-| 1 | Explicit target-local `BootstrapInput` | Only applicable explicit `preset`, `debug`, and `artifactsCacheDir` |
-| 2 | Process `CORETSIA_BOOT_*` | Permitted only under `allow_system` |
-| 3 | `.env.<appEnv>.local` | Environment-specific highest dotenv layer |
-| 4 | `.env.<appEnv>` | Environment-specific dotenv layer |
-| 5 | `.env.local` | Base local dotenv layer |
-| 6 | `.env` | Base dotenv layer |
-| 7 | `config/app.php` | Bootstrap-only PHP source |
-| 8 | `kernel.boot.*` | Applicable package defaults |
+|        1 | Explicit target-local `BootstrapInput` | Only applicable explicit `preset`, `debug`, and `artifactsCacheDir` |
+|        2 | Process `CORETSIA_BOOT_*`              | Permitted only under `allow_system`                                 |
+|        3 | `.env.<appEnv>.local`                  | Environment-specific highest dotenv layer                           |
+|        4 | `.env.<appEnv>`                        | Environment-specific dotenv layer                                   |
+|        5 | `.env.local`                           | Base local dotenv layer                                             |
+|        6 | `.env`                                 | Base dotenv layer                                                   |
+|        7 | `config/app.php`                       | Bootstrap-only PHP source                                           |
+|        8 | `kernel.boot.*`                        | Applicable package defaults                                         |
 
 Every permitted layer MUST be parsed and validated before it is merged. A valid higher-priority value MUST NOT conceal invalid data in a lower-priority layer.
 
-For `activeTargets`, the higher-priority non-empty list completely replaces the lower-priority list. Absence retains the previous value; explicit `[]` is invalid. The project-wide `['web']` fallback is applied only by DependencySync when no configured membership exists.
+For `activeTargets`, the higher-priority non-empty list completely replaces the lower-priority list. Absence retains the previous value; explicit `[]` is invalid. Duplicate or unknown AppTarget values are invalid.
+
+Configured application membership, effective configured application membership, and effective project membership are distinct views of the resolved Bootstrap Phase A snapshot.
+
+| Canonical accessor                                   | Membership semantics                                                       |
+|------------------------------------------------------|----------------------------------------------------------------------------|
+| `BootstrapSourceSnapshot::activeTargets()`           | Merged normalized configured application membership, or `null` when absent |
+| `BootstrapSourceSnapshot::effectiveActiveTargets()`  | Configured application membership, with `['web']` fallback when absent     |
+| `BootstrapSourceSnapshot::effectiveProjectTargets()` | Effective configured application membership plus mandatory `console`       |
+
+The canonical membership results are:
+
+| Merged configured `activeTargets` | Effective configured application membership | Effective project membership |
+|-----------------------------------|---------------------------------------------|------------------------------|
+| Absent (`null`)                   | `['web']`                                   | `['console', 'web']`         |
+| `['console']`                     | `['console']`                               | `['console']`                |
+| `['web']`                         | `['web']`                                   | `['console', 'web']`         |
+| `['api', 'web']`                  | `['api', 'web']`                            | `['api', 'console', 'web']`  |
+| `['worker']`                      | `['worker']`                                | `['console', 'worker']`      |
+| `['console', 'web']`              | `['console', 'web']`                        | `['console', 'web']`         |
+
+Membership lists are unique and sorted in canonical byte order.
+
+Effective membership derivation MUST NOT introduce an additional source-precedence layer, modify configured `activeTargets`, or alter normalized bootstrap source values and provenance.
+
+Configuration-driven DependencySync installation and Console container composition use `BootstrapSourceSnapshot::effectiveProjectTargets()`.
+
+Neither configured nor effective membership selects a runtime AppTarget, activates multiple runtime targets, or guarantees successful ModulePlan resolution. Target-local runtime composition remains explicitly selected through `BootstrapInput::appTarget()`.
 
 For `presets`, priority applies separately to each `presets[target]` entry. A higher-priority entry replaces only the same target. A target-specific preset takes precedence over a merged global `preset`, irrespective of which source supplied the global fallback.
 
@@ -157,10 +184,11 @@ For module overrides, priority applies independently to `moduleOverrides[target]
 
 `BootstrapSourceSnapshot` retains the winning safe provenance for each logical scalar, `presets[target]`, and `moduleOverrides[target].include/exclude`. Provenance, raw JSON bytes, absolute application-root identity, inactive target-specific values, and unrelated environment keys MUST NOT enter the canonical installation verification identity.
 
-This precedence contract is implemented by:
+This precedence and effective membership contract is implemented by:
 
 ```text
 packages/core/kernel/src/Boot/BootstrapSourceResolver.php
+packages/core/kernel/src/Boot/BootstrapSourceSnapshot.php
 packages/core/kernel/src/Boot/BootstrapConfigResolver.php
 packages/core/kernel/src/Boot/BootstrapOverridesLoader.php
 ```

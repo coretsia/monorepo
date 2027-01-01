@@ -228,24 +228,39 @@ Phase A must not infer the application target from filesystem state.
 
 Phase A must not choose an application by scanning sibling app directories.
 
+Configured application membership and effective project membership MUST NOT select or replace `BootstrapInput::appTarget()`.
+
+Explicit programmatic target-local bootstrap and source-host composition remain independent of configured project membership. Project membership admission belongs to the applicable Kernel operation boundary, not generic `BootstrapConfigResolver` target selection.
+
+The normal Console source host MUST be available without requiring `console` to appear explicitly in configured `activeTargets`.
+
 ## Installation-planning boundary
 
 Bootstrap Phase A separates project-wide source resolution from target-local runtime configuration.
 
 `BootstrapSourceResolver::resolveApplicationRoot()` resolves one immutable `BootstrapSourceSnapshot` without creating an `AppTarget` or a synthetic `BootstrapInput`. The snapshot contains optional `activeTargets`, normalized bootstrap source overrides, frozen appEnv and source policy, safe provenance, and one immutable environment repository.
 
-DependencySync derives its effective `ProjectApplicationSet` from the approved snapshot:
+`BootstrapSourceSnapshot` owns canonical application membership derivation through three distinct accessors:
 
-- configured non-empty `activeTargets` is authoritative;
-- absent `activeTargets` uses the DependencySync-owned fallback `['web']`;
-- target-specific `presets` and `moduleOverrides` never add application membership implicitly;
-- application directories do not determine installed application membership.
+- `activeTargets(): ?array` returns the normalized configuration-owned membership or `null` when absent;
+- `effectiveActiveTargets(): array` returns configured membership or the canonical `['web']` fallback when absent;
+- `effectiveProjectTargets(): array` returns the unique byte-order-sorted effective configured membership including the mandatory `console` source host.
 
-The same snapshot is reused to resolve independent target-local `BootstrapConfig` values for all selected applications. `BootstrapConfigResolver` never reads the source layers again when an approved snapshot is supplied.
+An explicitly empty configured membership is invalid. Deriving effective project membership MUST NOT mutate configured `activeTargets`.
+
+Absent configured membership therefore produces effective configured membership `['web']` and effective project membership `['console', 'web']`.
+
+Configuration-driven DependencySync derives its `ProjectApplicationSet` exclusively from `effectiveProjectTargets()`.
+
+Console container composition uses the same effective project membership to determine the independent target-local plans relevant to contribution admission. Membership alone MUST NOT imply successful module resolution or command applicability.
+
+Target-specific `presets`, `moduleOverrides`, application directories, installed packages, and unrelated metadata MUST NOT add application membership implicitly.
+
+The same snapshot MUST be reused to resolve independent target-local `BootstrapConfig` values for Console composition and configuration-driven installation planning. Each target retains its own effective preset and module overrides. `BootstrapConfigResolver` MUST NOT read the source layers again when an approved snapshot is supplied.
 
 `ProjectInstallationIntent::fixedPresetByTarget()` is allowed for temporary read-only `plan` and `review` operations. Its target-specific values use the existing explicit `BootstrapInput::preset()` precedence without changing persistent configuration.
 
-Effectful synchronization uses configuration-owned application membership and persistent effective presets. It rejects a non-empty temporary fixed-preset map and rejects an explicit application set that disagrees with the current configured application set.
+Effectful synchronization uses the canonical effective project membership derived from configuration-owned application membership and the mandatory Console source host, together with persistent effective presets. It rejects a non-empty temporary fixed-preset map and rejects an explicit application set that disagrees with the current effective project application set.
 
 The canonical Skeleton entrypoints are:
 
@@ -400,7 +415,7 @@ Kernel defaults
 
 Each permitted source layer MUST be validated before merging.
 
-`activeTargets` is replaced as one complete non-empty list.
+Each valid higher-priority `activeTargets` declaration replaces the entire lower-priority membership list. Explicitly empty lists are invalid. Absence from all permitted configuration sources remains `null` in `BootstrapSourceSnapshot::activeTargets()`; the effective configured membership fallback and mandatory Console project membership are derived only through the canonical snapshot accessors.
 
 `presets[target]` is merged per target. An empty map is a no-op.
 
@@ -450,7 +465,11 @@ A pre-resolved snapshot MUST be bound to the same `applicationRoot`. Conflicting
 
 The same snapshot MAY be reused for different explicit AppTargets of the same project.
 
-The snapshot MUST NOT infer installation membership, determine runtime AppTarget, or construct an independent installation identity.
+The snapshot MUST derive effective configured membership and effective project membership exclusively through `effectiveActiveTargets()` and `effectiveProjectTargets()`.
+
+It MUST NOT infer membership from preset names, preset-map keys, module overrides, installed packages, application directories, or other unrelated inputs. It MUST NOT determine the runtime AppTarget or construct an independent installation identity.
+
+Canonical installation identity remains owned by DependencySync and consumes the effective project membership together with the applicable target-local bootstrap policy.
 
 ## Decision 6: BootstrapOverridesLoader reads only config/app.php
 
@@ -593,7 +612,11 @@ Phase A validates selected-app-target include/exclude override input but does no
 
 `BootstrapConfigResolver` validates selected-app-target `moduleOverrides` in Phase A. For installed runtime resolution, the compile-host orchestrator combines them with namespace-owned preset policy into `ModuleSelection`, then resolves that selection against installed module metadata.
 
-For DependencySync installation planning, one project-wide `BootstrapSourceSnapshot` is reused for independent target-local configurations. Each selected target receives its own `ModuleSelection`, which is resolved against the versioned installation catalog before Composer. Bootstrap Phase A itself does not know or read that catalog.
+For configuration-driven DependencySync installation planning, one project-wide `BootstrapSourceSnapshot` supplies effective project membership and is reused for independent target-local configurations. Each project target receives its own `ModuleSelection`, which is resolved against the versioned installation catalog before Composer.
+
+For Console container composition, the same canonical snapshot boundary supplies effective project membership and independent target-local configurations for resolution against one installed `ModuleManifest`. Successfully resolved project target plans determine contribution eligibility without extending the local Console runtime graph.
+
+Bootstrap Phase A itself does not read the installation catalog or installed manifest, load preset modules, resolve dependencies, or admit provider declarations.
 
 Override values must not appear in exception messages.
 
@@ -888,18 +911,31 @@ platform/cli
 Operation routing then remains Kernel-owned:
 
 ```text
-validateConfig() / debugConfig() / hashConfig() / debugModules()
-  -> existing Kernel orchestration services
+validateConfig() / debugConfig() / debugModules()
+  -> canonical target-local Kernel orchestration
+  -> ModuleResolutionOrchestrator::resolve()
+
+hashConfig()
+  -> canonical Kernel configuration and fingerprint preparation
+  -> Console: ModuleResolutionOrchestrator::resolveForContainerComposition()
+  -> non-Console: ModuleResolutionOrchestrator::resolve()
 
 compileConfig() / verifyCache()
   -> internal KernelArtifactOperation
   -> BootstrapSourceResolver
   -> one BootstrapSourceSnapshot / EnvRepositoryInterface
   -> BootstrapConfigResolver (same snapshot)
-  -> ModuleResolutionOrchestrator::resolve()
+  -> Console: ModuleResolutionOrchestrator::resolveForContainerComposition()
+  -> non-Console: ModuleResolutionOrchestrator::resolve()
   -> ConfigSourceLocationBuilder
   -> ArtifactCompiler / CacheVerifier
 ```
+
+Console composition MUST reuse the requested target's resolved `ModulePlan`, its installed `ModuleManifest`, and the same Bootstrap source snapshot for independent project target plan resolution. Additional project plans MUST NOT contribute foreign configuration sources or runtime modules to the selected target.
+
+Normal Console-host Kernel operations enforce effective project target membership through the canonical snapshot admission boundary. `KernelOpsHostBooter::bootForTarget()` retains unrestricted explicit programmatic target composition, independently of project membership.
+
+`KernelOpsHostBooter::bootForCommandTarget()` is the canonical module-owned command destination admission boundary. It validates effective project membership, applicable Console owner exclusion, and destination owner-module participation before destination Phase B configuration and provider composition.
 
 `KernelArtifactOperation` remains an internal Kernel compile-host operation and the canonical `BootstrapInput` → compile/verify input-preparation owner.
 
@@ -1142,7 +1178,7 @@ The exact contract is:
 resolve(BootstrapInput): ArtifactRuntimeInput
 ```
 
-The resolver preserves the explicit application root and `AppTarget` supplied by `BootstrapInput`, together with every optional Phase A override carried by that input. It supports every canonical `AppTarget` independently of project-wide DependencySync `activeTargets`.
+The resolver preserves the explicit application root and `AppTarget` supplied by `BootstrapInput`, together with every optional Phase A override carried by that input. It supports every canonical `AppTarget` independently of configured application membership and derived effective project membership.
 
 For each resolution, the facade:
 
@@ -1537,6 +1573,13 @@ Verification must prove:
 - process appEnv selects the environment only under explicitly requested AllowSystem;
 - environment-specific dotenv appEnv mismatch fails closed;
 - `activeTargets` is project-wide, validated, and never selects a runtime AppTarget;
+- absent configured membership remains `null` in `activeTargets()` and resolves to `['web']` through `effectiveActiveTargets()`;
+- `effectiveProjectTargets()` includes mandatory Console membership without modifying configured application membership;
+- explicit empty membership is rejected rather than treated as absent;
+- normal Console source-host composition does not require explicitly configured Console membership;
+- explicit programmatic target selection remains independent of effective project membership;
+- Console artifact preparation reuses one Bootstrap source snapshot and the canonical container-composition resolution operation;
+- non-Console artifact preparation remains target-local;
 - normalized presets and module overrides merge independently per target and field;
 - `{}` is a bootstrap JSON-map no-op and `{"web":[]}` explicitly clears the corresponding module list;
 - duplicate JSON object keys, malformed JSON, unsupported aliases, and noncanonical values fail closed;

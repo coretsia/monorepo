@@ -132,7 +132,27 @@ Normal compile-host verification starts from `BootstrapInput` and delegates inpu
 KernelArtifactOperation
 ```
 
-`KernelArtifactOperation` resolves `BootstrapConfig`, builds `EnvRepositoryInterface`, resolves one `ModuleResolution`, builds one `ConfigSourceSet`, and then routes those already-prepared inputs to `CacheVerifier`.
+`KernelArtifactOperation` resolves one authoritative `BootstrapSourceSnapshot`, performs project-target admission when required, resolves one target-local `BootstrapConfig`, obtains `EnvRepositoryInterface` from the same snapshot, resolves one `ModuleResolution`, builds one `ConfigSourceSet`, and then routes those already-prepared inputs to `CacheVerifier`.
+
+For Console verification, `KernelArtifactOperation` MUST use `ModuleResolutionOrchestrator::resolveForContainerComposition()`.
+
+The composition operation MUST resolve the requested Console target through `ModuleResolutionOrchestrator::resolve()` exactly once and reuse the resulting Console ModulePlan and installed ModuleManifest.
+
+Additional effective project target plans MUST be resolved against the same installed manifest and Bootstrap source snapshot without independent manifest discovery or bootstrap source loading.
+
+For non-Console verification, `KernelArtifactOperation` MUST use `ModuleResolutionOrchestrator::resolve()` and retain target-local composition semantics.
+
+Artifact compilation, configuration hashing, and cache verification MUST use equivalent canonical source resolution, installed manifest, effective target-local configuration, module resolution, provider admission, and graph compilation semantics for the requested target.
+
+Within each operation, the same resolved `ModuleResolution` and `ConfigSourceSet` MUST be reused throughout configuration compilation and fingerprint construction.
+
+`config:hash` calculates the canonical expected generation identity without publishing or selecting a current generation.
+
+`config:compile` publishes the generation produced from that canonical identity.
+
+`cache:verify` reconstructs the same expected identity and compares it with the generation selected through the requested target's `current` pointer.
+
+The canonical input preparation and fingerprint construction contracts are defined by `docs/ssot/artifacts-and-fingerprint.md`.
 
 The low-level verifier receives:
 
@@ -167,6 +187,38 @@ Cache verification MUST NOT:
 - scan arbitrary package directories;
 - scan arbitrary app targets;
 - enumerate arbitrary dotenv files.
+
+### Console contribution resolution boundary (MUST)
+
+Console artifact compilation, configuration hashing, and cache verification MUST derive ordinary enabled Console contribution eligibility from the same canonical projection of successfully resolved effective project target ModulePlans.
+
+An expected non-Console target-local resolution failure MUST omit the failed target's ModulePlan from the successful-plan projection without removing that target from effective project membership.
+
+A failed target MUST NOT contribute owner-enabled target membership or receive a fabricated empty, successful, or stale ModulePlan.
+
+Expected target-local module resolution failures and invalid target-local bootstrap override selection are isolated only through the canonical `ModuleResolutionOrchestrator::resolveForContainerComposition()` failure boundary.
+
+Shared manifest failures, invalid requested Console resolution, unrelated Bootstrap failures, and unexpected implementation failures MUST remain fail-closed.
+
+An `enabled` Console contribution requires actual owner-module participation in at least one successfully resolved project target plan and applicable Console exclusion admission.
+
+An `installed-project` Console contribution is admitted through its validated physically installed declaration independently of runtime-module enablement, successful owner-enabled target membership, or Console runtime-module exclusion.
+
+Installed-project admission MUST NOT fabricate owner-enabled target membership or enable the owning runtime module.
+
+The resulting effective project membership, admitted provider definitions, trusted declarative command origins, and normalized provider identity projection MUST participate in the canonical Console graph used by fingerprint construction.
+
+Only the requested target's runtime ModulePlan and configuration sources participate in the ordinary module-manifest and compiled configuration inputs.
+
+Console verification MUST NOT:
+
+- boot unrelated target runtime containers;
+- compile another target's Phase-B configuration;
+- read or compare foreign target artifact generations;
+- require another target's current generation;
+- reconstruct an independent command availability or provider admission policy.
+
+The canonical provider contribution admission and target-local failure isolation contracts are defined by `docs/ssot/modules-and-manifests.md` and `docs/ssot/runtime-container-definitions.md`.
 
 ## Verification Process (MUST)
 
@@ -387,6 +439,18 @@ Generation-id mismatch is not invalid because the selected generation is structu
 It was produced for different logical inputs and requires a new publication.
 
 A semantic compiled-container graph change is a logical-input change and therefore changes the expected generation id.
+
+For Console verification, changes to effective project membership, admitted Console contributions, actual owner-enabled target membership, canonical provider order, or static command scope affect the expected generation id through the canonical compiled graph.
+
+An isolated non-Console target-local resolution failure MUST change the expected Console generation id when its successful-plan contribution projection changes the canonical graph or another canonical fingerprint input.
+
+A target-local failure reason or failure occurrence MUST NOT independently invalidate Console artifacts when the resulting canonical graph and all other fingerprint inputs remain unchanged.
+
+A valid Console generation produced from the current successful-plan contribution projection MAY verify as clean while another effective project target has an invalid ModulePlan.
+
+Restoring a previously failing target changes the expected Console identity only when it changes the canonical fingerprint inputs.
+
+These conditions do not introduce a new cache status, per-artifact reason, or verification outcome. Console verification uses the canonical generation identity and exact-byte comparison rules.
 
 ## Byte Comparison Semantics (MUST)
 
@@ -657,6 +721,18 @@ Neither may use an alternative graph-production, fingerprint, envelope, or byte-
 Artifact-only runtime boot MUST use `ArtifactGenerationLocator` and `ArtifactGenerationValidator` for current-generation selection and validation, but it MUST NOT invoke `CacheVerifier` or rebuild the expected generation.
 
 An absent or invalid current generation is a runtime boot failure at the artifact-runtime boundary; it is not a `dirty` cache result because runtime boot does not perform cache classification.
+
+Successful cache verification establishes the identity and exact-byte consistency of the selected target's Kernel artifact generation against its current canonical expected inputs.
+
+Successful Console verification MUST NOT be interpreted as proof that every effective project target has resolved successfully, has a current generation, can boot its runtime container, or is operationally ready.
+
+Direct target-local diagnostics and destination runtime operations remain subject to their own canonical resolution and runtime admission boundaries.
+
+Normal `list` and `help` commands consume the available command catalog from the canonical Console source host.
+
+Command discovery and presentation MUST NOT require a current artifact generation, perform cache verification, compile artifacts, or assert the freshness of any target's generated artifacts.
+
+Command availability, effective target applicability, artifact freshness, and destination runtime readiness are distinct contracts.
 
 ## Observability Semantics (MUST)
 

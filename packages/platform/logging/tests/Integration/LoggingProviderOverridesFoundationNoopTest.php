@@ -296,7 +296,7 @@ PHP_CODE;
             'logging.format' => $format,
         ];
         $settings['logging.file'] = ['path' => $settings['logging.file.path'], 'name' => 'app'];
-        $config = new class($settings) implements ConfigRepositoryInterface {
+        $config = new class ($settings) implements ConfigRepositoryInterface {
             public array $reads = [];
 
             public function __construct(private array $values)
@@ -329,7 +329,7 @@ PHP_CODE;
                 return [];
             }
         };
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public int $calls = 0;
             public array $records = [];
             public array $contexts = [];
@@ -351,7 +351,7 @@ PHP_CODE;
         $builder->instance(ConfigRepositoryInterface::class, $config);
         $builder->instance(
             AppTargetProviderInterface::class,
-            new class($target) implements AppTargetProviderInterface {
+            new class ($target) implements AppTargetProviderInterface {
                 public function __construct(private string $value)
                 {
                 }
@@ -368,7 +368,7 @@ PHP_CODE;
         if ($omit !== SensitiveKeyClassifierInterface::class) {
             $builder->instance(
                 SensitiveKeyClassifierInterface::class,
-                new class() implements SensitiveKeyClassifierInterface {
+                new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         return null;
@@ -385,7 +385,7 @@ PHP_CODE;
         // Override the resolved port only after applying that batch.
         $builder->instance(
             ClockInterface::class,
-            new class() implements ClockInterface {
+            new class () implements ClockInterface {
                 public function now(): \DateTimeImmutable
                 {
                     return new \DateTimeImmutable('2026-10-31T12:00:00Z');

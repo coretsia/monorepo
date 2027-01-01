@@ -247,6 +247,35 @@ Dedupe applies per tag.
 
 The same service id MAY appear under different tags, subject to each tag owner's semantics.
 
+### Console command registration admission
+
+Canonical Console composition MUST associate actual provider registration evidence with the corresponding ordered Kernel provider-plan entry before generic duplicate handling can conceal conflicting command ownership claims.
+
+For declarative registrations, the evidence is obtained from the provider-local canonical definition operations.
+
+For source-host registrations, `ContainerBuilder::registerProviders()` captures provider-local declarative operations, required-service declarations, and immediate registration operations. Immediate tag claims MUST be captured before insertion into `TagRegistry`, including claims that would otherwise be discarded by first-wins deduplication.
+
+Direct mutable registry access MUST NOT bypass registration capture.
+
+Kernel-owned provider-origin admission MUST reject cross-origin `cli.command` claims for the same service id and conflicting command service binding replacements before the command catalog can consume the deduplicated discovery output.
+
+Provider origin MUST be derived from actual registration evidence and the canonical provider plan, not from tag metadata, service-id naming conventions, or reconstructed discovery lists.
+
+These checks are composition admission rules, not a replacement for Foundation tag registration or discovery semantics.
+
+For admitted registrations:
+
+- duplicate `(tag, serviceId)` pairs retain Foundation first-wins semantics;
+- actual tag priority remains unchanged;
+- discovery order remains priority descending, followed by service id ascending under byte-order `strcmp`;
+- unrelated tag registration and middleware ordering remain unaffected.
+
+Foundation MUST NOT interpret CLI command metadata, calculate command availability, or introduce command-specific behavior into `TagRegistry`.
+
+The canonical `cli.command` metadata, scope, priority, trusted origin, and catalog admission contracts are owned by `docs/ssot/tags.md`.
+
+Kernel provider registration evidence and contribution admission are governed by `docs/ssot/runtime-container-definitions.md`.
+
 ## Consumer obligations
 
 Consumers of `TagRegistry->all($tag)` MUST:
@@ -308,7 +337,7 @@ Declarative orchestration MUST invoke definition providers in caller-supplied or
 
 `ContainerDefinitionBuilder` MUST preserve the resulting operation call order and MUST NOT globally sort tag or service operations.
 
-Container definition collision policy and tag dedupe policy are separate:
+For admitted provider contributions, container definition collision policy and tag dedupe policy are separate:
 
 - service, alias, and parameter definition collisions: later operation wins deterministically;
 - tag registrations: first `(tag, serviceId)` occurrence wins deterministically.

@@ -46,16 +46,25 @@ interface ModePresetInterface
     public function description(): ?string;
 
     /**
-     * Required module ids.
+     * Common mandatory module roots.
      *
      * @return list<ModuleId>
      */
     public function required(): array;
 
     /**
+     * Common selectable module roots.
+     *
      * @return list<ModuleId>
      */
     public function modules(): array;
+
+    /**
+     * Selectable module roots by canonical target (api, console, web, worker).
+     *
+     * @return array<string, list<ModuleId>>
+     */
+    public function targetModules(): array;
 
     /**
      * Schema-owned policy knobs.
@@ -72,9 +81,18 @@ interface ModePresetInterface
     public function metadata(): array;
 
     /**
-     * Stable exported scalar/json-like shape.
+     * Stable exported scalar/json-like shape with canonical module ID strings.
      *
-     * @return array<string,mixed>
+     * @return array{
+     *     schemaVersion: int,
+     *     name: string,
+     *     description: string|null,
+     *     required: list<string>,
+     *     modules: list<string>,
+     *     targetModules: array<string, list<string>>,
+     *     featureBundles: array<string, mixed>,
+     *     metadata: array<string, mixed>
+     * }
      */
     public function toArray(): array;
 }

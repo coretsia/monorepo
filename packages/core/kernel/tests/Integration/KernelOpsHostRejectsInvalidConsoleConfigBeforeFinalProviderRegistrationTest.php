@@ -57,7 +57,13 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
         );
 
         self::assertMatchesRegularExpression(
-            '/\$targetModuleResolution\s*=\s*\$moduleResolutionOrchestrator->resolve\(\$targetBootstrapConfig\);/s',
+            '/\$targetModuleResolution\s*=\s*\$target === AppTarget::Console\s*' .
+            '\?\s*\$moduleResolutionOrchestrator->resolveForContainerComposition\(\s*' .
+            'bootstrapConfig:\s*\$targetBootstrapConfig,\s*' .
+            'snapshot:\s*\$targetSnapshot,\s*' .
+            'bootstrapConfigResolver:\s*\$bootstrapConfigResolver,\s*' .
+            'kernelConfig:\s*\$kernelConfig,\s*\)\s*' .
+            ':\s*\$moduleResolutionOrchestrator->resolve\(\$targetBootstrapConfig\);/s',
             $source,
         );
         self::assertSame(1, \substr_count($source, '$providerPlanResolver->resolve('));
@@ -74,7 +80,19 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
         );
         self::assertSame(2, \substr_count($source, '->registerProviders('));
         self::assertSame(1, \substr_count($source, '$seedBuilder->registerProviders($baselineProviders);'));
-        self::assertSame(1, \substr_count($source, '$finalBuilder->registerProviders($sourceProviders);'));
+        self::assertSame(1, \substr_count($source, '$finalBuilder->registerProviders('));
+        self::assertMatchesRegularExpression(
+            '/\$finalBuilder->registerProviders\(\s*' .
+            'providers:\s*\$sourceProviders,\s*' .
+            'admitRegistrations:\s*static function \(array \$registrations\) use \(\s*' .
+            '\$completenessValidator,\s*\$providerPlan,\s*\$target,\s*&\$serviceOrigins,\s*' .
+            '\): void \{\s*' .
+            '\$serviceOrigins = \$completenessValidator->validateProviderRegistrations\(\s*' .
+            'providerPlan:\s*\$providerPlan,\s*' .
+            'registrations:\s*\$registrations,\s*' .
+            'console:\s*\$target === AppTarget::Console,\s*\);\s*},\s*\);/s',
+            $source,
+        );
         self::assertStringNotContainsString('apps/providers.php', $source);
 
         $baselineRegister = \strpos($source, '$seedBuilder->registerProviders($baselineProviders);');
@@ -84,7 +102,11 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
         $providerPlan = \strpos($source, '$providerPlan = $providerPlanResolver->resolve(');
         $sourceProviders = \strpos($source, '$sourceProviders = self::sourceProviders(');
         $finalBuilder = \strpos($source, '$finalBuilder = new ContainerBuilder(');
-        $finalRegister = \strpos($source, '$finalBuilder->registerProviders($sourceProviders);');
+        $finalRegister = \strpos($source, '$finalBuilder->registerProviders(');
+        $registrationAdmission = \strpos(
+            $source,
+            '$serviceOrigins = $completenessValidator->validateProviderRegistrations(',
+        );
         $finalBuild = \strpos($source, '$container = $finalBuilder->build()');
 
         foreach (
@@ -97,6 +119,7 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
                 $sourceProviders,
                 $finalBuilder,
                 $finalRegister,
+                $registrationAdmission,
                 $finalBuild,
             ] as $position
         ) {
@@ -111,7 +134,8 @@ final class KernelOpsHostRejectsInvalidConsoleConfigBeforeFinalProviderRegistrat
         self::assertTrue($sourceProviders < $finalBuilder);
         self::assertTrue($finalBuilder < $finalBuild);
         self::assertTrue($finalBuilder < $finalRegister);
-        self::assertTrue($finalRegister < $finalBuild);
+        self::assertTrue($finalRegister < $registrationAdmission);
+        self::assertTrue($registrationAdmission < $finalBuild);
     }
 
     public function testInvalidConsolePhaseBConfigActuallyFailsHostBoot(): void

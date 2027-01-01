@@ -18,11 +18,13 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Ops;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Config\ConfigValidationResult;
 use Coretsia\Contracts\Env\EnvRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
+use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Foundation\Container\Container;
@@ -37,11 +39,13 @@ use Coretsia\Kernel\Boot\BootstrapConfig;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\BootstrapInput;
 use Coretsia\Kernel\Boot\BootstrapSourceResolver;
+use Coretsia\Kernel\Boot\Exception\BootstrapException;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Config\ConfigKernel;
 use Coretsia\Kernel\Config\Exception\ConfigInvalidException;
 use Coretsia\Kernel\Config\Source\ConfigSourceLocationBuilder;
 use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Module\KernelModule;
@@ -78,18 +82,57 @@ final class KernelOpsHostBooter
         KernelOpsSourceDefinitionProviderAdapter::class => true,
         KernelOpsFacade::class => true,
         KernelOpsInterface::class => true,
+        CommandAvailabilityContextInterface::class => true,
+        ConsoleCommandAvailabilityContext::class => true,
     ];
 
     public function boot(KernelOpsHostInput $input): ContainerInterface
     {
-        return $this->bootForTarget($input, AppTarget::Console);
+        return $this->bootSourceHost(
+            input: $input,
+            target: AppTarget::Console,
+            requireProjectTarget: true,
+            ownerModuleId: null,
+        );
     }
 
     public function bootForTarget(
         KernelOpsHostInput $input,
         AppTarget $target,
     ): ContainerInterface {
+        return $this->bootSourceHost(
+            input: $input,
+            target: $target,
+            requireProjectTarget: false,
+            ownerModuleId: null,
+        );
+    }
+
+    public function bootForCommandTarget(
+        KernelOpsHostInput $input,
+        AppTarget $target,
+        string $ownerModuleId,
+    ): ContainerInterface {
+        return $this->bootSourceHost(
+            input: $input,
+            target: $target,
+            requireProjectTarget: false,
+            ownerModuleId: $ownerModuleId,
+        );
+    }
+
+    private function bootSourceHost(
+        KernelOpsHostInput $input,
+        AppTarget $target,
+        bool $requireProjectTarget,
+        ?string $ownerModuleId,
+    ): ContainerInterface {
+        $commandAdmissionFailure = null;
+
         try {
+            if ($ownerModuleId !== null && !ModuleId::isValid($ownerModuleId)) {
+                throw new \InvalidArgumentException('kernel-ops-host-owner-module-id-invalid');
+            }
             $seedConfigLoader = new KernelOpsHostSeedConfigLoader(
                 KernelServiceFactory::composerPackageInstallPathResolver(),
             );
@@ -136,13 +179,73 @@ final class KernelOpsHostBooter
                 $targetInput,
                 $kernelConfig,
             );
+
+            if ($ownerModuleId !== null) {
+                try {
+                    $targetSnapshot->assertProjectTarget($target);
+                } catch (BootstrapException $exception) {
+                    if ($exception->reason() !== BootstrapException::REASON_INVALID_APP_TARGET) {
+                        throw $exception;
+                    }
+
+                    $commandAdmissionFailure = new KernelOpsFailedException(
+                        KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE,
+                    );
+
+                    throw $commandAdmissionFailure;
+                }
+            }
+
             $targetBootstrapConfig = $bootstrapConfigResolver->resolve(
                 $targetInput,
                 $kernelConfig,
                 $targetSnapshot,
             );
+
+            if ($ownerModuleId !== null) {
+                $consoleBootstrapConfig = $target === AppTarget::Console
+                    ? $targetBootstrapConfig
+                    : $bootstrapConfigResolver->resolve(
+                        input: new BootstrapInput(
+                            applicationRoot: $targetSnapshot->applicationRoot(),
+                            appTarget: AppTarget::Console,
+                            preset: null,
+                        ),
+                        kernelConfig: $kernelConfig,
+                        snapshot: $targetSnapshot,
+                    );
+
+                foreach ($consoleBootstrapConfig->moduleOverrides()->exclude() as $excludedModuleId) {
+                    if ($excludedModuleId->value() === $ownerModuleId) {
+                        $commandAdmissionFailure = new KernelOpsFailedException(
+                            KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE,
+                        );
+
+                        throw $commandAdmissionFailure;
+                    }
+                }
+            }
+
             $targetEnv = $targetSnapshot->envRepository();
-            $targetModuleResolution = $moduleResolutionOrchestrator->resolve($targetBootstrapConfig);
+            $targetModuleResolution = $target === AppTarget::Console
+                ? $moduleResolutionOrchestrator->resolveForContainerComposition(
+                    bootstrapConfig: $targetBootstrapConfig,
+                    snapshot: $targetSnapshot,
+                    bootstrapConfigResolver: $bootstrapConfigResolver,
+                    kernelConfig: $kernelConfig,
+                )
+                : $moduleResolutionOrchestrator->resolve($targetBootstrapConfig);
+
+            if (
+                $ownerModuleId !== null
+                && !$targetModuleResolution->plan()->hasEnabledModule($ownerModuleId)
+            ) {
+                $commandAdmissionFailure = new KernelOpsFailedException(
+                    KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED,
+                );
+
+                throw $commandAdmissionFailure;
+            }
             $targetConfigSources = $configSourceLocationBuilder->build(
                 $targetBootstrapConfig,
                 $targetModuleResolution,
@@ -189,14 +292,50 @@ final class KernelOpsHostBooter
             );
 
             $finalBuilder = new ContainerBuilder(config: $completeConfig);
-            $finalBuilder->registerProviders($sourceProviders);
+            $serviceOrigins = [];
+
+            $finalBuilder->registerProviders(
+                providers: $sourceProviders,
+                admitRegistrations: static function (array $registrations) use (
+                    $completenessValidator,
+                    $providerPlan,
+                    $target,
+                    &$serviceOrigins,
+                ): void {
+                    $serviceOrigins = $completenessValidator->validateProviderRegistrations(
+                        providerPlan: $providerPlan,
+                        registrations: $registrations,
+                        console: $target === AppTarget::Console,
+                    );
+                },
+            );
 
             self::assertNoHostOwnedTagTargets($finalBuilder);
+
+            if ($target === AppTarget::Console) {
+                try {
+                    $availabilityContext = new ConsoleCommandAvailabilityContext(
+                        projectTargets: ContainerGraphCompletenessValidator::targetRecords(
+                            $targetModuleResolution->projectTargets(),
+                        ),
+                        serviceOrigins: $serviceOrigins,
+                    );
+                } catch (\InvalidArgumentException) {
+                    throw ContainerDefinitionInvalidException::withReason(
+                        ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+                    );
+                }
+
+                $finalBuilder
+                    ->instance(ConsoleCommandAvailabilityContext::class, $availabilityContext)
+                    ->instance(CommandAvailabilityContextInterface::class, $availabilityContext);
+            }
 
             self::installHostOwnedFactories(
                 builder: $finalBuilder,
                 baselineConfig: $seedConfig,
                 baselineProviderClasses: $baselineProviderClasses,
+                requireProjectTarget: $requireProjectTarget,
             );
 
             $finalBuilder
@@ -216,6 +355,14 @@ final class KernelOpsHostBooter
             return $container;
         } catch (ContainerDefinitionInvalidException $exception) {
             throw new KernelOpsFailedException($exception->reason());
+        } catch (KernelOpsFailedException $exception) {
+            if ($exception === $commandAdmissionFailure) {
+                throw $exception;
+            }
+
+            throw new KernelOpsFailedException(
+                KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
+            );
         } catch (\Throwable) {
             throw new KernelOpsFailedException(
                 KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
@@ -294,7 +441,7 @@ final class KernelOpsHostBooter
                 throw new \UnexpectedValueException('kernel-ops-source-provider-invalid');
             }
 
-            $sourceProvider = !$applicationOwned && $provider instanceof ServiceProviderInterface
+            $sourceProvider = $entry['kind'] === 'native' && $provider instanceof ServiceProviderInterface
                 ? $provider
                 : new KernelOpsSourceDefinitionProviderAdapter(
                     provider: $provider,
@@ -333,6 +480,7 @@ final class KernelOpsHostBooter
         ContainerBuilder $builder,
         array $baselineConfig,
         array $baselineProviderClasses,
+        bool $requireProjectTarget,
     ): void {
         $builder->factory(
             RuntimePathContext::class,
@@ -359,6 +507,7 @@ final class KernelOpsHostBooter
             ) use (
                 $baselineConfig,
                 $baselineProviderClasses,
+                $requireProjectTarget,
             ): KernelOpsExecutionServices {
                 $logger = $container->get(LoggerInterface::class);
                 $tracer = $container->get(TracerPortInterface::class);
@@ -381,6 +530,7 @@ final class KernelOpsHostBooter
                     tracer: $tracer,
                     meter: $meter,
                     stopwatch: $stopwatch,
+                    requireProjectTarget: $requireProjectTarget,
                 );
             },
         );

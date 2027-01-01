@@ -28,6 +28,8 @@ use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -104,7 +106,7 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
         $reflection = new \ReflectionClass(WorkflowRunner::class);
         $properties = \array_map(
             static fn (\ReflectionProperty $property): string => $property->getName(),
-            $reflection->getProperties()
+            $reflection->getProperties(),
         );
         self::assertSame(['commands', 'validator', 'runner', 'inputs'], $properties);
         self::assertTrue($reflection->isReadOnly());
@@ -135,9 +137,30 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ]);
-        $catalog = new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
-        $runtime = new class() implements KernelRuntimeInterface {
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => $class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.workflow',
+                    'providerClass' => self::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+        $catalog = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver($availability),
+        );
+        $validator = new CommandInputValidator($availability);
+        $runtime = new class () implements KernelRuntimeInterface {
             public function runUnitOfWork(string $type, callable $body, array $attributes = []): mixed
             {
                 return $body();
@@ -159,7 +182,7 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
                 throw new \LogicException('unexpected');
             }
         };
-        $context = new class() implements ContextAccessorInterface {
+        $context = new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -170,7 +193,7 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
                 return null;
             }
         };
-        $container = new class() implements ContainerInterface {
+        $container = new class () implements ContainerInterface {
             public function has(string $id): bool
             {
                 throw new \LogicException('enumeration forbidden');
@@ -186,7 +209,7 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
         };
         return new WorkflowRunner(
             $catalog,
-            new CommandInputValidator(),
+            $validator,
             new CommandRunner(
                 $runtime,
                 $context,
@@ -195,6 +218,7 @@ final class WorkflowRunnerUsesFreshChildBufferPerStepTest extends TestCase
                 new NullLogger(),
                 $container,
                 new Stopwatch(),
+                $validator,
             ),
             new WorkflowStepInputFactory(),
         );
@@ -211,6 +235,11 @@ final class FreshChildBufferProbeCommand implements CommandInterface
         ['name' => 'step', 'summary' => 'Step identifier.', 'required' => true, 'variadic' => false],
     ];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     /** @var list<OutputInterface> */
     public static array $receivedBuffers = [];

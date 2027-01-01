@@ -274,6 +274,7 @@ final class KernelArtifactOperationUsesCanonicalCompileInputsTest extends TestCa
                 cacheVerifier: ArtifactPipelineTestSupport::cacheVerifier($this),
                 kernelConfig: $this->kernelConfig(),
                 bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+                requireProjectTarget: false,
             ),
             'manifestReader' => $manifestReader,
         ];
@@ -394,6 +395,12 @@ PHP;
                     'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => [],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -402,7 +409,7 @@ PHP;
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

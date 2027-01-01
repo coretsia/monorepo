@@ -34,11 +34,50 @@ final class TableFormatterHonorsConfiguredMaxWidthTest extends TestCase
         $buffer->json([
             'groups' => [
                 $group => [
-                    ['name' => $longName, 'summary' => $longSummary],
-                    ['name' => 'external:second', 'summary' => 'Second description.'],
+                    [
+                        'name' => $longName,
+                        'summary' => $longSummary,
+                        'scope' => 'target',
+                        'targets' => ['api', 'web'],
+                        'selector' => 'target',
+                        'owner' => 'test.external',
+                    ],
+                    [
+                        'name' => 'external:second',
+                        'summary' => 'Second description.',
+                        'scope' => 'console',
+                        'targets' => ['console'],
+                        'selector' => null,
+                        'owner' => 'test.external',
+                    ],
+                ],
+                'routes' => [
+                    [
+                        'name' => 'routes:compile',
+                        'summary' => 'Compile and publish a target-local routes artifact.',
+                        'scope' => 'target',
+                        'targets' => ['web'],
+                        'selector' => 'app',
+                        'owner' => 'platform.routing',
+                    ],
                 ],
                 'utilities' => [
-                    ['name' => 'doctor', 'summary' => 'Safe diagnostics.'],
+                    [
+                        'name' => 'doctor',
+                        'summary' => 'Safe diagnostics.',
+                        'scope' => 'project',
+                        'targets' => [],
+                        'selector' => null,
+                        'owner' => 'platform.cli',
+                    ],
+                    [
+                        'name' => 'worker:start',
+                        'summary' => 'Run a worker process.',
+                        'scope' => 'target',
+                        'targets' => ['worker'],
+                        'selector' => null,
+                        'owner' => 'platform.worker',
+                    ],
                 ],
             ],
         ]);
@@ -61,6 +100,31 @@ final class TableFormatterHonorsConfiguredMaxWidthTest extends TestCase
             self::assertStringContainsString($longSummary, self::column($plainLines, 1));
             self::assertStringContainsString('external:second', self::column($plainLines, 0));
             self::assertStringContainsString('doctor', self::column($plainLines, 0));
+            self::assertStringContainsString('worker:start', self::column($plainLines, 0));
+            self::assertStringContainsString('routes:compile', self::column($plainLines, 0));
+            self::assertStringContainsString('routes', self::groupLabels($plainLines));
+
+            self::assertSame(
+                'scopetargetconsolescopetargetscopeprojecttarget',
+                self::column($plainLines, 2),
+            );
+            self::assertSame(
+                'targetsapi,webconsoletargetswebtargets[]worker',
+                \str_replace(' ', '', self::column($plainLines, 3)),
+            );
+            self::assertSame(
+                'selector--target(required)noneselector--app(required)selectornonefixed',
+                \str_replace(' ', '', self::column($plainLines, 4)),
+            );
+            self::assertSame(
+                'ownertest.externaltest.externalownerplatform.routingownerplatform.cliplatform.worker',
+                self::column($plainLines, 5),
+            );
+
+            if ($maxWidth === 120) {
+                self::assertStringContainsString('--target (required)', $plain->stdoutBytes());
+                self::assertStringContainsString('--app (required)', $plain->stdoutBytes());
+            }
         }
     }
 

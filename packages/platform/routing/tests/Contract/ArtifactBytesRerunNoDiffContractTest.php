@@ -161,7 +161,7 @@ final class ArtifactBytesRerunNoDiffContractTest extends TestCase
             $tags->add(ReservedTags::ROUTING_ROUTE_PROVIDER, $serviceId, $priority);
             $builder->instance(
                 $serviceId,
-                new class($identity, $routes) implements RouteProviderInterface {
+                new class ($identity, $routes) implements RouteProviderInterface {
                     /** @param list<RouteDefinition> $routes */
                     public function __construct(private readonly string $identity, private readonly array $routes)
                     {

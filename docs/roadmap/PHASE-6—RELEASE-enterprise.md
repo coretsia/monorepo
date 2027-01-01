@@ -5580,1368 +5580,12 @@ Tests:
 
 ---
 
-### 6.160.0 Realtime/protocols (reactive/websocket/graphql/grpc) — roadmap index (SHOULD) [DOC]
+### 6.160.0 coretsia/async (timeouts + cancellation tokens) (OPTIONAL) [IMPL]
 
 ---
-type: docs
+type: package
 phase: 6+
 epic_id: "6.160.0"
-owner_path: "docs/architecture/protocols.md"  # single canonical path (doc)
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs:
-- docs/ssot/tags.md
-- docs/ssot/config-roots.md
-- docs/ssot/observability-and-errors.md
-- docs/ssot/runtime-drivers.md
-- docs/ssot/metrics-policy.md
-- docs/ssot/redaction.md
----
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-N/A
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-N/A
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-N/A
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `docs/architecture/protocols.md` — canonical index: protocol → owner package path → entrypoint → wiring → fixture → reserved endpoints; plus integration rules
-  - Must include:
-    - Protocol package checklist (MUST for any new protocol module)
-      - For each protocol module (`platform/*` or `integrations/*`) the proposal MUST include:
-        - **Owner package_id** + **module_id**
-        - **Config root**:
-          - registered in `docs/ssot/config-roots.md`
-          - `config/<root>.php` returns subtree (no wrapper)
-        - **Reserved endpoints / routes**:
-          - MUST be declared without leaking raw paths/tokens; prefer route templates / safe ids
-        - **DI / discovery**:
-          - no filesystem scans; composer metadata + TagRegistry only (where applicable)
-          - middleware tags MUST be from SSoT taxonomy (`http.middleware.system|app|route` slots only)
-          - legacy `http.middleware.user_*` MUST NOT be used
-        - **Observability**:
-          - metric labels allowlist: `method,status,driver,operation,table,outcome` only
-          - payload/body/headers/cookies/auth/session/tokens MUST NOT be logged/emitted
-        - **Errors**:
-          - MUST map via canonical flow `Throwable -> ErrorDescriptor -> adapters` (HTTP: ProblemDetails)
-        - **Fixtures + tests**:
-          - at least 1 reference fixture + contract tests proving “noop-safe + no leaks” where applicable
-  - In `docs/architecture/protocols.md` MUST contain table columns:
-    - `protocol` | `owner package_id` | `module_id` | `config root` | `entrypoint tag` | `reserved endpoints` | `fixture/tests`
-  - Must explicitly say:
-    - platform packages MUST NOT depend on `integrations/*`
-    - runtime/server adapters live in `integrations/runtime-*`
-
-#### Modifies
-
-N/A
-
-#### Configuration (keys + defaults)
-
-N/A
-
-#### Wiring / DI tags (when applicable)
-
-N/A
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] documented rule: protocol name / stream id / request id only as span attributes (NOT metric labels)
-- [ ] Metrics:
-  - [ ] documented rule: only low-cardinality labels `method|status|driver|operation|table|outcome`
-- [ ] Logs:
-  - [ ] documented rule: no secrets/PII; payload never logged; use `hash/len` only
-
-#### Errors
-
-- Exceptions introduced:
-  - none
-- [ ] Mapping:
-  - [ ] documented rule: protocol adapters should map failures via canonical `ErrorDescriptor → ProblemDetails` in HTTP world
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] documented rule: Authorization/Cookie/session id/tokens/raw payload/raw SQL
-- [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` / safe ids (`actor_id`)
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-N/A (docs-only epic)
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A (docs-only epic)
-
-### Tests (MUST)
-
-- Unit/Contract/Gates/Arch:
-  - N/A
-- Integration:
-  - [ ] `tools/tests/Integration/Docs/ProtocolsIndexExistsTest.php` (optional: ensure file exists in repo template)
-
-### DoD (MUST)
-
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Determinism: rerun-no-diff (if outputs generated)
-- [ ] What problem this epic solves:
-  - [ ] Дає один канонічний “індекс протоколів” (SSE/WebSocket/GraphQL/gRPC/…) з ownership, entrypoints і правилами інтеграції
-  - [ ] Фіксує інваріанти: не “просочувати” протоколи в kernel або `platform/http`, і як резервувати endpoints через SystemRouteTable
-  - [ ] Визначає вимоги до кожного протокол-пакета: 1 owner package + 1 reference fixture + contract tests + docs
-- [ ] Non-goals / out of scope:
-  - [ ] Не реалізуємо самі протоколи тут (тільки docs/index)
-  - [ ] Не змінюємо kernel/contracts (no ADR needed)
-  - [ ] Не додаємо нових CI gates (тільки описуємо, де вони повинні бути)
-- [ ] Goal / Acceptance scenario:
-  - [ ] One sentence definition of success: Є один документ, який відповідає “де живе кожен протокол, як вмикається, який entrypoint, який fixture, які reserved endpoints”.
-  - [ ] Acceptance scenario: When a new protocol package is proposed, then it can be added to the table with clear owner path, wiring method, and fixture/test requirements.
-- [ ] Runtime expectation:
-  - [ ] протоколи вмикаються як окремі модулі (`platform/*` або `integrations/*`) через preset/bundle
-  - [ ] discovery/wiring через tags: `http.middleware.*`, `routing.route_provider`, `cli.command` (коли застосовно)
-
----
-
-### 6.161.0 Contracts: Realtime protocols ports (reactive/websocket/graphql/grpc) (MUST) [CONTRACTS]
-
----
-type: package
-phase: 6+
-epic_id: "6.161.0"
-owner_path: "packages/core/contracts/"
-
-package_id: "core/contracts"
-composer: "coretsia/core-contracts"
-kind: library
-
-goal: "Надати vendor-agnostic ports/VO/exceptions для reactive/websocket/graphql/grpc без залежності від конкретних runtime (roadrunner/swoole) та без витоку payload/PII."
-provides:
-- "Contracts для websocket handlers + connection/session abstraction"
-- "Contracts для graphql schema/provider + executor boundary"
-- "Contracts для grpc service registry + interceptors boundary"
-- "Reactive streams primitives (publisher/subscription) **без** залежності від будь-яких async/runtime типів; cancellation виражається тільки через `SubscriptionInterface::cancel()`."
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs:
-- docs/ssot/observability-and-errors.md
-- docs/ssot/metrics-policy.md
-- docs/ssot/redaction.md
----
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 1.90.0 — observability ports exist in contracts (tracing/metrics/errors)
-  - reactive contracts MUST NOT reference `platform/*` types
-  - Cancellation interop — **implementation-only** (platform/*). Contracts **MUST NOT** reference `platform/async` або `CancellationToken` у сигнатурах; cancellation у contracts дозволено **лише** як загальний метод `cancel()` у `SubscriptionInterface`.
-
-- Required deliverables (exact paths):
-  - `Coretsia\Contracts\Reactive\*`
-  - `Coretsia\Contracts\Protocols\WebSocket\*`
-  - `Coretsia\Contracts\Protocols\GraphQL\*`
-  - `Coretsia\Contracts\Protocols\Grpc\*`
-
-- Required config roots/keys:
-  - none
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - `Psr\Log\LoggerInterface` (optional usage in adapters; contracts must not require a logger)
-  - Existing observability ports (Tracer/Meter) should exist for later platform impls
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- none (contracts-only)
-
-Forbidden:
-
-- `platform/*`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-N/A
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/core/contracts/src/Reactive/PublisherInterface.php`
-- [ ] `packages/core/contracts/src/Reactive/SubscriptionInterface.php`
-
-- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketHandlerInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketConnectionInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketMessage.php`
-
-- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlSchemaProviderInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlExecutorInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlRequest.php`
-- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlResponse.php`
-
-- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcServiceInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcServiceRegistryInterface.php`
-- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcInterceptorInterface.php`
-
-- [ ] Redaction / toString invariants (add)
-  - Усі VO/Exception в `src/Protocols/**` і `src/Reactive/**` **MUST** гарантувати:
-    - `__toString()` (якщо існує) **не містить** raw payload/query/metadata; тільки safe diagnostics (`len`, `hash`, fixed tokens).
-    - exception messages **redaction-safe**.
-
-- [ ] `packages/core/contracts/src/Protocols/ProtocolException.php` — deterministic errorCode(s), redaction-safe message MUST guarantee:
-  - message is redaction-safe (no raw payload/query/metadata)
-  - errorCode is deterministic and from a closed set
-
-- [ ] `packages/core/contracts/tests/Contract/RealtimeProtocolsNoRawPayloadToStringTest.php`
-  - asserts: `WebSocketMessage`, `GraphQlRequest`, `GraphQlResponse`, `ProtocolException` (і будь-які інші VO/Exception цього епіка) не друкують raw дані в `__toString()`/message.
-
-#### Modifies
-
-- [ ] `packages/core/contracts/README.md` — register new namespaces + security/redaction notes
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-N/A (contracts-only)
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-- [ ] `packages/core/contracts/tests/Contract/ProtocolsContractsDoNotDependOnPlatformTest.php` (deptrac/gate style)
-
-### Tests (MUST)
-
-- Contract:
-  - [ ] `packages/core/contracts/tests/Contract/ProtocolsContractsDoNotDependOnPlatformTest.php`
-
-### DoD (MUST)
-
-- [ ] No forward refs: contracts compile без runtime deps
-- [ ] Ports/VO/exceptions не містять raw payloads у `__toString()`/messages
-- [ ] README оновлено
-
----
-
-### 6.162.0 coretsia/reactive (streams + deterministic safety rails) (SHOULD) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.162.0"
-owner_path: "packages/platform/reactive/"
-
-package_id: "platform/reactive"
-composer: "coretsia/platform-reactive"
-kind: runtime
-module_id: "platform.reactive"
-
-goal: "Дати reference реалізацію reactive primitives (publisher/subscription) без event-loop залежності та з policy-compliant observability/redaction."
-provides:
-- "Reference Publisher/Subscription implementations"
-- "Interop з `platform/async` (implementation-level cancellation), без введення будь-яких `platform/*` типів у contracts."
-- "Noop-safe logging/tracing hooks (без payload у logs/spans/metrics)"
-
-tags_introduced: []
-config_roots_introduced:
-- "reactive"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- docs/ssot/config-roots.md
-- docs/ssot/observability-and-errors.md
----
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 6.161.0 — realtime protocol ports exist
-  - 6.180.0 — CancellationToken primitives exist (`platform/async`) (interop прямо заявлений у provides)
-  - 1.200.0 — TagRegistry/DeterministicOrder exist in foundation (if used)
-
-- Required deliverables (exact paths):
-  - `packages/platform/reactive/config/reactive.php` — default config subtree (no repeated root)
-  - `packages/platform/reactive/config/rules.php` — shape validation rails
-  - `packages/platform/reactive/src/Provider/ReactiveServiceProvider.php` — DI wiring proof
-  - `packages/platform/reactive/src/Provider/ReactiveServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-
-- Required config roots/keys:
-  - `reactive.*` — this epic introduces and owns
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Reactive\PublisherInterface`
-  - `Coretsia\Contracts\Reactive\SubscriptionInterface`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-- `platform/async`
-
-Forbidden:
-
-- `platform/http`
-- `integrations/*`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/reactive/composer.json` MUST include:
-  - `extra.coretsia.providers` with `ReactiveServiceProvider`
-  - `extra.coretsia.defaultsConfigPath` = `config/reactive.php`
-- [ ] `packages/platform/reactive/src/Module/ReactiveModule.php`
-- [ ] `packages/platform/reactive/src/Provider/ReactiveServiceProvider.php`
-- [ ] `packages/platform/reactive/src/Provider/ReactiveServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/reactive/src/Reactive/InlinePublisher.php`
-- [ ] `packages/platform/reactive/src/Reactive/BufferedPublisher.php`
-- [ ] `packages/platform/reactive/src/Reactive/Subscription.php`
-- [ ] `packages/platform/reactive/config/reactive.php`
-- [ ] `packages/platform/reactive/config/rules.php`
-- [ ] `packages/platform/reactive/README.md`
-- [ ] `packages/platform/reactive/src/Reactive/PublisherFactory.php` — config-driven publisher creation (deterministic)
-
-- [ ] `packages/platform/reactive/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Modifies
-
-- [ ] `docs/ssot/config-roots.md` — add root row for `reactive`
-
-### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/reactive/config/reactive.php`  # returns subtree (NO `reactive` root key)
-- [ ] Keys (dot):
-  - [ ] `reactive.enabled` = true
-  - [ ] `reactive.publisher.default` = "inline"            # enum: inline|buffered
-  - [ ] `reactive.publisher.buffered.max_buffer` = 1024     # int >= 1
-  - [ ] `reactive.publisher.buffered.overflow_policy` = "drop_oldest"  # enum: drop_oldest|drop_newest|throw
-    → operation token mapping MUST be stable (див. observability rewrite).
-- [ ] Rules:
-  - [ ] `packages/platform/reactive/config/rules.php` enforces:
-    - type safety for every key
-    - enum allowlists for `default` + `overflow_policy`
-    - numeric floors (>=1), no unknown keys (closed shape)
-
-### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced: `N/A` (this epic introduces no tags)
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `\Coretsia\Platform\Reactive\Provider\ReactiveServiceFactory`
-  - [ ] registers: `\Coretsia\Platform\Reactive\Reactive\PublisherFactory`
-  - [ ] binds (example):
-    - `PublisherFactory` as singleton (stateless + deterministic)
-    - publishers are created by factory (no container iteration = deterministic)
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads (optional; for policy-compliant diagnostics only):
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::UOW_ID`
-  - [ ] `ContextKeys::UOW_TYPE`
-- [ ] Context writes (safe only):
-  - [ ] `ContextKeys::UOW_TYPE` MAY be set **only on a derived/child context** for internal hooks/telemetry:
-    - allowed low-cardinality tokens: `reactive.publish|reactive.subscribe|reactive.buffer_overflow_drop_oldest|reactive.buffer_overflow_drop_newest|reactive.buffer_overflow_throw`
-  - [ ] `ContextKeys::CORRELATION_ID` — N/A (created by outer boundary; MUST NOT be generated here)
-  - [ ] `ContextKeys::UOW_ID` — N/A (created by outer boundary; MUST NOT be generated here)
-  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`) — N/A (no request boundary)
-- [ ] Reset discipline:
-  - [ ] Default: N/A — publishers/subscriptions are not container singletons.
-  - [ ] If any stateful publisher becomes a long-lived singleton (e.g., buffered queue) → it MUST implement `ResetInterface` and be tagged `kernel.reset`.
-
-#### Observability (policy-compliant)
-
-- [ ] Metrics (allowed):
-  - `reactive.op_total` (labels: `operation`, `outcome`)
-  - `reactive.op_duration_ms` (labels: `operation`, `outcome`)
-  - де `operation` — low-cardinality token: `publish|subscribe|buffer_overflow_drop_oldest|buffer_overflow_drop_newest|buffer_overflow_throw`
-- Logs/Spans:
-  - span names: `reactive.publish`, `reactive.subscribe` (attrs: тільки `operation`, `outcome`)
-  - **NO** payload/event bytes; дозволено тільки `len/hash/counts`.
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-- [ ] If metrics/spans/logs exist → `packages/platform/reactive/tests/Contract/ObservabilityPolicyTest.php`
-  (asserts: no payload/PII, label allowlist)
-- [ ] Deterministic construction proof:
-  - [ ] `packages/platform/reactive/tests/Unit/PublisherFactoryIsDeterministicTest.php`
-    (fails if config->publisher mapping becomes non-deterministic)
-
-- If instrumentation реально існує (declared in provides) → add:
-  - `packages/platform/reactive/tests/Contract/ObservabilityPolicyTest.php`
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/reactive/tests/Unit/PublisherOrderIsDeterministicTest.php`
-- Contract:
-  - [ ] `packages/platform/reactive/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-### DoD (MUST)
-
-- [ ] Config root registered + rules enforce shape
-- [ ] No payload leakage in logs/spans/metrics
-
----
-
-### 6.163.0 coretsia/websocket (handler registry + kernel) (MUST) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.163.0"
-owner_path: "packages/platform/websocket/"
-
-package_id: "platform/websocket"
-composer: "coretsia/platform-websocket"
-kind: runtime
-module_id: "platform.websocket"
-
-goal: "Надати transport-agnostic WebSocket kernel + handler registry через DI tags, із deterministic order та redaction-safe observability."
-provides:
-- "WebSocketHandlerRegistry (DI tag discovery, deterministic order)"
-- "WebSocketKernel: open/message/close dispatch"
-- "Reference error mapping (never leaks frames/payloads)"
-
-tags_introduced:
-- "websocket.handler"
-
-config_roots_introduced:
-- "websocket"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- docs/ssot/tags.md
-- docs/ssot/config-roots.md
-- docs/ssot/observability-and-errors.md
----
-
-- [ ] update `6.163.0 coretsia/websocket` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` at the WebSocket handler-failure boundary, add matching direct Composer and `platform.errors` module requirements, and adapt its safe descriptor only to WebSocket-owned close/error semantics without HTTP rendering, duplicate mapping, or concrete `platform/errors` source imports.
-- [ ] update `6.163.0 coretsia/websocket` to consume SensitiveDataRedactorInterface for handshake, connection, and handler-failure diagnostics, without exposing WebSocket frames, authentication headers, tokens, or raw payloads.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 6.161.0 — websocket contracts exist
-  - 1.10.0 — tags registry exists (to register `websocket.handler`)
-  - (optional) 6.180.0 — cancellation tokens exist (if supported)
-
-- Required config roots/keys:
-  - `websocket.*` — this epic introduces and owns (MUST include defaults + rules)
-
-- Required tags:
-  - `websocket.handler` — MUST be registered in `docs/ssot/tags.md` with owner `platform/websocket`
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketHandlerInterface`
-  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketConnectionInterface` (if kernel dispatch uses connection)
-  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketMessage` (or frame/message VO реально створений в 6.161)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http` (transport boundary; handshake lives in integrations/runtime-* later)
-- `integrations/*` (no hard coupling)
-
-### Entry points / integration points (MUST)
-
-- Tag: `websocket.handler` (owner `platform/websocket`)
-- Ordering (cemented): `WebSocketHandlerRegistry` **MUST** consume handlers in the exact order returned by `TagRegistry::all(ReservedTags::WEBSOCKET_HANDLER)` and **MUST NOT** re-sort or dedupe.
-  - canonical order already applied: `priority DESC, serviceId ASC`
-- Meta schema (closed allowlist; priority НЕ тут):
-  - required:
-    - `path` (string, required)
-  - optional:
-    - `protocol` (string, default `"rfc6455"`)
-    - `subprotocol` (string|null)
-    - `auth` (`"none"|"required"`, default `"none"`)
-    - `id` (string, optional; **NOT used for ordering**)
-  - unknown meta keys → deterministic fail `CORETSIA_WEBSOCKET_HANDLER_META_INVALID`
-- "Meta schema is **closed**: required `path`; optional `protocol, subprotocol, auth, id`; **no other keys**."
-- "`priority` is **NOT** a meta key (priority belongs to tag registration / TagRegistry, not to meta)."
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/websocket/composer.json` MUST include:
-  - `extra.coretsia.providers` = [`...WebsocketServiceProvider`]
-  - `extra.coretsia.defaultsConfigPath` = `config/websocket.php`
-- [ ] `packages/platform/websocket/src/Module/WebsocketModule.php`
-- [ ] `packages/platform/websocket/src/Provider/WebsocketServiceProvider.php`
-- [ ] `packages/platform/websocket/src/Provider/WebsocketServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — constants for owned tags
-- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerRegistry.php`
-- [ ] `packages/platform/websocket/src/WebSocket/WebSocketKernel.php`
-- [ ] `packages/platform/websocket/src/Exception/WebsocketException.php`
-- [ ] `packages/platform/websocket/config/websocket.php`
-- [ ] `packages/platform/websocket/config/rules.php`
-- [ ] `packages/platform/websocket/README.md`
-- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerDescriptor.php`
-  — normalized (serviceId, priority, meta) record used for deterministic ordering + validation
-- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerResolver.php`
-  — selects handler(s) by path/protocol without leaking request payload
-
-- [ ] `packages/platform/websocket/src/Exception/ErrorCodes.php` — constants:
-  - [ ] `CORETSIA_WEBSOCKET_INVALID_FRAME`
-  - [ ] `CORETSIA_WEBSOCKET_HANDLER_META_INVALID`
-  - [ ] `CORETSIA_WEBSOCKET_HANDLER_FAILED`
-  - [ ] `CORETSIA_WEBSOCKET_KERNEL_FAILED`
-
-- [ ] `packages/platform/websocket/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Modifies
-
-- [ ] `docs/ssot/tags.md` — add tag row for `websocket.handler` (owner `platform/websocket`)
-- [ ] `docs/ssot/config-roots.md` — add root row for `websocket`
-
-### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/websocket/config/websocket.php`  # returns subtree (NO `websocket` root key)
-  - [ ] `packages/platform/websocket/config/rules.php`
-- [ ] Keys (dot):
-  - [ ] `websocket.enabled` = true
-  - [ ] `websocket.kernel.max_frame_bytes` = 65536          # int >= 1
-  - [ ] `websocket.kernel.max_message_bytes` = 1048576      # int >= 1
-  - [ ] `websocket.kernel.close_on_handler_exception` = true
-- [ ] Rules:
-  - [ ] enforce ints floors, booleans, closed shape (no unknown keys)
-
-### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
-  - [ ] constants:
-    - [ ] `ReservedTags::WEBSOCKET_HANDLER = 'websocket.handler'`
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `\Coretsia\Platform\Websocket\WebSocket\WebSocketHandlerRegistry`
-  - [ ] registry builds deterministic ordered list from tag `websocket.handler`
-    - Does **not** apply any additional ordering: TagRegistry order is final. The registry may only validate meta and build normalized descriptors while preserving order.
-    - validates tag meta against allowlist schema (reject/throw typed exception)
-  - [ ] registers: `\Coretsia\Platform\Websocket\WebSocket\WebSocketKernel`
-    - depends on `WebSocketHandlerRegistry` (and optionally CancellationToken if supported)
-
-- Registry MUST validate meta allowlist schema for `websocket.handler`:
-  - required: `path`
-  - optional: `protocol, subprotocol, auth, id`
-  - reject unknown meta keys deterministically (typed exception)
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads (from transport/integration-provided context):
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::UOW_ID`
-  - [ ] `ContextKeys::UOW_TYPE`
-- [ ] Context writes (safe only):
-  - [ ] For each dispatched operation, WebSocketKernel MUST create a **derived/child context** passed into handler execution:
-    - [ ] `ContextKeys::UOW_TYPE` = `websocket.open|websocket.message|websocket.close` (low-cardinality)
-    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context **only if** the canonical UoW id strategy already exists at runtime; otherwise keep existing `UOW_ID` unchanged.
-  - [ ] `ContextKeys::CORRELATION_ID` — N/A here (MUST be set by transport adapter in `integrations/runtime-*` if missing)
-  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`):
-    - [ ] `PATH` MAY be written only if it is a **route template / static path** (no query, no dynamic identifiers). Otherwise store only a hash at telemetry layer (not as raw context value).
-- [ ] Reset discipline:
-  - [ ] `WebSocketHandlerRegistry`, `WebSocketKernel` are stateless → no reset required.
-  - [ ] If any connection/session cache is introduced later → MUST implement `ResetInterface` and be tagged `kernel.reset`.
-
-#### Observability (policy-compliant)
-
-- Будь-які metrics/spans/log fields **MUST** використовувати лише allowlisted keys (`driver,operation,outcome,...`) і **MUST NOT** включати `path` raw (дозволено `hash(path)`).
-
-- [ ] Spans:
-  - [ ] `<span.name>`
-- [ ] Metrics:
-  - [ ] `<metric_name_total>` (labels: allowlist only)
-  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
-- [ ] Logs:
-  - [ ] redaction applied; no secrets/PII/raw payloads
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `\Coretsia\Platform\Websocket\Exception\WebsocketException` — errorCode (closed set, prefix `CORETSIA_`):
-    - `CORETSIA_WEBSOCKET_INVALID_FRAME` — invalid frame/message shape (MUST NOT embed payload/frame bytes)
-    - `CORETSIA_WEBSOCKET_HANDLER_META_INVALID` — invalid/unknown tag meta for `websocket.handler`
-    - `CORETSIA_WEBSOCKET_HANDLER_FAILED` — handler threw (MUST NOT embed payload/frame bytes)
-    - `CORETSIA_WEBSOCKET_KERNEL_FAILED` — unexpected kernel failure (catch-all; redaction-safe)
-
-- [ ] Mapping:
-  - [ ] reuse existing mapper (preferred) OR (only if this package owns mapping) provide mapper via tag `error.mapper`
-    - mapping MUST NOT expose frame/payload; only safe ids + errorCode
-
-### Security / Redaction (make it enforceable)
-
-- [ ] MUST NOT leak: frames, payloads, headers, cookies, tokens, raw close reason
-- [ ] Allowed telemetry: `len(payload)`, `hash(operation/id)`, handler id, status/close code
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-- [ ] Deterministic order:
-  - [ ] `packages/platform/websocket/tests/Integration/HandlerOrderIsDeterministicTest.php` (already listed)
-- [ ] If logs/spans/metrics exist → add:
-  - [ ] `packages/platform/websocket/tests/Contract/ObservabilityPolicyTest.php`
-- [ ] Redaction proof (recommended because kernel handles frames):
-  - [ ] `packages/platform/websocket/tests/Integration/RedactionDoesNotLeakFramesTest.php`
-    (fails if payload/frame bytes appear in exception/log/span)
-- [ ] `packages/platform/websocket/tests/Contract/ErrorCodesAreCanonicalTest.php`
-  (fails if any non-`CORETSIA_` code is introduced, or if code set changes without updating constants/docs)
-
-- Keep deterministic order test.
-- Add (if kernel touches frames/messages):
-  - `tests/Integration/RedactionDoesNotLeakFramesTest.php`
-
-### Tests (MUST)
-
-- Integration:
-  - [ ] `packages/platform/websocket/tests/Integration/HandlerOrderIsDeterministicTest.php`
-
-### DoD (MUST)
-
-- [ ] Tag + config-root registered in SSoT
-- [ ] Registry order deterministic, proven by test
-
----
-
-### 6.164.0 coretsia/graphql (schema provider + executor + HTTP adapter) (SHOULD) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.164.0"
-owner_path: "packages/platform/graphql/"
-
-package_id: "platform/graphql"
-composer: "coretsia/platform-graphql"
-kind: runtime
-module_id: "platform.graphql"
-
-goal: "Надати deterministic schema discovery та executor boundary для GraphQL, з HTTP adapter як optional integration (через existing http stack), без витоку query/variables у logs."
-provides:
-- "GraphQL schema providers registry (DI tag discovery)"
-- "Executor boundary (request -> response) без прямої залежності від конкретної vendor-lib у contracts"
-- "HTTP middleware/handler (optional) для `/graphql` (redaction-safe)"
-
-tags_introduced:
-- "graphql.schema_provider"
-
-config_roots_introduced:
-- "graphql"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- docs/ssot/tags.md
-- docs/ssot/config-roots.md
-- docs/ssot/observability-and-errors.md
----
-
-- [ ] update `6.164.0 coretsia/graphql` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` for uncaught GraphQL execution failures at its owned adapter boundary, add matching direct Composer and `platform.errors` module requirements, and adapt safe descriptors to GraphQL errors without duplicate normalization, RFC7807 handling, or concrete `platform/errors` source imports.
-- [ ] update `6.164.0 coretsia/graphql` to consume SensitiveDataRedactorInterface for GraphQL execution and transport diagnostics, without exposing raw queries, variables, resolver arguments, or response data.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 6.161.0 — graphql contracts exist
-  - 3.120.0 — routing/system routes exist (if HTTP endpoint is provided)
-  - 1.10.0 — tags registry exists
-
-- Required tags:
-  - `routing.route_provider` — **pre-existing** tag (owner визначений у SSoT tags registry).  
-    `platform/graphql` **MUST NOT** вводити/міняти meta schema цього tag — лише заповнює значення згідно SSoT.
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlSchemaProviderInterface`
-  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlExecutorInterface`
-  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlRequest`
-  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlResponse`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `integrations/*` (vendor adapters are future; keep core clean)
-
-### Entry points / integration points (MUST)
-
-- Kernel hooks/tags:
-  - "Uses pre-existing tag `routing.route_provider` (schema per SSoT tags registry).
-    - This epic MUST NOT define/extend meta schema.
-    - `GraphQlRouteProvider` reads `graphql.http.*` config and returns route definitions accordingly.
-    - Tag meta (if any) MUST be minimal and SSoT-compliant (e.g. `id: 'graphql'` if that key exists in SSoT)."
-- RouteProvider returns `POST /graphql` handler mapping to `GraphQlMiddleware` (only when `graphql.http.enabled=true`)
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/graphql/composer.json` MUST include:
-  - `extra.coretsia.providers`
-  - `extra.coretsia.defaultsConfigPath` = `config/graphql.php`
-- [ ] `packages/platform/graphql/src/Module/GraphQlModule.php`
-- [ ] `packages/platform/graphql/src/Provider/GraphQlServiceProvider.php`
-- [ ] `packages/platform/graphql/src/Provider/GraphQlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
-- [ ] `packages/platform/graphql/src/Schema/SchemaProviderRegistry.php`
-- [ ] `packages/platform/graphql/src/Routing/GraphQlRouteProvider.php`
-  - make `GraphQlMiddleware.php` explicitly optional **and** only if a stable middleware interface exists in the already-cemented HTTP stack.
-    - If not, prefer `GraphQlAction` / `GraphQlHandler` invoked via existing `HttpApp` ports (format-neutral).
-  - Wiring evidence MUST include:
-    - registers RouteProvider as service
-    - adds tag `routing.route_provider` with meta above
-    - route provider is no-op when `graphql.http.enabled=false`
-- [ ] `packages/platform/graphql/src/Exec/GraphQlExecutor.php`
-- [ ] `packages/platform/graphql/src/Http/GraphQlMiddleware.php` (optional; only if compatible with the cemented HTTP adapter surface; otherwise provide `GraphQlHttpAction.php` invoked via existing `HttpApp` ports)."
-- [ ] `packages/platform/graphql/config/graphql.php`
-- [ ] `packages/platform/graphql/config/rules.php`
-- [ ] `packages/platform/graphql/README.md`
-- [ ] `packages/platform/graphql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Modifies
-
-- [ ] `docs/ssot/tags.md` — add tag row for `graphql.schema_provider` (owner `platform/graphql`)
-- [ ] `docs/ssot/config-roots.md` — add root row for `graphql`
-
-### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/graphql/config/graphql.php`  # returns subtree (NO `graphql` root key)
-  - [ ] `packages/platform/graphql/config/rules.php`
-- [ ] Keys (dot):
-  - [ ] `graphql.enabled` = true
-  - [ ] `graphql.http.enabled` = false                 # default OFF (optional integration)
-  - [ ] `graphql.http.path` = "/graphql"
-  - [ ] `graphql.http.method` = "POST"                 # closed enum: POST only (by policy)
-  - [ ] `graphql.http.max_body_bytes` = 1048576
-  - [ ] `graphql.security.allow_introspection` = false
-- [ ] Rules:
-  - [ ] closed shape + numeric floors + method enum allowlist
-
-### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
-  - [ ] constants:
-    - [ ] `ReservedTags::GRAPHQL_SCHEMA_PROVIDER = 'graphql.schema_provider'`
-      - Tag: `graphql.schema_provider` (owner `platform/graphql`)
-      - Ordering (cemented): `TagRegistry::all(ReservedTags::GRAPHQL_SCHEMA_PROVIDER)` order is final.
-      - "Meta schema (closed allowlist; priority is NOT meta):
-        - optional:
-          - `id` (string, optional stable schema id; NOT used for ordering)
-        - unknown meta keys → deterministic fail"
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `\Coretsia\Platform\GraphQl\Schema\SchemaProviderRegistry`
-    - builds deterministic list from tag `graphql.schema_provider`
-    - tag meta schema (closed allowlist):
-      - `id` (string, optional)        # schema id
-      - `priority` (int, optional)
-  - [ ] registers: `\Coretsia\Platform\GraphQl\Exec\GraphQlExecutor`
-    - MUST NOT log query/variables
-  - [ ] registers: `\Coretsia\Platform\GraphQl\Http\GraphQlMiddleware` (exists always, but route wiring is gated)
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::UOW_ID`
-  - [ ] `ContextKeys::UOW_TYPE`
-- [ ] Context writes (safe only):
-  - [ ] When `graphql.http.enabled=true`, the HTTP entrypoint (middleware/handler/action) MUST create a **derived/child context** for execution:
-    - [ ] `ContextKeys::UOW_TYPE` = `graphql.execute`
-    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context **only if** canonical UoW id strategy exists; otherwise preserve existing `UOW_ID`.
-  - [ ] `ContextKeys::CORRELATION_ID` — SHOULD be provided by the HTTP stack; if missing, set only at the outer HTTP boundary (not inside pure executor code).
-  - [ ] request-safe keys (only at HTTP boundary; NEVER store query/variables/body):
-    - [ ] `CLIENT_IP`
-    - [ ] `SCHEME`
-    - [ ] `HOST`
-    - [ ] `PATH` (expected static `/graphql`)
-    - [ ] `USER_AGENT`
-- [ ] Reset discipline:
-  - [ ] Registries/executor are stateless → no reset required.
-  - [ ] If schema caching is introduced as mutable singleton → MUST implement `ResetInterface` and be tagged `kernel.reset`.
-
-#### Observability (policy-compliant)
-
-- RouteProvider/Middleware **MUST** бути no-op when `graphql.http.enabled=false`.
-- Any observability:
-  - **MUST NOT** include raw query/variables/body/headers
-  - keys only from allowlist; recommend:
-    - metric `graphql.op_total` labels: `operation`, `outcome` where `operation=execute`
-
-- [ ] Spans:
-  - [ ] `<span.name>`
-- [ ] Metrics:
-  - [ ] `<metric_name_total>` (labels: allowlist only)
-  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
-- [ ] Logs:
-  - [ ] redaction applied; no secrets/PII/raw payloads
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak: query, variables, headers, auth tokens
-- [ ] Allowed telemetry:
-  - operationName `hash/len`
-  - response size bytes
-  - status (ok/error) + error count (no messages)
-
-### Verification (TEST EVIDENCE)
-
-- [ ] `packages/platform/graphql/tests/Integration/RedactionDoesNotLeakQueryTest.php` (already listed)
-- [ ] If metrics/spans/logs exist → add:
-  - [ ] `packages/platform/graphql/tests/Contract/ObservabilityPolicyTest.php`
-    (asserts: query/variables never appear raw; labels allowlisted)
-
-- Keep: `RedactionDoesNotLeakQueryTest.php`
-- Add (if route provider introduced):
-  - `tests/Integration/RouteProviderIsNoopWhenHttpDisabledTest.php`
-
-### Tests (MUST)
-
-- Integration:
-  - [ ] `packages/platform/graphql/tests/Integration/RedactionDoesNotLeakQueryTest.php`
-
-### DoD (MUST)
-
-- [ ] HTTP adapter is optional and gated by config
-- [ ] Redaction доказана тестом
-
----
-
-### 6.165.0 coretsia/grpc (service registry + interceptors boundary) (SHOULD) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.165.0"
-owner_path: "packages/platform/grpc/"
-
-package_id: "platform/grpc"
-composer: "coretsia/platform-grpc"
-kind: runtime
-module_id: "platform.grpc"
-
-goal: "Надати deterministic gRPC service registry через DI tags та interceptor pipeline (auth/metrics/tracing), з transport adapters винесеними в integrations/runtime-*."
-provides:
-- "GrpcServiceRegistry (DI tag discovery, deterministic order)"
-- "Interceptors pipeline contracts + reference implementation"
-- "Redaction policy: never log request/response payloads"
-
-tags_introduced:
-- "grpc.service"
-- "grpc.interceptor"
-
-config_roots_introduced:
-- "grpc"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- docs/ssot/tags.md
-- docs/ssot/config-roots.md
-- docs/ssot/observability-and-errors.md
----
-
-- [ ] update `6.165.0 coretsia/grpc` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` for uncaught interceptor/service failures, add matching direct Composer and `platform.errors` module requirements, and retain gRPC status and transport-specific failure presentation in the owning adapter without duplicate normalization or concrete `platform/errors` source imports.
-- [ ] update `6.165.0 coretsia/grpc` to consume SensitiveDataRedactorInterface for interceptor, service, and transport diagnostics, without exposing protobuf payloads, metadata headers, credentials, or authentication tokens.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 6.161.0 — grpc contracts exist
-  - 1.10.0 — tags registry exists
-
-- Required tags:
-  - `grpc.service` — registered in `docs/ssot/tags.md` (owner `platform/grpc`)
-  - `grpc.interceptor` — registered in `docs/ssot/tags.md` (owner `platform/grpc`)
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Protocols\Grpc\GrpcServiceInterface`
-  - `Coretsia\Contracts\Protocols\Grpc\GrpcInterceptorInterface`
-  - (optional) `Coretsia\Contracts\Protocols\Grpc\GrpcServiceRegistryInterface` (if you expose registry via contract)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `integrations/*` (runtime/server specifics out of this epic)
-
-### Entry points / integration points (MUST)
-
-- Tag `grpc.service` (owner `platform/grpc`)
-  - Ordering (cemented): consumers MUST preserve the exact order returned by `TagRegistry::all(...)` and MUST NOT re-sort/dedupe.
-  - Meta schema (closed allowlist; priority НЕ тут):
-    - `service` (string, required)   # stable logical name (low-cardinality)
-    - `proto` (string, required)     # stable proto id (low-cardinality)
-    - `id` (string, optional; NOT used for ordering)
-- Tag `grpc.interceptor` (owner `platform/grpc`)
-  - Ordering: `TagRegistry::all(ReservedTags::GRPC_INTERCEPTOR)` order is final
-  - Meta schema (closed allowlist; priority НЕ тут):
-    - `stage` (`auth|metrics|tracing|custom`, required; low-cardinality)
-    - `id` (string, optional; NOT used for ordering)
-- Unknown meta keys → deterministic fail (typed exception; no metadata dumps)
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/grpc/composer.json` MUST include:
-  - `extra.coretsia.providers`
-  - `extra.coretsia.defaultsConfigPath` = `config/grpc.php`
-- [ ] `packages/platform/grpc/src/Module/GrpcModule.php`
-- [ ] `packages/platform/grpc/src/Provider/GrpcServiceProvider.php`
-- [ ] `packages/platform/grpc/src/Provider/GrpcServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
-- [ ] `packages/platform/grpc/src/Grpc/GrpcServiceRegistry.php`
-- [ ] `packages/platform/grpc/src/Grpc/InterceptorPipeline.php`
-- [ ] `packages/platform/grpc/config/grpc.php`
-- [ ] `packages/platform/grpc/config/rules.php`
-- [ ] `packages/platform/grpc/README.md`
-- [ ] `packages/platform/grpc/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Modifies
-
-- [ ] `docs/ssot/config-roots.md` — add root row for `grpc`
-- [ ] `docs/ssot/tags.md` — add tag rows:
-  - `grpc.service` (owner `platform/grpc`)
-  - `grpc.interceptor` (owner `platform/grpc`)
-
-### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/grpc/config/grpc.php`  # returns subtree (NO `grpc` root key)
-  - [ ] `packages/platform/grpc/config/rules.php`
-- [ ] Keys (dot):
-  - [ ] `grpc.enabled` = true
-  - [ ] `grpc.interceptors.enabled` = true
-- [ ] Rules:
-  - [ ] closed shape; booleans only; no unknown keys
-
-### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php` constants:
-    - [ ] `ReservedTags::GRPC_SERVICE = 'grpc.service'`
-    - [ ] `ReservedTags::GRPC_INTERCEPTOR = 'grpc.interceptor'`
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `\Coretsia\Platform\Grpc\Grpc\GrpcServiceRegistry`
-    - deterministic list from tag `grpc.service`
-  - [ ] registers: `\Coretsia\Platform\Grpc\Grpc\InterceptorPipeline`
-    - deterministic list from tag `grpc.interceptor`
-    - respects `grpc.interceptors.enabled` (if false → pipeline is empty/noop but deterministic)
-
-- `grpc.service` meta allowlist: `service, proto, id`
-- `grpc.interceptor` meta allowlist: `stage, id`
-- Reject unknown meta keys deterministically (typed exception)
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads (from transport/integration-provided context):
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::UOW_ID`
-  - [ ] `ContextKeys::UOW_TYPE`
-- [ ] Context writes (safe only):
-  - [ ] For each call, interceptor pipeline / dispatcher MUST use a **derived/child context**:
-    - [ ] `ContextKeys::UOW_TYPE` = `grpc.call`
-    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context only if canonical UoW id strategy exists; otherwise preserve existing.
-  - [ ] `ContextKeys::CORRELATION_ID` — N/A here (set by transport adapter if missing)
-  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`) — N/A (grpc transport-specific; do not invent)
-  - [ ] MUST NOT write raw grpc metadata/headers into context.
-- [ ] Reset discipline:
-  - [ ] Registry/pipeline are stateless → no reset required.
-  - [ ] If any mutable service cache is introduced → MUST implement `ResetInterface` and be tagged `kernel.reset`.
-
-#### Observability (policy-compliant)
-
-- Будь-які telemetry keys **MUST** бути тільки allowlisted.  
-  Рекомендовано:
-  - `grpc.op_total` labels: `operation`, `outcome` (`operation=call`)
-  - без request/response payloads, без metadata headers.
-
-- [ ] Spans:
-  - [ ] `<span.name>`
-- [ ] Metrics:
-  - [ ] `<metric_name_total>` (labels: allowlist only)
-  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
-- [ ] Logs:
-  - [ ] redaction applied; no secrets/PII/raw payloads
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak: protobuf payloads, metadata headers (authorization), tokens
-- [ ] Allowed telemetry: service/method id, status code, sizes (len), hashes
-
-### Verification (TEST EVIDENCE)
-
-- [ ] Deterministic order proof (services + interceptors):
-  - [ ] `packages/platform/grpc/tests/Integration/RegistryOrderIsDeterministicTest.php`
-    (fails if tag iteration order becomes non-deterministic)
-- [ ] If metrics/spans/logs exist → add:
-  - [ ] `packages/platform/grpc/tests/Contract/ObservabilityPolicyTest.php`
-- [ ] Redaction proof (recommended):
-  - [ ] `packages/platform/grpc/tests/Integration/RedactionDoesNotLeakMetadataTest.php`
-
-- Keep deterministic order test.
-- Add:
-  - `tests/Contract/ObservabilityPolicyTest.php` (if instrumentation exists)
-  - `tests/Integration/RedactionDoesNotLeakMetadataTest.php` (if metadata is processed)
-
-### DoD (MUST)
-
-- [ ] Registry deterministic, proven
-- [ ] Out-of-scope clarified: server transport adapters belong to integrations
-
----
-
-### 6.170.0 coretsia/streaming (SSE + NDJSON + disable buffering) (MUST) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.170.0"
-owner_path: "packages/platform/streaming/"
-
-package_id: "platform/streaming"
-composer: "coretsia/platform-streaming"
-kind: runtime
-module_id: "platform.streaming"
-
-goal: "Streaming endpoints (SSE/NDJSON) можна будувати з deterministic framing, а middleware вимикає buffering коли модуль увімкнено."
-provides:
-- "Канонічні утиліти для streaming responses (SSE + NDJSON) без ручного форматування в контролерах"
-- "Middleware DisableBufferingMiddleware (system_post, priority 650) для коректного streaming (proxy buffering off)"
-- "Deterministic framing + безпечна observability (без payload/PII)"
-
-tags_introduced: []
-config_roots_introduced:
-- "streaming"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- docs/ssot/tags.md
-- docs/ssot/http-middleware-catalog.md
-- docs/ssot/config-roots.md
-- docs/ssot/observability.md
-- docs/ssot/observability-and-errors.md
----
-
-- [ ] update `6.170.0 coretsia/streaming` to consume `SensitiveDataRedactorInterface` for SSE/NDJSON diagnostics.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Required SSoT invariants:
-  - MUST use only middleware taxonomy slots: `http.middleware.system_*|app_*|route_*`
-  - MUST NOT reference legacy forbidden tags: `http.middleware.user_*`
-- Required tags (used, not owned):
-  - `http.middleware.system_post` (owned by `platform/http` in SSoT tags registry)
-
-- Epic prerequisites:
-  - none
-
-- Required deliverables (exact paths):
-  - none
-
-- Required config roots/keys:
-  - none
-
-- Required tags:
-  - `http.middleware.system_post` — slot must exist (owned by HTTP pipeline) so this package can register middleware
-
-- Required contracts / ports:
-  - `Psr\Http\Server\MiddlewareInterface` — middleware integration surface
-  - `Psr\Http\Message\ResponseInterface` / `Psr\Http\Message\StreamInterface` — streaming response surface
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/http-app`
-- `platform/cli`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Http\Message\StreamInterface`
-  - `Psr\Http\Server\MiddlewareInterface`
-  - `Psr\Http\Message\ServerRequestInterface`
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-- Foundation stable APIs:
-  - `Coretsia\Contracts\Context\ContextKeys`
-
-### Entry points / integration points (MUST)
-
-- HTTP:
-  - middleware slots/tags: `http.middleware.system_post` priority `650` meta `{"reason":"disable buffering for streaming responses"}`
-    - service: `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
-- CLI:
-  - N/A
-- Kernel hooks/tags:
-  - N/A
-- Artifacts:
-  - N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/streaming/src/Sse/SseEmitter.php` — SSE framing (deterministic)
-- [ ] `packages/platform/streaming/src/Ndjson/NdjsonEmitter.php` — NDJSON framing (deterministic order)
-- [ ] `packages/platform/streaming/src/Http/Response/StreamingResponseFactory.php` — build streaming `ResponseInterface`
-- [ ] `packages/platform/streaming/src/Http/Middleware/DisableBufferingMiddleware.php` — disables proxy buffering for streaming responses
-- [ ] `packages/platform/streaming/src/Observability/StreamingInstrumentation.php` — spans/metrics helper (noop-safe)
-- [ ] `packages/platform/streaming/src/Exception/StreamingException.php` — deterministic error codes (write failures)
-- [ ] `docs/architecture/streaming.md` — usage (SSE/NDJSON) + middleware slot/priority + override/disable notes
-- [ ] `packages/platform/streaming/config/streaming.php` — config subtree
-- [ ] `packages/platform/streaming/config/rules.php` — config shape rules
-- [ ] `packages/platform/streaming/src/Module/StreamingModule.php` — runtime module
-- [ ] `packages/platform/streaming/src/Provider/StreamingServiceProvider.php` — DI wiring
-- [ ] `packages/platform/streaming/src/Provider/StreamingServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/streaming/README.md` — must include: Observability / Errors / Security-Redaction
-- [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — contract proof (noop-safe)
-
-#### Modifies
-
-- [ ] `docs/ssot/config-roots.md` — add `streaming` root registry row (owner `platform/streaming`)
-- [ ] `docs/ssot/http-middleware-catalog.md` — register middleware entry:
-  - slot `http.middleware.system_post`
-  - priority `650`
-  - owner `platform/streaming`
-  - service `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/streaming/composer.json`
-- [ ] `packages/platform/streaming/src/Module/StreamingModule.php` (runtime only)
-- [ ] `packages/platform/streaming/src/Provider/StreamingServiceProvider.php` (runtime only)
-- [ ] `packages/platform/streaming/config/streaming.php`  # returns subtree (no repeated root)
-- [ ] `packages/platform/streaming/config/rules.php`
-- [ ] `packages/platform/streaming/README.md` (must include: Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/streaming/config/streaming.php`
-- [ ] Keys (dot):
-  - [ ] `streaming.enabled` = false
-  - [ ] `streaming.sse.enabled` = true
-  - [ ] `streaming.ndjson.enabled` = true
-  - [ ] `streaming.http.disable_buffering.enabled` = true
-  - [ ] `streaming.http.disable_buffering.header` = 'X-Accel-Buffering'
-  - [ ] `streaming.http.disable_buffering.value` = 'no'
-- [ ] Rules:
-  - [ ] `packages/platform/streaming/config/rules.php` enforces shape
-
-#### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - [ ] N/A (uses existing `http.middleware.system_post`; provides constants only)
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
-  - [ ] adds tag: `http.middleware.system_post` priority `650` meta `{"reason":"disable buffering for streaming responses"}`
-  - [ ] registers: `Coretsia\Streaming\Http\Response\StreamingResponseFactory`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::PATH_TEMPLATE` (if available; for safe metrics/logs)
-- Context writes (safe only):
-  - N/A
-- [ ] Reset discipline:
-  - [ ] any stateful emitters/buffers implement `ResetInterface`
-  - [ ] all stateful services tagged `kernel.reset`
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `streaming.sse.write`
-  - [ ] `streaming.ndjson.write`
-- [ ] Metrics:
-  - [ ] `streaming.write_total` (labels: `operation`, `outcome`)
-  - [ ] `streaming.write_duration_ms` (labels: `operation`, `outcome`)
-- [ ] Label normalization applied (if needed):
-  - [ ] `kind/op/uow_type→operation`
-- [ ] Logs:
-  - [ ] warnings/errors only (no payload), include counts/bytes only (no content)
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `packages/platform/streaming/src/Exception/StreamingException.php` — errorCode `CORETSIA_STREAMING_WRITE_FAILED`
-- [ ] Mapping:
-  - [ ] reuse existing mapper (no dupes)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] streamed payload contents, Authorization/Cookie/session id/tokens
-- [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` / safe ids (`actor_id`)
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If metrics/spans/logs exist → `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  (asserts: noop adapters do not throw; extend for names/label allowlist as needed)
-- [ ] If redaction exists → `packages/platform/streaming/tests/Integration/StreamingFactoryBuildsResponseWithoutLeakingPayloadTest.php`
-  (asserts: payload not leaked into logs/observability surface by factory/instrumentation)
-
-- If instrumentation exists:
-  - add `tests/Contract/ObservabilityPolicyTest.php`
-  - keep existing redaction/no-payload integration test
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fake adapters:
-  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions (used by tests above)
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/streaming/tests/Unit/SseFramingDeterministicTest.php`
-  - [ ] `packages/platform/streaming/tests/Unit/NdjsonFramingDeterministicTest.php`
-- Contract:
-  - [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- Integration:
-  - [ ] `packages/platform/streaming/tests/Integration/DisableBufferingMiddlewareSetsDeterministicHeadersTest.php`
-  - [ ] `packages/platform/streaming/tests/Integration/StreamingFactoryBuildsResponseWithoutLeakingPayloadTest.php`
-  - [ ] `packages/platform/streaming/tests/Integration/Http/StreamingDisableBufferingMiddlewareIsActiveWhenEnabledTest.php`
-- Gates/Arch:
-  - [ ] deptrac updated (if needed)
-  - [ ] gates updated (if new invariants)
-
-### DoD (MUST)
-
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Determinism: rerun-no-diff (if outputs generated)
-- [ ] Non-goals / out of scope:
-  - [ ] Не реалізуємо WebSocket/GraphQL/gRPC (це окремі протоколи)
-  - [ ] Не додаємо нових reserved endpoints (streaming — це response type, не системний endpoint)
-  - [ ] Не додаємо залежність на `platform/http` (виконується у його pipeline через DI tags)
-- [ ] Acceptance scenario:
-  - [ ] When an action returns an SSE response, then lines are framed deterministically and buffering is disabled via middleware when enabled.
-- [ ] Observability policy satisfied (no payload/PII, low-cardinality labels)
-- [ ] Determinism:
-  - [ ] framing output stable for same inputs
-
----
-
-### 6.180.0 coretsia/async (timeouts + cancellation tokens) (OPTIONAL) [IMPL]
-
----
-type: package
-phase: 6+
-epic_id: "6.180.0"
 owner_path: "packages/platform/async/"
 
 package_id: "platform/async"
@@ -6969,7 +5613,7 @@ ssot_refs:
 - docs/ssot/observability-and-errors.md
 ---
 
-- [ ] update `6.180.0 coretsia/async` to contribute `AsyncProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata only when its optional timeout mapper is enabled, replacing legacy `handles` tag metadata.
+- [ ] update `6.160.0 coretsia/async` to contribute `AsyncProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata only when its optional timeout mapper is enabled, replacing legacy `handles` tag metadata.
 
 ### Dependencies (MUST)
 
@@ -7202,6 +5846,1361 @@ N/A
   - [ ] `platform/http` executes `http.middleware.app_pre`
   - [ ] `platform/errors + platform/problem-details` handle exceptions via mapper (if you choose exception mapping)
   - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+
+---
+
+### 6.170.0 Realtime/protocols (reactive/websocket/graphql/grpc) — roadmap index (SHOULD) [DOC]
+
+---
+type: docs
+phase: 6+
+epic_id: "6.170.0"
+owner_path: "docs/architecture/protocols.md"  # single canonical path (doc)
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs:
+- docs/ssot/tags.md
+- docs/ssot/config-roots.md
+- docs/ssot/observability-and-errors.md
+- docs/ssot/runtime-drivers.md
+- docs/ssot/metrics-policy.md
+- docs/ssot/redaction.md
+---
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+N/A
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+N/A
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+N/A
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `docs/architecture/protocols.md` — canonical index: protocol → owner package path → entrypoint → wiring → fixture → reserved endpoints; plus integration rules
+  - Must include:
+    - Protocol package checklist (MUST for any new protocol module)
+      - For each protocol module (`platform/*` or `integrations/*`) the proposal MUST include:
+        - **Owner package_id** + **module_id**
+        - **Config root**:
+          - registered in `docs/ssot/config-roots.md`
+          - `config/<root>.php` returns subtree (no wrapper)
+        - **Reserved endpoints / routes**:
+          - MUST be declared without leaking raw paths/tokens; prefer route templates / safe ids
+        - **DI / discovery**:
+          - no filesystem scans; composer metadata + TagRegistry only (where applicable)
+          - middleware tags MUST be from SSoT taxonomy (`http.middleware.system|app|route` slots only)
+          - legacy `http.middleware.user_*` MUST NOT be used
+        - **Observability**:
+          - metric labels allowlist: `method,status,driver,operation,table,outcome` only
+          - payload/body/headers/cookies/auth/session/tokens MUST NOT be logged/emitted
+        - **Errors**:
+          - MUST map via canonical flow `Throwable -> ErrorDescriptor -> adapters` (HTTP: ProblemDetails)
+        - **Fixtures + tests**:
+          - at least 1 reference fixture + contract tests proving “noop-safe + no leaks” where applicable
+  - In `docs/architecture/protocols.md` MUST contain table columns:
+    - `protocol` | `owner package_id` | `module_id` | `config root` | `entrypoint tag` | `reserved endpoints` | `fixture/tests`
+  - Must explicitly say:
+    - platform packages MUST NOT depend on `integrations/*`
+    - runtime/server adapters live in `integrations/runtime-*`
+
+#### Modifies
+
+N/A
+
+#### Configuration (keys + defaults)
+
+N/A
+
+#### Wiring / DI tags (when applicable)
+
+N/A
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] documented rule: protocol name / stream id / request id only as span attributes (NOT metric labels)
+- [ ] Metrics:
+  - [ ] documented rule: only low-cardinality labels `method|status|driver|operation|table|outcome`
+- [ ] Logs:
+  - [ ] documented rule: no secrets/PII; payload never logged; use `hash/len` only
+
+#### Errors
+
+- Exceptions introduced:
+  - none
+- [ ] Mapping:
+  - [ ] documented rule: protocol adapters should map failures via canonical `ErrorDescriptor → ProblemDetails` in HTTP world
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] documented rule: Authorization/Cookie/session id/tokens/raw payload/raw SQL
+- [ ] Allowed:
+  - [ ] `hash(value)` / `len(value)` / safe ids (`actor_id`)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+N/A (docs-only epic)
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A (docs-only epic)
+
+### Tests (MUST)
+
+- Unit/Contract/Gates/Arch:
+  - N/A
+- Integration:
+  - [ ] `tools/tests/Integration/Docs/ProtocolsIndexExistsTest.php` (optional: ensure file exists in repo template)
+
+### DoD (MUST)
+
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Verification tests present where applicable
+- [ ] Determinism: rerun-no-diff (if outputs generated)
+- [ ] What problem this epic solves:
+  - [ ] Дає один канонічний “індекс протоколів” (SSE/WebSocket/GraphQL/gRPC/…) з ownership, entrypoints і правилами інтеграції
+  - [ ] Фіксує інваріанти: не “просочувати” протоколи в kernel або `platform/http`, і як резервувати endpoints через SystemRouteTable
+  - [ ] Визначає вимоги до кожного протокол-пакета: 1 owner package + 1 reference fixture + contract tests + docs
+- [ ] Non-goals / out of scope:
+  - [ ] Не реалізуємо самі протоколи тут (тільки docs/index)
+  - [ ] Не змінюємо kernel/contracts (no ADR needed)
+  - [ ] Не додаємо нових CI gates (тільки описуємо, де вони повинні бути)
+- [ ] Goal / Acceptance scenario:
+  - [ ] One sentence definition of success: Є один документ, який відповідає “де живе кожен протокол, як вмикається, який entrypoint, який fixture, які reserved endpoints”.
+  - [ ] Acceptance scenario: When a new protocol package is proposed, then it can be added to the table with clear owner path, wiring method, and fixture/test requirements.
+- [ ] Runtime expectation:
+  - [ ] протоколи вмикаються як окремі модулі (`platform/*` або `integrations/*`) через preset/bundle
+  - [ ] discovery/wiring через tags: `http.middleware.*`, `routing.route_provider`, `cli.command` (коли застосовно)
+
+---
+
+### 6.171.0 Contracts: Realtime protocols ports (reactive/websocket/graphql/grpc) (MUST) [CONTRACTS]
+
+---
+type: package
+phase: 6+
+epic_id: "6.171.0"
+owner_path: "packages/core/contracts/"
+
+package_id: "core/contracts"
+composer: "coretsia/core-contracts"
+kind: library
+
+goal: "Надати vendor-agnostic ports/VO/exceptions для reactive/websocket/graphql/grpc без залежності від конкретних runtime (roadrunner/swoole) та без витоку payload/PII."
+provides:
+- "Contracts для websocket handlers + connection/session abstraction"
+- "Contracts для graphql schema/provider + executor boundary"
+- "Contracts для grpc service registry + interceptors boundary"
+- "Reactive streams primitives (publisher/subscription) **без** залежності від будь-яких async/runtime типів; cancellation виражається тільки через `SubscriptionInterface::cancel()`."
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs:
+- docs/ssot/observability-and-errors.md
+- docs/ssot/metrics-policy.md
+- docs/ssot/redaction.md
+---
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.90.0 — observability ports exist in contracts (tracing/metrics/errors)
+  - reactive contracts MUST NOT reference `platform/*` types
+  - Cancellation interop — **implementation-only** (platform/*). Contracts **MUST NOT** reference `platform/async` або `CancellationToken` у сигнатурах; cancellation у contracts дозволено **лише** як загальний метод `cancel()` у `SubscriptionInterface`.
+
+- Required deliverables (exact paths):
+  - `Coretsia\Contracts\Reactive\*`
+  - `Coretsia\Contracts\Protocols\WebSocket\*`
+  - `Coretsia\Contracts\Protocols\GraphQL\*`
+  - `Coretsia\Contracts\Protocols\Grpc\*`
+
+- Required config roots/keys:
+  - none
+
+- Required tags:
+  - none
+
+- Required contracts / ports:
+  - `Psr\Log\LoggerInterface` (optional usage in adapters; contracts must not require a logger)
+  - Existing observability ports (Tracer/Meter) should exist for later platform impls
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- none (contracts-only)
+
+Forbidden:
+
+- `platform/*`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+N/A
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/core/contracts/src/Reactive/PublisherInterface.php`
+- [ ] `packages/core/contracts/src/Reactive/SubscriptionInterface.php`
+
+- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketHandlerInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketConnectionInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/WebSocket/WebSocketMessage.php`
+
+- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlSchemaProviderInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlExecutorInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlRequest.php`
+- [ ] `packages/core/contracts/src/Protocols/GraphQL/GraphQlResponse.php`
+
+- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcServiceInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcServiceRegistryInterface.php`
+- [ ] `packages/core/contracts/src/Protocols/Grpc/GrpcInterceptorInterface.php`
+
+- [ ] Redaction / toString invariants (add)
+  - Усі VO/Exception в `src/Protocols/**` і `src/Reactive/**` **MUST** гарантувати:
+    - `__toString()` (якщо існує) **не містить** raw payload/query/metadata; тільки safe diagnostics (`len`, `hash`, fixed tokens).
+    - exception messages **redaction-safe**.
+
+- [ ] `packages/core/contracts/src/Protocols/ProtocolException.php` — deterministic errorCode(s), redaction-safe message MUST guarantee:
+  - message is redaction-safe (no raw payload/query/metadata)
+  - errorCode is deterministic and from a closed set
+
+- [ ] `packages/core/contracts/tests/Contract/RealtimeProtocolsNoRawPayloadToStringTest.php`
+  - asserts: `WebSocketMessage`, `GraphQlRequest`, `GraphQlResponse`, `ProtocolException` (і будь-які інші VO/Exception цього епіка) не друкують raw дані в `__toString()`/message.
+
+#### Modifies
+
+- [ ] `packages/core/contracts/README.md` — register new namespaces + security/redaction notes
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+N/A (contracts-only)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+- [ ] `packages/core/contracts/tests/Contract/ProtocolsContractsDoNotDependOnPlatformTest.php` (deptrac/gate style)
+
+### Tests (MUST)
+
+- Contract:
+  - [ ] `packages/core/contracts/tests/Contract/ProtocolsContractsDoNotDependOnPlatformTest.php`
+
+### DoD (MUST)
+
+- [ ] No forward refs: contracts compile без runtime deps
+- [ ] Ports/VO/exceptions не містять raw payloads у `__toString()`/messages
+- [ ] README оновлено
+
+---
+
+### 6.172.0 coretsia/reactive (streams + deterministic safety rails) (SHOULD) [IMPL]
+
+---
+type: package
+phase: 6+
+epic_id: "6.172.0"
+owner_path: "packages/platform/reactive/"
+
+package_id: "platform/reactive"
+composer: "coretsia/platform-reactive"
+kind: runtime
+module_id: "platform.reactive"
+
+goal: "Дати reference реалізацію reactive primitives (publisher/subscription) без event-loop залежності та з policy-compliant observability/redaction."
+provides:
+- "Reference Publisher/Subscription implementations"
+- "Interop з `platform/async` (implementation-level cancellation), без введення будь-яких `platform/*` типів у contracts."
+- "Noop-safe logging/tracing hooks (без payload у logs/spans/metrics)"
+
+tags_introduced: []
+config_roots_introduced:
+- "reactive"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- docs/ssot/config-roots.md
+- docs/ssot/observability-and-errors.md
+---
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 6.171.0 — realtime protocol ports exist
+  - 6.160.0 — CancellationToken primitives exist (`platform/async`) (interop прямо заявлений у provides)
+  - 1.200.0 — TagRegistry/DeterministicOrder exist in foundation (if used)
+
+- Required deliverables (exact paths):
+  - `packages/platform/reactive/config/reactive.php` — default config subtree (no repeated root)
+  - `packages/platform/reactive/config/rules.php` — shape validation rails
+  - `packages/platform/reactive/src/Provider/ReactiveServiceProvider.php` — DI wiring proof
+  - `packages/platform/reactive/src/Provider/ReactiveServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+
+- Required config roots/keys:
+  - `reactive.*` — this epic introduces and owns
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Reactive\PublisherInterface`
+  - `Coretsia\Contracts\Reactive\SubscriptionInterface`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+- `platform/async`
+
+Forbidden:
+
+- `platform/http`
+- `integrations/*`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/reactive/composer.json` MUST include:
+  - `extra.coretsia.providers` with `ReactiveServiceProvider`
+  - `extra.coretsia.defaultsConfigPath` = `config/reactive.php`
+- [ ] `packages/platform/reactive/src/Module/ReactiveModule.php`
+- [ ] `packages/platform/reactive/src/Provider/ReactiveServiceProvider.php`
+- [ ] `packages/platform/reactive/src/Provider/ReactiveServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/reactive/src/Reactive/InlinePublisher.php`
+- [ ] `packages/platform/reactive/src/Reactive/BufferedPublisher.php`
+- [ ] `packages/platform/reactive/src/Reactive/Subscription.php`
+- [ ] `packages/platform/reactive/config/reactive.php`
+- [ ] `packages/platform/reactive/config/rules.php`
+- [ ] `packages/platform/reactive/README.md`
+- [ ] `packages/platform/reactive/src/Reactive/PublisherFactory.php` — config-driven publisher creation (deterministic)
+
+- [ ] `packages/platform/reactive/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Modifies
+
+- [ ] `docs/ssot/config-roots.md` — add root row for `reactive`
+
+### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/reactive/config/reactive.php`  # returns subtree (NO `reactive` root key)
+- [ ] Keys (dot):
+  - [ ] `reactive.enabled` = true
+  - [ ] `reactive.publisher.default` = "inline"            # enum: inline|buffered
+  - [ ] `reactive.publisher.buffered.max_buffer` = 1024     # int >= 1
+  - [ ] `reactive.publisher.buffered.overflow_policy` = "drop_oldest"  # enum: drop_oldest|drop_newest|throw
+    → operation token mapping MUST be stable (див. observability rewrite).
+- [ ] Rules:
+  - [ ] `packages/platform/reactive/config/rules.php` enforces:
+    - type safety for every key
+    - enum allowlists for `default` + `overflow_policy`
+    - numeric floors (>=1), no unknown keys (closed shape)
+
+### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced: `N/A` (this epic introduces no tags)
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `\Coretsia\Platform\Reactive\Provider\ReactiveServiceFactory`
+  - [ ] registers: `\Coretsia\Platform\Reactive\Reactive\PublisherFactory`
+  - [ ] binds (example):
+    - `PublisherFactory` as singleton (stateless + deterministic)
+    - publishers are created by factory (no container iteration = deterministic)
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads (optional; for policy-compliant diagnostics only):
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::UOW_ID`
+  - [ ] `ContextKeys::UOW_TYPE`
+- [ ] Context writes (safe only):
+  - [ ] `ContextKeys::UOW_TYPE` MAY be set **only on a derived/child context** for internal hooks/telemetry:
+    - allowed low-cardinality tokens: `reactive.publish|reactive.subscribe|reactive.buffer_overflow_drop_oldest|reactive.buffer_overflow_drop_newest|reactive.buffer_overflow_throw`
+  - [ ] `ContextKeys::CORRELATION_ID` — N/A (created by outer boundary; MUST NOT be generated here)
+  - [ ] `ContextKeys::UOW_ID` — N/A (created by outer boundary; MUST NOT be generated here)
+  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`) — N/A (no request boundary)
+- [ ] Reset discipline:
+  - [ ] Default: N/A — publishers/subscriptions are not container singletons.
+  - [ ] If any stateful publisher becomes a long-lived singleton (e.g., buffered queue) → it MUST implement `ResetInterface` and be tagged `kernel.reset`.
+
+#### Observability (policy-compliant)
+
+- [ ] Metrics (allowed):
+  - `reactive.op_total` (labels: `operation`, `outcome`)
+  - `reactive.op_duration_ms` (labels: `operation`, `outcome`)
+  - де `operation` — low-cardinality token: `publish|subscribe|buffer_overflow_drop_oldest|buffer_overflow_drop_newest|buffer_overflow_throw`
+- Logs/Spans:
+  - span names: `reactive.publish`, `reactive.subscribe` (attrs: тільки `operation`, `outcome`)
+  - **NO** payload/event bytes; дозволено тільки `len/hash/counts`.
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+- [ ] If metrics/spans/logs exist → `packages/platform/reactive/tests/Contract/ObservabilityPolicyTest.php`
+  (asserts: no payload/PII, label allowlist)
+- [ ] Deterministic construction proof:
+  - [ ] `packages/platform/reactive/tests/Unit/PublisherFactoryIsDeterministicTest.php`
+    (fails if config->publisher mapping becomes non-deterministic)
+
+- If instrumentation реально існує (declared in provides) → add:
+  - `packages/platform/reactive/tests/Contract/ObservabilityPolicyTest.php`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/reactive/tests/Unit/PublisherOrderIsDeterministicTest.php`
+- Contract:
+  - [ ] `packages/platform/reactive/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+### DoD (MUST)
+
+- [ ] Config root registered + rules enforce shape
+- [ ] No payload leakage in logs/spans/metrics
+
+---
+
+### 6.173.0 coretsia/websocket (handler registry + kernel) (MUST) [IMPL]
+
+---
+type: package
+phase: 6+
+epic_id: "6.173.0"
+owner_path: "packages/platform/websocket/"
+
+package_id: "platform/websocket"
+composer: "coretsia/platform-websocket"
+kind: runtime
+module_id: "platform.websocket"
+
+goal: "Надати transport-agnostic WebSocket kernel + handler registry через DI tags, із deterministic order та redaction-safe observability."
+provides:
+- "WebSocketHandlerRegistry (DI tag discovery, deterministic order)"
+- "WebSocketKernel: open/message/close dispatch"
+- "Reference error mapping (never leaks frames/payloads)"
+
+tags_introduced:
+- "websocket.handler"
+
+config_roots_introduced:
+- "websocket"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- docs/ssot/tags.md
+- docs/ssot/config-roots.md
+- docs/ssot/observability-and-errors.md
+---
+
+- [ ] update `6.173.0 coretsia/websocket` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` at the WebSocket handler-failure boundary, add matching direct Composer and `platform.errors` module requirements, and adapt its safe descriptor only to WebSocket-owned close/error semantics without HTTP rendering, duplicate mapping, or concrete `platform/errors` source imports.
+- [ ] update `6.173.0 coretsia/websocket` to consume SensitiveDataRedactorInterface for handshake, connection, and handler-failure diagnostics, without exposing WebSocket frames, authentication headers, tokens, or raw payloads.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 6.171.0 — websocket contracts exist
+  - 1.10.0 — tags registry exists (to register `websocket.handler`)
+  - (optional) 6.160.0 — cancellation tokens exist (if supported)
+
+- Required config roots/keys:
+  - `websocket.*` — this epic introduces and owns (MUST include defaults + rules)
+
+- Required tags:
+  - `websocket.handler` — MUST be registered in `docs/ssot/tags.md` with owner `platform/websocket`
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketHandlerInterface`
+  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketConnectionInterface` (if kernel dispatch uses connection)
+  - `Coretsia\Contracts\Protocols\WebSocket\WebSocketMessage` (or frame/message VO реально створений в 6.171)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http` (transport boundary; handshake lives in integrations/runtime-* later)
+- `integrations/*` (no hard coupling)
+
+### Entry points / integration points (MUST)
+
+- Tag: `websocket.handler` (owner `platform/websocket`)
+- Ordering (cemented): `WebSocketHandlerRegistry` **MUST** consume handlers in the exact order returned by `TagRegistry::all(ReservedTags::WEBSOCKET_HANDLER)` and **MUST NOT** re-sort or dedupe.
+  - canonical order already applied: `priority DESC, serviceId ASC`
+- Meta schema (closed allowlist; priority НЕ тут):
+  - required:
+    - `path` (string, required)
+  - optional:
+    - `protocol` (string, default `"rfc6455"`)
+    - `subprotocol` (string|null)
+    - `auth` (`"none"|"required"`, default `"none"`)
+    - `id` (string, optional; **NOT used for ordering**)
+  - unknown meta keys → deterministic fail `CORETSIA_WEBSOCKET_HANDLER_META_INVALID`
+- "Meta schema is **closed**: required `path`; optional `protocol, subprotocol, auth, id`; **no other keys**."
+- "`priority` is **NOT** a meta key (priority belongs to tag registration / TagRegistry, not to meta)."
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/websocket/composer.json` MUST include:
+  - `extra.coretsia.providers` = [`...WebsocketServiceProvider`]
+  - `extra.coretsia.defaultsConfigPath` = `config/websocket.php`
+- [ ] `packages/platform/websocket/src/Module/WebsocketModule.php`
+- [ ] `packages/platform/websocket/src/Provider/WebsocketServiceProvider.php`
+- [ ] `packages/platform/websocket/src/Provider/WebsocketServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — constants for owned tags
+- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerRegistry.php`
+- [ ] `packages/platform/websocket/src/WebSocket/WebSocketKernel.php`
+- [ ] `packages/platform/websocket/src/Exception/WebsocketException.php`
+- [ ] `packages/platform/websocket/config/websocket.php`
+- [ ] `packages/platform/websocket/config/rules.php`
+- [ ] `packages/platform/websocket/README.md`
+- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerDescriptor.php`
+  — normalized (serviceId, priority, meta) record used for deterministic ordering + validation
+- [ ] `packages/platform/websocket/src/WebSocket/WebSocketHandlerResolver.php`
+  — selects handler(s) by path/protocol without leaking request payload
+
+- [ ] `packages/platform/websocket/src/Exception/ErrorCodes.php` — constants:
+  - [ ] `CORETSIA_WEBSOCKET_INVALID_FRAME`
+  - [ ] `CORETSIA_WEBSOCKET_HANDLER_META_INVALID`
+  - [ ] `CORETSIA_WEBSOCKET_HANDLER_FAILED`
+  - [ ] `CORETSIA_WEBSOCKET_KERNEL_FAILED`
+
+- [ ] `packages/platform/websocket/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Modifies
+
+- [ ] `docs/ssot/tags.md` — add tag row for `websocket.handler` (owner `platform/websocket`)
+- [ ] `docs/ssot/config-roots.md` — add root row for `websocket`
+
+### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/websocket/config/websocket.php`  # returns subtree (NO `websocket` root key)
+  - [ ] `packages/platform/websocket/config/rules.php`
+- [ ] Keys (dot):
+  - [ ] `websocket.enabled` = true
+  - [ ] `websocket.kernel.max_frame_bytes` = 65536          # int >= 1
+  - [ ] `websocket.kernel.max_message_bytes` = 1048576      # int >= 1
+  - [ ] `websocket.kernel.close_on_handler_exception` = true
+- [ ] Rules:
+  - [ ] enforce ints floors, booleans, closed shape (no unknown keys)
+
+### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
+  - [ ] constants:
+    - [ ] `ReservedTags::WEBSOCKET_HANDLER = 'websocket.handler'`
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `\Coretsia\Platform\Websocket\WebSocket\WebSocketHandlerRegistry`
+  - [ ] registry builds deterministic ordered list from tag `websocket.handler`
+    - Does **not** apply any additional ordering: TagRegistry order is final. The registry may only validate meta and build normalized descriptors while preserving order.
+    - validates tag meta against allowlist schema (reject/throw typed exception)
+  - [ ] registers: `\Coretsia\Platform\Websocket\WebSocket\WebSocketKernel`
+    - depends on `WebSocketHandlerRegistry` (and optionally CancellationToken if supported)
+
+- Registry MUST validate meta allowlist schema for `websocket.handler`:
+  - required: `path`
+  - optional: `protocol, subprotocol, auth, id`
+  - reject unknown meta keys deterministically (typed exception)
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads (from transport/integration-provided context):
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::UOW_ID`
+  - [ ] `ContextKeys::UOW_TYPE`
+- [ ] Context writes (safe only):
+  - [ ] For each dispatched operation, WebSocketKernel MUST create a **derived/child context** passed into handler execution:
+    - [ ] `ContextKeys::UOW_TYPE` = `websocket.open|websocket.message|websocket.close` (low-cardinality)
+    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context **only if** the canonical UoW id strategy already exists at runtime; otherwise keep existing `UOW_ID` unchanged.
+  - [ ] `ContextKeys::CORRELATION_ID` — N/A here (MUST be set by transport adapter in `integrations/runtime-*` if missing)
+  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`):
+    - [ ] `PATH` MAY be written only if it is a **route template / static path** (no query, no dynamic identifiers). Otherwise store only a hash at telemetry layer (not as raw context value).
+- [ ] Reset discipline:
+  - [ ] `WebSocketHandlerRegistry`, `WebSocketKernel` are stateless → no reset required.
+  - [ ] If any connection/session cache is introduced later → MUST implement `ResetInterface` and be tagged `kernel.reset`.
+
+#### Observability (policy-compliant)
+
+- Будь-які metrics/spans/log fields **MUST** використовувати лише allowlisted keys (`driver,operation,outcome,...`) і **MUST NOT** включати `path` raw (дозволено `hash(path)`).
+
+- [ ] Spans:
+  - [ ] `<span.name>`
+- [ ] Metrics:
+  - [ ] `<metric_name_total>` (labels: allowlist only)
+  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
+- [ ] Logs:
+  - [ ] redaction applied; no secrets/PII/raw payloads
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `\Coretsia\Platform\Websocket\Exception\WebsocketException` — errorCode (closed set, prefix `CORETSIA_`):
+    - `CORETSIA_WEBSOCKET_INVALID_FRAME` — invalid frame/message shape (MUST NOT embed payload/frame bytes)
+    - `CORETSIA_WEBSOCKET_HANDLER_META_INVALID` — invalid/unknown tag meta for `websocket.handler`
+    - `CORETSIA_WEBSOCKET_HANDLER_FAILED` — handler threw (MUST NOT embed payload/frame bytes)
+    - `CORETSIA_WEBSOCKET_KERNEL_FAILED` — unexpected kernel failure (catch-all; redaction-safe)
+
+- [ ] Mapping:
+  - [ ] reuse existing mapper (preferred) OR (only if this package owns mapping) provide mapper via tag `error.mapper`
+    - mapping MUST NOT expose frame/payload; only safe ids + errorCode
+
+### Security / Redaction (make it enforceable)
+
+- [ ] MUST NOT leak: frames, payloads, headers, cookies, tokens, raw close reason
+- [ ] Allowed telemetry: `len(payload)`, `hash(operation/id)`, handler id, status/close code
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+- [ ] Deterministic order:
+  - [ ] `packages/platform/websocket/tests/Integration/HandlerOrderIsDeterministicTest.php` (already listed)
+- [ ] If logs/spans/metrics exist → add:
+  - [ ] `packages/platform/websocket/tests/Contract/ObservabilityPolicyTest.php`
+- [ ] Redaction proof (recommended because kernel handles frames):
+  - [ ] `packages/platform/websocket/tests/Integration/RedactionDoesNotLeakFramesTest.php`
+    (fails if payload/frame bytes appear in exception/log/span)
+- [ ] `packages/platform/websocket/tests/Contract/ErrorCodesAreCanonicalTest.php`
+  (fails if any non-`CORETSIA_` code is introduced, or if code set changes without updating constants/docs)
+
+- Keep deterministic order test.
+- Add (if kernel touches frames/messages):
+  - `tests/Integration/RedactionDoesNotLeakFramesTest.php`
+
+### Tests (MUST)
+
+- Integration:
+  - [ ] `packages/platform/websocket/tests/Integration/HandlerOrderIsDeterministicTest.php`
+
+### DoD (MUST)
+
+- [ ] Tag + config-root registered in SSoT
+- [ ] Registry order deterministic, proven by test
+
+---
+
+### 6.174.0 coretsia/graphql (schema provider + executor + HTTP adapter) (SHOULD) [IMPL]
+
+---
+type: package
+phase: 6+
+epic_id: "6.174.0"
+owner_path: "packages/platform/graphql/"
+
+package_id: "platform/graphql"
+composer: "coretsia/platform-graphql"
+kind: runtime
+module_id: "platform.graphql"
+
+goal: "Надати deterministic schema discovery та executor boundary для GraphQL, з HTTP adapter як optional integration (через existing http stack), без витоку query/variables у logs."
+provides:
+- "GraphQL schema providers registry (DI tag discovery)"
+- "Executor boundary (request -> response) без прямої залежності від конкретної vendor-lib у contracts"
+- "HTTP middleware/handler (optional) для `/graphql` (redaction-safe)"
+
+tags_introduced:
+- "graphql.schema_provider"
+
+config_roots_introduced:
+- "graphql"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- docs/ssot/tags.md
+- docs/ssot/config-roots.md
+- docs/ssot/observability-and-errors.md
+---
+
+- [ ] update `6.174.0 coretsia/graphql` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` for uncaught GraphQL execution failures at its owned adapter boundary, add matching direct Composer and `platform.errors` module requirements, and adapt safe descriptors to GraphQL errors without duplicate normalization, RFC7807 handling, or concrete `platform/errors` source imports.
+- [ ] update `6.174.0 coretsia/graphql` to consume SensitiveDataRedactorInterface for GraphQL execution and transport diagnostics, without exposing raw queries, variables, resolver arguments, or response data.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 6.171.0 — graphql contracts exist
+  - 3.120.0 — routing/system routes exist (if HTTP endpoint is provided)
+  - 1.10.0 — tags registry exists
+
+- Required tags:
+  - `routing.route_provider` — **pre-existing** tag (owner визначений у SSoT tags registry).  
+    `platform/graphql` **MUST NOT** вводити/міняти meta schema цього tag — лише заповнює значення згідно SSoT.
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlSchemaProviderInterface`
+  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlExecutorInterface`
+  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlRequest`
+  - `Coretsia\Contracts\Protocols\GraphQL\GraphQlResponse`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `integrations/*` (vendor adapters are future; keep core clean)
+
+### Entry points / integration points (MUST)
+
+- Kernel hooks/tags:
+  - "Uses pre-existing tag `routing.route_provider` (schema per SSoT tags registry).
+    - This epic MUST NOT define/extend meta schema.
+    - `GraphQlRouteProvider` reads `graphql.http.*` config and returns route definitions accordingly.
+    - Tag meta (if any) MUST be minimal and SSoT-compliant (e.g. `id: 'graphql'` if that key exists in SSoT)."
+- RouteProvider returns `POST /graphql` handler mapping to `GraphQlMiddleware` (only when `graphql.http.enabled=true`)
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/graphql/composer.json` MUST include:
+  - `extra.coretsia.providers`
+  - `extra.coretsia.defaultsConfigPath` = `config/graphql.php`
+- [ ] `packages/platform/graphql/src/Module/GraphQlModule.php`
+- [ ] `packages/platform/graphql/src/Provider/GraphQlServiceProvider.php`
+- [ ] `packages/platform/graphql/src/Provider/GraphQlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
+- [ ] `packages/platform/graphql/src/Schema/SchemaProviderRegistry.php`
+- [ ] `packages/platform/graphql/src/Routing/GraphQlRouteProvider.php`
+  - make `GraphQlMiddleware.php` explicitly optional **and** only if a stable middleware interface exists in the already-cemented HTTP stack.
+    - If not, prefer `GraphQlAction` / `GraphQlHandler` invoked via existing `HttpApp` ports (format-neutral).
+  - Wiring evidence MUST include:
+    - registers RouteProvider as service
+    - adds tag `routing.route_provider` with meta above
+    - route provider is no-op when `graphql.http.enabled=false`
+- [ ] `packages/platform/graphql/src/Exec/GraphQlExecutor.php`
+- [ ] `packages/platform/graphql/src/Http/GraphQlMiddleware.php` (optional; only if compatible with the cemented HTTP adapter surface; otherwise provide `GraphQlHttpAction.php` invoked via existing `HttpApp` ports)."
+- [ ] `packages/platform/graphql/config/graphql.php`
+- [ ] `packages/platform/graphql/config/rules.php`
+- [ ] `packages/platform/graphql/README.md`
+- [ ] `packages/platform/graphql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Modifies
+
+- [ ] `docs/ssot/tags.md` — add tag row for `graphql.schema_provider` (owner `platform/graphql`)
+- [ ] `docs/ssot/config-roots.md` — add root row for `graphql`
+
+### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/graphql/config/graphql.php`  # returns subtree (NO `graphql` root key)
+  - [ ] `packages/platform/graphql/config/rules.php`
+- [ ] Keys (dot):
+  - [ ] `graphql.enabled` = true
+  - [ ] `graphql.http.enabled` = false                 # default OFF (optional integration)
+  - [ ] `graphql.http.path` = "/graphql"
+  - [ ] `graphql.http.method` = "POST"                 # closed enum: POST only (by policy)
+  - [ ] `graphql.http.max_body_bytes` = 1048576
+  - [ ] `graphql.security.allow_introspection` = false
+- [ ] Rules:
+  - [ ] closed shape + numeric floors + method enum allowlist
+
+### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
+  - [ ] constants:
+    - [ ] `ReservedTags::GRAPHQL_SCHEMA_PROVIDER = 'graphql.schema_provider'`
+      - Tag: `graphql.schema_provider` (owner `platform/graphql`)
+      - Ordering (cemented): `TagRegistry::all(ReservedTags::GRAPHQL_SCHEMA_PROVIDER)` order is final.
+      - "Meta schema (closed allowlist; priority is NOT meta):
+        - optional:
+          - `id` (string, optional stable schema id; NOT used for ordering)
+        - unknown meta keys → deterministic fail"
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `\Coretsia\Platform\GraphQl\Schema\SchemaProviderRegistry`
+    - builds deterministic list from tag `graphql.schema_provider`
+    - tag meta schema (closed allowlist):
+      - `id` (string, optional)        # schema id
+      - `priority` (int, optional)
+  - [ ] registers: `\Coretsia\Platform\GraphQl\Exec\GraphQlExecutor`
+    - MUST NOT log query/variables
+  - [ ] registers: `\Coretsia\Platform\GraphQl\Http\GraphQlMiddleware` (exists always, but route wiring is gated)
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::UOW_ID`
+  - [ ] `ContextKeys::UOW_TYPE`
+- [ ] Context writes (safe only):
+  - [ ] When `graphql.http.enabled=true`, the HTTP entrypoint (middleware/handler/action) MUST create a **derived/child context** for execution:
+    - [ ] `ContextKeys::UOW_TYPE` = `graphql.execute`
+    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context **only if** canonical UoW id strategy exists; otherwise preserve existing `UOW_ID`.
+  - [ ] `ContextKeys::CORRELATION_ID` — SHOULD be provided by the HTTP stack; if missing, set only at the outer HTTP boundary (not inside pure executor code).
+  - [ ] request-safe keys (only at HTTP boundary; NEVER store query/variables/body):
+    - [ ] `CLIENT_IP`
+    - [ ] `SCHEME`
+    - [ ] `HOST`
+    - [ ] `PATH` (expected static `/graphql`)
+    - [ ] `USER_AGENT`
+- [ ] Reset discipline:
+  - [ ] Registries/executor are stateless → no reset required.
+  - [ ] If schema caching is introduced as mutable singleton → MUST implement `ResetInterface` and be tagged `kernel.reset`.
+
+#### Observability (policy-compliant)
+
+- RouteProvider/Middleware **MUST** бути no-op when `graphql.http.enabled=false`.
+- Any observability:
+  - **MUST NOT** include raw query/variables/body/headers
+  - keys only from allowlist; recommend:
+    - metric `graphql.op_total` labels: `operation`, `outcome` where `operation=execute`
+
+- [ ] Spans:
+  - [ ] `<span.name>`
+- [ ] Metrics:
+  - [ ] `<metric_name_total>` (labels: allowlist only)
+  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
+- [ ] Logs:
+  - [ ] redaction applied; no secrets/PII/raw payloads
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak: query, variables, headers, auth tokens
+- [ ] Allowed telemetry:
+  - operationName `hash/len`
+  - response size bytes
+  - status (ok/error) + error count (no messages)
+
+### Verification (TEST EVIDENCE)
+
+- [ ] `packages/platform/graphql/tests/Integration/RedactionDoesNotLeakQueryTest.php` (already listed)
+- [ ] If metrics/spans/logs exist → add:
+  - [ ] `packages/platform/graphql/tests/Contract/ObservabilityPolicyTest.php`
+    (asserts: query/variables never appear raw; labels allowlisted)
+
+- Keep: `RedactionDoesNotLeakQueryTest.php`
+- Add (if route provider introduced):
+  - `tests/Integration/RouteProviderIsNoopWhenHttpDisabledTest.php`
+
+### Tests (MUST)
+
+- Integration:
+  - [ ] `packages/platform/graphql/tests/Integration/RedactionDoesNotLeakQueryTest.php`
+
+### DoD (MUST)
+
+- [ ] HTTP adapter is optional and gated by config
+- [ ] Redaction доказана тестом
+
+---
+
+### 6.175.0 coretsia/grpc (service registry + interceptors boundary) (SHOULD) [IMPL]
+
+---
+type: package
+phase: 6+
+epic_id: "6.175.0"
+owner_path: "packages/platform/grpc/"
+
+package_id: "platform/grpc"
+composer: "coretsia/platform-grpc"
+kind: runtime
+module_id: "platform.grpc"
+
+goal: "Надати deterministic gRPC service registry через DI tags та interceptor pipeline (auth/metrics/tracing), з transport adapters винесеними в integrations/runtime-*."
+provides:
+- "GrpcServiceRegistry (DI tag discovery, deterministic order)"
+- "Interceptors pipeline contracts + reference implementation"
+- "Redaction policy: never log request/response payloads"
+
+tags_introduced:
+- "grpc.service"
+- "grpc.interceptor"
+
+config_roots_introduced:
+- "grpc"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- docs/ssot/tags.md
+- docs/ssot/config-roots.md
+- docs/ssot/observability-and-errors.md
+---
+
+- [ ] update `6.175.0 coretsia/grpc` to consume `ErrorHandlerInterface` from `coretsia/platform-errors` for uncaught interceptor/service failures, add matching direct Composer and `platform.errors` module requirements, and retain gRPC status and transport-specific failure presentation in the owning adapter without duplicate normalization or concrete `platform/errors` source imports.
+- [ ] update `6.175.0 coretsia/grpc` to consume SensitiveDataRedactorInterface for interceptor, service, and transport diagnostics, without exposing protobuf payloads, metadata headers, credentials, or authentication tokens.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 6.171.0 — grpc contracts exist
+  - 1.10.0 — tags registry exists
+
+- Required tags:
+  - `grpc.service` — registered in `docs/ssot/tags.md` (owner `platform/grpc`)
+  - `grpc.interceptor` — registered in `docs/ssot/tags.md` (owner `platform/grpc`)
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Protocols\Grpc\GrpcServiceInterface`
+  - `Coretsia\Contracts\Protocols\Grpc\GrpcInterceptorInterface`
+  - (optional) `Coretsia\Contracts\Protocols\Grpc\GrpcServiceRegistryInterface` (if you expose registry via contract)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `integrations/*` (runtime/server specifics out of this epic)
+
+### Entry points / integration points (MUST)
+
+- Tag `grpc.service` (owner `platform/grpc`)
+  - Ordering (cemented): consumers MUST preserve the exact order returned by `TagRegistry::all(...)` and MUST NOT re-sort/dedupe.
+  - Meta schema (closed allowlist; priority НЕ тут):
+    - `service` (string, required)   # stable logical name (low-cardinality)
+    - `proto` (string, required)     # stable proto id (low-cardinality)
+    - `id` (string, optional; NOT used for ordering)
+- Tag `grpc.interceptor` (owner `platform/grpc`)
+  - Ordering: `TagRegistry::all(ReservedTags::GRPC_INTERCEPTOR)` order is final
+  - Meta schema (closed allowlist; priority НЕ тут):
+    - `stage` (`auth|metrics|tracing|custom`, required; low-cardinality)
+    - `id` (string, optional; NOT used for ordering)
+- Unknown meta keys → deterministic fail (typed exception; no metadata dumps)
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/grpc/composer.json` MUST include:
+  - `extra.coretsia.providers`
+  - `extra.coretsia.defaultsConfigPath` = `config/grpc.php`
+- [ ] `packages/platform/grpc/src/Module/GrpcModule.php`
+- [ ] `packages/platform/grpc/src/Provider/GrpcServiceProvider.php`
+- [ ] `packages/platform/grpc/src/Provider/GrpcServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/core/foundation/src/Tag/ReservedTags.php`
+- [ ] `packages/platform/grpc/src/Grpc/GrpcServiceRegistry.php`
+- [ ] `packages/platform/grpc/src/Grpc/InterceptorPipeline.php`
+- [ ] `packages/platform/grpc/config/grpc.php`
+- [ ] `packages/platform/grpc/config/rules.php`
+- [ ] `packages/platform/grpc/README.md`
+- [ ] `packages/platform/grpc/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Modifies
+
+- [ ] `docs/ssot/config-roots.md` — add root row for `grpc`
+- [ ] `docs/ssot/tags.md` — add tag rows:
+  - `grpc.service` (owner `platform/grpc`)
+  - `grpc.interceptor` (owner `platform/grpc`)
+
+### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/grpc/config/grpc.php`  # returns subtree (NO `grpc` root key)
+  - [ ] `packages/platform/grpc/config/rules.php`
+- [ ] Keys (dot):
+  - [ ] `grpc.enabled` = true
+  - [ ] `grpc.interceptors.enabled` = true
+- [ ] Rules:
+  - [ ] closed shape; booleans only; no unknown keys
+
+### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - [ ] `packages/core/foundation/src/Tag/ReservedTags.php` constants:
+    - [ ] `ReservedTags::GRPC_SERVICE = 'grpc.service'`
+    - [ ] `ReservedTags::GRPC_INTERCEPTOR = 'grpc.interceptor'`
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `\Coretsia\Platform\Grpc\Grpc\GrpcServiceRegistry`
+    - deterministic list from tag `grpc.service`
+  - [ ] registers: `\Coretsia\Platform\Grpc\Grpc\InterceptorPipeline`
+    - deterministic list from tag `grpc.interceptor`
+    - respects `grpc.interceptors.enabled` (if false → pipeline is empty/noop but deterministic)
+
+- `grpc.service` meta allowlist: `service, proto, id`
+- `grpc.interceptor` meta allowlist: `stage, id`
+- Reject unknown meta keys deterministically (typed exception)
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads (from transport/integration-provided context):
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::UOW_ID`
+  - [ ] `ContextKeys::UOW_TYPE`
+- [ ] Context writes (safe only):
+  - [ ] For each call, interceptor pipeline / dispatcher MUST use a **derived/child context**:
+    - [ ] `ContextKeys::UOW_TYPE` = `grpc.call`
+    - [ ] `ContextKeys::UOW_ID` — MAY be set on derived context only if canonical UoW id strategy exists; otherwise preserve existing.
+  - [ ] `ContextKeys::CORRELATION_ID` — N/A here (set by transport adapter if missing)
+  - [ ] request-safe keys (`CLIENT_IP,SCHEME,HOST,PATH,USER_AGENT`) — N/A (grpc transport-specific; do not invent)
+  - [ ] MUST NOT write raw grpc metadata/headers into context.
+- [ ] Reset discipline:
+  - [ ] Registry/pipeline are stateless → no reset required.
+  - [ ] If any mutable service cache is introduced → MUST implement `ResetInterface` and be tagged `kernel.reset`.
+
+#### Observability (policy-compliant)
+
+- Будь-які telemetry keys **MUST** бути тільки allowlisted. Рекомендовано:
+  - `grpc.op_total` labels: `operation`, `outcome` (`operation=call`)
+  - без request/response payloads, без metadata headers.
+
+- [ ] Spans:
+  - [ ] `<span.name>`
+- [ ] Metrics:
+  - [ ] `<metric_name_total>` (labels: allowlist only)
+  - [ ] `<metric_name_duration_ms>` (labels: allowlist only)
+- [ ] Logs:
+  - [ ] redaction applied; no secrets/PII/raw payloads
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak: protobuf payloads, metadata headers (authorization), tokens
+- [ ] Allowed telemetry: service/method id, status code, sizes (len), hashes
+
+### Verification (TEST EVIDENCE)
+
+- [ ] Deterministic order proof (services + interceptors):
+  - [ ] `packages/platform/grpc/tests/Integration/RegistryOrderIsDeterministicTest.php`
+    (fails if tag iteration order becomes non-deterministic)
+- [ ] If metrics/spans/logs exist → add:
+  - [ ] `packages/platform/grpc/tests/Contract/ObservabilityPolicyTest.php`
+- [ ] Redaction proof (recommended):
+  - [ ] `packages/platform/grpc/tests/Integration/RedactionDoesNotLeakMetadataTest.php`
+
+- Keep deterministic order test.
+- Add:
+  - `tests/Contract/ObservabilityPolicyTest.php` (if instrumentation exists)
+  - `tests/Integration/RedactionDoesNotLeakMetadataTest.php` (if metadata is processed)
+
+### DoD (MUST)
+
+- [ ] Registry deterministic, proven
+- [ ] Out-of-scope clarified: server transport adapters belong to integrations
+
+---
+
+### 6.180.0 coretsia/streaming (SSE + NDJSON + disable buffering) (MUST) [IMPL]
+
+---
+type: package
+phase: 6+
+epic_id: "6.180.0"
+owner_path: "packages/platform/streaming/"
+
+package_id: "platform/streaming"
+composer: "coretsia/platform-streaming"
+kind: runtime
+module_id: "platform.streaming"
+
+goal: "Streaming endpoints (SSE/NDJSON) можна будувати з deterministic framing, а middleware вимикає buffering коли модуль увімкнено."
+provides:
+- "Канонічні утиліти для streaming responses (SSE + NDJSON) без ручного форматування в контролерах"
+- "Middleware DisableBufferingMiddleware (system_post, priority 650) для коректного streaming (proxy buffering off)"
+- "Deterministic framing + безпечна observability (без payload/PII)"
+
+tags_introduced: []
+config_roots_introduced:
+- "streaming"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- docs/ssot/tags.md
+- docs/ssot/http-middleware-catalog.md
+- docs/ssot/config-roots.md
+- docs/ssot/observability.md
+- docs/ssot/observability-and-errors.md
+---
+
+- [ ] update `6.180.0 coretsia/streaming` to consume `SensitiveDataRedactorInterface` for SSE/NDJSON diagnostics.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Required SSoT invariants:
+  - MUST use only middleware taxonomy slots: `http.middleware.system_*|app_*|route_*`
+  - MUST NOT reference legacy forbidden tags: `http.middleware.user_*`
+- Required tags (used, not owned):
+  - `http.middleware.system_post` (owned by `platform/http` in SSoT tags registry)
+
+- Epic prerequisites:
+  - none
+
+- Required deliverables (exact paths):
+  - none
+
+- Required config roots/keys:
+  - none
+
+- Required tags:
+  - `http.middleware.system_post` — slot must exist (owned by HTTP pipeline) so this package can register middleware
+
+- Required contracts / ports:
+  - `Psr\Http\Server\MiddlewareInterface` — middleware integration surface
+  - `Psr\Http\Message\ResponseInterface` / `Psr\Http\Message\StreamInterface` — streaming response surface
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/http-app`
+- `platform/cli`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Http\Message\StreamInterface`
+  - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Message\ServerRequestInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+- Foundation stable APIs:
+  - `Coretsia\Contracts\Context\ContextKeys`
+
+### Entry points / integration points (MUST)
+
+- HTTP:
+  - middleware slots/tags: `http.middleware.system_post` priority `650` meta `{"reason":"disable buffering for streaming responses"}`
+    - service: `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
+- CLI:
+  - N/A
+- Kernel hooks/tags:
+  - N/A
+- Artifacts:
+  - N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/streaming/src/Sse/SseEmitter.php` — SSE framing (deterministic)
+- [ ] `packages/platform/streaming/src/Ndjson/NdjsonEmitter.php` — NDJSON framing (deterministic order)
+- [ ] `packages/platform/streaming/src/Http/Response/StreamingResponseFactory.php` — build streaming `ResponseInterface`
+- [ ] `packages/platform/streaming/src/Http/Middleware/DisableBufferingMiddleware.php` — disables proxy buffering for streaming responses
+- [ ] `packages/platform/streaming/src/Observability/StreamingInstrumentation.php` — spans/metrics helper (noop-safe)
+- [ ] `packages/platform/streaming/src/Exception/StreamingException.php` — deterministic error codes (write failures)
+- [ ] `docs/architecture/streaming.md` — usage (SSE/NDJSON) + middleware slot/priority + override/disable notes
+- [ ] `packages/platform/streaming/config/streaming.php` — config subtree
+- [ ] `packages/platform/streaming/config/rules.php` — config shape rules
+- [ ] `packages/platform/streaming/src/Module/StreamingModule.php` — runtime module
+- [ ] `packages/platform/streaming/src/Provider/StreamingServiceProvider.php` — DI wiring
+- [ ] `packages/platform/streaming/src/Provider/StreamingServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/streaming/README.md` — must include: Observability / Errors / Security-Redaction
+- [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — contract proof (noop-safe)
+
+#### Modifies
+
+- [ ] `docs/ssot/config-roots.md` — add `streaming` root registry row (owner `platform/streaming`)
+- [ ] `docs/ssot/http-middleware-catalog.md` — register middleware entry:
+  - slot `http.middleware.system_post`
+  - priority `650`
+  - owner `platform/streaming`
+  - service `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/streaming/composer.json`
+- [ ] `packages/platform/streaming/src/Module/StreamingModule.php` (runtime only)
+- [ ] `packages/platform/streaming/src/Provider/StreamingServiceProvider.php` (runtime only)
+- [ ] `packages/platform/streaming/config/streaming.php`  # returns subtree (no repeated root)
+- [ ] `packages/platform/streaming/config/rules.php`
+- [ ] `packages/platform/streaming/README.md` (must include: Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/streaming/config/streaming.php`
+- [ ] Keys (dot):
+  - [ ] `streaming.enabled` = false
+  - [ ] `streaming.sse.enabled` = true
+  - [ ] `streaming.ndjson.enabled` = true
+  - [ ] `streaming.http.disable_buffering.enabled` = true
+  - [ ] `streaming.http.disable_buffering.header` = 'X-Accel-Buffering'
+  - [ ] `streaming.http.disable_buffering.value` = 'no'
+- [ ] Rules:
+  - [ ] `packages/platform/streaming/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - [ ] N/A (uses existing `http.middleware.system_post`; provides constants only)
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Streaming\Http\Middleware\DisableBufferingMiddleware`
+  - [ ] adds tag: `http.middleware.system_post` priority `650` meta `{"reason":"disable buffering for streaming responses"}`
+  - [ ] registers: `Coretsia\Streaming\Http\Response\StreamingResponseFactory`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::PATH_TEMPLATE` (if available; for safe metrics/logs)
+- Context writes (safe only):
+  - N/A
+- [ ] Reset discipline:
+  - [ ] any stateful emitters/buffers implement `ResetInterface`
+  - [ ] all stateful services tagged `kernel.reset`
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `streaming.sse.write`
+  - [ ] `streaming.ndjson.write`
+- [ ] Metrics:
+  - [ ] `streaming.write_total` (labels: `operation`, `outcome`)
+  - [ ] `streaming.write_duration_ms` (labels: `operation`, `outcome`)
+- [ ] Label normalization applied (if needed):
+  - [ ] `kind/op/uow_type→operation`
+- [ ] Logs:
+  - [ ] warnings/errors only (no payload), include counts/bytes only (no content)
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `packages/platform/streaming/src/Exception/StreamingException.php` — errorCode `CORETSIA_STREAMING_WRITE_FAILED`
+- [ ] Mapping:
+  - [ ] reuse existing mapper (no dupes)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] streamed payload contents, Authorization/Cookie/session id/tokens
+- [ ] Allowed:
+  - [ ] `hash(value)` / `len(value)` / safe ids (`actor_id`)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If metrics/spans/logs exist → `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  (asserts: noop adapters do not throw; extend for names/label allowlist as needed)
+- [ ] If redaction exists → `packages/platform/streaming/tests/Integration/StreamingFactoryBuildsResponseWithoutLeakingPayloadTest.php`
+  (asserts: payload not leaked into logs/observability surface by factory/instrumentation)
+
+- If instrumentation exists:
+  - add `tests/Contract/ObservabilityPolicyTest.php`
+  - keep existing redaction/no-payload integration test
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fake adapters:
+  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions (used by tests above)
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/streaming/tests/Unit/SseFramingDeterministicTest.php`
+  - [ ] `packages/platform/streaming/tests/Unit/NdjsonFramingDeterministicTest.php`
+- Contract:
+  - [ ] `packages/platform/streaming/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- Integration:
+  - [ ] `packages/platform/streaming/tests/Integration/DisableBufferingMiddlewareSetsDeterministicHeadersTest.php`
+  - [ ] `packages/platform/streaming/tests/Integration/StreamingFactoryBuildsResponseWithoutLeakingPayloadTest.php`
+  - [ ] `packages/platform/streaming/tests/Integration/Http/StreamingDisableBufferingMiddlewareIsActiveWhenEnabledTest.php`
+- Gates/Arch:
+  - [ ] deptrac updated (if needed)
+  - [ ] gates updated (if new invariants)
+
+### DoD (MUST)
+
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Verification tests present where applicable
+- [ ] Determinism: rerun-no-diff (if outputs generated)
+- [ ] Non-goals / out of scope:
+  - [ ] Не реалізуємо WebSocket/GraphQL/gRPC (це окремі протоколи)
+  - [ ] Не додаємо нових reserved endpoints (streaming — це response type, не системний endpoint)
+  - [ ] Не додаємо залежність на `platform/http` (виконується у його pipeline через DI tags)
+- [ ] Acceptance scenario:
+  - [ ] When an action returns an SSE response, then lines are framed deterministically and buffering is disabled via middleware when enabled.
+- [ ] Observability policy satisfied (no payload/PII, low-cardinality labels)
+- [ ] Determinism:
+  - [ ] framing output stable for same inputs
 
 ---
 
@@ -7453,7 +7452,7 @@ Forbidden:
 - [ ] Non-goals / out of scope:
   - [ ] Не додаємо middleware або endpoints (це runtime runner)
   - [ ] Не змінюємо `platform/http` public API (тільки використовуємо HttpKernelInterface)
-  - [ ] Не додаємо HTTP/2/3 логіку у код (це ops-level, див. 3.240.0)
+  - [ ] Не додаємо HTTP/2/3 логіку у код (це ops-level, див. 6.220.0)
 - [ ] Entrypoint invariant:
   - [ ] Entrypoint MUST call `RuntimeDriverGuard->assertCompatible()` before booting HttpKernel
 - [ ] Runtime expectation:
@@ -7719,7 +7718,7 @@ Forbidden:
 - [ ] Determinism: rerun-no-diff (if outputs generated)
 - [ ] Non-goals / out of scope:
   - [ ] Не додаємо middleware або endpoints (це runtime runner)
-  - [ ] Не додаємо HTTP/2/3 логіку у код (це ops-level, див. 3.240.0)
+  - [ ] Не додаємо HTTP/2/3 логіку у код (це ops-level, див. 6.220.0)
   - [ ] Не змінюємо kernel/contracts
 - [ ] Entrypoint invariant:
   - [ ] Entrypoint MUST call `RuntimeDriverGuard->assertCompatible()` before booting HttpKernel
@@ -8169,7 +8168,7 @@ N/A
   - [ ] Дає troubleshooting/безпекові нотатки (TLS, ALPN, proxy headers) без витоку секретів
 - [ ] Non-goals / out of scope
   - [ ] Не додаємо код у `platform/http` для H2/H3
-  - [ ] Не додаємо runtime adapters (це 3.210.0/3.220.0)
+  - [ ] Не додаємо runtime adapters (це 6.190.0–6.210.0)
   - [ ] Не включаємо vendor-specific “magic” у framework
 - [ ] Usually present when enabled in presets/bundles:
   - [ ] будь-який runtime (`php -S`, FrankenPHP, Swoole, FPM) може бути за проксі (Caddy/Nginx/Envoy)
@@ -10410,8 +10409,8 @@ ssot_refs: []
 
 - Add epic prerequisites:
   - 1.185.0 — Contracts: SSO ports (`Coretsia\Contracts\Sso\*`) MUST exist
-  - 1.188.0 — Contracts: Auth ports (Identity/UserProvider) MUST exist (if not already in roadmap)
-  - 1.189.0 — Contracts: Session port MUST exist (if not already in roadmap)
+  - 4.40.0 — Contracts: Auth ports (Identity/UserProvider) MUST exist (if not already in roadmap)
+  - 4.40.0 — Contracts: Session port MUST exist (if not already in roadmap)
   - Tag registry MUST include `routing.route_provider` (owner `platform/routing`) in `docs/ssot/tags.md`
 
 - Epic prerequisites:
@@ -10721,8 +10720,8 @@ ssot_refs: []
 
 - Keep precondition on 6.310.0, але краще прив’язати до Phase 1 contracts:
   - 1.185.0 — Contracts: SSO ports (`Coretsia\Contracts\Sso\*`) MUST exist
-  - 1.188.0 — Auth ports MUST exist (Identity)
-  - 1.189.0 — Session port MUST exist
+  - 4.40.0 — Auth ports MUST exist (Identity)
+  - 4.40.0 — Session port MUST exist
   - Tag registry MUST include `routing.route_provider` in `docs/ssot/tags.md`
 
 - Epic prerequisites:
@@ -15873,7 +15872,7 @@ ssot_refs:
 
 - Epic prerequisites:
   - 1.90.0 — observability ports exist (Tracer/Meter/ErrorDescriptor)
-  - 6.180.0 — cancellation tokens exist (optional interop)
+  - 6.160.0 — cancellation tokens exist (optional interop)
 
 - Required deliverables (exact paths):
   - `packages/core/contracts/README.md` — namespace registry must be updated
@@ -16022,7 +16021,7 @@ ssot_refs:
 
 - Epic prerequisites:
   - 6.470.0 — AI contracts exist
-  - 4.50.0 — http-client exists (OPTIONAL; only if you add an HTTP adapter here)
+  - 4.250.0 — http-client exists (OPTIONAL; only if you add an HTTP adapter here)
   - 1.10.0 — tags registry exists
 
 - Required tags:
@@ -16237,7 +16236,7 @@ ssot_refs:
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - 2.27.0 — Sensitive data redaction boundary exists.
+  - 2.25.0 — Sensitive data redaction boundary exists.
   - 6.470.0 — базові AI contracts (request/response envelopes) існують
 
 - Required deliverables (exact paths):
@@ -16701,7 +16700,7 @@ ssot_refs:
 - Epic prerequisites:
   - 6.474.0 — vectorstore contracts exist
   - 4.80.0 — platform/database exists (pgvector adapter)
-  - 4.80.4 — database-driver-pgsql exists (runtime prereq for pgvector)
+  - 4.120.0 — database-driver-pgsql exists (runtime prereq for pgvector)
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 

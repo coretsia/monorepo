@@ -372,7 +372,7 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
             },
         );
         $router->expects(self::never())->method('allowedMethods');
-        $action = new class($response, static function () use (&$events): void {
+        $action = new class ($response, static function () use (&$events): void {
             $events[] = 'action';
         }) {
             public function __construct(private ResponseInterface $response, private \Closure $record)
@@ -757,7 +757,7 @@ final class MiddlewareManualAppendAndDedupeTest extends TestCase
             $container,
             new ArrayConfigRepository(['http' => $http], []),
             new HttpMiddlewareStackBuilder($tags ?? new TagRegistry()),
-            $terminal ?? new class() implements RequestHandlerInterface {
+            $terminal ?? new class () implements RequestHandlerInterface {
                 public function handle(ServerRequestInterface $request): ResponseInterface
                 {
                     throw new \LogicException('terminal-not-supplied');

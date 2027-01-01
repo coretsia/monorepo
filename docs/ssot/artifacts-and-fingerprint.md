@@ -86,11 +86,11 @@ Those rules remain owned by their canonical SSoT documents.
 - Every artifact compile, cache verification, and configuration-hash operation MUST reuse one `ModuleResolution` and one `ConfigKernel::compile(...)` result for its canonical graph production.
 - `RuntimeContainerGraphCompiler::compile()` MUST receive the mandatory authoritative application root from the same resolved `BootstrapConfig` used by the operation.
 - `ArtifactCompiler`, `CacheVerifier`, and configuration-hash operations MUST propagate `BootstrapConfig::applicationRoot()` into the existing canonical runtime graph compiler.
-- Application-owned provider definitions MUST participate in the same canonical `DefinitionGraph` and existing `containerGraph` fingerprint bucket.
+- Target-local runtime provider definitions, admitted Console contribution provider definitions for Console composition, and selected application-owned provider definitions MUST participate in the same canonical `DefinitionGraph` and `containerGraph` fingerprint bucket.
 - Provider-plan metadata, provider class inventories, application provider declaration paths, and source provider instances MUST NOT become separate graph fingerprint inputs.
 - The same canonical `DefinitionGraph` MUST be used for both fingerprint construction and REAL `container@1` envelope construction within one operation.
 - Any semantic compiled-container graph change MUST change artifact fingerprint identity.
-- Repeated compilation producing the same canonical graph MUST produce the same graph bucket and artifact fingerprint.
+- Repeated compilation producing the same canonical graph MUST produce the same graph bucket. The complete artifact fingerprint MUST remain identical when all canonical fingerprint inputs remain identical.
 - Kernel cache verification MUST compare the expected generation against the selected immutable generation without mutating cache state.
 
 ## Kernel-Owned Artifact Set (MUST)
@@ -412,19 +412,45 @@ Kernel artifact production is split into narrow services.
 
 `KernelArtifactOperation` owns normal compile-host input preparation and routing for artifact compile and cache verify entrypoints.
 
-Its canonical compile flow is:
+Its canonical input preparation and operation routing flow is:
 
 ```text
 BootstrapInput
-  -> BootstrapConfigResolver
-  -> EnvRepositoryBuilder
-  -> ModuleResolutionOrchestrator::resolve()
-  -> ConfigSourceLocationBuilder
+  -> BootstrapSourceResolver::resolve()
+  -> BootstrapSourceSnapshot
+  -> project-target admission when required
+  -> BootstrapConfigResolver::resolve()
+  -> ModuleResolutionOrchestrator
+       Console: resolveForContainerComposition()
+       other AppTargets: resolve()
+  -> ConfigSourceLocationBuilder::build()
   -> ConfigSourceSet
-  -> ArtifactCompiler
+  -> ArtifactCompiler | CacheVerifier
 ```
 
-Verification uses the same preparation semantics and routes the prepared inputs to `CacheVerifier`.
+The resolved `BootstrapConfig` and `EnvRepositoryInterface` MUST originate from the same authoritative `BootstrapSourceSnapshot`.
+
+When project-target admission is required by the operation, it MUST use `BootstrapSourceSnapshot::assertProjectTarget()` before target-local configuration and module resolution.
+
+Console artifact compilation and verification MUST use `ModuleResolutionOrchestrator::resolveForContainerComposition()` independently of whether project-target admission is required.
+
+Console composition MUST resolve the requested Console ModulePlan through `ModuleResolutionOrchestrator::resolve()` exactly once and reuse the resulting installed `ModuleManifest` and Console ModulePlan.
+
+Additional effective project target plans MUST be resolved independently through the canonical target-local selection and dependency-closure mechanisms against the same installed manifest and Bootstrap source snapshot.
+
+Only successfully resolved project target plans participate in ordinary enabled Console contribution eligibility. Effective project membership remains independent of successful target-local resolution.
+
+Expected non-Console target-local failures are isolated according to the canonical policy defined by `docs/ssot/modules-and-manifests.md`.
+
+Non-Console artifact operations MUST use ordinary target-local `ModuleResolutionOrchestrator::resolve()` without constructing the Console project-plan projection.
+
+Both operations MUST construct one `ConfigSourceSet` from the requested target's resolved `BootstrapConfig` and `ModuleResolution`. Package configuration sources MUST remain derived from the requested target's ModulePlan, not from the additional project target plans.
+
+Compilation routes the prepared inputs to `ArtifactCompiler`. Verification routes the same canonical input shape to `CacheVerifier`.
+
+`KernelOpsFacade::hashConfig()` MUST use equivalent source, target-local configuration, module resolution, and configuration-source preparation semantics when calculating the canonical container graph identity for the requested target.
+
+Configuration hashing, compilation, and verification MUST NOT independently reload bootstrap sources, rediscover the installed manifest, or resolve the requested target again within their respective operations.
 
 `KernelArtifactOperation` MUST NOT take ownership of artifact envelope construction, fingerprint calculation, generation publication, current-generation comparison, or verification classification.
 
@@ -544,11 +570,19 @@ public function compile(
 
 The `applicationRoot` argument is mandatory and MUST equal `BootstrapConfig::applicationRoot()` from the same prepared operation.
 
-The existing `ContainerProviderPlanResolver` consumes the supplied `ModuleResolution` and authoritative application root to resolve the canonical selected-target provider plan.
+`ContainerProviderPlanResolver` consumes the supplied `ModuleResolution` and authoritative application root to resolve the canonical selected-target provider plan.
 
-Application-owned provider definitions are collected through that existing plan and participate in the same ordered definition-set merge and single `ContainerCompiler` invocation.
+Target-local runtime providers, admitted Console contribution providers, and selected application-owned providers participate in the same ordered definition-set merge and single `ContainerCompiler` invocation.
 
-The canonical application provider declaration, admission, and ordering contract remains owned by:
+For Console composition, provider admission uses the installed manifest, effective project membership, and successful project target plan projection belonging to the supplied `ModuleResolution`.
+
+`RuntimeContainerGraphCompiler` contributes the canonical Console command availability context, trusted declarative command origins, and normalized ordered provider identity projection through the same definition model.
+
+Console contribution admission MUST NOT extend the requested target's runtime ModulePlan or import foreign runtime configuration.
+
+Non-Console composition MUST remain target-local and MUST NOT include Console contribution providers or Console command availability definitions.
+
+The canonical provider declaration, admission, origin, and ordering contract is owned by:
 
 ```text
 docs/ssot/runtime-container-definitions.md
@@ -1016,7 +1050,7 @@ All counts MUST be bounded safe non-negative integers.
 The graph bucket MUST NOT include:
 
 - the raw graph payload;
-- provider-plan entries;
+- raw provider-plan entries as separate bucket metadata;
 - provider class names as separate metadata;
 - provider instances;
 - runtime service instances;
@@ -1027,9 +1061,35 @@ The graph bucket MUST NOT include:
 - filesystem paths;
 - process-specific object identity.
 
-Provider-plan metadata is not semantic graph identity after definitions have been compiled.
+Provider-plan metadata MUST NOT participate in fingerprint construction as an independent input outside the canonical compiled graph.
 
 Provider class names are not independently fingerprinted. Class names and factory class identities that occur inside canonical service definitions remain covered because they are part of `DefinitionGraph::toArray()`.
+
+For Console composition, the canonical graph additionally contains the normalized availability and admitted provider identity parameters contributed by `RuntimeContainerGraphCompiler`:
+
+- `kernel.console.project_targets`: canonical effective project membership;
+- `kernel.console.service_origins`: trusted origin records of actual admitted declarative command registrations, including actual owner-enabled target membership;
+- `kernel.console.provider_plan`: normalized ordered identity projection of admitted provider-plan entries.
+
+The compiled availability context service, its canonical interface alias, admitted command definitions, and static command scope metadata also participate in the same canonical graph.
+
+The normalized provider identity projection MUST preserve canonical provider-plan order and descriptor-safe target membership records.
+
+These values participate in fingerprint identity exclusively through `DefinitionGraph::toArray()` and the canonical `containerGraph` bucket.
+
+Changes to effective project membership, actual owner-enabled target membership, admitted provider identities, admitted provider order, trusted command origins, or canonical static command scope MUST change the expected Console graph identity whenever they change the canonical graph representation, even when command service identities remain unchanged.
+
+An isolated non-Console target-local resolution failure affects Console graph identity only through its effect on the canonical successful-plan contribution projection and resulting graph definitions.
+
+The failure reason, throwable, or absence of a successful plan MUST NOT become an independent fingerprint input. If the canonical graph and all other fingerprint inputs remain unchanged, the expected Console fingerprint MUST remain unchanged.
+
+Source-only Kernel Ops command registrations MUST NOT be represented by synthetic compiled service definitions, tag entries, origin records, or independent fingerprint inputs.
+
+Non-Console graph fingerprints MUST remain target-local and MUST NOT include Console availability parameters, Console contribution definitions, or a separate project-wide provider projection.
+
+Fingerprint construction MUST NOT read foreign target artifacts, resolve additional module plans, calculate an independent Console fingerprint, or introduce a separate command artifact.
+
+The canonical Console availability definition contribution and descriptor representation are defined by `docs/ssot/compiled-container.md`.
 
 The following semantic changes MUST change the graph SHA-256 and the complete Kernel artifact fingerprint:
 

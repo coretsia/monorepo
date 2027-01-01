@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Routing\Tests\Integration\Support;
 use Composer\InstalledVersions;
 use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
+use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
@@ -199,7 +200,12 @@ final class RoutingIntegrationFixture
 
     public static function source(string $root, AppTarget $target): ContainerInterface
     {
-        return new KernelOpsHostBooter()->bootForTarget(new KernelOpsHostInput($root), $target);
+        $booter = new KernelOpsHostBooter();
+        $input = new KernelOpsHostInput($root);
+
+        return $target === AppTarget::Console
+            ? $booter->boot($input)
+            : $booter->bootForTarget($input, $target);
     }
 
     /**
@@ -344,7 +350,6 @@ final class RoutingIntegrationFixture
         self::write($root . '/vendor/composer/installed.json', \json_encode($metadata, \JSON_THROW_ON_ERROR));
         $excluded = [
             'platform.routing-fixture-hooks',
-            'platform.cli',
             'platform.http-app',
             'platform.logging',
             'platform.metrics',
@@ -354,18 +359,19 @@ final class RoutingIntegrationFixture
         self::php($root . '/config/app.php', [
             'appEnv' => 'local',
             'preset' => 'micro',
+            'activeTargets' => ['api', 'web'],
             'artifactsCacheDir' => 'var/routing-cache',
             'moduleOverrides' => [
                 'web' => [
                     'include' => ['platform.routing-fixture-web'],
-                    'exclude' => [...$excluded, 'platform.routing-fixture-api'],
+                    'exclude' => [...$excluded, 'platform.cli', 'platform.routing-fixture-api'],
                 ],
                 'api' => [
                     'include' => ['platform.routing-fixture-api'],
-                    'exclude' => [...$excluded, 'platform.http', 'platform.routing-fixture-web'],
+                    'exclude' => [...$excluded, 'platform.cli', 'platform.http', 'platform.routing-fixture-web'],
                 ],
                 'console' => [
-                    'include' => ['platform.routing'],
+                    'include' => [],
                     'exclude' => [
                         ...$excluded,
                         'platform.http',
@@ -380,13 +386,13 @@ final class RoutingIntegrationFixture
         self::php($root . '/apps/api/config/routing.php', ['metrics' => ['enabled' => false]]);
     }
 
-    /** Select real CLI services and recording lifecycle hooks in the isolated consumer only. */
+    /** Enable recording lifecycle hooks; CLI is selected by the mandatory Console role. */
     public static function enableCli(string $root): void
     {
         $app = require $root . '/config/app.php';
         foreach (['web', 'api', 'console'] as $target) {
             $override = &$app['moduleOverrides'][$target];
-            $modules = ['platform.cli', 'platform.routing-fixture-hooks'];
+            $modules = ['platform.routing-fixture-hooks'];
             $override['exclude'] = \array_values(\array_diff($override['exclude'], $modules));
             $override['include'] = [...$override['include'], ...$modules];
             unset($override);
@@ -401,7 +407,21 @@ final class RoutingIntegrationFixture
         string $name,
         string $summary,
     ): void {
+        $plan = $container->get(ModulePlan::class);
+        TestCase::assertSame('console', $plan->app());
+        TestCase::assertTrue($plan->hasEnabledModule('platform.cli'));
+        TestCase::assertFalse($plan->hasEnabledModule('platform.routing'));
+        TestCase::assertFalse($container->get(ConfigRepositoryInterface::class)->has('routing'));
+
         $descriptor = $container->get(CommandCatalog::class)->require($name);
+        $scope = [
+            'kind' => 'target',
+            'targets' => [
+                ['app' => 'api'],
+                ['app' => 'web'],
+            ],
+            'selector' => 'app',
+        ];
         $options = [
             [
                 'name' => 'app',
@@ -417,12 +437,16 @@ final class RoutingIntegrationFixture
         TestCase::assertFalse($descriptor->hidden());
         TestCase::assertSame([], $descriptor->arguments());
         TestCase::assertSame(JsonLikeNormalizer::normalize($options), $descriptor->options());
+        TestCase::assertSame(JsonLikeNormalizer::normalize($scope), $descriptor->scope()->toArray());
+        TestCase::assertSame(['api', 'web'], $descriptor->effectiveTargets());
+        TestCase::assertSame('platform.routing', $descriptor->owner());
         TestCase::assertSame($name, $command::NAME);
         TestCase::assertSame($summary, $command::SUMMARY);
         TestCase::assertSame('routes', $command::GROUP);
         TestCase::assertFalse($command::HIDDEN);
         TestCase::assertSame([], $command::ARGUMENTS);
         TestCase::assertSame($options, $command::OPTIONS);
+        TestCase::assertSame($scope, $command::SCOPE);
     }
 
     /**
@@ -486,7 +510,8 @@ final class RoutingIntegrationFixture
             $command,
             [],
             1,
-            self::error($code, RoutesCommandTargetInvalidException::REASON_TARGET_REQUIRED),
+            self::error(CliInputInvalidException::ERROR_CODE, CliInputInvalidException::REASON_TARGET_INVALID),
+            0,
         );
         foreach (['console', 'worker', 'WEB', 'private-target'] as $target) {
             self::assertCli(
@@ -494,12 +519,14 @@ final class RoutingIntegrationFixture
                 $command,
                 ['--app=' . $target],
                 1,
-                self::error($code, RoutesCommandTargetInvalidException::REASON_TARGET_INVALID),
+                self::error(CliInputInvalidException::ERROR_CODE, CliInputInvalidException::REASON_TARGET_INVALID),
+                0,
             );
         }
         foreach (
             [
                 [['--app'], CliInputInvalidException::REASON_OPTION_INVALID],
+                [['--app='], CliInputInvalidException::REASON_OPTION_INVALID],
                 [['--app=web', '--app=api'], CliInputInvalidException::REASON_OPTION_REPEATED],
             ] as [$options, $reason]
         ) {
@@ -513,7 +540,30 @@ final class RoutingIntegrationFixture
             );
         }
         TestCase::assertSame($before, RoutingDeclarationProvider::$definitions);
-        $web = self::source($root, AppTarget::Web);
+
+        $appPath = $root . '/config/app.php';
+        $app = require $appPath;
+        $inactive = $app;
+        $inactive['activeTargets'] = ['web'];
+        try {
+            self::php($appPath, $inactive);
+            $fresh = self::source($root, AppTarget::Console);
+            TestCase::assertSame(['web'], $fresh->get(CommandCatalog::class)->require($command)->effectiveTargets());
+            foreach ([['--app=api'], []] as $options) {
+                self::assertCli(
+                    $fresh,
+                    $command,
+                    $options,
+                    1,
+                    self::error(CliInputInvalidException::ERROR_CODE, CliInputInvalidException::REASON_TARGET_INVALID),
+                    0,
+                );
+            }
+            TestCase::assertSame($before, RoutingDeclarationProvider::$definitions);
+        } finally {
+            self::php($appPath, $app);
+        }
+
         TestCase::assertSame(
             'success',
             $console->get(KernelOpsInterface::class)->compileConfig(new KernelOpsRequest('console'))->outcome(),
@@ -522,8 +572,6 @@ final class RoutingIntegrationFixture
             new ArtifactRuntimeInput($root, $root . '/var/routing-cache/console'),
         );
         TestCase::assertTrue($compiled->get(RuntimeDiagnosticsInput::class)->artifactGenerationLoaded());
-        $appPath = $root . '/config/app.php';
-        $app = require $appPath;
         $marker = $root . '/unexpected-host-boot';
         self::write(
             $appPath,
@@ -532,17 +580,15 @@ final class RoutingIntegrationFixture
         );
         try {
             $before = RoutingDeclarationProvider::$definitions;
-            foreach ([$web, $compiled] as $invalidHost) {
-                self::assertCli(
-                    $invalidHost,
-                    $command,
-                    ['--app=web'],
-                    1,
-                    self::error($code, RoutesCommandTargetInvalidException::REASON_HOST_INVALID),
-                );
-                TestCase::assertFileDoesNotExist($marker);
-                TestCase::assertSame($before, RoutingDeclarationProvider::$definitions);
-            }
+            self::assertCli(
+                $compiled,
+                $command,
+                ['--app=web'],
+                1,
+                self::error($code, RoutesCommandTargetInvalidException::REASON_HOST_INVALID),
+            );
+            TestCase::assertFileDoesNotExist($marker);
+            TestCase::assertSame($before, RoutingDeclarationProvider::$definitions);
         } finally {
             self::php($appPath, $app);
         }
@@ -562,7 +608,23 @@ final class RoutingIntegrationFixture
         TestCase::assertIsString($config);
         TestCase::assertTrue(\unlink($configPath));
         try {
-            self::php($root . '/config/app.php', $disabled);
+            self::php($appPath, $disabled);
+            $fresh = self::source($root, AppTarget::Console);
+            TestCase::assertSame(['web'], $fresh->get(CommandCatalog::class)->require($command)->effectiveTargets());
+            self::assertCli(
+                $fresh,
+                $command,
+                ['--app=api'],
+                1,
+                self::error(CliInputInvalidException::ERROR_CODE, CliInputInvalidException::REASON_TARGET_INVALID),
+                0,
+            );
+
+            // The existing catalog still admits api; execution must recheck the owner module.
+            TestCase::assertSame(
+                ['api', 'web'],
+                $console->get(CommandCatalog::class)->require($command)->effectiveTargets(),
+            );
             self::assertCli(
                 $console,
                 $command,
@@ -570,12 +632,13 @@ final class RoutingIntegrationFixture
                 1,
                 self::error($code, RoutesCommandTargetInvalidException::REASON_MODULE_NOT_ENABLED),
             );
+            TestCase::assertSame($before, RoutingDeclarationProvider::$definitions);
         } finally {
-            self::php($root . '/config/app.php', $app);
+            self::php($appPath, $app);
             self::write($configPath, $config);
         }
         try {
-            self::write($configPath, '<?php throw new \\RuntimeException("private source failure");');
+            self::write($configPath, '<?php throw new \RuntimeException("private source failure");');
             self::assertCli(
                 $console,
                 $command,

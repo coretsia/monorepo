@@ -154,7 +154,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function kernel(KernelRuntimeInterface $runtime, Pipeline $pipeline): HttpKernel
     {
-        $correlation = new class(self::CORRELATION) implements CorrelationIdProviderInterface {
+        $correlation = new class (self::CORRELATION) implements CorrelationIdProviderInterface {
             public function __construct(private string $id)
             {
             }

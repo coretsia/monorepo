@@ -28,10 +28,11 @@ use Coretsia\Kernel\Module\ModuleResolution;
  * Resolves the ordered container definition provider plan from one module
  * resolution snapshot and the authoritative application root.
  *
- * The resolver never instantiates providers. Module-owned providers retain
- * topological module order and module-declared provider order. Providers
- * declared for the selected application target follow all enabled modules
- * in their exact declaration order.
+ * The resolver never instantiates providers. Native module providers retain
+ * topological module order and module-declared provider order. Console
+ * composition admits eligible contribution providers from the same manifest
+ * using actual owner-enabled target membership. Application-owned providers
+ * for the selected target follow in their exact declaration order.
  *
  * Application provider declarations are trusted application-owned PHP source.
  * They participate in container composition only and do not select runtime
@@ -51,38 +52,90 @@ final readonly class ContainerProviderPlanResolver
         $entries = [];
         $seenProviders = [];
         $manifest = $resolution->manifest();
+        $plan = $resolution->plan();
+        $target = $plan->app();
+        $isConsole = $target === AppTarget::Console->value;
+        $enabledTargetsByModule = [];
 
-        foreach (
-            $resolution->plan()->topologicalOrder() as $moduleOrder => $moduleId
-        ) {
+        if ($isConsole) {
+            $projectPlans = $resolution->projectModulePlans();
+
+            if ($resolution->projectTargets() === [] || $projectPlans === []) {
+                throw self::providerInvalid();
+            }
+
+            foreach ($projectPlans as $projectTarget => $projectPlan) {
+                foreach ($projectPlan->enabled() as $moduleId) {
+                    $enabledTargetsByModule[$moduleId->value()][] = $projectTarget;
+                }
+            }
+        }
+
+        foreach ($plan->topologicalOrder() as $moduleOrder => $moduleId) {
             $descriptor = $manifest->get($moduleId->value());
 
             if (!$descriptor instanceof ModuleDescriptor) {
                 throw self::providerInvalid();
             }
 
+            $enabledTargets = $isConsole
+                ? ($enabledTargetsByModule[$moduleId->value()] ?? throw self::providerInvalid())
+                : [$target];
+
             foreach (
                 self::providerClasses($descriptor) as $providerOrder => $providerClass
             ) {
-                self::assertDefinitionProviderClass($providerClass);
+                self::admitProviderClass($providerClass, $seenProviders);
 
-                $providerKey = \strtolower($providerClass);
-
-                if (isset($seenProviders[$providerKey])) {
-                    throw self::providerInvalid();
-                }
-
-                $seenProviders[$providerKey] = true;
                 $entries[] = [
                     'moduleId' => $moduleId->value(),
                     'providerClass' => $providerClass,
                     'moduleOrder' => $moduleOrder,
                     'providerOrder' => $providerOrder,
+                    'kind' => 'native',
+                    'enabledTargets' => $enabledTargets,
                 ];
             }
         }
 
-        $applicationOrder = \count($resolution->plan()->topologicalOrder());
+        $nextModuleOrder = \count($plan->topologicalOrder());
+
+        if ($isConsole) {
+            foreach ($manifest->modules() as $descriptor) {
+                $ownerModuleId = $descriptor->moduleId();
+                $enabledTargets = $enabledTargetsByModule[$ownerModuleId] ?? [];
+                $providerOrder = 0;
+
+                foreach (self::consoleProviderDeclarations($descriptor) as $declaration) {
+                    $installedProject = $declaration['availability'] === 'installed-project';
+
+                    if (
+                        !$installedProject
+                        && ($enabledTargets === [] || $plan->hasExcludedModule($ownerModuleId))
+                    ) {
+                        continue;
+                    }
+
+                    $providerClass = $declaration['providerClass'];
+                    self::admitProviderClass($providerClass, $seenProviders);
+
+                    $entries[] = [
+                        'moduleId' => $ownerModuleId,
+                        'providerClass' => $providerClass,
+                        'moduleOrder' => $nextModuleOrder,
+                        'providerOrder' => $providerOrder,
+                        'kind' => $installedProject ? 'project-contribution' : 'contribution',
+                        'enabledTargets' => $enabledTargets,
+                    ];
+
+                    ++$providerOrder;
+                }
+
+                if ($providerOrder !== 0) {
+                    ++$nextModuleOrder;
+                }
+            }
+        }
 
         foreach (
             self::applicationProviderClasses(
@@ -90,20 +143,15 @@ final readonly class ContainerProviderPlanResolver
                 $resolution->plan()->app(),
             ) as $providerOrder => $providerClass
         ) {
-            self::assertDefinitionProviderClass($providerClass);
+            self::admitProviderClass($providerClass, $seenProviders);
 
-            $providerKey = \strtolower($providerClass);
-
-            if (isset($seenProviders[$providerKey])) {
-                throw self::providerInvalid();
-            }
-
-            $seenProviders[$providerKey] = true;
             $entries[] = [
                 'moduleId' => null,
                 'providerClass' => $providerClass,
-                'moduleOrder' => $applicationOrder,
+                'moduleOrder' => $nextModuleOrder,
                 'providerOrder' => $providerOrder,
+                'kind' => 'application',
+                'enabledTargets' => [$target],
             ];
         }
 
@@ -463,6 +511,64 @@ final readonly class ContainerProviderPlanResolver
 
         /** @var list<non-empty-string> $normalized */
         return $normalized;
+    }
+
+    /**
+     * @return list<array{
+     *     providerClass: non-empty-string,
+     *     availability: 'enabled'|'installed-project'
+     * }>
+     */
+    private static function consoleProviderDeclarations(ModuleDescriptor $descriptor): array
+    {
+        $metadata = $descriptor->metadata();
+        $declarations = \array_key_exists('consoleProviders', $metadata)
+            ? $metadata['consoleProviders']
+            : [];
+
+        if (!\is_array($declarations) || !\array_is_list($declarations)) {
+            throw self::providerInvalid();
+        }
+
+        $normalized = [];
+
+        foreach ($declarations as $declaration) {
+            if (
+                !\is_array($declaration)
+                || \count($declaration) !== 2
+                || !\is_string($declaration['providerClass'] ?? null)
+                || !self::isProviderClassName($declaration['providerClass'])
+                || !\in_array($declaration['availability'] ?? null, ['enabled', 'installed-project'], true)
+            ) {
+                throw self::providerInvalid();
+            }
+
+            $normalized[] = [
+                'providerClass' => $declaration['providerClass'],
+                'availability' => $declaration['availability'],
+            ];
+        }
+
+        /** @var list<array{providerClass: non-empty-string, availability: 'enabled'|'installed-project'}> $normalized */
+        return $normalized;
+    }
+
+    /**
+     * @param array<string, true> $seenProviders
+     */
+    private static function admitProviderClass(
+        string $providerClass,
+        array &$seenProviders,
+    ): void {
+        self::assertDefinitionProviderClass($providerClass);
+
+        $providerKey = \strtolower($providerClass);
+
+        if (isset($seenProviders[$providerKey])) {
+            throw self::providerInvalid();
+        }
+
+        $seenProviders[$providerKey] = true;
     }
 
     private static function assertDefinitionProviderClass(

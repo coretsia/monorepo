@@ -96,6 +96,89 @@ final class DependencySyncFailureRecoveryTest extends TestCase
         self::assertStringContainsString('COMPOSER_MANIFEST_WRITE_FAILED', $source);
     }
 
+    public function testChangedPresetIdentityRejectsApprovedApplyBeforeComposerEffects(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $coordinator = self::coordinator(
+                $root,
+                self::fixedIdGenerator('receipt_1'),
+            );
+            $intent = self::intent();
+            $approved = self::plan($coordinator, $root, $intent);
+
+            self::assertSame(['console', 'web'], $approved->applications());
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'micro'],
+                $approved->effectivePresetsByTarget(),
+            );
+
+            $enabled = $approved->enabledModuleIdsByTarget();
+            self::assertContains('platform.cli', $enabled['console']);
+            self::assertNotContains('platform.http', $enabled['console']);
+            self::assertContains('platform.http', $enabled['web']);
+            self::assertNotContains('platform.cli', $enabled['web']);
+            self::assertNotContains('platform.worker', $approved->unionModuleIds());
+
+            $manifest = (string) \file_get_contents($root . '/composer.json');
+            $lock = self::writeLock($root);
+
+            self::writeControl($root, [
+                'lockCurrent' => [true],
+                'verification' => ['ok'],
+                'effectExitCode' => 0,
+                'requireSnapshot' => true,
+            ]);
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/config/app.php',
+                    "<?php\n\nreturn ['presets' => ['web' => 'hybrid']];\n",
+                ),
+            );
+
+            $changed = self::plan($coordinator, $root, $intent);
+
+            self::assertSame(
+                ['console' => 'micro', 'web' => 'hybrid'],
+                $changed->effectivePresetsByTarget(),
+            );
+            self::assertSame($enabled, $changed->enabledModuleIdsByTarget());
+            self::assertSame(
+                $approved->desiredRootRequirements(),
+                $changed->desiredRootRequirements(),
+            );
+            self::assertFalse($approved->equals($changed));
+
+            try {
+                $coordinator->synchronize(
+                    $root,
+                    $intent,
+                    $approved,
+                    new DependencySyncExecutionPolicy(apply: true),
+                    static fn (): ProjectPackagePlan => self::plan($coordinator, $root, $intent),
+                );
+                self::fail('Expected changed approval identity rejection.');
+            } catch (DependencySyncException $exception) {
+                self::assertSame(
+                    DependencySyncErrorCodes::PROJECT_STATE_CHANGED,
+                    $exception->errorCode(),
+                );
+            }
+
+            self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+            self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+            self::assertSame([], self::composerCalls($root));
+            self::assertFileDoesNotExist($root . '/.dependency-sync-test-verifier-count');
+            self::assertDirectoryDoesNotExist($root . '/var/cache');
+            self::assertDirectoryDoesNotExist($root . '/var/tmp');
+            self::assertRecoveryDiscarded($root);
+        } finally {
+            self::remove($root);
+        }
+    }
+
     public function testRecoveryStoreUsesDurableFlushSyncAndPosixPrivateMode(): void
     {
         $repoRoot = \dirname(__DIR__, 3);
@@ -789,7 +872,7 @@ PHP,
         $retainedManifest = "{\"require\":{}}\n";
         $retainedLock = "{\"packages\":[]}\n";
 
-        $generator = new class($root, $retainedManifest, $retainedLock) implements IdGeneratorInterface {
+        $generator = new class ($root, $retainedManifest, $retainedLock) implements IdGeneratorInterface {
             public function __construct(
                 private readonly string $root,
                 private readonly string $manifest,
@@ -1792,6 +1875,7 @@ PHP,
     {
         return new ProjectInstallationIntent(
             new ProjectApplicationSet([
+                AppTarget::Console,
                 AppTarget::Web,
             ]),
         );
@@ -2146,7 +2230,7 @@ PHP,
     private static function composerStartFailureIdGenerator(
         string $root,
     ): IdGeneratorInterface {
-        return new class($root) implements IdGeneratorInterface {
+        return new class ($root) implements IdGeneratorInterface {
             public function __construct(
                 private string $root,
             ) {
@@ -2168,7 +2252,7 @@ PHP,
     private static function readOnlyProjectRootIdGenerator(
         string $root,
     ): IdGeneratorInterface {
-        return new class($root) implements IdGeneratorInterface {
+        return new class ($root) implements IdGeneratorInterface {
             public function __construct(
                 private string $root,
             ) {
@@ -2188,7 +2272,7 @@ PHP,
     private static function fixedIdGenerator(
         string $id,
     ): IdGeneratorInterface {
-        return new class($id) implements IdGeneratorInterface {
+        return new class ($id) implements IdGeneratorInterface {
             public function __construct(
                 private string $id,
             ) {
@@ -2203,7 +2287,7 @@ PHP,
 
     private static function failingIdGenerator(): IdGeneratorInterface
     {
-        return new class() implements IdGeneratorInterface {
+        return new class () implements IdGeneratorInterface {
             public function generate(): string
             {
                 throw new IdGenerationFailedException();

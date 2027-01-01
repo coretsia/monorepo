@@ -131,16 +131,19 @@ name
 description
 required
 modules
+targetModules
 featureBundles
 metadata
 ```
 
-- `required`: list of non-excludable, canonical runtime `ModuleId` strings required by that mode.
-- `modules`: list of selectable, canonical runtime `ModuleId` strings that an application may explicitly exclude.
+- `required`: list of non-excludable, canonical runtime `ModuleId` strings required by the mode for every application target.
+- `modules`: list of common selectable, canonical runtime `ModuleId` strings that an application may explicitly exclude for an individual target.
+- `targetModules`: map of selectable runtime `ModuleId` lists with exactly the four canonical application target keys `api`, `console`, `web`, and `worker`. Every key MUST be present; an empty list is valid.
 - `featureBundles`: `array<string,mixed>` deterministic JSON-like policy map; `metadata` is a deterministic JSON-like map.
-- `required`, `modules`, `featureBundles`, and `metadata` describe runtime mode policy; they are not Composer package lists or implicit installation instructions.
-- Both module-id collections are lists, have unique ids within each raw input, and have an empty intersection. Duplicate ids, non-canonical input spelling, path-like metadata, malformed schema, or unexpected top-level keys fail deterministically through `ModePresetInvalidException`.
-- The Kernel constructor independently rejects associative/duplicate/overlapping module-id collections before canonicalizing their order by byte-order `strcmp`.
+- `required`, `modules`, `targetModules`, `featureBundles`, and `metadata` describe runtime mode policy; they are not Composer package lists or implicit installation instructions.
+- Every module-id collection MUST be a list of unique canonical ids. The common `required` and `modules` lists MUST have an empty intersection. Each individual target list MUST be disjoint from both common lists. The same module id MAY appear in multiple distinct target lists.
+- Missing or unexpected top-level keys, missing or unexpected target keys, malformed lists, duplicate ids within an individual list, forbidden intersections, non-canonical input spelling, path-like metadata, and malformed schema fail deterministically through `ModePresetInvalidException`.
+- The Kernel constructor independently validates module-id collections and target-map shape before canonicalizing module ids and target keys by byte-order `strcmp`.
 
 Preset names are non-empty lowercase ASCII tokens of at most 64 bytes, beginning with `[a-z]` and containing only `[a-z0-9-]`.
 
@@ -152,34 +155,56 @@ Values are restricted to `null`, `bool`, `int`, `string`, lists or maps of those
 
 String map keys are recursively sorted by byte-order `strcmp`, while list order is preserved.
 
-`ModePresetInterface` exposes exactly `schemaVersion(): int`, `name(): string`, `description(): ?string`, `required(): list<ModuleId>`, `modules(): list<ModuleId>`, `featureBundles(): array<string,mixed>`, `metadata(): array<string,mixed>`, and `toArray(): array<string,mixed>`.
+`ModePresetInterface` exposes exactly `schemaVersion(): int`, `name(): string`, `description(): ?string`, `required(): list<ModuleId>`, `modules(): list<ModuleId>`, `targetModules(): array<string,list<ModuleId>>`, `featureBundles(): array<string,mixed>`, `metadata(): array<string,mixed>`, and `toArray(): array<string,mixed>`.
 
 Its canonical name constants are `MICRO`, `EXPRESS`, `HYBRID`, and `ENTERPRISE`.
 
-Its exported shape uses exactly the seven keys shown above and exports module ids as strings, not PHP objects.
+Its exported shape uses exactly the eight keys shown above. Common and target-local module ids are exported as strings, not PHP objects. The exported `targetModules` map retains all four canonical target keys in byte order.
 
 Source payloads may not contain secrets, absolute paths, closures, resources, or runtime services.
 
 ## Canonical preset runtime module policy
 
-The Kernel-owned canonical preset resources under `packages/core/kernel/resources/modes/` define these runtime selection roots:
+The Kernel-owned canonical preset resources under `packages/core/kernel/resources/modes/` define these common runtime selection roots:
 
-| Preset       | `required` (non-excludable)      | `modules` (selectable) |
-|--------------|----------------------------------|-----------------------|
-| `micro`      | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing` |
-| `express`    | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing` |
-| `hybrid`     | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.routing`, `platform.worker` |
-| `enterprise` | `core.foundation`, `core.kernel` | `platform.cli`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.routing`, `platform.tracing`, `platform.worker` |
+| Preset       | `required` (non-excludable)      | `modules` (common selectable)                              |
+|--------------|----------------------------------|------------------------------------------------------------|
+| `micro`      | `core.foundation`, `core.kernel` | `platform.logging`                                         |
+| `express`    | `core.foundation`, `core.kernel` | `platform.logging`                                         |
+| `hybrid`     | `core.foundation`, `core.kernel` | `platform.logging`                                         |
+| `enterprise` | `core.foundation`, `core.kernel` | `platform.logging`, `platform.metrics`, `platform.tracing` |
 
-All four canonical presets select the implemented CLI, HTTP runtime, application dispatch, logging, Problem Details, and Routing modules through `modules`, not `required`.
+The canonical target-local selectable roots are:
 
-`platform.worker` is selectable by default only for `hybrid` and `enterprise`.
+| Preset       | `targetModules.api`                                                                  | `targetModules.console` | `targetModules.web`                                                                  | `targetModules.worker` |
+|--------------|--------------------------------------------------------------------------------------|-------------------------|--------------------------------------------------------------------------------------|------------------------|
+| `micro`      | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                    | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                   |
+| `express`    | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                    | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                   |
+| `hybrid`     | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                    | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `platform.worker`      |
+| `enterprise` | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `[]`                    | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` | `platform.worker`      |
 
-`platform.metrics` and `platform.tracing` are selectable by default only for `enterprise`.
+Kernel application-role policy additionally requires these non-excludable roots for every canonical or custom preset:
 
-These selectable modules do not become non-excludable merely because a preset selects them.
+| Application target | Role-required roots |
+|--------------------|---------------------|
+| `api`              | `[]`                |
+| `console`          | `platform.cli`      |
+| `web`              | `[]`                |
+| `worker`           | `[]`                |
 
-The product-level `Required` capability classification is distinct from `ModePreset.required`, which contains only non-excludable runtime module roots.
+`platform.cli` is mandatory for Console and MUST NOT appear in the selected roots or resolved dependency closure of any non-Console target.
+
+All four canonical presets select HTTP runtime, application dispatch, Problem Details, and Routing by default for Web and API only.
+
+`platform.worker` is a default selectable root exclusively for the Worker target under `hybrid` and `enterprise`. Worker membership under `micro` or `express` does not enable the Worker runtime module without an explicit module selection that includes it.
+
+`platform.metrics` and `platform.tracing` are common selectable roots by default only for `enterprise`.
+
+The canonical defaults do not prohibit valid alternative target-local compositions. Custom preset policies and explicit target-local module inclusions MAY enable HTTP modules or `platform.worker` outside their default target selections, subject to ordinary dependency, conflict, exclusion, and runtime prerequisite validation.
+
+Selectable modules do not become non-excludable merely because a preset selects them.
+
+The product-level `Required` capability classification is distinct from `ModePreset.required`, which contains only common non-excludable runtime module roots. Role-required roots are applied independently by Kernel application-role policy.
 
 The current runtime module dependency metadata declares:
 
@@ -200,14 +225,19 @@ The Kernel resolves this transitive dependency closure exclusively from validate
 
 `platform.errors` and `platform.redaction` are transitive dependencies rather than direct roots of any canonical preset.
 
-Provided the corresponding modules are physically installed and no per-target overrides apply, the effective enabled `ModulePlan` sets are:
+Provided the corresponding modules are physically installed and no per-target overrides apply, the effective enabled `ModulePlan` sets for all canonical preset and application target combinations are:
 
-| Preset       | Effective enabled modules |
-|--------------|---------------------------|
-| `micro`      | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
-| `express`    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
-| `hybrid`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.worker` |
-| `enterprise` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.tracing`, `platform.worker` |
+| Preset                       | Application target | Effective enabled modules                                                                                                                                                                                                   |
+|------------------------------|--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `micro`, `express`, `hybrid` | `api`, `web`       | `core.foundation`, `core.kernel`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing`                                         |
+| `micro`, `express`, `hybrid` | `console`          | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                                                                                                               |
+| `micro`, `express`           | `worker`           | `core.foundation`, `core.kernel`, `platform.logging`, `platform.redaction`                                                                                                                                                  |
+| `hybrid`                     | `worker`           | `core.foundation`, `core.kernel`, `platform.logging`, `platform.redaction`, `platform.worker`                                                                                                                               |
+| `enterprise`                 | `api`, `web`       | `core.foundation`, `core.kernel`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.tracing` |
+| `enterprise`                 | `console`          | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.metrics`, `platform.redaction`, `platform.tracing`                                                                       |
+| `enterprise`                 | `worker`           | `core.foundation`, `core.kernel`, `platform.logging`, `platform.metrics`, `platform.redaction`, `platform.tracing`, `platform.worker`                                                                                       |
+
+Each row covering multiple presets or targets specifies the same exact enabled set for every corresponding combination.
 
 These are byte-order-sorted enabled sets, not a replacement for the Kernel-owned deterministic dependency traversal or topological order.
 
@@ -280,11 +310,26 @@ Precedence is source identity metadata, not fallback order. An invalid existing 
 
 ## Per-target effective preset
 
-DependencySync installation membership is configuration-owned. `BootstrapSourceResolver` resolves one project-wide `BootstrapSourceSnapshot` containing the effective `activeTargets` from `config/app.php` and permitted `CORETSIA_BOOT_*` environment sources.
+Application membership is configuration-owned. `BootstrapSourceResolver` resolves one project-wide `BootstrapSourceSnapshot` containing the configured `activeTargets` from `config/app.php` and permitted `CORETSIA_BOOT_*` environment sources.
 
-An absent `activeTargets` uses the DependencySync-owned fallback `['web']`. An explicitly empty list is invalid. Preset-map keys, application directories, installed packages, and runtime metadata MUST NOT add targets implicitly.
+`BootstrapSourceSnapshot::effectiveActiveTargets()` returns configured application membership, using `['web']` when `activeTargets` is absent. An explicitly empty list is invalid.
 
-The project-wide application set is separate from runtime AppTarget selection. Each runtime entrypoint continues to supply its explicit `BootstrapInput::appTarget()`; `activeTargets` MUST NOT select or activate multiple runtime targets.
+`BootstrapSourceSnapshot::effectiveProjectTargets()` returns the canonical effective project membership: the effective configured application set plus the mandatory `console` source host, unique and sorted by byte-order `strcmp`.
+
+Deriving effective project membership MUST NOT modify configured `activeTargets`. Preset-map keys, module-override keys, application directories, installed packages, and runtime metadata MUST NOT infer additional application membership.
+
+The following boundaries are independent:
+
+- Configured application membership: effective `activeTargets`, including the Web fallback when absent.
+- Effective project membership: configured effective membership plus the mandatory Console source host.
+- Target-local runtime activation: one explicitly selected `BootstrapInput::appTarget()` and its independently resolved `ModulePlan`.
+- CLI command applicability: the validated command scope and trusted Console composition origin evaluated against effective project membership and, where required, successfully resolved owner-enabled target membership.
+
+Effective project membership does not imply runtime multi-target activation, successful target-local module resolution, or runtime readiness.
+
+Configured DependencySync installation uses effective project membership. A Web-only configuration therefore installs the separate mandatory Console CLI dependency closure without enabling `platform.cli` in `ModulePlan(web)`.
+
+The canonical command applicability policy is defined by `docs/ssot/tags.md`.
 
 For one selected target, normal Phase A preset precedence is:
 
@@ -299,7 +344,7 @@ The merged values are supplied by `BootstrapSourceResolver` using canonical Boot
 
 `BootstrapConfigResolver` constructs one immutable target-local `BootstrapConfig` from the approved source snapshot and the explicit AppTarget. Different selected targets MAY resolve different presets without duplicating bootstrap source reads.
 
-The global `preset` provides a fallback for targets without a target-specific preset. Neither global nor target-specific preset configuration changes the project-wide application set.
+The global `preset` provides a fallback for targets without a target-specific preset, including the mandatory Console source host. Neither global nor target-specific preset configuration changes configured or effective project membership.
 
 DependencySync MAY intentionally supply a temporary target-qualified fixed preset through the existing explicit `BootstrapInput::preset()` seam for read-only `plan` and `review` operations.
 
@@ -313,23 +358,44 @@ For the selected app target, `BootstrapConfig::moduleOverrides()` holds immutabl
 
 `BootstrapOverridesLoader` validates canonical ModuleId syntax and per-target override shapes in every permitted source layer before merging, including entries for inactive targets. Malformed, noncanonical, or duplicate ModuleIds fail closed through `BootstrapException::REASON_OVERRIDES_INVALID`. `BootstrapConfigResolver` validates selected-target include/exclude conflicts after source merging. Missing fields are completed to empty lists only after the merge.
 
-`ModuleSelectionFactory` takes the loaded `ModePreset` plus resolved overrides.
+`ModuleSelectionFactory` takes the loaded `ModePreset`, resolved overrides, and explicitly selected `AppTarget`.
 
-It rejects `required ∩ exclude`, and computes `roots = ((required ∪ modules ∪ include) − exclude)` and `excluded = exclude`.
+The effective required roots are the union of `required` and the roots required by the selected application role.
 
-Output sets are immutable unique strcmp-sorted lists with no intersection.
+The effective selection is:
 
-It does not consult an installed manifest or traverse the dependency graph.
+```text
+requiredRoots = required ∪ roleRequired(target)
+
+roots = ((requiredRoots ∪ modules ∪ targetModules[target] ∪ include) − exclude)
+
+excluded = exclude
+```
+
+An exclusion intersecting `requiredRoots` MUST fail with `InvalidModuleSelectionException::REASON_REQUIRED_EXCLUDED`.
+
+Output sets are immutable unique `strcmp`-sorted lists with no intersection.
+
+The factory validates application-role restrictions on selected roots without consulting an installed manifest or traversing the dependency graph. The same role policy MUST be applied to the resolved dependency closure.
+
+`platform.cli` MUST be a required root for Console and MUST NOT participate in a non-Console runtime graph, whether selected directly or reached transitively.
+
+`ModuleGraphResolver` remains target-agnostic and resolves the canonical dependency graph independently of application-role policy.
 
 The `ModuleSelection` is compile-host-only, consumed by Phase B, and is neither a runtime seed nor part of the public contracts API.
 
-For canonical presets, excluding a selectable `platform.cli` or `platform.logging` root removes it only from that target's selection. Excluding `platform.logging` while `platform.cli` remains selected succeeds and retains `platform.errors` and `platform.redaction` through CLI's required module closure. With no selected logging provider, `Psr\Log\LoggerInterface` retains the Foundation `NoopLogger` binding.
+For canonical presets:
 
-Excluding `core.foundation` or `core.kernel` is invalid because both are in `required`.
+- Excluding `core.foundation` or `core.kernel` is invalid because both are common required roots.
+- Excluding `platform.cli` from Console is invalid because it is a role-required root.
+- Excluding `platform.logging` removes that selectable root from the selected target. With no selected logging provider, `Psr\Log\LoggerInterface` retains the Foundation `NoopLogger` binding.
+- Excluding `platform.logging` from Console preserves the required CLI closure, including `platform.errors` and `platform.redaction`.
+- Excluding a required transitive dependency fails during graph resolution instead of silently disabling the dependent module.
+- Missing selected or transitively required module descriptors fail closed through the canonical Kernel module-resolution boundary.
 
-Excluding `platform.errors` while `platform.cli` remains selected, or excluding `platform.redaction` while either `platform.cli` or `platform.logging` remains selected, fails during required-dependency graph resolution rather than silently disabling a transitive dependency. Missing selected `platform.logging` or required `platform.errors` / `platform.redaction` module descriptors fail closed through the existing Kernel `ModuleGraphResolver`; no missing-module condition silently selects `NoopLogger`.
+Valid explicit target-local inclusions include selecting `platform.worker` for a Micro or Express Worker target, selecting an HTTP module for Worker, or selecting `platform.worker` for Web or API. Such selections remain subject to canonical graph validation and do not change the command's declared execution-target scope.
 
-The Console source operations host also fails closed if its resolved `ModulePlan` does not enable `platform.cli`.
+An explicit Console inclusion of `platform.http` or another ordinary runtime module enables that module through normal target-local selection and dependency closure. Console command contribution admission alone does not enable the contributing runtime module.
 
 An `exclude` entry is target-local runtime policy.
 
@@ -347,7 +413,7 @@ ModuleManifest = installed runtime module metadata snapshot
 ModulePlan = resolved enabled runtime graph for one target
 ```
 
-DependencySync consumes one `ModuleSelection` per selected target, resolves each selection through the versioned installation catalog, retains target-local closures, and forms one project-wide physical package union. For configuration-driven operations, the selected targets are the complete effective `activeTargets` set; programmatic explicit intent remains available for read-only planning.
+DependencySync consumes one `ModuleSelection` per selected target, resolves each selection through the versioned installation catalog, retains target-local closures, and forms one project-wide physical package union. Configuration-driven operations select the complete effective project membership returned by `BootstrapSourceSnapshot::effectiveProjectTargets()`, including the mandatory Console source host. Programmatic explicit intent remains available for read-only planning.
 
 Composer resolves one project `composer.lock` / `vendor` graph only after explicit apply authorization.
 
@@ -366,35 +432,31 @@ The shipped Skeleton declares its project-wide application targets and default r
 'preset' => 'micro',
 ```
 
-`activeTargets` defines the project-wide DependencySync installation target set. It MUST NOT be interpreted as runtime multi-target activation.
+`activeTargets` defines configured application membership. The derived effective project membership includes the mandatory Console source host and MUST NOT be interpreted as runtime multi-target activation.
 
 Each runtime operation resolves one explicitly selected `AppTarget` and produces its own target-local `ModulePlan`.
 
 The shipped target selection is:
 
-| Target    | Preset  | Target-local exclusions                         |
-|-----------|---------|-------------------------------------------------|
-| `web`     | `micro` | none                                            |
-| `api`     | `micro` | none                                            |
-| `console` | `micro` | `platform.http-app`, `platform.problem-details` |
+| Target    | Preset  | Target-local module overrides |
+|-----------|---------|-------------------------------|
+| `web`     | `micro` | none                          |
+| `api`     | `micro` | none                          |
+| `console` | `micro` | none                          |
 
-Web and API use the canonical `micro` preset without additional runtime module exclusions.
-
-Console uses the same canonical `micro` preset with explicit target-local exclusions declared under `moduleOverrides.console.exclude`.
-
-These exclusions remove HttpApp dispatch and Problem Details from the Console target while preserving the selected CLI, Routing, and HTTP module capabilities.
-
-Console retains `platform.http` for its application-local maintenance commands. Selecting the HTTP module for Console does not activate HTTP request handling or require executable HTTP response factories, middleware pipeline construction, or `HttpKernel` resolution for maintenance command execution.
+Web and API use the canonical `micro` HTTP runtime selection. Console uses the same canonical preset with its role-required CLI root.
 
 Provided the corresponding modules are physically installed and no additional consumer overrides apply, the effective enabled `ModulePlan` sets are:
 
-| Target    | Effective enabled modules                                                                                                                                                                           |
-|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `web`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
-| `api`     | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
-| `console` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.logging`, `platform.redaction`, `platform.routing`                                                  |
+| Target    | Effective enabled modules                                                                                                                                                           |
+|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `web`     | `core.foundation`, `core.kernel`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `api`     | `core.foundation`, `core.kernel`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing` |
+| `console` | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                                                                       |
 
-The Console exclusions are application-owned target-local configuration. They do not modify the canonical `micro` preset resource or introduce another preset.
+Console discovers eligible package-owned command contributions independently of foreign runtime-module activation. Routing and maintenance command discovery does not require Routing or HTTP runtime-module enablement, foreign default-config imports, or HTTP service resolution in Console.
+
+A Console-only application MAY configure `activeTargets` as `['console']` and use the canonical `micro` preset without module overrides.
 
 The Console target remains independent of the Web and API HTTP runtime selection.
 
@@ -418,27 +480,30 @@ return [
 ];
 ```
 
-With configuration-owned `activeTargets` selecting `web` and `worker`, and the required module graph physically installed:
+With configuration-owned `activeTargets` selecting `web` and `worker`, effective project membership includes `console`, `web`, and `worker`.
+
+Provided the required module graph is physically installed:
 
 ```text
-web    -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.problem-details, platform.redaction, platform.routing
-worker -> enterprise -> core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.metrics, platform.problem-details, platform.redaction, platform.routing, platform.tracing, platform.worker
+console -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
+web     -> micro      -> core.foundation, core.kernel, platform.errors, platform.http, platform.http-app, platform.logging, platform.problem-details, platform.redaction, platform.routing
+worker  -> enterprise -> core.foundation, core.kernel, platform.logging, platform.metrics, platform.redaction, platform.tracing, platform.worker
 
 project-wide physical module union:
 core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.metrics, platform.problem-details, platform.redaction, platform.routing, platform.tracing, platform.worker
 ```
 
-The global `micro` preset is the fallback for `web`; the explicit per-target `enterprise` preset applies to `worker`.
+The global `micro` preset is the fallback for Console and Web; the explicit per-target `enterprise` preset applies to Worker.
 
-Both target-local module closures include `platform.errors` through `platform.cli` and `platform.redaction` through the requirements of `platform.cli` and `platform.logging`. A target-local exclusion of `platform.logging` leaves the shared Composer package installation unchanged and preserves any redaction dependency still required by another selected module.
+The Console closure contains `platform.cli` and its required dependencies. The Web closure contains the HTTP runtime and its required dependencies. The Worker closure contains the selected Worker runtime and observability modules without selecting CLI, HTTP, HttpApp, Problem Details, or Routing.
 
-The physical union includes `platform.worker`, but `ModulePlan(web)` does not enable it.
+A target-local exclusion of `platform.logging` does not remove the package from the physical union while another selected target still requires it. Any transitive `platform.redaction` requirement remains subject to ordinary dependency closure.
 
-The project-wide Composer graph may therefore contain packages that are not enabled for a particular target.
+The shared Composer graph contains packages that are not enabled in individual target-local plans.
 
-The `worker` target participates because it is present in `activeTargets`, not because a `worker` preset entry exists. Removing `worker` from the effective application set triggers recomputation of the complete installation union; target-local exclusions do not independently authorize project-wide package removal.
+The `worker` target participates because it is present in configured application membership, not because a `presets.worker` entry exists. Removing Worker from configured membership changes effective project membership and requires recomputation of the complete installation union.
 
-Adding or reconciling packages for the physical union requires explicit DependencySync authorization; resolving either runtime `ModulePlan` never performs package synchronization.
+Adding or reconciling packages for the physical union requires explicit DependencySync authorization; resolving a runtime `ModulePlan` never performs package synchronization.
 
 ## Determinism and security
 

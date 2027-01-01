@@ -18,15 +18,22 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Unit;
 
+use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Contracts\Module\ModuleManifest;
 use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\BootstrapInput;
 use Coretsia\Kernel\DependencySync\Catalog\ReleaseInstallationCatalogLoader;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncErrorCodes;
 use Coretsia\Kernel\DependencySync\Exception\DependencySyncException;
 use Coretsia\Kernel\DependencySync\ProjectApplicationSet;
+use Coretsia\Kernel\DependencySync\ProjectDependencySync;
 use Coretsia\Kernel\DependencySync\ProjectInstallationIntent;
+use Coretsia\Kernel\DependencySync\ProjectPackagePlan;
 use Coretsia\Kernel\DependencySync\ProjectPackagePlanner;
 use Coretsia\Kernel\DependencySync\Verification\DependencySyncVerificationCodec;
+use Coretsia\Kernel\Module\ComposerInstalledMetadataProvider;
+use Coretsia\Kernel\Module\ComposerManifestReader;
+use Coretsia\Kernel\Module\Exception\InvalidModuleSelectionException;
 use Coretsia\Kernel\Module\ModuleGraphResolver;
 use Coretsia\Kernel\Module\ModuleIdSetNormalizer;
 use Coretsia\Kernel\Module\TopologicalSorter;
@@ -96,28 +103,13 @@ final class ProjectPackagePlannerTest extends TestCase
                 ],
                 $plan->effectivePresetsByTarget(),
             );
-            $expectedCliClosure = [
-                'core.foundation',
-                'core.kernel',
-                'platform.cli',
-                'platform.errors',
-                'platform.http',
-                'platform.http-app',
-                'platform.logging',
-                'platform.problem-details',
-                'platform.redaction',
-                'platform.routing',
-            ];
-
-            self::assertSame(
-                $expectedCliClosure,
-                $plan->enabledModuleIdsByTarget()['web'],
+            self::assertPlanClosures(
+                $plan,
+                [
+                    'web' => self::expectedCanonicalClosure('micro', AppTarget::Web),
+                    'worker' => self::expectedCanonicalClosure('express', AppTarget::Worker),
+                ],
             );
-            self::assertSame(
-                $expectedCliClosure,
-                $plan->enabledModuleIdsByTarget()['worker'],
-            );
-            self::assertSame($expectedCliClosure, $plan->unionModuleIds());
 
             $publicConstraint = new ReleaseInstallationCatalogLoader()->load()->publicConstraint();
 
@@ -125,7 +117,6 @@ final class ProjectPackagePlannerTest extends TestCase
                 [
                     'coretsia/core-foundation' => $publicConstraint,
                     'coretsia/core-kernel' => $publicConstraint,
-                    'coretsia/platform-cli' => $publicConstraint,
                     'coretsia/platform-errors' => $publicConstraint,
                     'coretsia/platform-http' => $publicConstraint,
                     'coretsia/platform-http-app' => $publicConstraint,
@@ -136,13 +127,9 @@ final class ProjectPackagePlannerTest extends TestCase
                 ],
                 $plan->desiredRootRequirements(),
             );
-            self::assertSame(
-                [
-                    'composerName' => 'coretsia/platform-cli',
-                    'requires' => ['core.kernel', 'platform.errors', 'platform.redaction'],
-                    'conflicts' => [],
-                ],
-                $plan->expectedModuleMetadataById()['platform.cli'],
+            self::assertArrayNotHasKey(
+                'platform.cli',
+                $plan->expectedModuleMetadataById(),
             );
             self::assertSame(
                 [
@@ -280,9 +267,28 @@ final class ProjectPackagePlannerTest extends TestCase
         $root = self::projectRoot();
 
         try {
+            self::writeCustomPreset(
+                $root,
+                'web-with-worker',
+                ['core.foundation', 'core.kernel'],
+                [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [
+                        'platform.http',
+                        'platform.http-app',
+                        'platform.logging',
+                        'platform.problem-details',
+                        'platform.routing',
+                        'platform.worker',
+                    ],
+                    'worker' => [],
+                ],
+            );
+
             self::writeAppConfig($root, [
                 'presets' => [
-                    'web' => 'hybrid',
+                    'web' => 'web-with-worker',
                     'worker' => 'enterprise',
                 ],
                 'moduleOverrides' => [
@@ -304,20 +310,22 @@ final class ProjectPackagePlannerTest extends TestCase
             );
 
             self::assertSame(
-                ['platform.worker'],
-                $plan->excludedModuleIdsByTarget()['web'],
+                [
+                    'web' => 'web-with-worker',
+                    'worker' => 'enterprise',
+                ],
+                $plan->effectivePresetsByTarget(),
             );
-            self::assertNotContains(
-                'platform.worker',
-                $plan->enabledModuleIdsByTarget()['web'],
-            );
-            self::assertContains(
-                'platform.worker',
-                $plan->enabledModuleIdsByTarget()['worker'],
-            );
-            self::assertContains(
-                'platform.worker',
-                $plan->unionModuleIds(),
+            self::assertPlanClosures(
+                $plan,
+                [
+                    'web' => self::expectedCanonicalClosure('micro', AppTarget::Web),
+                    'worker' => self::expectedCanonicalClosure('enterprise', AppTarget::Worker),
+                ],
+                [
+                    'web' => ['platform.worker'],
+                    'worker' => [],
+                ],
             );
         } finally {
             self::remove($root);
@@ -329,37 +337,340 @@ final class ProjectPackagePlannerTest extends TestCase
         $root = self::projectRoot();
 
         try {
+            $kernelRoot = \dirname(__DIR__, 2);
+            $kernelConfig = require $kernelRoot . '/config/kernel.php';
+            $configResolver = ModeInfrastructureTestSupport::bootstrapConfigResolver();
+            $orchestrator = ModeInfrastructureTestSupport::orchestrator(
+                $kernelRoot,
+                self::runtimeManifest(),
+            );
+            $snapshot = $configResolver->sourceResolver()->resolveApplicationRoot(
+                $root,
+                $kernelConfig,
+            );
+            $planner = self::planner();
+
             foreach (['micro', 'express', 'hybrid', 'enterprise'] as $preset) {
-                $plan = self::planner()->plan(
+                foreach (AppTarget::cases() as $target) {
+                    $plan = $planner->plan(
+                        $root,
+                        new ProjectInstallationIntent(
+                            new ProjectApplicationSet([$target]),
+                            [$target->value => $preset],
+                        ),
+                        $snapshot,
+                    );
+
+                    $expected = self::expectedCanonicalClosure($preset, $target);
+
+                    self::assertSame(
+                        [$target->value => $preset],
+                        $plan->effectivePresetsByTarget(),
+                    );
+                    self::assertSame(
+                        [$target->value => $preset],
+                        $plan->fixedPresetByTarget(),
+                    );
+                    self::assertPlanClosures(
+                        $plan,
+                        [$target->value => $expected],
+                    );
+
+                    $config = $configResolver->resolve(
+                        new BootstrapInput(
+                            applicationRoot: $root,
+                            appTarget: $target,
+                            preset: $preset,
+                        ),
+                        $kernelConfig,
+                        $snapshot,
+                    );
+                    $runtimePlan = $orchestrator->resolve($config)->plan();
+
+                    self::assertSame(
+                        $expected,
+                        ModeInfrastructureTestSupport::values($runtimePlan->enabled()),
+                    );
+                    self::assertSame(
+                        $plan->enabledModuleIdsByTarget()[$target->value],
+                        ModeInfrastructureTestSupport::values($runtimePlan->enabled()),
+                    );
+                    self::assertSame(
+                        $plan->excludedModuleIdsByTarget()[$target->value],
+                        ModeInfrastructureTestSupport::values($runtimePlan->excluded()),
+                    );
+                }
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testConfiguredInstallationPlansUseEffectiveProjectTargets(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            $memberships = [
+                [null, ['console', 'web']],
+                [['console'], ['console']],
+                [['web'], ['console', 'web']],
+                [['api'], ['api', 'console']],
+                [['web', 'api'], ['api', 'console', 'web']],
+                [['worker'], ['console', 'worker']],
+                [['api', 'console', 'web'], ['api', 'console', 'web']],
+            ];
+
+            foreach (['micro', 'express', 'hybrid', 'enterprise'] as $preset) {
+                foreach ($memberships as [$configuredTargets, $effectiveTargets]) {
+                    $config = ['preset' => $preset];
+
+                    if ($configuredTargets !== null) {
+                        $config['activeTargets'] = $configuredTargets;
+                    }
+
+                    self::writeAppConfig($root, $config);
+
+                    $plan = self::configuredPlan($root);
+                    $expected = [];
+
+                    foreach ($effectiveTargets as $target) {
+                        $expected[$target] = self::expectedCanonicalClosure(
+                            $preset,
+                            AppTarget::fromString($target),
+                        );
+                    }
+
+                    self::assertSame(
+                        \array_fill_keys($effectiveTargets, $preset),
+                        $plan->effectivePresetsByTarget(),
+                    );
+                    self::assertSame([], $plan->fixedPresetByTarget());
+                    self::assertPlanClosures($plan, $expected);
+                    self::assertSame(
+                        [
+                            'composerName' => 'coretsia/platform-cli',
+                            'requires' => ['core.kernel', 'platform.errors', 'platform.redaction'],
+                            'conflicts' => [],
+                        ],
+                        $plan->expectedModuleMetadataById()['platform.cli'],
+                    );
+                }
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testConfiguredMixedPresetsPreserveIndependentTargetClosures(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            self::writeAppConfig($root, [
+                'activeTargets' => ['worker', 'web'],
+                'preset' => 'hybrid',
+                'presets' => [
+                    'console' => 'express',
+                    'web' => 'micro',
+                    'worker' => 'enterprise',
+                ],
+            ]);
+
+            $plan = self::configuredPlan($root);
+
+            self::assertSame(
+                [
+                    'console' => 'express',
+                    'web' => 'micro',
+                    'worker' => 'enterprise',
+                ],
+                $plan->effectivePresetsByTarget(),
+            );
+            self::assertSame([], $plan->fixedPresetByTarget());
+            self::assertPlanClosures(
+                $plan,
+                [
+                    'console' => self::expectedCanonicalClosure('express', AppTarget::Console),
+                    'web' => self::expectedCanonicalClosure('micro', AppTarget::Web),
+                    'worker' => self::expectedCanonicalClosure('enterprise', AppTarget::Worker),
+                ],
+            );
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testMicroAndExpressWorkerCanBeExplicitlyIncluded(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            foreach (['micro', 'express'] as $preset) {
+                self::writeAppConfig($root, [
+                    'activeTargets' => ['worker'],
+                    'preset' => $preset,
+                    'moduleOverrides' => [
+                        'worker' => [
+                            'include' => ['platform.worker'],
+                            'exclude' => [],
+                        ],
+                    ],
+                ]);
+
+                $plan = self::configuredPlan($root);
+
+                self::assertPlanClosures(
+                    $plan,
+                    [
+                        'console' => self::expectedCanonicalClosure($preset, AppTarget::Console),
+                        'worker' => [
+                            'core.foundation',
+                            'core.kernel',
+                            'platform.logging',
+                            'platform.redaction',
+                            'platform.worker',
+                        ],
+                    ],
+                );
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testCommandProviderDeclarationsDoNotChangeInstallationPlanningIdentity(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            self::writeAppConfig($root, [
+                'activeTargets' => ['worker', 'web'],
+                'preset' => 'hybrid',
+            ]);
+
+            $withoutContributions = self::runtimeManifest(false);
+            $withContributions = self::runtimeManifest();
+
+            $withoutWorker = $withoutContributions->get('platform.worker');
+            $withWorker = $withContributions->get('platform.worker');
+
+            self::assertNotNull($withoutWorker);
+            self::assertNotNull($withWorker);
+            self::assertArrayNotHasKey('consoleProviders', $withoutWorker->metadata());
+            self::assertSame(
+                ['enabled', 'installed-project'],
+                \array_column($withWorker->metadata()['consoleProviders'], 'availability'),
+            );
+
+            $before = self::configuredPlan($root, $withoutContributions);
+            $after = self::configuredPlan($root, $withContributions);
+
+            self::assertTrue($before->equals($after));
+            self::assertSame(
+                $before->desiredRootRequirements(),
+                $after->desiredRootRequirements(),
+            );
+            self::assertSame(
+                $before->expectedModuleMetadataById(),
+                $after->expectedModuleMetadataById(),
+            );
+            self::assertSame(
+                $before->bootstrapInstallationIdentity(),
+                $after->bootstrapInstallationIdentity(),
+            );
+
+            $identity = 'sha256:' . \str_repeat('1', 64);
+
+            self::assertSame(
+                DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
+                    $before,
+                    $identity,
+                ),
+                DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
+                    $after,
+                    $identity,
+                ),
+            );
+
+            $kernelRoot = \dirname(__DIR__, 2);
+            $beforeOrchestrator = ModeInfrastructureTestSupport::orchestrator(
+                $kernelRoot,
+                $withoutContributions,
+            );
+            $afterOrchestrator = ModeInfrastructureTestSupport::orchestrator(
+                $kernelRoot,
+                $withContributions,
+            );
+
+            foreach ([AppTarget::Console, AppTarget::Web, AppTarget::Worker] as $target) {
+                $config = ModeInfrastructureTestSupport::bootstrap(
                     $root,
-                    new ProjectInstallationIntent(
-                        new ProjectApplicationSet([AppTarget::Web]),
-                        ['web' => $preset],
-                    ),
+                    'hybrid',
+                    appTarget: $target,
                 );
 
-                $expected = [
-                    'core.foundation',
-                    'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.http',
-                    'platform.http-app',
-                    'platform.logging',
-                    ...($preset === 'enterprise' ? ['platform.metrics'] : []),
-                    'platform.problem-details',
-                    'platform.redaction',
-                    'platform.routing',
-                    ...($preset === 'enterprise' ? ['platform.tracing'] : []),
-                ];
+                $beforeRuntime = $beforeOrchestrator->resolve($config)->plan();
+                $afterRuntime = $afterOrchestrator->resolve($config)->plan();
 
-                if (\in_array($preset, ['hybrid', 'enterprise'], true)) {
-                    $expected[] = 'platform.worker';
-                }
-
-                self::assertSame($expected, $plan->enabledModuleIdsByTarget()['web']);
-                self::assertSame($expected, $plan->unionModuleIds());
+                self::assertSame($beforeRuntime->toArray(), $afterRuntime->toArray());
+                self::assertSame(
+                    $after->enabledModuleIdsByTarget()[$target->value],
+                    ModeInfrastructureTestSupport::values($afterRuntime->enabled()),
+                );
+                self::assertSame(
+                    $after->excludedModuleIdsByTarget()[$target->value],
+                    ModeInfrastructureTestSupport::values($afterRuntime->excluded()),
+                );
             }
+
+            self::writeAppConfig($root, [
+                'activeTargets' => ['console'],
+                'preset' => 'micro',
+            ]);
+
+            $beforeConsoleOnly = self::configuredPlan($root, $withoutContributions);
+            $afterConsoleOnly = self::configuredPlan($root, $withContributions);
+
+            self::assertPlanClosures(
+                $afterConsoleOnly,
+                [
+                    'console' => self::expectedCanonicalClosure('micro', AppTarget::Console),
+                ],
+            );
+
+            self::assertTrue($beforeConsoleOnly->equals($afterConsoleOnly));
+            self::assertSame(
+                DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
+                    $beforeConsoleOnly,
+                    $identity,
+                ),
+                DependencySyncVerificationCodec::encodeApprovedPlanningPayload(
+                    $afterConsoleOnly,
+                    $identity,
+                ),
+            );
+
+            $consoleConfig = ModeInfrastructureTestSupport::bootstrap(
+                $root,
+                'micro',
+                appTarget: AppTarget::Console,
+            );
+            $beforeConsoleRuntime = $beforeOrchestrator->resolve($consoleConfig)->plan();
+            $afterConsoleRuntime = $afterOrchestrator->resolve($consoleConfig)->plan();
+
+            self::assertSame(
+                $beforeConsoleRuntime->toArray(),
+                $afterConsoleRuntime->toArray(),
+            );
+            self::assertSame(
+                $afterConsoleOnly->enabledModuleIdsByTarget()['console'],
+                ModeInfrastructureTestSupport::values($afterConsoleRuntime->enabled()),
+            );
+            self::assertSame(
+                $afterConsoleOnly->excludedModuleIdsByTarget()['console'],
+                ModeInfrastructureTestSupport::values($afterConsoleRuntime->excluded()),
+            );
         } finally {
             self::remove($root);
         }
@@ -390,42 +701,25 @@ final class ProjectPackagePlannerTest extends TestCase
                 ),
             );
 
-            self::assertSame(['platform.logging'], $plan->excludedModuleIdsByTarget()['web']);
-            self::assertSame(
+            self::assertPlanClosures(
+                $plan,
                 [
-                    'core.foundation',
-                    'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.http',
-                    'platform.http-app',
-                    'platform.problem-details',
-                    'platform.redaction',
-                    'platform.routing',
+                    'web' => [
+                        'core.foundation',
+                        'core.kernel',
+                        'platform.errors',
+                        'platform.http',
+                        'platform.http-app',
+                        'platform.problem-details',
+                        'platform.redaction',
+                        'platform.routing',
+                    ],
+                    'worker' => self::expectedCanonicalClosure('enterprise', AppTarget::Worker),
                 ],
-                $plan->enabledModuleIdsByTarget()['web'],
-            );
-            self::assertSame(
                 [
-                    'core.foundation',
-                    'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.http',
-                    'platform.http-app',
-                    'platform.logging',
-                    'platform.metrics',
-                    'platform.problem-details',
-                    'platform.redaction',
-                    'platform.routing',
-                    'platform.tracing',
-                    'platform.worker',
+                    'web' => ['platform.logging'],
+                    'worker' => [],
                 ],
-                $plan->enabledModuleIdsByTarget()['worker'],
-            );
-            self::assertSame(
-                $plan->enabledModuleIdsByTarget()['worker'],
-                $plan->unionModuleIds(),
             );
             self::assertArrayHasKey(
                 'coretsia/platform-logging',
@@ -574,6 +868,121 @@ final class ProjectPackagePlannerTest extends TestCase
         }
     }
 
+    public function testNonConsoleCliModuleSelectionIsRejected(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            foreach ([AppTarget::Api, AppTarget::Web, AppTarget::Worker] as $target) {
+                self::writeAppConfig($root, [
+                    'moduleOverrides' => [
+                        $target->value => [
+                            'include' => ['platform.cli'],
+                            'exclude' => [],
+                        ],
+                    ],
+                ]);
+
+                try {
+                    self::planner()->plan(
+                        $root,
+                        new ProjectInstallationIntent(
+                            new ProjectApplicationSet([$target]),
+                        ),
+                    );
+                    self::fail('Expected non-Console CLI module selection failure.');
+                } catch (DependencySyncException $exception) {
+                    self::assertSame(
+                        DependencySyncErrorCodes::PRESET_POLICY_INVALID,
+                        $exception->errorCode(),
+                    );
+                    self::assertSame(
+                        InvalidModuleSelectionException::REASON_ROOTS_INVALID,
+                        $exception->context()['sourceReason'] ?? null,
+                    );
+                }
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testRequiredConsoleCliModuleCannotBeExcluded(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            self::writeAppConfig($root, [
+                'activeTargets' => ['web'],
+                'moduleOverrides' => [
+                    'console' => [
+                        'include' => [],
+                        'exclude' => ['platform.cli'],
+                    ],
+                ],
+            ]);
+
+            try {
+                self::configuredPlan($root);
+                self::fail('Expected required Console CLI exclusion failure.');
+            } catch (DependencySyncException $exception) {
+                self::assertSame(
+                    DependencySyncErrorCodes::PRESET_POLICY_INVALID,
+                    $exception->errorCode(),
+                );
+                self::assertSame(
+                    InvalidModuleSelectionException::REASON_REQUIRED_EXCLUDED,
+                    $exception->context()['sourceReason'] ?? null,
+                );
+            }
+        } finally {
+            self::remove($root);
+        }
+    }
+
+    public function testNonConsoleTransitiveCliClosureIsRejectedBySharedTargetRolePolicy(): void
+    {
+        $root = self::projectRoot();
+
+        try {
+            self::writeCustomPreset(
+                $root,
+                'worker-only',
+                ['platform.worker'],
+            );
+
+            $manifest = ModeInfrastructureTestSupport::manifest([
+                ModeInfrastructureTestSupport::descriptor('core.foundation'),
+                ModeInfrastructureTestSupport::descriptor('core.kernel', ['core.foundation']),
+                ModeInfrastructureTestSupport::descriptor('platform.cli', ['core.kernel']),
+                ModeInfrastructureTestSupport::descriptor(
+                    'platform.worker',
+                    ['core.kernel', 'platform.cli'],
+                ),
+            ]);
+
+            $orchestrator = ModeInfrastructureTestSupport::orchestrator(
+                \dirname(__DIR__, 2),
+                $manifest,
+            );
+
+            $config = ModeInfrastructureTestSupport::bootstrap(
+                $root,
+                'worker-only',
+                appTarget: AppTarget::Worker,
+            );
+
+            $this->expectException(InvalidModuleSelectionException::class);
+            $this->expectExceptionMessage(
+                InvalidModuleSelectionException::REASON_ROOTS_INVALID,
+            );
+
+            $orchestrator->resolve($config);
+        } finally {
+            self::remove($root);
+        }
+    }
+
     public function testPlannerSourceContainsNoImplicitTargetDiscovery(): void
     {
         $path = new \ReflectionClass(ProjectPackagePlanner::class)->getFileName();
@@ -593,6 +1002,10 @@ final class ProjectPackagePlannerTest extends TestCase
         ) {
             self::assertStringNotContainsString($needle, $source);
         }
+        self::assertMatchesRegularExpression(
+            '/ModuleSelectionFactory::assertTargetModuleRole\(\s*\$target,\s*\$graph\[\'enabled\'],\s*\);/',
+            $source,
+        );
     }
 
     public function testTargetOrderDoesNotChangeCanonicalPlanningPayload(): void
@@ -629,42 +1042,13 @@ final class ProjectPackagePlannerTest extends TestCase
             );
 
             self::assertTrue($left->equals($right));
-            self::assertSame(
+
+            self::assertPlanClosures(
+                $left,
                 [
-                    'core.foundation',
-                    'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.http',
-                    'platform.http-app',
-                    'platform.logging',
-                    'platform.metrics',
-                    'platform.problem-details',
-                    'platform.redaction',
-                    'platform.routing',
-                    'platform.tracing',
-                    'platform.worker',
+                    'web' => self::expectedCanonicalClosure('micro', AppTarget::Web),
+                    'worker' => self::expectedCanonicalClosure('enterprise', AppTarget::Worker),
                 ],
-                $left->unionModuleIds(),
-            );
-            self::assertSame(
-                [
-                    'core.foundation',
-                    'core.kernel',
-                    'platform.cli',
-                    'platform.errors',
-                    'platform.http',
-                    'platform.http-app',
-                    'platform.logging',
-                    'platform.problem-details',
-                    'platform.redaction',
-                    'platform.routing',
-                ],
-                $left->enabledModuleIdsByTarget()['web'],
-            );
-            self::assertSame(
-                $left->unionModuleIds(),
-                $left->enabledModuleIdsByTarget()['worker'],
             );
 
             $identity = 'sha256:' . \str_repeat('1', 64);
@@ -903,7 +1287,157 @@ final class ProjectPackagePlannerTest extends TestCase
         }
     }
 
-    private static function planner(): ProjectPackagePlanner
+    /** @return list<string> */
+    private static function expectedCanonicalClosure(string $preset, AppTarget $target): array
+    {
+        $modules = [
+            'core.foundation',
+            'core.kernel',
+            'platform.logging',
+            'platform.redaction',
+        ];
+
+        $targetModules = match ($target) {
+            AppTarget::Api, AppTarget::Web => [
+                'platform.errors',
+                'platform.http',
+                'platform.http-app',
+                'platform.problem-details',
+                'platform.routing',
+            ],
+            AppTarget::Console => [
+                'platform.cli',
+                'platform.errors',
+            ],
+            AppTarget::Worker => \in_array($preset, ['hybrid', 'enterprise'], true)
+                ? ['platform.worker']
+                : [],
+        };
+
+        $modules = [...$modules, ...$targetModules];
+
+        if ($preset === 'enterprise') {
+            $modules[] = 'platform.metrics';
+            $modules[] = 'platform.tracing';
+        }
+
+        \sort($modules, \SORT_STRING);
+
+        return $modules;
+    }
+
+    /**
+     * @param array<string, list<string>> $expectedEnabled
+     * @param array<string, list<string>> $expectedExcluded
+     */
+    private static function assertPlanClosures(
+        ProjectPackagePlan $plan,
+        array $expectedEnabled,
+        array $expectedExcluded = [],
+    ): void {
+        $targets = \array_keys($expectedEnabled);
+        $expectedExcluded = $expectedExcluded === []
+            ? \array_fill_keys($targets, [])
+            : $expectedExcluded;
+
+        self::assertSame($targets, $plan->applications());
+        self::assertSame($expectedEnabled, $plan->enabledModuleIdsByTarget());
+        self::assertSame($expectedExcluded, $plan->excludedModuleIdsByTarget());
+
+        $union = \array_values(
+            \array_unique(
+                \array_merge(...\array_values($expectedEnabled)),
+            ),
+        );
+        \sort($union, \SORT_STRING);
+
+        self::assertSame($union, $plan->unionModuleIds());
+
+        $catalog = new ReleaseInstallationCatalogLoader()->load();
+        $requirements = [];
+        $metadata = [];
+
+        foreach ($union as $moduleId) {
+            $entry = $catalog->entry(ModuleId::fromString($moduleId));
+
+            self::assertNotNull($entry);
+
+            $requirements[$entry->composerName()] = $catalog->publicConstraint();
+            $metadata[$moduleId] = [
+                'composerName' => $entry->composerName(),
+                'requires' => ModeInfrastructureTestSupport::values($entry->requires()),
+                'conflicts' => ModeInfrastructureTestSupport::values($entry->conflicts()),
+            ];
+        }
+
+        \ksort($requirements, \SORT_STRING);
+
+        self::assertSame($requirements, $plan->desiredRootRequirements());
+        self::assertSame($metadata, $plan->expectedModuleMetadataById());
+    }
+
+    private static function configuredPlan(
+        string $root,
+        ?ModuleManifest $manifest = null,
+    ): ProjectPackagePlan {
+        $reflection = new \ReflectionClass(ProjectDependencySync::class);
+        $facade = $reflection->newInstanceWithoutConstructor();
+        $kernelConfig = require \dirname(__DIR__, 2) . '/config/kernel.php';
+
+        $reflection->getProperty('bootstrapSourceResolver')->setValue(
+            $facade,
+            ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+        );
+        $reflection->getProperty('kernelConfig')->setValue($facade, $kernelConfig);
+
+        [$snapshot, $intent] = $reflection->getMethod('configurationIntent')->invoke(
+            $facade,
+            $root,
+        );
+
+        return self::planner($manifest)->plan($root, $intent, $snapshot);
+    }
+
+    private static function runtimeManifest(bool $withConsoleProviders = true): ModuleManifest
+    {
+        $packagesRoot = \dirname(__DIR__, 4);
+        $catalog = new ReleaseInstallationCatalogLoader()->load();
+        $versions = [];
+
+        foreach ($catalog->entries() as $entry) {
+            $moduleId = $entry->moduleId();
+            $path = $packagesRoot
+                . '/' . $moduleId->layer()
+                . '/' . $moduleId->slug()
+                . '/composer.json';
+
+            $contents = \file_get_contents($path);
+
+            self::assertIsString($contents);
+
+            $package = \json_decode($contents, true, 512, \JSON_THROW_ON_ERROR);
+
+            self::assertIsArray($package);
+            self::assertSame($entry->composerName(), $package['name']);
+
+            if (!$withConsoleProviders) {
+                unset($package['extra']['coretsia']['consoleProviders']);
+            }
+
+            $versions[$entry->composerName()] = $package;
+        }
+
+        return new ComposerManifestReader(
+            new ComposerInstalledMetadataProvider([
+                [
+                    'root' => ['name' => 'coretsia/test-project'],
+                    'versions' => $versions,
+                ],
+            ]),
+        )->read();
+    }
+
+    private static function planner(?ModuleManifest $manifest = null): ProjectPackagePlanner
     {
         $kernelRoot = \dirname(__DIR__, 2);
         $kernelConfig = require $kernelRoot . '/config/kernel.php';
@@ -912,7 +1446,7 @@ final class ProjectPackagePlannerTest extends TestCase
         $graphResolver = new ModuleGraphResolver(new TopologicalSorter());
         $orchestrator = ModeInfrastructureTestSupport::orchestrator(
             $kernelRoot,
-            ModeInfrastructureTestSupport::manifest([]),
+            $manifest ?? ModeInfrastructureTestSupport::manifest([]),
         );
 
         return new ProjectPackagePlanner(
@@ -947,11 +1481,25 @@ final class ProjectPackagePlannerTest extends TestCase
         );
     }
 
-    /** @param list<string> $required */
+    /**
+     * @param list<string> $required
+     * @param array{
+     *     api: list<string>,
+     *     console: list<string>,
+     *     web: list<string>,
+     *     worker: list<string>,
+     * } $targetModules
+     */
     private static function writeCustomPreset(
         string $root,
         string $name,
         array $required,
+        array $targetModules = [
+            'api' => [],
+            'console' => [],
+            'web' => [],
+            'worker' => [],
+        ],
     ): void {
         $payload = [
             'schemaVersion' => 1,
@@ -959,6 +1507,7 @@ final class ProjectPackagePlannerTest extends TestCase
             'description' => null,
             'required' => $required,
             'modules' => [],
+            'targetModules' => $targetModules,
             'featureBundles' => [],
             'metadata' => [],
         ];

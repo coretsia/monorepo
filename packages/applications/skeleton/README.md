@@ -36,7 +36,11 @@ composer create-project coretsia/skeleton my-site
 cd my-site
 ```
 
-The initial Composer installation provides the Framework/Kernel bootstrap. It does not install the complete runtime module closure selected by application configuration.
+The initial Composer installation provides the Kernel-only Coretsia bootstrap dependency baseline through `coretsia/framework`, together with the Skeleton's application-owned Composer requirements, including `nyholm/psr7`.
+
+It does not install the complete runtime module closure selected by application configuration.
+
+The shipped application selects the Micro preset with `api`, `console`, and `web` in `activeTargets`. To use a different application composition, configure the intended membership, presets, and target-local module overrides in `config/app.php` before dependency synchronization. See [Bootstrap configuration](#bootstrap-configuration).
 
 Install the configured runtime packages:
 
@@ -46,7 +50,11 @@ php coretsia review
 php coretsia apply
 ```
 
-These explicit DependencySync operations reconcile the configuration-owned runtime package requirements. They are separate from the initial Composer installation.
+These explicit DependencySync operations reconcile the configuration-owned runtime package requirements for effective project membership, including the mandatory Console source host. They are separate from the initial Composer installation.
+
+Successful configured apply installs the CLI dependency closure independently of explicit Console membership. Normal CLI availability requires successful Console source-host composition and does not require generated runtime artifacts.
+
+Each application target retains its independent runtime module plan.
 
 ### Web and API applications
 
@@ -168,7 +176,9 @@ A target declaration is optional. An omitted target or an empty provider list co
 
 The same provider class can be declared independently for multiple targets.
 
-Kernel consumes providers belonging to the selected target after enabled runtime module providers. Application providers execute in their exact declaration-list order. Existing later-binding-wins and tag deduplication behavior remains authoritative.
+Kernel consumes providers belonging to the selected target after its enabled runtime module providers and, exclusively for Console composition, admitted package-owned Console contribution providers.
+
+Application providers execute in their exact declaration-list order. Canonical provider admission, duplicate rejection, later-binding-wins, and tag ordering and deduplication policies remain authoritative.
 
 Application providers implement the existing `ContainerDefinitionProviderInterface`. They contribute definitions through the canonical `ContainerDefinitionBuilder` and `ContainerDefinitionContext`.
 
@@ -191,6 +201,40 @@ Application provider declarations:
 - Are not runtime modules.
 
 Composer PSR-4 autoloading makes application classes available to PHP. It does not independently admit application providers into the Kernel container provider plan.
+
+### Application-owned Console commands
+
+Application-owned business commands belong to the consumer application and may be contributed through its Console definition providers.
+
+After implementing an application-owned Console provider, add it to the Console declaration in `apps/providers.php`, preserving other target declarations:
+
+```php
+AppTarget::Console->value => [
+    \App\Console\Provider\ConsoleServiceProvider::class,
+],
+```
+
+`ConsoleServiceProvider` is an application-owned example class, not a bundled Skeleton provider. The Skeleton ships no placeholder business commands.
+
+The provider implements `ContainerDefinitionProviderInterface`, registers each actual command service under its exact class FQCN, and contributes the canonical `cli.command` tag with priority `0` and the seven metadata keys `name`, `summary`, `group`, `hidden`, `arguments`, `options`, and `scope`, derived from the corresponding command-class constants.
+
+For a Console-local business command, the class declares:
+
+```php
+public const array SCOPE = [
+    'kind' => 'console',
+    'targets' => [['app' => 'console']],
+    'selector' => null,
+];
+```
+
+Application commands may instead declare project-wide or target-specific operations through the same canonical scope contract.
+
+The Console provider declaration is admitted independently of explicit Console membership in `activeTargets`. It does not select additional runtime modules or install Composer packages.
+
+Inspect the available commands through `php coretsia list` or the applicable target-filtered catalog.
+
+The normative command metadata and scope contract is defined in [Tags SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/tags.md).
 
 ### Shipped home composition
 
@@ -224,9 +268,13 @@ Dependency synchronization is a project-owned consumer operation. It is never tr
 
 All `DependencySync` operations execute from the Skeleton application root and use the installed Kernel bootstrap.
 
-`DependencySync` resolves one project-wide bootstrap snapshot, derives each active target's effective preset and module policy, and reconciles the resulting project-wide package union.
+`DependencySync` resolves one project-wide bootstrap snapshot, derives effective project membership and each selected target's effective preset and module policy, and reconciles the resulting project-wide package union.
 
-Project-wide application membership is defined exclusively by the resolved `activeTargets` bootstrap input. DependencySync does not infer targets from application directories, preset-map keys, or installed packages.
+Configured application membership is defined by the resolved `activeTargets` bootstrap input. `BootstrapSourceSnapshot::effectiveActiveTargets()` supplies the canonical Web fallback when that input is absent.
+
+`BootstrapSourceSnapshot::effectiveProjectTargets()` derives effective project membership by including the mandatory Console source host independently of explicit configured Console membership.
+
+Configured installation resolves each member's independent target-local runtime module closure. It does not activate multiple runtime applications or infer application membership from directories, preset-map keys, module overrides, or installed packages.
 
 The three operations are:
 
@@ -245,7 +293,7 @@ php coretsia plan --preset=web=enterprise
 php coretsia review --preset=web=enterprise
 ```
 
-The syntax is `--preset=<target>=<preset>`. The target must already belong to the effective `activeTargets` set. The override affects only the specified target's read-only plan and is never persisted.
+The syntax is `--preset=<target>=<preset>`. The target must already belong to effective project membership, which includes Console independently of explicit configured Console membership. The override affects only the specified target's read-only plan and is never persisted.
 
 `apply` rejects every `--preset` argument, including values equal to persistent configuration. To change the applied preset, update the supported bootstrap configuration source before applying.
 
@@ -264,13 +312,17 @@ DependencySync records the Coretsia root requirements it owns under `extra.coret
 
 Every explicit non-Coretsia root in `require` or `require-dev` remains protected. Its root constraint, locked identity, and installed identity MUST remain unchanged during synchronization.
 
+The shipped `nyholm/psr7` requirement is an explicit application-owned Composer dependency and remains protected during DependencySync independently of configured application membership.
+
+A Console-only or Worker-only composition without HTTP runtime modules does not implicitly remove this requirement. The application owner may explicitly remove or replace it through ordinary Composer operations when the selected workloads and other application dependencies do not require it.
+
 Effectful apply acquires the existing project lock:
 
 ```text
 var/locks/dependency-sync.lock
 ```
 
-Under the lock, it re-resolves current configuration-owned application membership and installation-relevant bootstrap values before Composer effects. A changed approved installation plan fails before mutation.
+Under the lock, it re-resolves current effective project membership and installation-relevant bootstrap values before Composer effects. A changed approved installation plan fails before mutation.
 
 Composer effects are not transactionally atomic across `composer.json`, `composer.lock`, and `vendor/`. After effects begin, subsequent Composer or verification failures may return `RECOVERY_REQUIRED` with a recovery receipt stored under:
 
@@ -278,7 +330,7 @@ Composer effects are not transactionally atomic across `composer.json`, `compose
 var/dependency-sync/recovery/<recoveryReceiptId>/
 ```
 
-Fresh verification resolves a new source snapshot and actual `activeTargets` and independently verifies the installed `ModulePlan` of every selected target. It does not trust only the approved verification envelope or reuse temporary preset overrides.
+Fresh verification resolves a new source snapshot, derives effective project membership including the mandatory Console source host, and independently verifies the installed `ModulePlan` of every selected target. It does not trust only the approved verification envelope or reuse temporary preset overrides.
 
 A repeated apply is a stable no-op when effective configuration, managed Composer requirements, lock/vendor state, and target-local installed plans already match.
 
@@ -292,42 +344,53 @@ Ordinary Composer `require`, `remove`, and `update` operations remain available 
 
 ### Shipped runtime module selection
 
-The shipped application uses the canonical `micro` preset for its Web, API, and Console targets.
+The shipped application uses the canonical `micro` preset with configured Web, API, and Console membership.
 
-The Micro preset selects these runtime module roots:
+The Micro preset defines the following common and target-local runtime roots:
+
+| Selection scope                 | Runtime module roots                                                                 |
+|---------------------------------|--------------------------------------------------------------------------------------|
+| Common required roots           | `core.foundation`, `core.kernel`                                                     |
+| Common selectable roots         | `platform.logging`                                                                   |
+| Web and API target-local roots  | `platform.http`, `platform.http-app`, `platform.problem-details`, `platform.routing` |
+| Console target-local roots      | `[]`                                                                                 |
+| Worker target-local roots       | `[]`                                                                                 |
+
+Kernel application-role policy additionally requires `platform.cli` exclusively for Console, independently of preset selection. The CLI module cannot be excluded from Console or enabled in another application target.
+
+Each target resolves its runtime dependency closure independently. The default Web and API plans include the transitive Errors and Redaction modules.
+
+The default Console runtime module plan contains:
 
 ```text
 core.foundation
 core.kernel
 platform.cli
-platform.http
-platform.http-app
-platform.logging
-platform.problem-details
-platform.routing
-```
-
-The effective runtime module plan also includes the transitive dependencies:
-
-```text
 platform.errors
+platform.logging
 platform.redaction
 ```
 
-The shipped Console configuration excludes:
+The default Micro Worker runtime module plan contains:
 
 ```text
-platform.http-app
-platform.problem-details
+core.foundation
+core.kernel
+platform.logging
+platform.redaction
 ```
 
-The Console target retains `platform.http` because its provider owns the HTTP Maintenance CLI commands. These commands manage and inspect application maintenance state without requiring HTTP request handling or HTTP response factories.
+Worker membership alone does not enable `platform.worker`. Select Hybrid or Enterprise for Worker, or explicitly include `platform.worker` in the Worker-local module selection under another compatible preset.
 
-The Console target also retains the CLI and Routing command owners required by the shipped application preparation workflows.
+The canonical Micro Console and Worker compositions have no default HTTP or Routing runtime modules. HTTP-specific exclusions are not required for these compositions.
 
-The `micro` preset is a runtime selection policy, not a Composer installation list. Physical package installation and runtime module selection remain separate operations.
+Routing commands are contributed through the admitted Routing Console provider when applicable Web or API targets enable Routing. Maintenance commands are project-wide installed-project contributions available while their owning HTTP package remains installed. Neither contribution activates its owning runtime module in Console.
 
-The canonical preset definitions and their effective module dependency policies are maintained by the Kernel. See Modes SSoT for the canonical mode policy and Module and Manifest SSoT for module metadata and dependency resolution.
+The `micro` preset is a runtime selection policy, not a Composer installation list. Physical package installation, target-local runtime enablement, and Console command contribution availability remain separate concerns.
+
+The absence of HTTP runtime modules does not remove application-owned Composer dependencies. In particular, the shipped `nyholm/psr7` requirement remains protected by the canonical DependencySync policy.
+
+The canonical preset definitions and their effective module dependency policies are maintained by Kernel. See [Modes SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/modes.md) and [Modules and Manifests SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/modules-and-manifests.md).
 
 ## Configuration
 
@@ -354,14 +417,6 @@ return [
         'web',
     ],
     'preset' => 'micro',
-    'moduleOverrides' => [
-        'console' => [
-            'exclude' => [
-                'platform.http-app',
-                'platform.problem-details',
-            ],
-        ],
-    ],
     'debug' => false,
     'artifactsCacheDir' => 'var/cache',
 ];
@@ -377,19 +432,163 @@ Optional target-specific preset selection can be declared through `presets`:
 ],
 ```
 
-Target-local module selection is configured through `moduleOverrides`, as shown in the shipped configuration above.
+Optional target-local module inclusions and exclusions are configured through `moduleOverrides`. The shipped configuration does not require any module overrides.
 
 The `appEnv` value is a validated non-empty environment name, not a fixed enumeration. The documented presets are the four canonical built-in presets; preset overrides may select other valid, explicitly provided presets.
 
-`activeTargets` defines project-wide DependencySync installation membership. It is a non-empty list of unique canonical targets: `api`, `console`, `web`, or `worker`. Absence uses the DependencySync-owned `['web']` fallback; an explicit empty list is invalid.
+`activeTargets` defines configured application membership. It is a non-empty list of unique canonical targets: `api`, `console`, `web`, or `worker`. An explicit empty list is invalid.
+
+When `activeTargets` is absent from the effective bootstrap sources, `BootstrapSourceSnapshot::effectiveActiveTargets()` supplies `['web']`.
+
+`BootstrapSourceSnapshot::effectiveProjectTargets()` derives complete effective project membership by including Console. Configured installation and CLI project-target admission use this effective membership without changing configured `activeTargets` or replacing explicit runtime target selection.
 
 A target-specific `presets` entry takes precedence over the global `preset` fallback. Explicit target-local `BootstrapInput::preset()` may take precedence over both. Preset-map entries and module-override entries do not add application membership.
 
 `BootstrapSourceResolver` resolves one project-wide immutable source snapshot. `BootstrapConfigResolver` then constructs independent target-local configurations for explicit AppTargets. Neither reading bootstrap configuration nor resolving a preset installs or activates additional packages.
 
-`moduleOverrides.include` and `moduleOverrides.exclude` are target-local ModuleId lists. Required modules and active transitive dependencies cannot be excluded. A physically missing selected module causes bootstrap failure.
+The `include` and `exclude` lists under each target's `moduleOverrides` entry contain canonical ModuleId values. Required modules and active transitive dependencies cannot be excluded. Kernel application-role policy requires `platform.cli` exclusively for Console and rejects its exclusion or non-Console runtime selection. A physically missing selected module causes bootstrap failure.
 
 The file MUST NOT contain package-owned configuration roots such as `foundation`, `kernel`, `cli`, `errors`, `logging`, or `worker`. Those are loaded separately during application configuration composition.
+
+#### Console-only application
+
+For a dedicated Console application, replace the `activeTargets` entry in `config/app.php` with:
+
+```php
+'activeTargets' => [
+    'console',
+],
+```
+
+Retain the Micro preset and the other applicable bootstrap settings.
+
+The canonical Console composition requires no HTTP runtime modules, Routing runtime modules, HTTP factory configuration, or HTTP-specific module exclusions.
+
+After selecting the composition, explicitly reconcile the installed dependencies:
+
+```bash
+php coretsia plan
+php coretsia review
+php coretsia apply
+```
+
+Inspect available commands:
+
+```bash
+php coretsia list
+php coretsia list --target=console
+php coretsia workflow:list
+```
+
+The shipped Web and API preparation workflows remain declared but are unavailable when their destinations or required commands are unavailable.
+
+Application-owned Console business commands may be registered through the Console declaration in `apps/providers.php`.
+
+#### Web-only application
+
+For a dedicated Web application, replace the `activeTargets` entry in `config/app.php` with:
+
+```php
+'activeTargets' => [
+    'web',
+],
+```
+
+Effective project membership is `['console', 'web']`. The mandatory Console CLI dependency closure participates in configured installation without enabling `platform.cli` in the Web runtime.
+
+Explicit Console membership is not required.
+
+Run the configured DependencySync operations and prepare the Web target:
+
+```bash
+php coretsia plan
+php coretsia review
+php coretsia apply
+php coretsia list --target=web
+php coretsia workflow:run prepare-web
+composer serve -- --target=web
+```
+
+The Web preparation and startup path is identical when configured `activeTargets` is entirely absent and the canonical Web fallback applies.
+
+#### Worker-only application
+
+For a dedicated Worker application, configure the following entries in `config/app.php`, retaining the other applicable bootstrap settings:
+
+```php
+'activeTargets' => [
+    'worker',
+],
+'preset' => 'hybrid',
+```
+
+Effective project membership is `['console', 'worker']`. Both targets use the Hybrid preset and resolve independent target-local module plans. Worker runtime participation is selected exclusively for Worker, while CLI participation is required exclusively for Console.
+
+Hybrid and Enterprise select `platform.worker` by default for the Worker target. Under Micro or Express, Worker runtime participation requires an explicit `platform.worker` entry in `moduleOverrides.worker.include`.
+
+The default queue Worker composition requires no HTTP runtime modules, Routing runtime modules, HTTP factory configuration, or HTTP-specific module exclusions.
+
+Create `apps/worker/config/worker.php` where Worker-local configuration overrides are required.
+
+Provide a compatible real task source through a selected runtime module or an application-owned definition provider. The Skeleton does not bundle a production task-source implementation.
+
+For an application-owned task source, add its actual provider to the Worker declaration in `apps/providers.php`, preserving other applicable declarations:
+
+```php
+AppTarget::Worker->value => [
+    \App\Worker\Provider\QueueTaskSourceServiceProvider::class,
+],
+```
+
+`QueueTaskSourceServiceProvider` is an application-owned example class, not a bundled Skeleton provider. It must register the actual `WorkerTaskSourceInterface` implementation through the canonical `worker.task_source` tag with metadata matching the selected `worker.task_type`. Exactly one matching task source is required.
+
+Additional runtime modules and Composer dependencies must be selected explicitly when required by the workload or task-source implementation.
+
+After configuring the Worker application, reconcile the installed dependencies and prepare the Worker generation:
+
+```bash
+php coretsia plan
+php coretsia review
+php coretsia apply
+php coretsia list --target=worker
+php coretsia config:compile --target=worker
+php coretsia cache:verify --target=worker
+```
+
+Start the foreground Worker supervisor:
+
+```bash
+php coretsia worker:start
+```
+
+Worker startup uses the actual Worker target configuration, module plan, and generated artifacts. Successful command discovery and artifact verification do not establish task-source readiness or process-driver compatibility.
+
+From another terminal, inspect or stop the active supervisor:
+
+```bash
+php coretsia worker:status
+php coretsia worker:health
+php coretsia worker:stop
+```
+
+These lifecycle commands are project-scoped operations. They remain available independently of current Worker target membership or runtime-module enablement while the Worker package remains physically installed with valid module metadata and Console composition succeeds.
+
+They appear in the unfiltered command catalog, not in target-filtered listings.
+
+Stop the active pool before physically removing the Worker package through Composer or configured DependencySync apply.
+
+#### Effective project membership
+
+The effective project membership for the supported configurations is:
+
+| Configured `activeTargets`  | Effective project membership |
+|-----------------------------|------------------------------|
+| `['api', 'console', 'web']` | `['api', 'console', 'web']`  |
+| `['console']`               | `['console']`                |
+| `['web']`                   | `['console', 'web']`         |
+| `['api']`                   | `['api', 'console']`         |
+| `['worker']`                | `['console', 'worker']`      |
+| absent                      | `['console', 'web']`         |
 
 ### HTTP factory configuration
 
@@ -674,7 +873,15 @@ DependencySync operations are not packaged CLI commands.
 
 ### Packaged CLI
 
-Normal CLI commands require the corresponding runtime packages to be installed and enabled.
+Normal CLI commands require the mandatory CLI dependency closure to be installed and canonical Console source-host composition to succeed.
+
+Console is a mandatory effective project member independently of explicitly configured Console membership.
+
+The actual command catalog contains admitted native Console commands, package-owned Console command contributions, and application-owned Console commands.
+
+Enabled contributions require applicable owner-module participation in successfully resolved project target plans. Installed-project contributions require valid installed declarations independently of owner runtime-module enablement.
+
+Command contribution availability does not require enabling foreign runtime modules in the Console module plan.
 
 The project-root launcher delegates normal commands to the Composer-installed:
 
@@ -688,7 +895,10 @@ Examples of packaged commands:
 
 ```bash
 php coretsia list
+php coretsia list --target=console
+php coretsia list --target=web
 php coretsia help
+php coretsia help config:compile
 php coretsia doctor
 php coretsia debug:modules --target=web
 php coretsia config:validate --target=web
@@ -699,9 +909,21 @@ php coretsia routes:compile --app=web
 php coretsia cache:verify --target=web
 ```
 
-Kernel operations use explicit `--target=web|api|console|worker` arguments. Routing operations use `--app=web|api|console|worker`.
+Unfiltered `list` displays all visible available commands, including project-scoped commands.
+
+The optional `list --target=web|api|console|worker` argument filters command presentation by effective target applicability. The requested target must belong to effective project membership. This filter does not select an execution destination or boot the requested runtime target.
+
+Project-scoped commands expose empty effective target lists and appear only in unfiltered listings.
+
+Command-specific help exposes the command's arguments, options, scope, effective targets, selector, and owner.
+
+Kernel operations use explicit `--target=web|api|console|worker` arguments. Routing operations require an explicit `--app=web|api` argument and applicable Routing participation in the selected destination. The examples targeting Web require effective Web membership and the corresponding command availability.
+
+Project-scoped operations do not select a runtime destination. Fixed-target operations such as `worker:start` do not introduce a synthetic target selector.
 
 The operation target does not change the CLI host target, which remains Console.
+
+Successful command discovery does not establish destination configuration validity, generated artifact freshness, or runtime readiness. An isolated target-local module resolution failure does not remove Kernel Ops diagnostics for the affected effective project target.
 
 The `doctor` command is an ultra-early diagnostic path and does not require Kernel host boot or generated artifacts.
 
@@ -736,9 +958,17 @@ Workflow execution uses the existing workflow validation, command-reference vali
 
 Execution is fail-fast and is not transactional across steps. Artifact publication completed by an earlier step is not rolled back when a later step fails.
 
-Workflow execution does not run DependencySync. Workflow command references do not install or enable runtime modules; removing a command-owning module requires updating or removing affected definitions.
+Workflow execution does not run DependencySync. Workflow command references do not install or enable runtime modules.
 
-The underlying Kernel and Routing commands remain independently executable for selective preparation and diagnostics.
+The workflow catalog admits each complete normalized definition against the actual available command catalog and canonical step-input and target applicability validation.
+
+An unavailable command or destination, a prohibited composite-command reference, or structurally invalid step input rejects the affected normalized workflow independently of unrelated valid workflows. Rejected workflows are omitted from `workflow:list`. Explicit execution of a rejected workflow preserves its corresponding canonical error code and reason before any step executes.
+
+Structural validation of the complete workflow definition map remains mandatory.
+
+The shipped preparation workflows may remain declared when their required targets or commands are unavailable. Console-only applications do not need to remove the Web or API preparation definitions.
+
+The underlying Kernel and Routing commands remain independently executable for selective preparation and diagnostics subject to their canonical command availability and destination admission requirements.
 
 ### HTTP development scripts
 
@@ -809,7 +1039,7 @@ The application-owned `prepare-web` and `prepare-api` workflows prepare Kernel a
 3. Routing artifact compilation and publication.
 4. Kernel generation verification.
 
-The workflows are the canonical complete-preparation path. Individual Kernel and Routing commands remain available for selective execution and diagnostics.
+The admitted workflows are the canonical complete-preparation path for their applicable Web and API destinations. Individual Kernel and Routing commands remain available for selective execution and diagnostics subject to canonical command availability and destination admission.
 
 Runtime startup and development serving never compile, publish, repair, or synchronize artifacts automatically.
 

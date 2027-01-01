@@ -31,13 +31,30 @@ The canonical workflow execution flow is:
 
 ```text
 coretsia workflow:run <workflow>
-    -> final CommandCatalog and lazy WorkflowCatalog
-    -> validated, ordered WorkflowDefinition
-    -> for each normal step: shared input normalization and validation
-    -> fresh child CommandOutputBuffer
-    -> existing CommandRunner and one Kernel CLI UnitOfWork
-    -> lazily resolved command owner and child CommandOutputBatch
-    -> ordered WorkflowResult in one parent output record
+    -> final available CommandCatalog
+    -> CliApplication: parse argv, select descriptor, normalize input
+    -> CommandRunner
+       -> canonical composite execution validation
+       -> start composite command lifecycle observation
+       -> lazy WorkflowRunCommand service resolution
+          -> lazy WorkflowCatalog
+             -> canonical workflow schema normalization
+             -> complete per-workflow command and input admission
+             -> available workflows and fixed rejection records
+       -> verify composite command identity
+       -> require admitted, ordered WorkflowDefinition
+       -> for each executed normal step:
+          -> shared input normalization
+          -> fresh child CommandOutputBuffer
+          -> CommandRunner
+             -> canonical execution validation
+             -> start normal command lifecycle observation
+             -> one Kernel CLI UnitOfWork
+                -> lazily resolve and execute the selected command
+             -> finalize normal command lifecycle observation
+          -> finalize child CommandOutputBatch
+       -> ordered WorkflowResult in one parent output record
+       -> finalize composite command lifecycle observation
     -> one shared redaction and formatting pass
     -> ConsoleOutputWriter
 ```
@@ -48,7 +65,11 @@ coretsia workflow:run <workflow>
 
 `workflow:run` is the only source-host command allowed to use the internal `Coretsia\Platform\Cli\Runner\CompositeCommandInterface` in this decision. Its exact built-in service identity is `Coretsia\Platform\Cli\Command\WorkflowRunCommand`. It does not implement the public `Coretsia\Contracts\Cli\Command\CommandInterface` and is not an extension point for command-owner packages.
 
-The composite exception is enforced by the platform-owned `CommandTagSchema` allowlist, not by an additional `cli.command` tag field. The exact six metadata keys remain `name`, `summary`, `group`, `hidden`, `arguments`, and `options`. A descriptor's derived `normal|composite` execution kind is internal and cannot be configured or overridden. External tagged commands continue to require `CommandInterface`.
+The composite exception is enforced by the platform-owned `CommandTagSchema` allowlist, not by an additional `cli.command` tag field. The canonical seven-key metadata contract defined by `docs/ssot/tags.md` contains `name`, `summary`, `group`, `hidden`, `arguments`, `options`, and `scope` and applies equally to normal commands and the single protected composite command.
+
+`workflow:run` declares project scope with empty static and effective target lists and a null selector.
+
+A descriptor's derived `normal|composite` execution kind is internal and cannot be configured or overridden. External tagged commands continue to require `CommandInterface`.
 
 `CommandRunner` retains lazy service resolution and the existing class, name, interface, exit-code, and lifecycle-observability checks for the selected composite command. No other composite dispatcher or cross-package composite contract is introduced.
 
@@ -58,15 +79,74 @@ The `workflow:run` composite invocation has no outer Kernel CLI UoW, including b
 
 `workflow:list` remains a normal command and receives one CLI UoW. All other normal tagged commands keep the ADR-0034 one-UoW rule. A workflow step cannot be composite.
 
-`CommandRunner` owns one top-level `cli.command` lifecycle observation for `workflow:run`, without an outer UoW identity. Each executed step emits its own normal `cli.command` observation through `CommandRunner` inside its own UoW. `WorkflowRunner` and `WorkflowRunCommand` do not implement an independent observability or reset coordinator, and no workflow names, arguments, or option values become telemetry attributes or labels.
+`CommandRunner` owns one top-level `cli.command` lifecycle observation for `workflow:run`, without an outer UoW identity. Each executed normal step emits its own `cli.command` lifecycle observation through `CommandRunner` after successful execution validation. Span and Stopwatch start are attempted before the step's independent Kernel CLI UnitOfWork; span completion, metric observations, and completion logging are attempted after the complete UnitOfWork lifecycle, including after-hooks and reset. Context identifiers are captured inside the ordinary step UnitOfWork and do not enter the top-level composite observation. `WorkflowRunner` and `WorkflowRunCommand` do not implement an independent observability or reset coordinator, and no workflow names, arguments, or option values become telemetry attributes or labels.
 
 ### Decision 3: Discover and validate workflows only from canonical configuration
 
 Workflow definitions are declared only in the validated `cli.workflows.definitions` map. An empty map means no workflows. The CLI does not discover workflows from paths, directories, globs, the current working directory, command packages, or the filesystem.
 
-`WorkflowSchema` performs bounded canonical JSON-like normalization and deep shape validation. `WorkflowCatalog` consumes those normalized definitions and the final `CommandCatalog` when `workflow:list` or `workflow:run` is selected. It remains a lazy dependency: invalid deep workflow definitions do not block unrelated CLI commands, while invalid static configuration map boundaries still fail through Kernel configuration validation.
+ConfigKernel Phase B validates the structural configuration boundaries of the `cli.workflows.definitions` map.
 
-Before any step executes, `WorkflowCatalog` validates every configured workflow and verifies that all referenced commands exist and have normal execution kind. It resolves no command services. `WorkflowRunner` obtains each final descriptor, constructs structured input through `WorkflowStepInputFactory`, and delegates descriptor-dependent input normalization and validation to the existing `CommandInputValidator` immediately before dispatch. Command-owner domain validation remains with each command.
+`WorkflowSchema` performs bounded canonical JSON-like normalization and deep definition-shape validation. Invalid definition structure fails through `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID: workflow-definition-invalid`.
+
+`WorkflowCatalog` consumes normalized definitions, the final available `CommandCatalog`, `CommandInputValidator`, and `WorkflowStepInputFactory` when `workflow:list` or `workflow:run` is selected.
+
+Workflow dependencies remain lazy. Invalid deep workflow definition structure does not block unrelated normal commands when static configuration boundaries remain valid.
+
+#### Complete workflow admission
+
+`WorkflowCatalog` independently validates every normalized workflow before making it available.
+
+For every declared step, it:
+
+1. Looks up the referenced descriptor in the final available command catalog. If absent, records command unavailability and proceeds to the next declared step without attempting descriptor-dependent validation.
+2. Requires normal execution kind for every available referenced descriptor. A composite descriptor records a structural failure and is not processed as a normal step.
+3. Constructs structured input through `WorkflowStepInputFactory` only for an available normal descriptor.
+4. Applies `CommandInputValidator::normalizeForWorkflow()` using the canonical argument, option, normalization, and effective target-applicability rules. A `CliInputInvalidException` records a structural failure with its canonical reason; a null result records target unavailability. Unexpected failures remain fail-closed and are not converted into workflow-local rejection records.
+
+Catalog admission itself resolves no referenced command services, creates no additional command UnitOfWork, and produces no child-command execution observations or side effects. The normal `workflow:list` invocation retains its own CLI UnitOfWork.
+
+Workflow-local rejection does not invalidate other workflows that satisfy all admission requirements. Unavailable commands or targets, prohibited composite references, and descriptor-dependent input validation failures are retained as fixed workflow-local rejection records.
+
+All declared steps are evaluated in their canonical declaration order. The first structural failure and the first availability failure are retained independently.
+
+Structural failures include prohibited composite references and invalid input for an available descriptor. Availability failures include missing available command descriptors and structurally valid input selecting an unavailable target.
+
+Structural failures take precedence over availability failures. Within each failure category, the first failure in canonical step declaration order is authoritative.
+
+The complete workflow is rejected if any step fails admission. No partial workflow is made available.
+
+#### Available workflow projection and explicit lookup
+
+`WorkflowCatalog::definitions()` exposes only completely admitted workflows. `workflow:list` lists only these workflows and MUST NOT fail merely because another configured workflow was rejected during catalog admission.
+
+Explicit `workflow:run` lookup through `WorkflowCatalog::require()` retains the selected canonical failure identity:
+
+| Rejection condition                             | Error code                                 | Reason                             |
+|-------------------------------------------------|--------------------------------------------|------------------------------------|
+| Referenced command descriptor unavailable       | `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID` | `workflow-command-unknown`         |
+| Referenced command is composite                 | `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID` | `workflow-command-composite`       |
+| Structurally valid target selection unavailable | `CORETSIA_CLI_INPUT_INVALID`               | `cli-target-invalid`               |
+| Invalid normalized step input                   | `CORETSIA_CLI_INPUT_INVALID`               | Canonical input-validation reason. |
+| Invalid or unknown workflow lookup              | `CORETSIA_CLI_WORKFLOW_NOT_FOUND`          | `workflow-not-found`               |
+
+Missing or unknown explicitly required target selectors retain `cli-target-invalid` as a structural input failure. Structurally valid but unavailable selectors retain the same reason as an availability failure.
+
+Rejection records retain only the fixed failure kind and canonical reason. Raw workflow definitions, input values, requested target text, service identities, and Throwable messages MUST NOT be exposed.
+
+Explicit execution of a rejected workflow fails before its first step is dispatched or any step service is resolved. The existing composite invocation observability remains in effect; no child-command observability or child UnitOfWork is introduced.
+
+#### Executed step dispatch
+
+`WorkflowRunner` executes only an admitted workflow obtained through the canonical catalog lookup.
+
+For every executed normal step, it obtains the final descriptor, constructs structured input through `WorkflowStepInputFactory`, and applies `CommandInputValidator::normalize()` before dispatch.
+
+`CommandRunner` applies the single canonical execution-validation boundary through `CommandInputValidator::validate()` before child-command observability, selected command service resolution, or entry into the step's CLI UnitOfWork.
+
+Workflow catalog admission is a descriptor-based eligibility projection rather than an additional command execution boundary. Direct commands and executed workflow steps use the same canonical execution-validation policy.
+
+Command-owner domain validation and authoritative Kernel destination admission remain separate from CLI applicability validation.
 
 Workflow definitions contain exact ordered step arguments and command-owned options. They do not contain callbacks, service ids, shell fragments, conditionals, loops, retries, templates, or environment substitutions. `workflow:run` accepts one required workflow name and has no command-owned options: it does not support `--mode`, `--preset`, or inherited `--target`. Kernel operation steps specify their own `target` in their definitions; Kernel retains bootstrap preset selection and operations ownership.
 
@@ -74,9 +154,19 @@ Workflow definitions contain exact ordered step arguments and command-owned opti
 
 `WorkflowRunner` executes steps in definition order and stops on the first non-zero valid exit code or propagated Throwable. A completed workflow result includes the first failing step with its completed output records, but no unexecuted steps. If all steps return `0`, the completed result succeeds; otherwise it returns the first non-zero step exit code.
 
-Each step uses a fresh invocation-local `CommandOutputBuffer` created only after successful input validation. A throwing step's buffer is discarded without finalization or partial rendering. A Throwable propagates unchanged to the existing `CliApplication` error boundary; no completed `WorkflowResult` is produced on a thrown exception or step-input validation failure.
+Each executed step uses a fresh invocation-local `CommandOutputBuffer` created after step-input normalization and supplied to `CommandRunner`.
 
-Workflow execution is not transactional across steps. Earlier completed steps may already have committed their Kernel-owned or command-owner effects when a later step fails validation, throws, returns non-zero, or encounters a final output error. There is no rollback, compensation, retry, continue-on-error policy, parallel execution, or recovery coordinator.
+The runner validates normalized input before entering command execution. A rejected or throwing step's buffer is discarded without finalization or partial rendering.
+
+A Throwable propagates unchanged to the existing `CliApplication` error boundary; no completed `WorkflowResult` is produced on a thrown exception or execution-time step-input validation failure.
+
+Workflow execution is not transactional across steps after complete workflow admission.
+
+Earlier completed steps may already have committed their Kernel-owned or command-owner effects when a later runtime dispatch is rejected, throws, returns non-zero, or the invocation encounters a final output error.
+
+Deterministic workflow admission failures MUST reject the entire workflow before its first step executes. Admitted workflows retain the ordinary sequential runtime failure and fail-fast semantics.
+
+There is no rollback, compensation, retry, continue-on-error policy, parallel execution, or recovery coordinator.
 
 Nested workflow execution is forbidden: a workflow step cannot dispatch `workflow:run` or any other composite command. No nested workflows or composite steps are allowed.
 
@@ -107,6 +197,8 @@ The exact ultra-early `coretsia doctor` invocation remains independent of Kernel
 ### Positive consequences
 
 - deterministic workflows reuse the final tag-first catalog, shared validation, and existing command-owner execution path;
+- complete workflow admission prevents rejected workflows from producing partial command execution or owner side effects;
+- workflow-local rejection preserves unrelated executable workflows and deterministic typed diagnostics;
 - one Kernel CLI UoW per executed step preserves Kernel hooks, reset, and context isolation without nesting;
 - workflow failures stop dispatch deterministically and produce no synthetic or partially rendered step results;
 - normal commands and `workflow:list` retain their established execution and UoW contracts;
@@ -118,7 +210,8 @@ The exact ultra-early `coretsia doctor` invocation remains independent of Kernel
 - workflow definitions are static and must specify all step arguments and options in advance;
 - one workflow can leave earlier completed command side effects when a later step fails;
 - an aggregated result can exceed the existing parent output budget even when individual child records were valid;
-- invalid configured workflow definitions prevent workflow commands from executing but do not prevent unrelated normal commands when static configuration boundaries remain valid.
+- invalid deep workflow definition structure prevents workflow catalog construction but does not prevent unrelated normal commands when static configuration boundaries remain valid;
+- command-reference, composite-reference, descriptor-dependent input, and target-applicability failures reject only the affected normalized workflow while preserving unrelated admitted workflows.
 
 ## Rejected alternatives
 

@@ -111,7 +111,7 @@ final class ErrorPortsShapeContractTest extends TestCase
 
     public function testErrorPortsCanComposeThroughFormatNeutralContracts(): void
     {
-        $mapper = new class() implements ExceptionMapperInterface {
+        $mapper = new class () implements ExceptionMapperInterface {
             public function map(
                 Throwable $throwable,
                 ?ErrorHandlingContext $context = null,
@@ -128,7 +128,7 @@ final class ErrorPortsShapeContractTest extends TestCase
             }
         };
 
-        $reporter = new class() implements ErrorReporterPortInterface {
+        $reporter = new class () implements ErrorReporterPortInterface {
             public ?ErrorDescriptor $descriptor = null;
 
             public ?ErrorHandlingContext $context = null;
@@ -142,7 +142,7 @@ final class ErrorPortsShapeContractTest extends TestCase
             }
         };
 
-        $handler = new class($mapper, $reporter) implements ErrorHandlerInterface {
+        $handler = new class ($mapper, $reporter) implements ErrorHandlerInterface {
             public function __construct(
                 private readonly ExceptionMapperInterface $mapper,
                 private readonly ErrorReporterPortInterface $reporter,

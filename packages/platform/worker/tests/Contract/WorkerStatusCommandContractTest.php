@@ -50,6 +50,17 @@ final class WorkerStatusCommandContractTest extends TestCase
         self::assertSame('starting', $output->json[0]['status']);
         self::assertSame(1, $output->json[0]['ready_worker_count']);
         self::assertSame(1, $client->statusCalls);
+        self::assertSame(1234, $output->json[0]['pid']);
+        self::assertSame(\str_repeat('a', 64), $output->json[0]['endpoint_hash']);
+        self::assertSame([], $output->errors);
+        self::assertSame(0, $client->stopCalls);
+        self::assertSame(0, $client->healthCalls);
+        self::assertSame([], WorkerStatusCommand::ARGUMENTS);
+        self::assertSame([], WorkerStatusCommand::OPTIONS);
+        self::assertSame(
+            ['kind' => 'project', 'targets' => [], 'selector' => null],
+            WorkerStatusCommand::SCOPE,
+        );
 
         $source = \file_get_contents(
             \dirname(__DIR__, 2) . '/src/Console/WorkerStatusCommand.php',
@@ -66,6 +77,13 @@ final class WorkerStatusCommandContractTest extends TestCase
                 'ConfigRepositoryInterface',
                 'WorkerServiceFactory',
                 'WorkerPoolSpec',
+                'ModulePlan',
+                'RuntimePathContext',
+                'RuntimeDiagnosticsInput',
+                'WorkerCommandTargetResolver',
+                'WorkerRuntimeEntrypointGuard',
+                'WorkerSupervisor',
+                'WorkerLifecycleLocatorStore',
             ] as $forbidden
         ) {
             self::assertStringNotContainsString($forbidden, $codeOnly);

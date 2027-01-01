@@ -129,6 +129,7 @@ final class HelloRouteE2ETest extends TestCase
         foreach (self::MODULES as $id) {
             self::assertTrue($plan->hasEnabledModule($id));
         }
+        self::assertFalse($plan->hasEnabledModule('platform.cli'));
         self::assertFalse($plan->hasEnabledModule('platform.routing-fixture-web'));
         self::assertFalse($source->get(RuntimeDiagnosticsInput::class)->artifactGenerationLoaded());
         $routeEnvelope = $source->get(RoutesCompiler::class)->compile();
@@ -330,8 +331,24 @@ final class HelloRouteE2ETest extends TestCase
             'schemaVersion' => 1,
             'name' => 'hello-fixture',
             'description' => 'Isolated hello route consumer.',
-            'required' => self::MODULES,
+            'required' => [
+                'core.foundation',
+                'core.kernel',
+            ],
             'modules' => [],
+            'targetModules' => [
+                'api' => [],
+                'console' => [],
+                'web' => [
+                    'platform.hello-consumer',
+                    'platform.hello-middleware',
+                    'platform.http',
+                    'platform.http-app',
+                    'platform.problem-details',
+                    'platform.routing',
+                ],
+                'worker' => [],
+            ],
             'featureBundles' => [],
             'metadata' => [],
         ]);
@@ -1064,7 +1081,8 @@ final class HelloRouteE2ETest extends TestCase
         self::assertIsString($presetBytes);
         $preset = require $presetPath;
         // Isolate the dependency closure from explicitly selected roots for these failures.
-        $preset['required'] = ['platform.http-app'];
+        $preset['required'] = [];
+        $preset['targetModules']['web'] = ['platform.http-app'];
         try {
             RoutingIntegrationFixture::php($presetPath, $preset);
             $resolution = $execution->moduleResolutionOrchestrator()->resolve($bootstrap);

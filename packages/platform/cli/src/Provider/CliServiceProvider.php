@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Provider;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
@@ -37,6 +38,7 @@ use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -100,6 +102,7 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
             $builder->tag(
                 ReservedTags::CLI_COMMAND,
                 $commandClass,
+                priority: 0,
                 meta: self::commandMeta($commandClass),
             );
         }
@@ -112,6 +115,7 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
         ContainerDefinitionContext $context,
     ): void {
         $definitions
+            ->requireService(CommandAvailabilityContextInterface::class)
             ->requireService(ConfigRepositoryInterface::class)
             ->requireService(ContainerInterface::class)
             ->requireService(TagRegistry::class)
@@ -125,20 +129,28 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
             ->requireService(ErrorHandlerInterface::class);
 
         $this->factory($definitions, ArgvInputParser::class, 'argvInputParser');
-        $this->factory($definitions, CommandInputValidator::class, 'commandInputValidator');
+        $this->factory($definitions, CommandInputValidator::class, 'commandInputValidator', [
+            self::ref(CommandAvailabilityContextInterface::class),
+        ]);
         $this->factory($definitions, CommandTagSchema::class, 'commandTagSchema');
         $this->factory($definitions, CommandOverrides::class, 'commandOverrides');
+        $this->factory($definitions, CommandAvailabilityResolver::class, 'commandAvailabilityResolver', [
+            self::ref(CommandAvailabilityContextInterface::class),
+        ]);
         $this->factory($definitions, CommandCatalog::class, 'commandCatalog', [
             self::ref(ConfigRepositoryInterface::class),
             self::ref(TagRegistry::class),
             self::ref(CommandTagSchema::class),
             self::ref(CommandOverrides::class),
+            self::ref(CommandAvailabilityResolver::class),
         ]);
         $this->factory($definitions, WorkflowSchema::class, 'workflowSchema');
         $this->factory($definitions, WorkflowCatalog::class, 'workflowCatalog', [
             self::ref(ConfigRepositoryInterface::class),
             self::ref(WorkflowSchema::class),
             self::ref(CommandCatalog::class),
+            self::ref(CommandInputValidator::class),
+            self::ref(WorkflowStepInputFactory::class),
         ]);
         $this->factory($definitions, WorkflowStepInputFactory::class, 'workflowStepInputFactory');
         $this->factory($definitions, WorkflowRunner::class, 'workflowRunner', [
@@ -179,6 +191,7 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
             self::ref(LoggerInterface::class),
             self::ref(ContainerInterface::class),
             self::ref(Stopwatch::class),
+            self::ref(CommandInputValidator::class),
         ]);
         $this->factory($definitions, SmartSuggestor::class, 'smartSuggestor');
 
@@ -231,6 +244,7 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
             $definitions->tag(
                 ReservedTags::CLI_COMMAND,
                 $commandClass,
+                priority: 0,
                 meta: self::commandMeta($commandClass),
             );
         }
@@ -275,7 +289,19 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
 
     /**
      * @param class-string<CacheVerifyCommand|ConfigCompileCommand|ConfigDebugCommand|ConfigHashCommand|ConfigValidateCommand|DebugModulesCommand|DoctorCommand|HelpCommand|ListCommand|WorkflowListCommand|WorkflowRunCommand> $class
-     * @return array{name: string, summary: string, group: string, hidden: bool, arguments: list<array<string, mixed>>, options: list<array<string, mixed>>}
+     * @return array{
+     *     name: string,
+     *     summary: string,
+     *     group: string,
+     *     hidden: bool,
+     *     arguments: list<array<string, mixed>>,
+     *     options: list<array<string, mixed>>,
+     *     scope: array{
+     *         kind: 'project'|'target'|'console',
+     *         targets: list<array{app: string}>,
+     *         selector: string|null,
+     *     },
+     * }
      */
     private static function commandMeta(string $class): array
     {
@@ -286,6 +312,7 @@ final class CliServiceProvider implements ServiceProviderInterface, ContainerDef
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ];
     }
 }

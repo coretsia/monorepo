@@ -64,7 +64,7 @@ final class MetricsRendererInterfaceShapeContractTest extends TestCase
 
     public function testMetricsRendererReturnsStringWithoutVendorApiRequirement(): void
     {
-        $renderer = new class() implements MetricsRendererInterface {
+        $renderer = new class () implements MetricsRendererInterface {
             public function contentType(): string
             {
                 return 'text/plain; version=0.0.4';

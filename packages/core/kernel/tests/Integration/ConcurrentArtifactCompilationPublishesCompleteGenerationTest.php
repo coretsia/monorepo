@@ -281,6 +281,8 @@ $moduleResolution = new \Coretsia\Kernel\Module\ModuleResolution(
                     ),
                 ],
             ),
+        projectTargets: [],
+        projectModulePlans: [],
     );
 
 $env = new class() implements

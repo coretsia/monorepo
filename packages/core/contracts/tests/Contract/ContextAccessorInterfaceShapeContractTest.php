@@ -89,7 +89,7 @@ final class ContextAccessorInterfaceShapeContractTest extends TestCase
 
     public function testContextAccessorCanDistinguishMissingKeyFromPresentNullValue(): void
     {
-        $accessor = new class([ 'presentNull' => null, 'operation' => 'contract-test', ]) implements ContextAccessorInterface {
+        $accessor = new class ([ 'presentNull' => null, 'operation' => 'contract-test', ]) implements ContextAccessorInterface {
             /**
              * @param array<string,mixed> $values
              */

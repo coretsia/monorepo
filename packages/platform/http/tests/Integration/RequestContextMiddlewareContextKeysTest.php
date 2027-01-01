@@ -216,7 +216,7 @@ final class RequestContextMiddlewareContextKeysTest extends TestCase
         $response->method('getStatusCode')->willReturn(200);
         $terminal = $this->createMock(RequestHandlerInterface::class);
         $terminal->expects(self::exactly(2))->method('handle')->willReturn($response);
-        $correlation = new class() implements CorrelationIdProviderInterface {
+        $correlation = new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -333,7 +333,7 @@ final class RequestContextMiddlewareContextKeysTest extends TestCase
         $tracer = $this->createMock(TracerPortInterface::class);
         $tracer->expects(self::once())->method('startSpan')->with('http.request', ['method' => 'GET'])
             ->willReturn($span);
-        $correlation = new class() implements CorrelationIdProviderInterface {
+        $correlation = new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return '01ARZ3NDEKTSV4RRFFQ69G5FAV';

@@ -31,6 +31,76 @@ final class SkeletonHttpDevelopmentCommandsTest extends TestCase
         parent::tearDownAfterClass();
     }
 
+    public function testDefaultSkeletonPreparesWebAndApiWithoutConsoleHttpRuntime(): void
+    {
+        $root = SkeletonHttpConsumerFixture::create();
+
+        try {
+            $configuration = SkeletonHttpConsumerFixture::readPhpArray($root . '/config/app.php');
+            self::assertSame(['api', 'console', 'web'], $configuration['activeTargets']);
+            self::assertSame('micro', $configuration['preset']);
+            self::assertArrayNotHasKey('moduleOverrides', $configuration);
+
+            $httpModules = [
+                'core.foundation',
+                'core.kernel',
+                'platform.errors',
+                'platform.http',
+                'platform.http-app',
+                'platform.logging',
+                'platform.problem-details',
+                'platform.redaction',
+                'platform.routing',
+            ];
+
+            $expectedModules = [
+                'api' => $httpModules,
+                'console' => [
+                    'core.foundation',
+                    'core.kernel',
+                    'platform.cli',
+                    'platform.errors',
+                    'platform.logging',
+                    'platform.redaction',
+                ],
+                'web' => $httpModules,
+            ];
+
+            foreach ($expectedModules as $target => $modules) {
+                $result = SkeletonHttpConsumerFixture::runPhpScript(
+                    $root,
+                    $root . '/coretsia',
+                    ['debug:modules', '--target=' . $target, '--format=json'],
+                );
+                self::assertSame(0, $result['exitCode'], $result['stdout'] . $result['stderr']);
+
+                $document = json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame('coretsia.cli-output@1', $document['schema'] ?? null);
+                self::assertSame('debug:modules', $document['meta']['command'] ?? null);
+                self::assertSame('success', $document['meta']['outcome'] ?? null);
+                self::assertCount(1, $document['data']['records'] ?? []);
+
+                $record = $document['data']['records'][0];
+                self::assertSame('json', $record['type'] ?? null);
+
+                $payload = $record['payload'] ?? null;
+                self::assertIsArray($payload);
+                self::assertSame($target, $payload['app_target'] ?? null);
+                self::assertSame('micro', $payload['preset'] ?? null);
+                self::assertSame('modules.debug', $payload['operation'] ?? null);
+                self::assertSame('success', $payload['outcome'] ?? null);
+                self::assertSame($modules, $payload['data']['enabled'] ?? null);
+                self::assertSame([], $payload['data']['excluded'] ?? null);
+            }
+
+            self::assertFileExists($root . '/var/cache/web/current');
+            self::assertFileExists($root . '/var/cache/api/current');
+            self::assertDirectoryDoesNotExist($root . '/var/cache/console');
+        } finally {
+            SkeletonHttpConsumerFixture::remove($root);
+        }
+    }
+
     public function testConsumerComposerSmokeHttpRunsAgainstAnExistingServerWithoutOwningItsLifecycle(): void
     {
         $root = SkeletonHttpConsumerFixture::create();

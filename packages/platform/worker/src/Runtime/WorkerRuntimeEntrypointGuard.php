@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Worker\Runtime;
 
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\Exception\RuntimeDriverConflictException;
@@ -30,8 +31,8 @@ use Coretsia\Platform\Worker\Module\WorkerModule;
 /**
  * Worker-owned runtime entrypoint compatibility boundary.
  *
- * WorkerRuntimeEntrypointGuard validates the Worker-owned
- * WorkerModule::MODULE_ID participation precondition, maps an
+ * WorkerRuntimeEntrypointGuard validates the canonical Worker target
+ * and WorkerModule::MODULE_ID participation preconditions, maps an
  * already-normalized WorkerPoolSpec to explicit runtime-driver contributions,
  * and delegates only Kernel-owned runtime-driver matrix resolution to
  * RuntimeDriverResolver.
@@ -51,6 +52,20 @@ final readonly class WorkerRuntimeEntrypointGuard
 
     /**
      * @throws WorkerStartFailedException
+     */
+    public function assertWorkerTargetAllowed(ModulePlan $modulePlan): void
+    {
+        if ($modulePlan->app() !== AppTarget::Worker->value) {
+            throw WorkerStartFailedException::targetInvalid();
+        }
+
+        if (!$modulePlan->hasEnabledModule(WorkerModule::MODULE_ID)) {
+            throw WorkerStartFailedException::moduleNotEnabled();
+        }
+    }
+
+    /**
+     * @throws WorkerStartFailedException
      * @throws RuntimeDriverConflictException
      * @throws RuntimeDriverInvalidConfigException
      */
@@ -59,9 +74,7 @@ final readonly class WorkerRuntimeEntrypointGuard
         ModulePlan $modulePlan,
         WorkerPoolSpec $spec,
     ): void {
-        if (!$modulePlan->hasEnabledModule(WorkerModule::MODULE_ID)) {
-            throw WorkerStartFailedException::moduleNotEnabled();
-        }
+        $this->assertWorkerTargetAllowed($modulePlan);
 
         $this->runtimeDriverResolver->resolve(
             config: $config,

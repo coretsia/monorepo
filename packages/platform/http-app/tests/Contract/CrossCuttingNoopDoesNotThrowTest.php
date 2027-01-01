@@ -129,7 +129,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
         $builder->instance('action.fail', $broken);
         $builder->instance(
             'action.type',
-            new class() {
+            new class () {
                 public function __invoke(int $value): never
                 {
                     throw new \LogicException('unresolved-action-executed');
@@ -138,7 +138,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
         );
         $builder->instance(
             'action.json',
-            new class() {
+            new class () {
                 public function __invoke(): array
                 {
                     return ['z' => 2, 'a' => 1];
@@ -147,7 +147,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
         );
         $builder->instance(
             'action.unsupported',
-            new class() {
+            new class () {
                 public function __invoke(): float
                 {
                     return 1.5;

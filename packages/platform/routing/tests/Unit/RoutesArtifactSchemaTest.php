@@ -500,7 +500,7 @@ final class RoutesArtifactSchemaTest extends TestCase
                 RoutesArtifactInvalidException::REASON_PAYLOAD_INVALID,
             );
         }
-        $classifier = new class() implements SensitiveKeyClassifierInterface {
+        $classifier = new class () implements SensitiveKeyClassifierInterface {
             public function classify(string $key): ?RedactionKind
             {
                 throw new \RuntimeException('synthetic private classifier failure');
@@ -803,7 +803,7 @@ final class RoutesArtifactSchemaTest extends TestCase
         $tags->add(ReservedTags::ROUTING_ROUTE_PROVIDER, 'fixture');
         $container = new ContainerBuilder()->instance(
             'fixture',
-            new class($routes) implements RouteProviderInterface {
+            new class ($routes) implements RouteProviderInterface {
                 /** @param list<RouteDefinition> $routes */
                 public function __construct(private readonly array $routes)
                 {

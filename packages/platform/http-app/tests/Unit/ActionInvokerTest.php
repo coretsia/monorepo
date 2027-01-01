@@ -104,7 +104,7 @@ final class ActionInvokerTest extends TestCase
     {
         yield 'closure' => [static fn () => self::fail('unsupported-action-executed'), []];
         yield 'reference' => [
-            new class() {
+            new class () {
                 public function __invoke(string &$value): never
                 {
                     throw new \LogicException('unsupported-action-executed');
@@ -113,7 +113,7 @@ final class ActionInvokerTest extends TestCase
             ['value' => 'value'],
         ];
         yield 'variadic' => [
-            new class() {
+            new class () {
                 public function __invoke(string ...$value): never
                 {
                     throw new \LogicException('unsupported-action-executed');
@@ -122,7 +122,7 @@ final class ActionInvokerTest extends TestCase
             [],
         ];
         yield 'union' => [
-            new class() {
+            new class () {
                 public function __invoke(string|int $value): never
                 {
                     throw new \LogicException('unsupported-action-executed');
@@ -131,7 +131,7 @@ final class ActionInvokerTest extends TestCase
             ['value' => 'value'],
         ];
         yield 'intersection' => [
-            new class() {
+            new class () {
                 public function __invoke(\Countable&\Iterator $value): never
                 {
                     throw new \LogicException('unsupported-action-executed');
@@ -171,7 +171,7 @@ final class ActionInvokerTest extends TestCase
     #[DataProvider('actionFailures')]
     public function testActionThrowablePropagatesUnchangedThroughBothEntrypoints(\Throwable $failure): void
     {
-        $action = new class($failure) {
+        $action = new class ($failure) {
             public int $calls = 0;
 
             public function __construct(private readonly \Throwable $failure)

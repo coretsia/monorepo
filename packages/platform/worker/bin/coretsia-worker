@@ -153,17 +153,12 @@ function coretsia_worker_child_parse_args(array $argv): array
     $taskType = $values['coretsia-worker-task-type'];
     $driver = $values['coretsia-worker-driver'];
     $artifactRoot = $values['coretsia-worker-artifact-root'];
-    $readinessPort = coretsia_worker_child_positive_int(
-        $values['coretsia-worker-readiness-port'],
-    );
+    $readinessPort = coretsia_worker_child_positive_int($values['coretsia-worker-readiness-port']);
     $readinessToken = $values['coretsia-worker-readiness-token'];
 
     if (
         $readinessPort > 65535
-        || \preg_match(
-            '/\A[a-f0-9]{64}\z/',
-            $readinessToken,
-        ) !== 1
+        || \preg_match('/\A[a-f0-9]{64}\z/', $readinessToken) !== 1
     ) {
         coretsia_worker_child_throw('argv-invalid');
     }
@@ -318,10 +313,7 @@ function coretsia_worker_child_boot_container(
 ): ContainerInterface {
     try {
         return new ArtifactRuntimeBooter()->boot(
-            input: new ArtifactRuntimeInput(
-                applicationRoot: $applicationRoot,
-                artifactRoot: $artifactRoot,
-            ),
+            new ArtifactRuntimeInput($applicationRoot, $artifactRoot),
         );
     } catch (\Throwable) {
         coretsia_worker_child_throw('runtime-container-boot-failed');
@@ -350,31 +342,27 @@ function coretsia_worker_child_service(ContainerInterface $container, string $id
     return $service;
 }
 
-function coretsia_worker_child_assert_runtime_entrypoint_allowed(
-    ContainerInterface $container,
-    WorkerPoolSpec $spec
-): void {
+/**
+ * Applies the same failure boundary to both Worker entrypoint guard operations.
+ *
+ * @param \Closure(): void $assertion
+ */
+function coretsia_worker_child_assert_runtime_entrypoint_allowed(\Closure $assertion): void
+{
     try {
-        /** @var WorkerRuntimeEntrypointGuard $guard */
-        $guard = coretsia_worker_child_service($container, WorkerRuntimeEntrypointGuard::class);
-
-        /** @var ConfigRepositoryInterface $config */
-        $config = coretsia_worker_child_service($container, ConfigRepositoryInterface::class);
-
-        /** @var ModulePlan $modulePlan */
-        $modulePlan = coretsia_worker_child_service($container, ModulePlan::class);
-
-        $guard->assertEntrypointAllowed(
-            config: $config,
-            modulePlan: $modulePlan,
-            spec: $spec,
-        );
+        $assertion();
     } catch (RuntimeDriverConflictException|RuntimeDriverInvalidConfigException) {
         coretsia_worker_child_throw('runtime-driver-incompatible');
     } catch (WorkerStartFailedException $exception) {
         if (
-            $exception->reason()
-            === WorkerStartFailedException::REASON_MODULE_NOT_ENABLED
+            \in_array(
+                $exception->reason(),
+                [
+                    WorkerStartFailedException::REASON_TARGET_INVALID,
+                    WorkerStartFailedException::REASON_MODULE_NOT_ENABLED,
+                ],
+                true,
+            )
         ) {
             coretsia_worker_child_throw('runtime-entrypoint-incompatible');
         }
@@ -446,19 +434,13 @@ function coretsia_worker_child_signal_ready(
 
     try {
         while ($remaining !== '') {
-            $written = @\fwrite(
-                $stream,
-                $remaining,
-            );
+            $written = @\fwrite($stream, $remaining);
 
             if (!\is_int($written) || $written < 1) {
                 coretsia_worker_child_throw('readiness-channel-write-failed');
             }
 
-            $remaining = \substr(
-                $remaining,
-                $written,
-            );
+            $remaining = \substr($remaining, $written);
         }
 
         if (!@\fflush($stream)) {
@@ -514,14 +496,19 @@ try {
 
     coretsia_worker_child_require_autoload($applicationRoot);
 
-    $artifactRoot = coretsia_worker_child_resolve_relative_path(
-        applicationRoot: $applicationRoot,
-        relativePath: $args['artifact_root'],
-    );
+    $artifactRoot = coretsia_worker_child_resolve_relative_path($applicationRoot, $args['artifact_root']);
+    $container = coretsia_worker_child_boot_container($applicationRoot, $artifactRoot);
 
-    $container = coretsia_worker_child_boot_container(
-        applicationRoot: $applicationRoot,
-        artifactRoot: $artifactRoot,
+    /** @var ModulePlan $modulePlan */
+    $modulePlan = coretsia_worker_child_service($container, ModulePlan::class);
+
+    /** @var WorkerRuntimeEntrypointGuard $guard */
+    $guard = coretsia_worker_child_service($container, WorkerRuntimeEntrypointGuard::class);
+
+    coretsia_worker_child_assert_runtime_entrypoint_allowed(
+        static function () use ($guard, $modulePlan): void {
+            $guard->assertWorkerTargetAllowed($modulePlan);
+        },
     );
 
     /** @var WorkerPoolSpec $spec */
@@ -529,28 +516,23 @@ try {
 
     coretsia_worker_child_assert_args_match_spec($args, $spec);
 
+    /** @var ConfigRepositoryInterface $config */
+    $config = coretsia_worker_child_service($container, ConfigRepositoryInterface::class);
+
     coretsia_worker_child_assert_runtime_entrypoint_allowed(
-        container: $container,
-        spec: $spec,
+        static function () use ($guard, $config, $modulePlan, $spec): void {
+            $guard->assertEntrypointAllowed($config, $modulePlan, $spec);
+        },
     );
 
     /** @var ApplicationWorker $worker */
     $worker = coretsia_worker_child_service($container, ApplicationWorker::class);
 
-    $worker->assertReady(
-        $spec,
-        $args['index'],
-    );
+    $worker->assertReady($spec, $args['index']);
 
-    coretsia_worker_child_signal_ready(
-        port: $args['readiness_port'],
-        token: $args['readiness_token'],
-    );
+    coretsia_worker_child_signal_ready($args['readiness_port'], $args['readiness_token']);
 
-    $worker->run(
-        $spec,
-        $args['index'],
-    );
+    $worker->run($spec, $args['index']);
 
     exit(0);
 } catch (CoretsiaWorkerChildBootFailure $exception) {

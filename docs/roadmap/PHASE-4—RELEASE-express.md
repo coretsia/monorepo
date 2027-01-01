@@ -343,137 +343,45 @@ N/A *(runtime I/O only; `packages/applications/skeleton/var/**` is not an artifa
 
 ---
 
-### 4.20.0 Filesystem drivers (S3/FTP/SFTP) (SHOULD) [DOC]
-
----
-type: docs
-phase: 4
-epic_id: "4.20.0"
-owner_path: "docs/architecture/filesystem-drivers.md"
-
-goal: "Зафіксувати ownership та parity-інваріанти для filesystem drivers (S3/FTP/SFTP): drivers тільки в integrations/*, platform/filesystem не залежить від них, і драйвери не витікають secrets/paths."
-provides:
-- "Ownership rule: drivers only in `integrations/*`"
-- "Parity semantics invariants (exists/get/put/delete/list)"
-- "Security/redaction rules for drivers (secret_ref; no raw paths)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs:
-- docs/ssot/filesystem-driver-parity.md
----
-
-- [ ] update `4.20.0 Filesystem drivers (S3/FTP/SFTP)` to document SecretsResolverInterface consumption by future credential-bearing integrations through secret_ref, without adding secret resolution to platform/filesystem or its local driver.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - `platform/filesystem` exists as canonical filesystem layer (DiskManager + SafePathJoiner)
-  - `core/contracts` provides `DiskInterface`
-
-- Required deliverables (exact paths):
-  - `packages/core/contracts/src/Filesystem/DiskInterface.php` — driver API surface
-  - `packages/platform/filesystem/README.md` — MUST reference the ownership rule doc after this epic lands
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-- none
-
-Forbidden:
-- none
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Filesystem\DiskInterface`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `docs/architecture/filesystem-drivers.md` — drivers table + invariants + tests outline
-- [ ] `docs/ssot/filesystem-driver-parity.md` — contract-like semantics (exists/get/put/delete/list)
-- [ ] `tools/tests/Fixtures/FilesystemS3App/` — framework fixtures plan (Phase 6+, optional)
-
-#### Modifies
-
-- [ ] `packages/platform/filesystem/README.md` — reference ownership rule + ssot refs
-- [ ] `docs/ssot/INDEX.md` — register:
-  - [ ] `docs/ssot/filesystem-driver-parity.md`
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-N/A
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-N/A *(DOC epic; proof is the existence of the docs + referenced links from platform/filesystem README)*
-
-### Tests (MUST)
-
-N/A
-
-### DoD (MUST)
-
-- [ ] Ownership rule written and referenced by `platform/filesystem` README
-- [ ] Parity test outline exists (what to test, where to put fixtures)
-- [ ] Security/redaction rules for drivers documented (secret_ref; no raw paths)
-- [ ] ensure `platform/filesystem/README.md` references the ownership + parity docs as normative
-
----
-
-### 4.30.0 Translation / i18n — Contracts + Runtime (MUST) [CONTRACTS+IMPL]
+### 4.20.0 coretsia/view (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.30.0"
-owner_path: "packages/platform/translation/"
+epic_id: "4.20.0"
+owner_path: "packages/platform/view/"
 
-package_id: "platform/translation"
-composer: "coretsia/platform-translation"
+package_id: "platform/view"
+composer: "coretsia/platform-view"
 kind: runtime
-module_id: "platform.translation"
+module_id: "platform.view"
 
-goal: "Надати мінімальний translation/i18n шар з детермінованим loading/resolution та policy-compliant observability (без key/value як metric labels; без витоку значень)."
+goal: "Надати production-usable view subsystem (PHP templates) з детермінованим resolution (areas/themes/layouts/overrides), allowlisted roots policy та суворим redaction (без витоку vars/HTML/paths)."
 provides:
-- "Translator + loaders (PHP-array, JSON) з deterministic order"
-- "Locale resolver з fallback chain"
-- "Redaction + noop-safe observability (no high-cardinality labels)"
+- "RendererInterface + PHP template renderer з layout support"
+- "TemplateId + deterministic TemplateLocator (overrides → theme → fallback themes → base roots)"
+- "Roots allowlist policy + admin/user separation + escaping helpers"
 
 tags_introduced: []
 config_roots_introduced:
-- "translation"
+- "view"
 
 artifacts_introduced: []
 adr: none
 ssot_refs: []
 ---
 
-- [ ] update `4.30.0 platform/translation` to provide optional localization of platform/validation messages through the canonical translator boundary, reusing validation-owned message keys and catalogs without duplicating validation rules, MessageBag, or error normalization, and preserving deterministic English fallback when translation is unavailable.
+- [ ] update `4.20.0 coretsia/view` to avoid leaking raw template context values in rendering diagnostics.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Required config roots/keys:
-  - `translation.*` — locale/fallback/loaders/paths/disk
-
+  - `view.*` — areas/themes/roots/overrides policy
 - Required contracts / ports:
-  - (optional) `Coretsia\Contracts\Filesystem\DiskInterface` — якщо loader читає з disk binding
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
-  - `Coretsia\Contracts\Translation\TranslatorInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface` (через `platform/filesystem` та filesystem integrations як runtime policy)
+  - (optional) tracing/metrics ports: `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`, `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -490,109 +398,202 @@ Forbidden:
 #### Uses ports (API surface, NOT deps) (optional)
 
 - PSR:
-  - `Psr\Log\LoggerInterface` (optional)
+  - `Psr\Log\LoggerInterface`
 - Contracts:
   - `Coretsia\Contracts\Context\ContextAccessorInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface` (optional)
+  - `Coretsia\Contracts\Filesystem\DiskInterface`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
-  - `Coretsia\Contracts\Translation\TranslatorInterface`
-- Foundation stable APIs (if used):
-  - `Coretsia\Foundation\Discovery\DeterministicOrder`
 
 ### Entry points / integration points (MUST)
 
 N/A
+
+### Canonical behavior (SSoT for this package) (MUST)
+
+#### Template reference format (MUST)
+- Canonical template id is **logical**, not a filesystem path:
+  - `<area>::<name>` where:
+    - `<area>` = `user|admin` (extensible через config allowlist)
+    - `<name>` = posix-like relative id без `..`, напр. `dashboard/index` або `auth/login`
+- Optional layout id:
+  - `<area>::@layout/<name>` (canonical convention)
+- Template file extension default: `.php` (configurable via `view.default_extension`)
+
+#### Resolution order (deterministic) (MUST)
+Given `(area, theme, templateId)` the locator MUST resolve in this deterministic order:
+1. **Explicit override map** (per logical template id):
+- `view.overrides["<area>::<id>"] = "<area>::<otherId>"` OR `@file:<rootKey>:<relpath>`
+2. **Active theme** (if enabled):
+- theme roots for `<area>` in stable order
+3. **Fallback themes** (if configured) in stable order
+4. **Base (non-theme) roots** for `<area>` in stable order
+   Hard rules:
+- Never accept `..` segments.
+- Never accept raw absolute paths unless they are inside an allowlisted root (see “roots policy”).
+- If multiple matches exist, “first match wins” due to ordered roots list (deterministic).
+
+#### Roots & “any address” policy (MUST)
+- View reads templates **only** from allowlisted roots configured in `view.roots`.
+- A “root” is: `{key, disk, basePath}`:
+  - `key` = stable string id, e.g. `app`, `module`, `shared`, `custom1`
+  - `disk` = `DiskInterface` instance id
+  - `basePath` = path within disk
+- “будь де встановити власний шаблон” = user MAY add any directory as a root:
+  - by adding a new entry to `view.roots` (explicit allowlist)
+- TemplateLocator MUST use filesystem policy (SafePathJoiner / normalize) and MUST NOT log raw paths.
+
+#### Themes mode (MUST)
+- `view.theme` accepts:
+  - `false` or `'disable'` → themes OFF (“standard directories mode”)
+  - `<themeName>` → themes ON
+- When themes OFF:
+  - resolution uses only `view.areas.<area>.paths` (base roots) + overrides (if any)
+- When themes ON:
+  - theme contributes additional roots *ahead* of base paths (see deterministic order)
+
+#### Admin vs User separation (MUST)
+- Areas are explicit:
+  - defaults: `user`, `admin`
+- Each area has independent:
+  - `paths` (base roots)
+  - `layouts_path` (optional convention)
+  - `default_layout` (optional)
+- No implicit cross-area fallback unless explicitly configured.
 
 ### Deliverables (MUST)
 
 #### Creates
 
 Package skeleton:
-- [ ] `packages/platform/translation/src/Module/TranslationModule.php`
-- [ ] `packages/platform/translation/src/Provider/TranslationServiceProvider.php`
-- [ ] `packages/platform/translation/src/Provider/TranslationServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/translation/config/translation.php` — returns subtree for root `translation` (no repeated root)
-- [ ] `packages/platform/translation/config/rules.php`
-- [ ] `packages/platform/translation/README.md` (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/platform/view/src/Module/ViewModule.php`
+- [ ] `packages/platform/view/src/Provider/ViewServiceProvider.php`
+- [ ] `packages/platform/view/src/Provider/ViewServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/view/config/view.php` — returns subtree for root `view` (no repeated root)
+- [ ] `packages/platform/view/config/rules.php`
+- [ ] `packages/platform/view/README.md` (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
-Implementation:
-- [ ] `packages/core/contracts/src/Translation/TranslatorInterface.php` — app-facing translator API
-- [ ] `packages/platform/translation/src/Translation/Translator.php` — reference translator (deterministic)
-- [ ] `packages/platform/translation/src/Loader/TranslationLoaderInterface.php`
-- [ ] `packages/platform/translation/src/Loader/PhpArrayLoader.php` — load `*.php` dictionaries (sorted)
-  - Deterministic loading policy (cemented):
-    - If loaders read from filesystem/disk, they MUST:
-      - normalize relpaths (forward slashes),
-      - sort file lists by `strcmp`,
-      - hard-fail on symlinks (MUST NOT follow),
-      - never emit raw paths or file contents in diagnostics/signals.
-    - Dictionary merge order is single-choice:
-      - loaders order = `translation.loaders` (list order preserved),
-      - within a loader: files order = sorted `strcmp`,
-      - later files override earlier keys (deterministic).
+Public API (package-level):
+- [ ] `packages/platform/view/src/View/RendererInterface.php`
+  - `render(string $template, array $vars = [], ?RenderOptions $opt = null): RenderResult`
+- [ ] `packages/platform/view/src/View/RenderOptions.php`
+  - fields: `area`, `theme`, `layout`, `strict`, `overridesEnabled`, `traceEnabled`
+- [ ] `packages/platform/view/src/View/RenderResult.php`
+  - fields: `bytes`, `contentType?`, `meta` (safe; no vars)
 
-- [ ] `packages/platform/translation/src/Loader/JsonLoader.php` — load `*.json` dictionaries (sorted)
-  - Deterministic loading policy (cemented):
-    - If loaders read from filesystem/disk, they MUST:
-      - normalize relpaths (forward slashes),
-      - sort file lists by `strcmp`,
-      - hard-fail on symlinks (MUST NOT follow),
-      - never emit raw paths or file contents in diagnostics/signals.
-    - Dictionary merge order is single-choice:
-      - loaders order = `translation.loaders` (list order preserved),
-      - within a loader: files order = sorted `strcmp`,
-      - later files override earlier keys (deterministic).
+Core:
+- [ ] `packages/platform/view/src/View/PhpTemplateRenderer.php`
+  - PHP template renderer using output buffering
+  - layout support: render content → render layout with `$content` variable
+  - provides template scope object with `e()` escaping helpers
+- [ ] `packages/platform/view/src/View/TemplateLocator.php`
+  - deterministic resolution order (overrides → theme → fallback themes → base)
+  - returns `ResolvedTemplate` (safe metadata)
+- [ ] `packages/platform/view/src/View/ResolvedTemplate.php`
+  - fields: `templateId`, `rootKey`, `relativePath`, `fullPathHash` (no raw full path in logs)
+- [ ] `packages/platform/view/src/View/TemplateId.php`
+  - parser/validator for `<area>::<name>`; forbids `..`, backslashes, null bytes
 
-- [ ] `packages/platform/translation/src/Resolver/LocaleResolver.php` — deterministic locale + fallback chain
-- [ ] `packages/platform/translation/src/Observability/TranslationInstrumentation.php` — spans/metrics helper
-- [ ] `packages/platform/translation/src/Exception/TranslationException.php` — deterministic codes
+Themes + areas:
+- [ ] `packages/platform/view/src/Theme/ThemeManager.php`
+  - computes theme roots for each area deterministically from config
+- [ ] `packages/platform/view/src/Theme/ThemeName.php`
+  - validator for theme names (kebab-case; no traversal)
+- [ ] `packages/platform/view/src/Area/AreaRegistry.php`
+  - validates configured areas allowlist; default `user|admin`
+
+Security:
+- [ ] `packages/platform/view/src/Security/Escaper.php`
+  - `escapeHtml`, `escapeAttr`, `escapeUrl`, `escapeJsString` (deterministic)
+- [ ] `packages/platform/view/src/Security/TemplateScope.php`
+  - object passed into template scope exposing `e()` and safe helpers only
+- [ ] `packages/platform/view/src/Security/TemplateVariableRedaction.php`
+  - helper for logging: only `hash/len` diagnostics (never values)
+
+Errors:
+- [ ] `packages/platform/view/src/Exception/ViewException.php`
+  - deterministic codes:
+    - `CORETSIA_VIEW_TEMPLATE_NOT_FOUND`
+    - `CORETSIA_VIEW_INVALID_TEMPLATE_ID`
+    - `CORETSIA_VIEW_RENDER_FAILED`
+    - `CORETSIA_VIEW_PATH_FORBIDDEN`
+- [ ] `packages/platform/view/src/Exception/ViewErrorCodes.php`
+  - string enum (single SSoT for this package)
 
 Docs:
-- [ ] `docs/architecture/translation.md` — format, ordering, redaction, integration patterns
+- [ ] `docs/architecture/view.md`
+  - canonical template locations
+  - themes vs non-themes mode
+  - admin/user areas
+  - layout convention
+  - safe roots policy + examples
+  - redaction & observability
 
 Tests:
-- [ ] `packages/platform/translation/tests/Unit/FallbackChainDeterministicTest.php`
-- [ ] `packages/platform/translation/tests/Unit/LoaderOrderDeterministicTest.php`
-- [ ] `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
-- [ ] `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
+- [ ] `packages/platform/view/tests/Unit/TemplateIdValidationTest.php`
+- [ ] `packages/platform/view/tests/Unit/TemplateResolutionIsDeterministicTest.php`
+- [ ] `packages/platform/view/tests/Unit/ThemeResolutionOrderIsDeterministicTest.php`
+- [ ] `packages/platform/view/tests/Unit/AdminVsUserAreasDoNotCrossTest.php`
+- [ ] `packages/platform/view/tests/Unit/EscaperIsDeterministicTest.php`
+- [ ] `packages/platform/view/tests/Unit/OverridesMappingWorksTest.php`
+- [ ] `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
+- [ ] `packages/platform/view/tests/Integration/RenderSimpleTemplateTest.php`
+- [ ] `packages/platform/view/tests/Integration/RenderWithLayoutInThemeTest.php`
+- [ ] `packages/platform/view/tests/Integration/ThemeDisabledUsesBasePathsOnlyTest.php`
+- [ ] `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
+- [ ] `packages/platform/view/tests/Integration/NotFoundIsDeterministicCodeTest.php`
 
 #### Modifies
 
-- [ ] `docs/ssot/config-roots.md` — register `translation` root (owner `platform/translation`)
+- [ ] `docs/ssot/config-roots.md` — register `view` root (owner `platform/view`)
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/platform/translation/composer.json`
-- [ ] `packages/platform/translation/src/Module/TranslationModule.php`
-- [ ] `packages/platform/translation/src/Provider/TranslationServiceProvider.php`
-- [ ] `packages/platform/translation/config/translation.php`
-- [ ] `packages/platform/translation/config/rules.php`
-- [ ] `packages/platform/translation/README.md`
-- [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/platform/view/composer.json`
+- [ ] `packages/platform/view/src/Module/ViewModule.php`
+- [ ] `packages/platform/view/src/Provider/ViewServiceProvider.php`
+- [ ] `packages/platform/view/config/view.php`
+- [ ] `packages/platform/view/config/rules.php`
+- [ ] `packages/platform/view/README.md`
+- [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/platform/translation/config/translation.php`
+  - [ ] `packages/platform/view/config/view.php`
 - [ ] Keys (dot):
-  - [ ] `translation.enabled` = `false`
-  - [ ] `translation.default_locale` = `'en'`
-  - [ ] `translation.fallback_locales` = `['en']`
-  - [ ] `translation.loaders` = `['php','json']`
-  - [ ] `translation.paths` = `[]` (list-like; deterministic order)
-  - [ ] `translation.disk` = `'local'` (optional; resolved at runtime)
+  - [ ] `view.enabled` = `true`
+  - [ ] `view.default_extension` = `'.php'`
+  - [ ] `view.strict` = `false`
+    - meaning: if true → deny rendering when template uses undefined vars (fixture-enforced; implementation-specific)
+  - [ ] `view.theme` = `false` (allowed: `false|'disable'|'<themeName>'`)
+  - [ ] `view.theme.fallbacks` = `[]`  # list-like, deterministic order
+  - [ ] `view.areas.user.paths` = `[]`   # list-like (base roots references)
+  - [ ] `view.areas.user.default_layout` = `null`
+  - [ ] `view.areas.admin.paths` = `[]`  # list-like
+  - [ ] `view.areas.admin.default_layout` = `null`
+  - [ ] `view.roots` = `[]` (list-like: `{(string) key, disk (service id or well-known disk name), (string) base_path}`)
+  - [ ] `view.paths` = `[]` (legacy/simple mode; transformed into roots+areas by config loader)
+    - if non-empty, MUST be transformed by config loader into `view.roots + view.areas.*.paths`
+  - [ ] `view.overrides` = `[]` (map: `"<area>::<id>" => "<area>::<id>"| "@file:<rootKey>:<relpath>"`)
+  - [ ] `view.allow_custom_file_refs` = `false`
+    - if true, allows `@file:<rootKey>:<relpath>` references (still root-restricted)
 - [ ] Rules:
-  - [ ] `packages/platform/translation/config/rules.php` enforces shape
+  - [ ] `packages/platform/view/config/rules.php` enforces shape (union types, list-like, template id validation)
+    - `view.theme` union type: bool|string (string must be non-empty; `'disable'` normalized to false)
+    - `view.areas` must include at least `user` and `admin` unless explicitly overridden with allowlist
+    - all lists are list-like (no associative arrays) and preserve deterministic order
+    - `view.overrides` keys MUST be valid TemplateId
 
 #### Wiring / DI tags (when applicable)
 
-- [ ] Tags introduced (this epic is the OWNER):
-  - N/A
 - [ ] ServiceProvider wiring evidence:
-  - [ ] binds `TranslatorInterface` → `Translator`
-  - [ ] registers loaders + resolver as services (deterministic ordering)
+  - [ ] registers: `Coretsia\View\View\PhpTemplateRenderer::class`
+  - [ ] binds: `Coretsia\View\View\RendererInterface::class` → default renderer
+- [ ] No required DI tags.
+- [ ] Integration readiness (documented):
+  - [ ] Integrations MAY replace `RendererInterface` (Twig/Blade) by overriding DI binding.
 
 #### Artifacts / outputs (if applicable)
 
@@ -603,86 +604,116 @@ N/A
 #### Context & UoW
 
 - [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (optional; safe logs)
+  - [ ] `ContextKeys::CORRELATION_ID` (safe error logs)
 - [ ] Context writes (safe only):
   - [ ] none
 - [ ] Reset discipline:
-  - [ ] cached catalogs implement `ResetInterface` + tag `kernel.reset` (if cached in memory)
+  - [ ] if renderer caches mutable state → `ResetInterface` + tag `kernel.reset`
 
 #### Observability (policy-compliant)
 
 - [ ] Spans:
-  - [ ] `translation.lookup` (attrs: `outcome=hit|miss`, `locale` as span attr OK)
+  - [ ] `view.render` (attrs safe):
+    - `template_hash` (hash of logical template id)
+    - `area`
+    - `theme` (name or `none`)
+    - `outcome` (`ok|not_found|error|forbidden`)
 - [ ] Metrics:
-  - [ ] `translation.lookup_total` (labels: `outcome`)
-  - [ ] `translation.lookup_duration_ms` (labels: `outcome`)
+  - [ ] `view.render_total` (labels: `outcome`)
+  - [ ] `view.render_duration_ms` (labels: `outcome`)
 - [ ] Logs:
-  - [ ] warn on missing key/locale (NO key/value dump; key only as `hash(key)`)
+  - [ ] errors only; NEVER dump vars/content/html; no raw filesystem paths
+  - [ ] allowed diagnostics only: `template_hash`, `area`, `theme`, `correlation_id`, `code`
 
 #### Errors
 
 - [ ] Exceptions introduced:
-  - [ ] `Coretsia\Translation\Exception\TranslationException` — deterministic codes:
-    - `CORETSIA_TRANSLATION_LOAD_FAILED`
-    - `CORETSIA_TRANSLATION_INVALID_CATALOG`
+  - [ ] `packages/platform/view/src/Exception/ViewException.php` — deterministic codes:
+    - `CORETSIA_VIEW_TEMPLATE_NOT_FOUND`
+    - `CORETSIA_VIEW_INVALID_TEMPLATE_ID`
+    - `CORETSIA_VIEW_RENDER_FAILED`
+    - `CORETSIA_VIEW_PATH_FORBIDDEN`
 - [ ] Mapping:
-  - [ ] reuse existing mapper (no dupes)
+  - [ ] reuse existing mapper (no dupes) — if http layer wants RFC7807, it maps ViewException codes safely
 
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] translation values, user-provided interpolation values
+  - [ ] template variables, rendered HTML, raw filesystem paths, file contents
 - [ ] Allowed:
-  - [ ] `hash(key)` / `len(value)` only
+  - [ ] `hash(value)` / `len(value)` only
+- [ ] Path policy:
+  - [ ] forbid traversal (`..`), backslashes, null bytes
+  - [ ] allow reads only from allowlisted `view.roots`
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If metrics/spans/logs exist → `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
-  (asserts: no key/value raw dump; no high-cardinality labels)
-- [ ] Deterministic ordering → `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
+- [ ] If metrics/spans/logs exist → `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
+- [ ] If redaction exists → `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
+- [ ] Path safety/traversal forbidden → `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
 
 ### Tests (MUST)
 
 - Unit:
-  - [ ] `packages/platform/translation/tests/Unit/FallbackChainDeterministicTest.php`
-  - [ ] `packages/platform/translation/tests/Unit/LoaderOrderDeterministicTest.php`
+  - [ ] `packages/platform/view/tests/Unit/TemplateIdValidationTest.php`
+  - [ ] `packages/platform/view/tests/Unit/TemplateResolutionIsDeterministicTest.php`
+  - [ ] `packages/platform/view/tests/Unit/ThemeResolutionOrderIsDeterministicTest.php`
+  - [ ] `packages/platform/view/tests/Unit/AdminVsUserAreasDoNotCrossTest.php`
+  - [ ] `packages/platform/view/tests/Unit/EscaperIsDeterministicTest.php`
+  - [ ] `packages/platform/view/tests/Unit/OverridesMappingWorksTest.php`
+  - [ ] `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
 - Contract:
-  - [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 - Integration:
-  - [ ] `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
-  - [ ] `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
+  - [ ] `packages/platform/view/tests/Integration/RenderSimpleTemplateTest.php`
+  - [ ] `packages/platform/view/tests/Integration/RenderWithLayoutInThemeTest.php`
+  - [ ] `packages/platform/view/tests/Integration/ThemeDisabledUsesBasePathsOnlyTest.php`
+  - [ ] `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
+  - [ ] `packages/platform/view/tests/Integration/NotFoundIsDeterministicCodeTest.php`
 - Gates/Arch:
   - [ ] deptrac expectations updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] Deterministic loading + deterministic fallback chain
-- [ ] Observability policy satisfied (no locale/key as metric labels; no value leakage)
-- [ ] Tests green + docs complete (`README.md` + `docs/architecture/translation.md`)
-- [ ] What problem this epic solves
-  - [ ] Дає мінімальний translation/i18n шар (translator + loaders) з deterministic resolution order
-  - [ ] Підтримує PHP-array і JSON каталоги перекладів; без runtime FS scan без сортування
-  - [ ] Забезпечує redaction (не логити шаблонні змінні/значення) + noop-safe observability
+- [ ] Deterministic resolution order implemented (overrides → theme → fallbacks → base)
+- [ ] Themes on/off + fallback chain deterministic
+- [ ] Admin/User separation enforced (no implicit cross-area fallback)
+- [ ] Roots allowlist policy enforced; traversal forbidden
+- [ ] Determinism: same fixtures + same inputs → same output bytes
+- [ ] No variables/HTML/paths leaked to logs/metrics/traces
+- [ ] Tests green + docs (`README.md` + `docs/architecture/view.md`) complete
+- [ ] Дати **production-usable view subsystem** (PHP templates) з:
+  - [ ] deterministic template resolution,
+  - [ ] safe escaping policy (helpers + opt-in strict mode),
+  - [ ] **themes (template sets)** + layout support,
+  - [ ] чітким розділенням **user vs admin** templates.
+  - [ ] Дати **гнучку модель розміщення шаблонів**:
+    - [ ] стандартні директорії “без тем”,
+    - [ ] теми (themes) з власними layout’ами,
+    - [ ] можливість підключити **будь-які директорії** як roots (allowlist), включно з “будь-де” (explicit allowlist).
+  - [ ] Підготувати path/policy для mail templates (optional usage) і основу для modern template engines через integrations (twig/blade) **без перетворення view на моноліт**.
 - [ ] Non-goals / out of scope
-  - [ ] Не робимо повноцінний ICU messageformat engine (може бути окремим пакетом пізніше)
-  - [ ] Не нав’язуємо інтеграцію іншим platform пакетам через compile-time deps (інтеграція — через app code/DI)
-  - [ ] Не додаємо висококардинальних labels (locale/key як label — заборонено)
-- [ ] Usually present when enabled in presets/bundles:
-  - [ ] a `DiskInterface` binding is provided by enabled filesystem modules (policy; not a compile-time dependency)
-  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
-- [ ] When translating a key with missing locale, then translator deterministically falls back to configured fallback locale.
-- [ ] Переклади завантажуються детерміновано, локаль/fallback працюють стабільно, а логи/метрики не містять ключів/значень як labels.
+  - [ ] Повноцінний templating DSL (twig/blade) у coretsia/view (це окремі `integrations/view-*`).
+  - [ ] Автоматичне логування/дамп template variables або rendered HTML (заборонено).
+  - [ ] “Магічна” автоіндексація шаблонів по FS (ніяких nondeterministic directory scans у runtime).
+- [ ] Runtime expectation (policy, NOT deps):
+  - [ ] Usually present when enabled in presets/bundles:
+    - [ ] filesystem driver integration enabled for real IO (e.g. `integrations/filesystem-local`)
+  - [ ] View is pure runtime service; no required DI tags by default.
+  - [ ] Integrations MAY provide alternative renderer implementations (twig/blade) by depending on `platform/view` and wiring their own service (documented here; implemented in separate epics).
+- [ ] When a template is rendered twice with same inputs (fixtures) and the same theme/area/layout, then output bytes are identical and no variables/HTML are logged.
+- [ ] `platform.view` дозволяє **детерміновано** знайти й відрендерити template (з layout/theme/area), **без витоку** даних у логи, з чіткою політикою roots і escaping.
 
 ---
 
-### 4.40.0 coretsia/validation (reference validation engine) (MUST) [IMPL]
+### 4.30.0 coretsia/validation (reference validation engine) (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.40.0"
+epic_id: "4.30.0"
 owner_path: "packages/platform/validation/"
 
 package_id: "platform/validation"
@@ -708,8 +739,8 @@ ssot_refs:
 - docs/ssot/config-roots.md
 ---
 
-- [ ] update `4.40.0 platform/validation` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-- [ ] update `4.40.0 platform/validation` to contribute `ValidationExceptionMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 422 descriptors, replacing any legacy `handles` tag metadata.
+- [ ] update `4.30.0 platform/validation` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
+- [ ] update `4.30.0 platform/validation` to contribute `ValidationExceptionMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 422 descriptors, replacing any legacy `handles` tag metadata.
 
 ### Dependencies (MUST)
 
@@ -720,7 +751,7 @@ ssot_refs:
   - 1.100.0 — ErrorDescriptor boundary/policy documented
   - 1.200.0 — foundation DI/config baseline exists
   - 1.205.0 — noop-safe observability baseline exists
-  - 2.27.0 — Sensitive data redaction boundary exists.
+  - 2.25.0 — Sensitive data redaction boundary exists.
 
 - Required deliverables (exact paths):
   - `packages/core/contracts/src/Validation/ValidatorInterface.php` — public validation port
@@ -982,12 +1013,12 @@ N/A
 
 ---
 
-### 4.40.1 Extended format rules pack (SHOULD) [IMPL]
+### 4.30.1 Extended format rules pack (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.40.1"
+epic_id: "4.30.1"
 owner_path: "packages/platform/validation/"
 
 package_id: "platform/validation"
@@ -1009,14 +1040,14 @@ adr: none
 ssot_refs: []
 ---
 
-- [ ] update `4.40.1 Extended format rules pack` to avoid leaking raw validated values in violation params/messages.
+- [ ] update `4.30.1 Extended format rules pack` to avoid leaking raw validated values in violation params/messages.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - 4.40.0 — reference validation engine exists
+  - 4.30.0 — reference validation engine exists
 
 - Required deliverables (exact paths):
   - `packages/platform/validation/src/Rule/RuleInterface.php` — internal rule contract
@@ -1169,12 +1200,12 @@ N/A
 
 ---
 
-### 4.40.2 Date/time rules pack (SHOULD) [IMPL]
+### 4.30.2 Date/time rules pack (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.40.2"
+epic_id: "4.30.2"
 owner_path: "packages/platform/validation/"
 
 package_id: "platform/validation"
@@ -1196,14 +1227,14 @@ adr: none
 ssot_refs: []
 ---
 
-- [ ] update `4.40.2 Date/time rules pack` to avoid leaking raw validated values in violation params/messages.
+- [ ] update `4.30.2 Date/time rules pack` to avoid leaking raw validated values in violation params/messages.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - 4.40.0 — reference validation engine exists
+  - 4.30.0 — reference validation engine exists
 
 - Required deliverables (exact paths):
   - `packages/platform/validation/src/Rule/RuleInterface.php`
@@ -1332,77 +1363,75 @@ N/A
 
 ---
 
-### 4.40.3 Message/i18n layer (SHOULD) [IMPL]
+### 4.40.0 Contracts: Auth / Session / Security / Lock (IMPL boundary ports) (MUST) [CONTRACTS]
 
 ---
 type: package
 phase: 4
-epic_id: "4.40.3"
-owner_path: "packages/platform/validation/"
+epic_id: "4.40.0"
+owner_path: "packages/core/contracts/"
 
-package_id: "platform/validation"
-composer: "coretsia/platform-validation"
-kind: runtime
-module_id: "platform.validation"
+package_id: "core/contracts"
+composer: "coretsia/core-contracts"
+kind: library
 
-goal: "Додати optional message/i18n layer для validation без впливу на deterministic ordering та without changing canonical violation sort keys."
+goal: "Contracts формалізують boundary ports/VO/exceptions для auth/session/security/lock без PSR-7 leakage, щоб platform реалізації були замінні та не створювали циклів залежностей."
 provides:
-- "MessageBag for grouped message access"
-- "MessageResolver for deterministic message resolution"
-- "Default English message catalog"
-- "Custom messages / attributes input support at presentation layer"
+- "Auth ports + exceptions (Identity/UserProvider/Authenticator/Authorization/PasswordHasher)"
+- "Session ports (Session/SessionStorage/SessionManager)"
+- "Security ports (CSRF token manager, URL signer) та Lock ports (Lock/LockFactory + exception)"
+- "Format-neutral RequestContext VO (json-like policy)"
+- "`RequestContext` is format-neutral and MUST be `json-like` only (null|bool|int|string + list/map arrays)"
+- "`RequestContext` MUST NOT contain: raw path/query, raw headers/cookies, Authorization/token, session id, payload/body, raw SQL, stack traces"
+- "If any identifiers are needed, they MUST be safe forms only: `hash(value)` and/or `len(value)` computed by implementation (contracts do not compute)"
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: none
-ssot_refs: []
+adr: "docs/adr/ADR-XXXX-auth-session-security-lock-ports.md"
+ssot_refs:
+- "docs/ssot/observability-and-errors.md"
+- "docs/ssot/config-and-env.md"
 ---
 
-- [ ] update `4.40.3 Message/i18n layer` to ensure messages receive only safe params or redacted summaries.
-- [ ] update `4.40.3 Message/i18n layer` to keep validation-specific MessageBag, message-key resolution, safe parameters, and default English messages inside platform/validation, while delegating locale selection, localized catalog lookup, fallback chains, and general translation to the canonical platform/translation boundary introduced by 4.30.0, without duplicating a full i18n engine or affecting deterministic violation ordering.
+- [ ] update `4.40.0 Contracts: Auth/Session/Security/Lock` to reference the shared redaction boundary for future runtime diagnostics.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - 4.40.0 — reference engine exists
+  - none
 
 - Required deliverables (exact paths):
-  - `packages/platform/validation/src/Validation/Validator.php`
-  - `packages/platform/validation/src/Validation/ViolationSorter.php`
-  - `packages/platform/validation/src/Validation/ValidationRule.php`
+  - `packages/core/contracts/src/Env/EnvRepositoryInterface.php` — env reads (policy-compliant).
+  - `packages/core/contracts/src/Secrets/SecretsResolverInterface.php` — contract port consumed by this package.
+  - `packages/core/contracts/src/Observability/Tracing/TracerPortInterface.php` — tracing (noop-safe).
+  - `packages/core/contracts/src/Observability/Metrics/MeterPortInterface.php` — metrics (noop-safe).
+  - (optional) `packages/core/contracts/src/Context/ContextAccessorInterface.php` — context reads (signature `get(string $key): mixed`, no default).
 
 - Required config roots/keys:
-  - `validation` / `validation.enabled`
+  - none
 
 - Required tags:
   - none
 
 - Required contracts / ports:
-  - `Coretsia\Contracts\Validation\ValidationResult`
-  - `Coretsia\Contracts\Validation\Violation`
+  - none (this epic INTRODUCES them)
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
 Depends on:
-
-- `core/contracts`
-- `core/foundation`
+- none
 
 Forbidden:
-
-- `platform/http`
-- `platform/http-app`
-- `integrations/*`
+- `platform/*`
+- `Psr\Http\Message\*` (contracts must remain format-neutral)
 
 #### Uses ports (API surface, NOT deps) (optional)
 
-- Contracts:
-  - `Coretsia\Contracts\Validation\ValidationResult`
-  - `Coretsia\Contracts\Validation\Violation`
+N/A
 
 ### Entry points / integration points (MUST)
 
@@ -1412,372 +1441,49 @@ N/A
 
 #### Creates
 
-- [ ] `packages/platform/validation/src/Message/MessageBag.php` — grouped message access
-- [ ] `packages/platform/validation/src/Message/MessageResolver.php` — deterministic message lookup
-- [ ] `packages/platform/validation/resources/lang/en/validation.php` — default messages catalog
+- [ ] `packages/core/contracts/src/Runtime/RequestAttributes.php` — reserved request attribute keys (string constants only; no PSR-7 imports).
+  - RequestAttributes reserved keys (single-choice)
+    - `RequestAttributes::SESSION` — a request attribute holding `Coretsia\Contracts\Session\SessionInterface`.
+    - `RequestAttributes::IDENTITY` — a request attribute holding `Coretsia\Contracts\Auth\IdentityInterface`.
+
+- [ ] `packages/core/contracts/src/Runtime/RequestContext.php` — VO (format-neutral request context)
+- [ ] `packages/core/contracts/src/Auth/IdentityInterface.php`
+- [ ] `packages/core/contracts/src/Auth/UserProviderInterface.php`
+- [ ] `packages/core/contracts/src/Auth/PasswordHasherInterface.php`
+- [ ] `packages/core/contracts/src/Auth/AuthenticatorInterface.php`
+- [ ] `packages/core/contracts/src/Auth/AuthorizationInterface.php`
+- [ ] `packages/core/contracts/src/Auth/AuthException.php`
+- [ ] `packages/core/contracts/src/Auth/UnauthenticatedException.php`
+- [ ] `packages/core/contracts/src/Auth/ForbiddenException.php`
+
+- [ ] `packages/core/contracts/src/Session/SessionInterface.php`
+- [ ] `packages/core/contracts/src/Session/SessionStorageInterface.php`
+- [ ] `packages/core/contracts/src/Session/SessionManagerInterface.php`
+
+- [ ] `packages/core/contracts/src/Security/CsrfTokenManagerInterface.php`
+- [ ] `packages/core/contracts/src/Security/UrlSignerInterface.php`
+
+- [ ] `packages/core/contracts/src/Lock/LockInterface.php`
+- [ ] `packages/core/contracts/src/Lock/LockFactoryInterface.php`
+- [ ] `packages/core/contracts/src/Lock/LockException.php`
+
+- [ ] `packages/core/contracts/README.md` (optional) — boundary docs + policy notes
+- [ ] `packages/core/contracts/config/rules.php` (optional) — package rules (if maintained)
 
 #### Modifies
 
-- [ ] `packages/platform/validation/config/validation.php` — optional message-related defaults if needed
-- [ ] `packages/platform/validation/README.md` — message layer docs
-- [ ] `docs/guides/validation.md` — custom messages/attributes docs
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-auth-session-security-lock-ports.md`
 
 #### Package skeleton (if type=package)
 
-- [ ] `README.md`
+- [ ] `packages/core/contracts/composer.json`
+- [ ] `packages/core/contracts/README.md` (optional)
+- [ ] `packages/core/contracts/config/rules.php` (optional)
 
 #### Configuration (keys + defaults)
 
-- [ ] Files:
-  - [ ] `packages/platform/validation/config/validation.php`
-- [ ] Keys (dot):
-  - [ ] optional presentation keys only if introduced here
-- [ ] Rules:
-  - [ ] message config MUST NOT affect canonical violation sort order
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Platform\Validation\Message\MessageResolver`
-
-#### Artifacts / outputs (if applicable)
-
 N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-N/A
-
-#### Errors
-
-N/A
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] raw payload values through formatted messages
-- [ ] Allowed:
-  - [ ] safe field names
-  - [ ] safe params
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/validation/tests/Unit/Message/MessageBagTest.php`
-  - [ ] `packages/platform/validation/tests/Unit/Message/MessageResolverTest.php`
-- Contract:
-  - [ ] `packages/platform/validation/tests/Contract/MessagesDoNotAffectViolationOrderContractTest.php`
-- Integration:
-  - [ ] `packages/platform/validation/tests/Integration/MessageLayerIntegrationTest.php`
-- Gates/Arch:
-  - [ ] deptrac updated (if needed)
-
-### DoD (MUST)
-
-- [ ] Message layer exists and is optional
-- [ ] Message text does not affect sorting or cap policy
-- [ ] Default English messages provided
-- [ ] No DTO/file/database/HTTP coupling introduced
-
----
-
-### 4.40.4 DTO validation adapter (SHOULD) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.40.4"
-owner_path: "packages/platform/validation/"
-
-package_id: "platform/validation"
-composer: "coretsia/platform-validation"
-kind: runtime
-module_id: "platform.validation"
-
-goal: "Додати DTO validation adapter поверх reference validation engine, де DTO rules декларуються атрибутами на властивостях і адаптуються в canonical array/rules model."
-provides:
-- "DTO validation adapter"
-- "Property-level validation attribute"
-- "Nested DTO flattening into canonical dot-notation rules/data"
-- "Reuse of base validator pipeline"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs: []
----
-
-- [ ] update `4.40.4 DTO validation adapter` to avoid leaking raw DTO property values.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 4.40.0 — reference engine exists
-  - 1.480.0 — DTO policy/gate exists
-
-- Required deliverables (exact paths):
-  - `packages/platform/validation/src/Validation/Validator.php`
-  - `packages/platform/validation/src/Validation/ValidationRule.php`
-  - `packages/platform/validation/src/Support/Arr.php`
-  - `docs/guides/validation.md`
-
-- Required config roots/keys:
-  - `validation` / `validation.enabled`
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Validation\ValidationResult`
-  - `Coretsia\Contracts\Validation\ValidationException`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/http-app`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Validation\ValidationResult`
-  - `Coretsia\Contracts\Validation\ValidationException`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/validation/src/Dto/DtoValidatorInterface.php` — DTO adapter API
-- [ ] `packages/platform/validation/src/Dto/DtoValidator.php` — reflection-based adapter
-- [ ] `packages/platform/validation/src/Dto/DtoValidationResult.php` — optional DTO-oriented wrapper
-- [ ] `packages/platform/validation/src/Attribute/ValidationRule.php` — property attribute for rules
-- [ ] `docs/guides/dto-validation.md` — DTO validation guide
-
-#### Modifies
-
-- [ ] `packages/platform/validation/config/validation.php` — add DTO adapter defaults if needed
-- [ ] `packages/platform/validation/README.md` — document DTO adapter
-- [ ] `docs/guides/validation.md` — cross-link DTO guide
-
-#### Package skeleton (if type=package)
-
-- [ ] `README.md`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/validation/config/validation.php`
-- [ ] Keys (dot):
-  - [ ] `validation.dto.enabled` = true
-  - [ ] `validation.dto.nullable_as_missing` = false
-  - [ ] `validation.dto.require_all_properties` = false
-  - [ ] `validation.dto.validate_nested` = true
-  - [ ] `validation.dto.nested_separator` = '.'
-- [ ] Rules:
-  - [ ] DTO config MUST NOT alter base engine determinism guarantees
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Platform\Validation\Dto\DtoValidator`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-N/A
-
-#### Errors
-
-N/A
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] raw DTO values
-  - [ ] reflection internals in diagnostics
-- [ ] Allowed:
-  - [ ] property paths
-  - [ ] rule ids
-  - [ ] safe params
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fixture DTO classes:
-  - [ ] `tests/Fixtures/Dto/...`
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/validation/tests/Unit/Dto/DtoValidatorTest.php`
-  - [ ] `packages/platform/validation/tests/Unit/Dto/DtoValidationResultTest.php`
-  - [ ] `packages/platform/validation/tests/Unit/Attribute/ValidationRuleTest.php`
-- Contract:
-  - [ ] `packages/platform/validation/tests/Contract/DtoAttributesDoNotAffectBaseEngineDeterminismContractTest.php`
-- Integration:
-  - [ ] `packages/platform/validation/tests/Integration/DtoValidationIntegrationTest.php`
-- Gates/Arch:
-  - [ ] deptrac updated (if needed)
-
-### DoD (MUST)
-
-- [ ] DTO adapter implemented
-- [ ] Attributes live only here, not in 4.40.0
-- [ ] Nested DTO validation works deterministically
-- [ ] DTO support reuses base validator instead of duplicating logic
-
----
-
-### 4.40.5 File validation pack (OPTIONAL) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.40.5"
-owner_path: "packages/platform/validation/"
-
-package_id: "platform/validation"
-composer: "coretsia/platform-validation"
-kind: runtime
-module_id: "platform.validation"
-
-goal: "Додати optional file/image validation rules pack для canonical file-like input model, без HTTP upload coupling."
-provides:
-- "File-related validation rules"
-- "Image dimension/mime validation rules"
-- "Deterministic file metadata validation"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs: []
----
-
-- [ ] update `4.40.5 File validation pack` to redact filenames/paths and never expose raw uploaded file metadata beyond safe summaries.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 4.40.0 — reference engine exists
-
-- Required deliverables (exact paths):
-  - `packages/platform/validation/src/Rule/RuleInterface.php`
-  - `packages/platform/validation/src/Rule/RuleRegistry.php`
-
-- Required config roots/keys:
-  - `validation` / `validation.rules.registry`
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Validation\Violation`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/http-app`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Validation\Violation`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/validation/src/Rule/FileRule.php`
-- [ ] `packages/platform/validation/src/Rule/ImageRule.php`
-- [ ] `packages/platform/validation/src/Rule/MimesRule.php`
-- [ ] `packages/platform/validation/src/Rule/MimetypesRule.php`
-- [ ] `packages/platform/validation/src/Rule/DimensionsRule.php`
-- [ ] `packages/platform/validation/src/Rule/MaxSizeRule.php`
-- [ ] `packages/platform/validation/src/Rule/MinSizeRule.php`
-
-#### Modifies
-
-- [ ] `packages/platform/validation/config/validation.php` — extend registry
-- [ ] `packages/platform/validation/README.md` — file rules docs
-- [ ] `docs/guides/validation.md` — add file validation examples
-
-#### Package skeleton (if type=package)
-
-- [ ] `README.md`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/validation/config/validation.php`
-- [ ] Keys (dot):
-  - [ ] no mandatory new root keys
-- [ ] Rules:
-  - [ ] canonical file-like input shape MUST be documented
 
 #### Wiring / DI tags (when applicable)
 
@@ -1789,345 +1495,11 @@ N/A
 
 ### Cross-cutting (only if applicable; otherwise `N/A`)
 
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-N/A
-
-#### Errors
-
-N/A
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] file paths
-  - [ ] raw file contents
-- [ ] Allowed:
-  - [ ] mime/type
-  - [ ] size
-  - [ ] dimensions
-  - [ ] hashes/lengths
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fixture file-like inputs:
-  - [ ] `tests/Fixtures/Files/...`
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] unit tests for every file rule
-- Contract:
-  - [ ] `packages/platform/validation/tests/Contract/FileRulesDoNotLeakPathsOrContentsContractTest.php`
-- Integration:
-  - [ ] `packages/platform/validation/tests/Integration/FileRulesIntegrationTest.php`
-- Gates/Arch:
-  - [ ] deptrac updated (if needed)
-
-### DoD (MUST)
-
-- [ ] File rules implemented
-- [ ] No HTTP upload dependency introduced
-- [ ] No raw paths/contents leaked
-
----
-
-### 4.40.6 Database validation pack (OPTIONAL) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.40.6"
-owner_path: "packages/platform/validation/"
-
-package_id: "platform/validation"
-composer: "coretsia/platform-validation"
-kind: runtime
-module_id: "platform.validation"
-
-goal: "Додати optional database-backed validation rules pack через contracts-only database boundary, without coupling reference engine to concrete database adapters."
-provides:
-- "Database-backed uniqueness validation"
-- "Reference rule-to-database adapter wiring"
-- "Deterministic database validation diagnostics"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs: []
----
-
-- [ ] update `4.40.6 Database validation pack` to avoid leaking raw database values, SQL, bindings, or existence-check payloads.
-- [ ] update `4.40.6 Database validation pack` to consume the canonical database ConnectionInterface for existence and uniqueness checks, without creating another connection manager, SQL executor, or concrete-driver dependency inside platform/validation.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 4.40.0 — reference engine exists
-  - 1.150.0 — database contracts exist
-
-- Required deliverables (exact paths):
-  - `packages/platform/validation/src/Rule/RuleInterface.php`
-  - `packages/core/contracts/src/Database/ConnectionInterface.php` — database boundary
-  - `packages/core/contracts/src/Database/QueryResultInterface.php` — query result boundary
-
-- Required config roots/keys:
-  - `validation` / `validation.rules.registry`
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-  - `Coretsia\Contracts\Database\QueryResultInterface`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `integrations/*`
-- concrete database drivers
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/validation/src/Rule/Database/UniqueRule.php` — DB uniqueness rule
-
-#### Modifies
-
-- [ ] `packages/platform/validation/config/validation.php` — extend registry
-- [ ] `packages/platform/validation/README.md` — document DB rule boundary
-- [ ] `docs/guides/validation.md` — add DB validation examples
-
-#### Package skeleton (if type=package)
-
-- [ ] `README.md`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/validation/config/validation.php`
-- [ ] Keys (dot):
-  - [ ] optional DB rule config only if needed
-- [ ] Rules:
-  - [ ] MUST remain contracts-only at compile time
-
-#### Wiring / DI tags (when applicable)
-
-N/A
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-N/A
-
-#### Errors
-
-N/A
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] SQL
-  - [ ] credentials
-  - [ ] raw DB values
-- [ ] Allowed:
-  - [ ] table name if policy allows
-  - [ ] safe ids
-  - [ ] counts
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fake adapters:
-  - [ ] fake connection / fake query result
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/validation/tests/Unit/Rules/Database/UniqueRuleTest.php`
-- Contract:
-  - [ ] `packages/platform/validation/tests/Contract/DatabaseRulesDoNotDependOnConcreteDriversContractTest.php`
-  - [ ] `packages/platform/validation/tests/Contract/DatabaseRulesDoNotLeakSqlContractTest.php`
-- Integration:
-  - [ ] `packages/platform/validation/tests/Integration/DatabaseUniqueRuleIntegrationTest.php`
-- Gates/Arch:
-  - [ ] deptrac updated (if needed)
-
-### DoD (MUST)
-
-- [ ] DB rule implemented through contracts-only DB boundary
-- [ ] No concrete driver compile-time deps
-- [ ] No SQL/credentials/raw values leakage
-
----
-
-### 4.40.7 Convenience facade/helpers (OPTIONAL) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.40.7"
-owner_path: "packages/platform/validation/"
-
-package_id: "platform/validation"
-composer: "coretsia/platform-validation"
-kind: runtime
-module_id: "platform.validation"
-
-goal: "Додати optional convenience facade/helpers поверх existing validation services, без зміни canonical engine contracts або deterministic policy."
-provides:
-- "Convenience facade API"
-- "Helper function for quick validator access"
-- "Sugar layer for application ergonomics"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs: []
----
-
-- [ ] update `4.40.7 Convenience facade/helpers` to consume the shared redaction boundary instead of introducing helper-local redaction.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 4.40.0 — reference validation engine exists
-
-- Required deliverables (exact paths):
-  - `packages/platform/validation/src/Validation/Validator.php`
-  - `packages/platform/validation/src/Provider/ValidationServiceProvider.php`
-
-- Required config roots/keys:
-  - `validation` / `validation.enabled`
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Validation\ValidatorInterface`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Validation\ValidatorInterface`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/validation/src/Validation.php` — facade-like convenience class
-- [ ] `packages/platform/validation/src/helpers.php` — global helper `validator()`
-
-#### Modifies
-
-- [ ] `packages/platform/validation/composer.json` — autoload helper if accepted
-- [ ] `packages/platform/validation/README.md` — helper/facade docs
-- [ ] `docs/guides/validation.md` — quick-start sugar examples
-
-#### Package skeleton (if type=package)
-
-- [ ] `README.md`
-
-#### Configuration (keys + defaults)
-
-- Files:
-  - N/A
-- Keys (dot):
-  - no new keys
-- [ ] Rules:
-  - [ ] helper/facade MUST delegate to canonical validator service
-
-#### Wiring / DI tags (when applicable)
-
-N/A
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-N/A
-
-#### Errors
-
-N/A
-
-#### Security / Redaction
-
 N/A
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
+
+> For contracts, verification is by contract/unit tests (no runtime cross-cutting emitters).
 
 #### Required policy tests matrix
 
@@ -2140,365 +1512,101 @@ N/A
 ### Tests (MUST)
 
 - Unit:
-  - [ ] `packages/platform/validation/tests/Unit/ValidationFacadeTest.php`
-  - [ ] `packages/platform/validation/tests/Unit/Helpers/ValidatorHelperTest.php`
+  - [ ] `packages/core/contracts/tests/Unit/RequestContextShapeTest.php`
 - Contract:
-  - [ ] `packages/platform/validation/tests/Contract/FacadeAndHelperDelegateToCanonicalValidatorContractTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/AuthContractsTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/SessionContractsTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/LockContractsTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/RequestContextIsFormatNeutralContractTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
 - Integration:
-  - [ ] `packages/platform/validation/tests/Integration/FacadeAndHelperIntegrationTest.php`
+  - [ ] none
 - Gates/Arch:
-  - [ ] deptrac updated (if needed)
+  - [ ] `tools/gates/contracts_only_ports_gate.php` expectations updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] Facade/helper implemented
-- [ ] Canonical contracts and determinism policy unchanged
-- [ ] Sugar layer is optional and purely delegating
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Determinism: VO shapes stable + tests protect them
+- [ ] Tests green: contract tests pass
+- [ ] Docs updated:
+  - [ ] `docs/adr/ADR-XXXX-auth-session-security-lock-ports.md`
+  - [ ] `packages/core/contracts/README.md` (if maintained)
+- [ ] Додавання HTTP-aware типів/Response у contracts (заборонено)
+- [ ] Contracts дозволяють реалізувати session/auth/security/lock у platform layer без змін contracts і без PSR-7 leakage.
+- [ ] When `platform/auth` implements `AuthenticatorInterface`, then `platform/http` can run `AuthMiddleware` without contracts importing PSR-7.
 
 ---
 
-### 4.50.0 coretsia/http-client (outgoing HTTP) (SHOULD) [IMPL]
+### 4.50.0 coretsia/session — Session layer (file storage + middleware) (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
 epic_id: "4.50.0"
-owner_path: "packages/platform/http-client/"
+owner_path: "packages/platform/session/"
 
-package_id: "platform/http-client"
-composer: "coretsia/platform-http-client"
+package_id: "platform/session"
+composer: "coretsia/platform-session"
 kind: runtime
-module_id: "platform.http-client"
+module_id: "platform.session"
 
-goal: "Надати canonical outbound PSR-18 клієнт із deterministic middleware order та жорсткою redaction-політикою (Authorization/Cookie/URL/query), з noop-safe observability і без залежності від inbound HTTP пакетів."
+goal: "Коли module platform.session увімкнено, HTTP запити отримують робочу сесію (cookie+storage), middleware працює детерміновано та без витоку session id/cookie/payload."
 provides:
-- 'DI binding для `Psr\Http\Client\ClientInterface` (PSR-18)'
-- "Deterministic middleware stack: timeout/retry/headers/tracecontext/redacted logging"
-- "Deterministic retry/backoff (ints only, stable list, no randomness)"
-- "Tracecontext injection (noop-safe)"
-- "Security: no payload/PII/Authorization/Cookie logging; no raw URL/query"
+- "Reference session manager + SessionInterface"
+- "File session storage через filesystem policy (safe paths)"
+- "PSR-15 SessionMiddleware (start/commit) + noop-safe observability"
 
 tags_introduced: []
-config_roots_introduced: ["http_client"]
+config_roots_introduced: ["session"]
 artifacts_introduced: []
 
-adr: docs/adr/ADR-XXXX-http-client-outgoing.md
-ssot_refs: []
----
-
-- [ ] update `4.50.0 coretsia/http-client` to consume `SensitiveDataRedactorInterface` for outbound request/response diagnostics, headers, URLs, tokens, and provider payloads.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - `core/contracts` — tracing/metrics/context propagation ports
-  - `core/foundation` — DI/config baseline
-  - (policy) Phase 0 determinism: retry/backoff ints only; no randomness
-  - (policy) Phase 1 redaction: never log Authorization/Cookie/Set-Cookie; never log raw URL/query (hash/len only)
-
-- Required deliverables (exact paths):
-  - `docs/adr/ADR-XXXX-http-client-outgoing.md` — ADR (locked before impl)
-
-- Required config roots/keys:
-  - `http_client` / `http_client.*` — this epic introduces the root & keys
-
-- Required contracts / ports:
-  - `Psr\Http\Client\ClientInterface`
-  - `Psr\Http\Message\RequestInterface`
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Http\Message\UriInterface`
-  - `Psr\Http\Message\RequestFactoryInterface`
-  - `Psr\Http\Message\StreamFactoryInterface`
-  - `Psr\Log\LoggerInterface`
-  - (optional) `Coretsia\Contracts\Context\ContextAccessorInterface` (correlation/tracecontext input)
-  - `Coretsia\Contracts\Observability\Tracing\ContextPropagationInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-
-- Runtime expectation (policy, NOT deps):
-  - `platform/logging|tracing|metrics` provide implementations/noop-safe
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-- `platform/http` *(inbound)*
-- `platform/http-app`
-- `platform/errors`
-- `platform/problem-details`
-- `platform/logging`
-- `platform/tracing`
-- `platform/metrics`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Http\Client\ClientInterface`
-  - `Psr\Http\Message\RequestInterface`
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Http\Message\UriInterface`
-  - `Psr\Http\Message\RequestFactoryInterface`
-  - `Psr\Http\Message\StreamFactoryInterface`
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface` (if used)
-  - `Coretsia\Contracts\Observability\Tracing\ContextPropagationInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-
-### Transport ownership & discovery (MUST)
-
-- `platform/http-client` MUST NOT hard-bind to a concrete vendor transport via hidden probing/discovery.
-- One of the following single-choice models MUST be declared in ADR and enforced:
-
-  **Model A (preferred, matches filesystem/database pattern):**
-  - Introduce a discovery tag owned by this package:
-    - tag: `http_client.driver`
-  - Integrations packages provide concrete PSR-18 transports and register them via `http_client.driver` (e.g. curl/guzzle adapters).
-  - `platform/http-client` selects driver deterministically by config `http_client.driver` and decorates it with middleware.
-  - Tag introduction (MUST, if Model A)
-    tags_introduced:
-    - "http_client.driver"
-    - Owner: `platform/http-client`
-    - Owner constant MUST exist:
-      - `packages/core/foundation/src/Tag/ReservedTags.php` with `HTTP_CLIENT_DRIVER = 'http_client.driver'`
-
-  **Model B (minimal core):**
-  - This package does NOT provide a transport.
-  - It only decorates an already-bound `Psr\Http\Client\ClientInterface` from the container.
-  - If Model B is used, this epic MUST NOT claim “provides DI binding for ClientInterface”; it provides decorator/factory only.
-
-### Observability locks (MUST)
-
-- Metric labels MUST use allowlist only: `method,status,driver,operation,table,outcome`.
-  - MUST NOT label by `host`.
-  - If host is needed for debugging: only `host_hash=sha256(host)` as span attribute (NOT metric label).
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/http-client/src/Module/HttpClientModule.php` — runtime module
-- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceProvider.php` — DI wiring
-- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/http-client/config/http_client.php` — config subtree (no repeated root)
-- [ ] `packages/platform/http-client/config/rules.php` — config shape rules
-- [ ] `packages/platform/http-client/README.md` — docs (Observability / Errors / Security-Redaction)
-- [ ] `docs/guides/http-client.md` — usage examples + retry semantics
-
-- [ ] `packages/platform/http-client/src/Client/HttpClientFactory.php` — builds PSR-18 client + middleware stack
-- [ ] `packages/platform/http-client/src/Policy/HttpClientPolicy.php` — VO (timeouts, retry policy, redaction headers)
-- [ ] `packages/platform/http-client/src/Middleware/TimeoutMiddleware.php`
-- [ ] `packages/platform/http-client/src/Middleware/RetryMiddleware.php`
-- [ ] `packages/platform/http-client/src/Middleware/DefaultHeadersMiddleware.php`
-- [ ] `packages/platform/http-client/src/Middleware/TraceContextInjectMiddleware.php`
-- [ ] `packages/platform/http-client/src/Middleware/RedactingLoggerMiddleware.php`
-- [ ] `packages/platform/http-client/src/Retry/BackoffPolicy.php` — deterministic (ints only)
-- [ ] `packages/platform/http-client/src/Security/Redaction.php` — `hash/len`, header allow/deny lists
-- [ ] `packages/platform/http-client/src/Exception/HttpClientException.php` — errorCode `CORETSIA_HTTP_CLIENT_FAILED`
-
-#### Modifies
-
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-http-client-outgoing.md`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/http-client/composer.json`
-- [ ] `packages/platform/http-client/src/Module/HttpClientModule.php`
-- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceProvider.php`
-- [ ] `packages/platform/http-client/config/http_client.php`
-- [ ] `packages/platform/http-client/config/rules.php`
-- [ ] `packages/platform/http-client/README.md`
-- [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/http-client/config/http_client.php`
-- [ ] Keys (dot):
-  - [ ] `http_client.enabled` = true
-  - [ ] `http_client.timeout_seconds` = 10
-  - [ ] `http_client.connect_timeout_seconds` = 3
-  - [ ] `http_client.retry.enabled` = true
-  - [ ] `http_client.retry.max_attempts` = 3
-  - [ ] `http_client.retry.allowed_methods` = ['GET','HEAD','PUT','DELETE']
-  - [ ] `http_client.retry.backoff_ms` = [0, 200, 500]
-  - [ ] `http_client.headers.default` = []
-  - [ ] `http_client.redaction.headers` = ['Authorization','Cookie','Set-Cookie']
-- [ ] Rules:
-  - [ ] `packages/platform/http-client/config/rules.php` enforces shape + int-only backoff
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] binds `Psr\Http\Client\ClientInterface` → built client instance (factory)
-  - [ ] binds PSR-17 factories if required by chosen PSR-18 implementation
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (for safe log context only)
-- [ ] Context writes (safe only):
-  - [ ] none
-- Reset discipline:
-  - N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `http.client` (attrs: `method`, `host`, `status`, `outcome`)
-- [ ] Metrics:
-  - [ ] `http.client.request_total` (labels: `method`, `status`, `outcome`)
-  - [ ] `http.client.duration_ms` (labels: `method`, `status`, `outcome`)
-  - [ ] `http.client.retry_total` (labels: `method`, `outcome=scheduled`)
-- [ ] Logs:
-  - [ ] never log raw URL/query/payload; only `host`, `method`, `status`, optional `hash(url)` if needed
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `packages/platform/http-client/src/Exception/HttpClientException.php` — errorCode `CORETSIA_HTTP_CLIENT_FAILED`
-- [ ] Mapping:
-  - [ ] reuse existing mapper (DefaultExceptionMapper) *(no dupes)*
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] Authorization/Cookie/Set-Cookie headers, tokens
-  - [ ] raw payload / PII
-  - [ ] raw URL/query
-- [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` / safe host+method
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If metrics/spans/logs exist → proof:
-  - [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → proof:
-  - [ ] `packages/platform/http-client/tests/Contract/RedactionNeverPrintsSensitiveHeadersContractTest.php`
-- [ ] If determinism exists → proof:
-  - [ ] `packages/platform/http-client/tests/Unit/RetryBackoffDeterministicTest.php`
-  - [ ] `packages/platform/http-client/tests/Contract/BackoffIsIntOnlyDeterministicContractTest.php`
-  - [ ] `packages/platform/http-client/tests/Contract/MiddlewareOrderDeterministicContractTest.php`
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/http-client/tests/Unit/RetryBackoffDeterministicTest.php`
-  - [ ] `packages/platform/http-client/tests/Unit/RedactionHeaderListAppliedTest.php`
-- Contract:
-  - [ ] `packages/platform/http-client/tests/Contract/MiddlewareOrderDeterministicContractTest.php`
-  - [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/http-client/tests/Contract/BackoffIsIntOnlyDeterministicContractTest.php`
-  - [ ] `packages/platform/http-client/tests/Contract/RedactionNeverPrintsSensitiveHeadersContractTest.php`
-- Integration:
-  - [ ] `packages/platform/http-client/tests/Integration/RetryOnlyOnAllowedMethodsTest.php`
-  - [ ] `packages/platform/http-client/tests/Integration/TraceContextIsInjectedNoopSafeTest.php`
-  - [ ] `packages/platform/http-client/tests/Integration/RedactionDoesNotLogAuthorizationTest.php`
-- Gates/Arch:
-  - [ ] deptrac expectations satisfied (no forbidden deps)
-
-### DoD (MUST)
-
-- [ ] Deterministic middleware order + retry policy (ints only; no randomness)
-- [ ] No secret leakage (Authorization/Cookie/URL/query/payload) (tests)
-- [ ] Works with noop tracer/meter/logger
-- [ ] Docs updated (`README.md`, `docs/guides/http-client.md`)
-
----
-
-### 4.60.0 Uploads: multipart parsing + validation + quarantine (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.60.0"
-owner_path: "packages/platform/uploads/"
-
-package_id: "platform/uploads"
-composer: "coretsia/platform-uploads"
-kind: runtime
-module_id: "platform.uploads"
-
-goal: "Реалізувати multipart uploads через PSR-15 middleware без superglobals, з deterministic quarantine flow (safe ids/metadata/paths) та канонічними помилками 400/413/415 через error.mapper → ProblemDetails."
-provides:
-- "PSR-15 MultipartFormDataMiddleware (no $_FILES)"
-- "UploadPolicy + UploadedFileValidator (mime/ext/size) без витоку filename/bytes"
-- "Quarantine storage on filesystem (SafePathJoiner; deterministic filename strategy)"
-- "Canonical error mapping via error.mapper (400/413/415) for RFC7807 rendering"
-
-tags_introduced: []
-config_roots_introduced: ["uploads"]
-artifacts_introduced: []
-
-adr: docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md
+adr: "docs/adr/ADR-XXXX-session-layer-file-storage.md"
 ssot_refs:
-- docs/ssot/http-middleware-catalog.md
+- "docs/ssot/observability-and-errors.md"
+- "docs/ssot/metrics-policy.md"
+- "docs/ssot/config-and-env.md"
 ---
 
-- [ ] update `4.60.0 platform/uploads` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-- [ ] update `4.60.0 platform/uploads` to contribute `UploadsProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 400/413/415 descriptors, replacing any legacy `handles` tag metadata; MUST NOT delete or recreate Foundation `ReservedTags.php`.
+- [ ] update `4.50.0 platform/session` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - `core/contracts` — filesystem + observability + error mapper ports
-  - `core/foundation` — DI/config baseline
-  - `platform/filesystem` — SafePathJoiner + DiskInterface resolution policy
-  - (policy) canonical error flow exists: ExceptionMapper → ErrorDescriptor → ProblemDetails (no direct rendering here)
+  - `4.40.0` — session contracts (`SessionInterface`, `SessionStorageInterface`, `SessionManagerInterface`) exist.
+  - (pre-existing) `platform/filesystem` — provides filesystem policy + disk port implementation.
+  - `4.40.0` — provides `Coretsia\Contracts\Runtime\RequestAttributes` (shared request attribute keys).
 
 - Required deliverables (exact paths):
-  - `docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md` — ADR (locked before impl)
-  - `docs/ssot/http-middleware-catalog.md` — catalog must include middleware row after wiring
+  - `packages/core/contracts/src/Session/SessionInterface.php` — contract port.
+  - `packages/core/contracts/src/Session/SessionStorageInterface.php` — contract port.
+  - `packages/core/contracts/src/Session/SessionManagerInterface.php` — contract port.
+  - `packages/core/contracts/src/Filesystem/DiskInterface.php` — used by file storage.
+  - `packages/core/contracts/src/Observability/Tracing/TracerPortInterface.php` — tracing (noop-safe).
+  - `packages/core/contracts/src/Observability/Metrics/MeterPortInterface.php` — metrics (noop-safe).
 
 - Required config roots/keys:
-  - `uploads` / `uploads.*` — this epic introduces root & keys
+  - `session` / `session.*` — this epic introduces and owns.
 
 - Required tags:
-  - `http.middleware.app_pre` — slot tag exists and is executed by inbound HTTP runtime (this epic contributes middleware)
-  - `error.mapper` — tag exists and is collected by runtime error subsystem (this epic contributes mapper)
+  - `http.middleware.app_pre` — middleware slot (owned by http layer; referenced here).
+  - `kernel.reset` — only if stateful services are introduced (optional).
 
 - Required contracts / ports:
   - `Psr\Http\Server\MiddlewareInterface`
   - `Psr\Http\Message\ServerRequestInterface`
   - `Psr\Http\Message\ResponseInterface`
   - `Psr\Log\LoggerInterface`
-  - (optional) `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Session\SessionInterface`
+  - `Coretsia\Contracts\Session\SessionManagerInterface`
+  - `Coretsia\Contracts\Session\SessionStorageInterface`
   - `Coretsia\Contracts\Filesystem\DiskInterface`
-  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
-  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - (optional) `Coretsia\Foundation\Discovery\DeterministicOrder`
-
-- Runtime expectation (policy, NOT deps):
-  - `platform/http` executes middleware slot `http.middleware.app_pre`
-  - `platform/errors` executes `error.mapper` contributions
-  - `platform/problem-details` renders RFC7807
-  - `platform/logging|tracing|metrics` provide noop-safe implementations
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -2508,8 +1616,8 @@ Depends on:
 - `platform/filesystem`
 
 Forbidden:
-- `platform/http` *(package dep forbidden; may use only PSR-7/15 types)*
-- `platform/http-app`
+- `platform/http` (session package MUST NOT import http runtime types)
+- `platform/auth`
 - `integrations/*`
 
 #### Uses ports (API surface, NOT deps) (optional)
@@ -2520,238 +1628,202 @@ Forbidden:
   - `Psr\Http\Message\ResponseInterface`
   - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Context\ContextAccessorInterface` (optional safe logs)
+  - `Coretsia\Contracts\Session\SessionInterface`
+  - `Coretsia\Contracts\Session\SessionManagerInterface`
+  - `Coretsia\Contracts\Session\SessionStorageInterface`
   - `Coretsia\Contracts\Filesystem\DiskInterface`
-  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
-  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-- Foundation stable APIs:
-  - `Coretsia\Foundation\Discovery\DeterministicOrder`
+  - `Coretsia\Contracts\Runtime\ResetInterface` (only if stateful services appear)
 
 ### Entry points / integration points (MUST)
 
-- CLI:
-  - N/A
 - HTTP:
-  - middleware slot/tag: `http.middleware.app_pre` priority `80` meta `{toggle:'uploads.middleware.enabled'}` →
-    `packages/platform/uploads/src/Http/Middleware/MultipartFormDataMiddleware.php`
-- Kernel hooks/tags:
-  - `error.mapper` priority `650` meta `{handles:'uploads exceptions'}` →
-    `packages/platform/uploads/src/Http/UploadsProblemMapper.php`
+  - middleware slots/tags: `http.middleware.app_pre` priority `300` meta `{"reason":"session opens/closes before auth/csrf"}`
 - Artifacts:
-  - N/A *(quarantine writes are runtime files; fingerprint ignores `packages/applications/skeleton/var/**`)*
-
-### Middleware slot & tag ownership corrections (MUST)
-
-- **HTTP middleware taxonomy (PHASE 1.190.0) is cemented.**
-  - Replace any usage of `http.middleware.app_before_routing` with:
-    - `http.middleware.app_pre`
-  - This middleware MUST be placed only in the `app_pre` slot (not system/route), priority remains `80`.
-
-- **Reserved tag ownership:**
-  - `http.middleware.*` tags are owned by `platform/http`.
-  - `error.mapper` tag is owned by `platform/errors`.
-  - `platform/uploads` MUST NOT claim ownership and MUST NOT duplicate owner constants.
-  - Therefore: remove `packages/core/foundation/src/Tag/ReservedTags.php` **if it only contains** constants for `http.middleware.*` and/or `error.mapper`.
-  - Wiring uses string literals in ServiceProvider:
-    - `'http.middleware.app_pre'`
-    - `'error.mapper'`
-
-- **Error flow boundary:**
-  - This package maps exceptions to `ErrorDescriptor` only.
-  - It MUST NOT render RFC7807 itself; rendering is performed by `platform/problem-details` adapter.
+  - reads: `packages/applications/skeleton/var/sessions/*` (runtime data; excluded from fingerprint)
+  - writes: `packages/applications/skeleton/var/sessions/*` (runtime data; excluded from fingerprint)
 
 ### Deliverables (MUST)
 
 #### Creates
 
-- [ ] `packages/platform/uploads/src/Module/UploadsModule.php` — runtime module
-- [ ] `packages/platform/uploads/src/Provider/UploadsServiceProvider.php` — DI wiring
-- [ ] `packages/platform/uploads/src/Provider/UploadsServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/uploads/config/uploads.php` — config subtree (no repeated root)
-- [ ] `packages/platform/uploads/config/rules.php` — config shape rules
-- [ ] `packages/platform/uploads/README.md` — docs (Observability / Errors / Security-Redaction + slot/priority)
-
-Middleware:
-- [ ] `packages/platform/uploads/src/Http/Middleware/MultipartFormDataMiddleware.php` — parse multipart safely (no superglobals)
-
-Policy/validation:
-- [ ] `packages/platform/uploads/src/Upload/UploadPolicy.php` — max_files/max_bytes allowlists
-- [ ] `packages/platform/uploads/src/Upload/UploadedFileValidator.php` — mime/ext/size checks
-
-Quarantine:
-- [ ] `packages/platform/uploads/src/Upload/QuarantineEntry.php` — `{schemaVersion,id,bytes,mime,ext,sha256,createdAt}`
-- [ ] `packages/platform/uploads/src/Upload/QuarantineStorage.php` — uses DiskInterface + SafePathJoiner
-
-Errors + mapping:
-- [ ] `packages/platform/uploads/src/Exception/UploadsException.php` — base
-- [ ] `packages/platform/uploads/src/Exception/BadMultipartException.php` — `CORETSIA_HTTP_BAD_MULTIPART` (400)
-- [ ] `packages/platform/uploads/src/Exception/PayloadTooLargeException.php` — `CORETSIA_HTTP_PAYLOAD_TOO_LARGE` (413)
-- [ ] `packages/platform/uploads/src/Exception/UnsupportedMediaTypeException.php` — `CORETSIA_HTTP_UNSUPPORTED_MEDIA_TYPE` (415)
-- [ ] `packages/platform/uploads/src/Http/UploadsProblemMapper.php` — implements `ExceptionMapperInterface` (tag `error.mapper`)
-
-Docs:
-- [ ] `docs/guides/uploads.md` — policy examples + quarantine layout + security notes
+- [ ] `packages/platform/session/src/Module/SessionModule.php` — runtime module entry.
+- [ ] `packages/platform/session/src/Provider/SessionServiceProvider.php` — DI wiring.
+- [ ] `packages/platform/session/src/Provider/SessionServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — constants for used tags/slots.
+- [ ] `packages/platform/session/config/session.php` — config subtree `session` (no repeated root).
+- [ ] `packages/platform/session/config/rules.php` — config shape rules.
+- [ ] `packages/platform/session/README.md` — Observability / Errors / Security-Redaction.
+- [ ] `packages/platform/session/src/Session/SessionManager.php` — implements `SessionManagerInterface`.
+- [ ] `packages/platform/session/src/Session/Session.php` — implements `SessionInterface`.
+- [ ] `packages/platform/session/src/Storage/FileSessionStorage.php` — implements `SessionStorageInterface` (filesystem policy).
+- [ ] `packages/platform/session/src/Http/Middleware/SessionMiddleware.php` — PSR-15 middleware (start/commit).
+- [ ] `packages/platform/session/src/Http/SessionRequestAttributes.php` — OPTIONAL thin-alias only; MUST delegate to `Coretsia\Contracts\Runtime\RequestAttributes::SESSION` (source of truth lives in contracts).
+- [ ] `packages/platform/session/src/Exception/SessionException.php` — deterministic codes (io/corrupt).
+- [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
 #### Modifies
 
-- [ ] `docs/ssot/http-middleware-catalog.md` — add/update row for `MultipartFormDataMiddleware` priority 80
-  - [ ] row MUST use slot `http.middleware.app_pre` and priority `80`.
 - [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md`
+  - [ ] `docs/adr/ADR-XXXX-session-layer-file-storage.md`
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/platform/uploads/composer.json`
-- [ ] `packages/platform/uploads/src/Module/UploadsModule.php`
-- [ ] `packages/platform/uploads/src/Provider/UploadsServiceProvider.php`
-- [ ] `packages/platform/uploads/config/uploads.php`
-- [ ] `packages/platform/uploads/config/rules.php`
-- [ ] `packages/platform/uploads/README.md`
-- [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/platform/session/composer.json`
+- [ ] `packages/platform/session/src/Module/SessionModule.php`
+- [ ] `packages/platform/session/src/Provider/SessionServiceProvider.php`
+- [ ] `packages/platform/session/config/session.php`
+- [ ] `packages/platform/session/config/rules.php`
+- [ ] `packages/platform/session/README.md`
+- [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/platform/uploads/config/uploads.php`
+  - [ ] `packages/platform/session/config/session.php`
 - [ ] Keys (dot):
-  - [ ] `uploads.enabled` = true
-  - [ ] `uploads.middleware.enabled` = true
-  - [ ] `uploads.max_files` = 10
-  - [ ] `uploads.max_total_bytes` = 10485760
-  - [ ] `uploads.max_file_bytes` = 5242880
-  - [ ] `uploads.allowed_mime` = []
-  - [ ] `uploads.allowed_extensions` = []
-  - [ ] `uploads.quarantine.enabled` = true
-  - [ ] `uploads.quarantine.disk` = 'local'
-  - [ ] `uploads.quarantine.prefix` = 'quarantine'
-  - [ ] `uploads.filename_strategy` = 'content_hash'   # deterministic
+  - [ ] `session.enabled` = true
+  - [ ] `session.driver` = "file"
+  - [ ] `session.cookie.name` = "coretsia_session"
+  - [ ] `session.cookie.secure` = false
+  - [ ] `session.cookie.http_only` = true
+  - [ ] `session.cookie.same_site` = "lax"
+  - [ ] `session.cookie.path` = "/"
+  - [ ] `session.cookie.ttl_seconds` = 7200
+  - [ ] `session.storage.path` = "packages/applications/skeleton/var/sessions"
+  - [ ] `session.gc.per_mille` = 10
 - [ ] Rules:
-  - [ ] `packages/platform/uploads/config/rules.php` enforces shape
+  - [ ] `packages/platform/session/config/rules.php` enforces shape
 
 #### Wiring / DI tags (when applicable)
 
-- Tags introduced (this epic is the OWNER):
-  - N/A *(uses global tags; contributes to slots/mappers)*
+- [ ] Tags introduced (this epic is the OWNER):
+  - [ ] N/A (uses existing http middleware slot tag; publishes constants only)
 - [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Uploads\Http\Middleware\MultipartFormDataMiddleware`
-  - [ ] adds tag: `http.middleware.app_pre` priority `80` meta `{toggle:'uploads.middleware.enabled'}`
-  - [ ] registers: `Coretsia\Uploads\Http\UploadsProblemMapper`
-  - [ ] adds tag: `error.mapper` priority `650` meta `{handles:'uploads exceptions'}`
+  - [ ] registers: `Coretsia\Contracts\Session\SessionManagerInterface`
+  - [ ] registers: `Coretsia\Contracts\Session\SessionStorageInterface`
+  - [ ] registers: `Coretsia\Session\Http\Middleware\SessionMiddleware`
+  - [ ] adds tag: `http.middleware.app_pre` priority `300` meta `{"reason":"session opens/closes before auth/csrf"}`
 
 #### Artifacts / outputs (if applicable)
 
 - [ ] Writes:
-  - [ ] `packages/applications/skeleton/var/quarantine/<id>.bin` (opaque bytes; never logged)
-  - [ ] `packages/applications/skeleton/var/quarantine/<id>.json` (schemaVersion, deterministic json-like metadata)
+  - [ ] `packages/applications/skeleton/var/sessions/<id>.json` (or `.php`/binary; deterministic schemaVersion; atomic write)
 - [ ] Reads:
-  - [ ] validates quarantine entry schemaVersion when reading metadata (if read-path exists)
+  - [ ] validates header + payload schema for the same file(s)
 
 ### Cross-cutting (only if applicable; otherwise `N/A`)
 
 #### Context & UoW
 
 - [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (for logs)
+  - [ ] `ContextKeys::CORRELATION_ID` (safe logs)
 - [ ] Context writes (safe only):
-  - [ ] none
-- Reset discipline:
-  - N/A
+  - [ ] none (MUST NOT write session id / cookie / token data)
+- [ ] Reset discipline:
+  - [ ] N/A by default (no stateful caches); if added → implement `ResetInterface` + tag `kernel.reset`
 
 #### Observability (policy-compliant)
 
 - [ ] Spans:
-  - [ ] `uploads.process` (attrs: `outcome`, `bytes_total`)
-  - [ ] `uploads.quarantine.write` (attrs: `outcome`)
+  - [ ] `session.load`
+  - [ ] `session.save`
+  - [ ] `session.gc`
 - [ ] Metrics:
-  - [ ] `uploads.received_total` (labels: `outcome=received`)
-  - [ ] `uploads.rejected_total` (labels: `status`, `outcome=rejected`)
-  - [ ] `uploads.quarantine_total` (labels: `outcome=written|skipped`)
-  - [ ] `uploads.process_duration_ms` (labels: `outcome=ok|fail`)
+  - [ ] `session.load_total` (labels: `driver`, `outcome`)
+  - [ ] `session.save_total` (labels: `driver`, `outcome`)
+  - [ ] `session.miss_total` (labels: `driver`, `outcome`)
+  - [ ] `session.gc_total` (labels: `driver`, `outcome`)
+  - [ ] `session.op_duration_ms` (labels: `driver`, `operation`, `outcome`)
 - [ ] Label normalization applied (if needed):
-  - [ ] `reason→status`
+  - [ ] `guard→driver`, `op→operation`
 - [ ] Logs:
-  - [ ] only counts + mime/ext/bytes; no filename/originalName/body
+  - [ ] corrupted session → warn (no cookie/session id; allowed: `hash/len` only)
+  - [ ] no secrets/PII (no Cookie header dump)
 
 #### Errors
 
 - [ ] Exceptions introduced:
-  - [ ] `packages/platform/uploads/src/Exception/BadMultipartException.php` — `CORETSIA_HTTP_BAD_MULTIPART` (400)
-  - [ ] `packages/platform/uploads/src/Exception/PayloadTooLargeException.php` — `CORETSIA_HTTP_PAYLOAD_TOO_LARGE` (413)
-  - [ ] `packages/platform/uploads/src/Exception/UnsupportedMediaTypeException.php` — `CORETSIA_HTTP_UNSUPPORTED_MEDIA_TYPE` (415)
+  - [ ] `Coretsia\Session\Exception\SessionException` — errorCode `CORETSIA_SESSION_STORAGE_FAILED`
+  - [ ] `Coretsia\Session\Exception\SessionException` — errorCode `CORETSIA_SESSION_CORRUPT`
 - [ ] Mapping:
-  - [ ] `packages/platform/uploads/src/Http/UploadsProblemMapper.php` via tag `error.mapper`
+  - [ ] `ExceptionMapperInterface` via tag `error.mapper` OR reuse default mapper (choose one)
+  - [ ] optional create: `packages/platform/session/src/Exception/SessionProblemMapper.php` (if dedicated mapping needed)
 
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] Authorization/Cookie/session id/tokens
-  - [ ] raw payload/multipart bytes
-  - [ ] filename/originalName
+  - [ ] Cookie header, session id, session payload
 - [ ] Allowed:
-  - [ ] counts + mime/ext/bytes
-  - [ ] `hash(value)` / `len(value)` (safe ids; deterministic content hash)
+  - [ ] `hash(session_id)` only if absolutely required for dedupe; otherwise none
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If metrics/spans/logs exist → proof:
-  - [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → proof:
-  - [ ] `packages/platform/uploads/tests/Contract/NoSecretLoggingContractTest.php`
-- [ ] If wiring exists → proof:
-  - [ ] `packages/platform/uploads/tests/Integration/Http/UploadsMiddlewareIsActiveWhenModuleEnabledTest.php`
+- [ ] If metrics/spans/logs exist → `packages/platform/session/tests/Contract/ObservabilityPolicyTest.php`
+- [ ] If redaction exists → `packages/platform/session/tests/Contract/RedactionDoesNotLeakTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
+- [ ] Fake adapters:
+  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
 - [ ] Fixture app:
-  - [ ] `packages/platform/uploads/tests/Fixtures/UploadsApp/config/modules.php` — enables `platform.uploads`
+  - [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` (only if boot wiring is asserted)
 
 ### Tests (MUST)
 
 - Unit:
-  - [ ] `packages/platform/uploads/tests/Unit/UploadPolicyDefaultsAreSafeTest.php`
-  - [ ] `packages/platform/uploads/tests/Unit/UploadedFileValidatorRejectsForbiddenMimeAndExtTest.php`
+  - [ ] `packages/platform/session/tests/Unit/SessionIdValidationTest.php`
+  - [ ] `packages/platform/session/tests/Unit/FileSessionStorageSafePathTest.php`
 - Contract:
-  - [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/uploads/tests/Contract/NoSecretLoggingContractTest.php`
+  - [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 - Integration:
-  - [ ] `packages/platform/uploads/tests/Integration/MultipartRequestIsParsedWithoutSuperglobalsTest.php`
-  - [ ] `packages/platform/uploads/tests/Integration/FileTooLargeReturns413ProblemDetailsTest.php`
-  - [ ] `packages/platform/uploads/tests/Integration/MimeNotAllowedReturns415ProblemDetailsTest.php`
-  - [ ] `packages/platform/uploads/tests/Integration/QuarantineWritesDeterministicEntryTest.php`
-  - [ ] `packages/platform/uploads/tests/Integration/Http/UploadsMiddlewareIsActiveWhenModuleEnabledTest.php`
+  - [ ] `packages/platform/session/tests/Integration/SessionMiddlewareSetsCookieAndPersistsBetweenRequestsTest.php`
+  - [ ] `packages/platform/session/tests/Integration/GcPerMilleDeterministicPolicyTest.php`
+  - [ ] `packages/platform/session/tests/Integration/Http/SessionWorksInEnterprisePresetTest.php`
 - Gates/Arch:
-  - [ ] deptrac expectations satisfied (no forbidden deps)
+  - [ ] deptrac expectations updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] Middleware wired into `http.middleware.app_pre` priority 80
-- [ ] Quarantine uses filesystem SafePathJoiner (NO DUPES)
-- [ ] Quarantine schema & determinism boundaries (MUST)
-  - [ ] Quarantine files are **runtime files**, not kernel artifacts.
-    - [ ] Schema MUST be stable (`schemaVersion`), but values MAY be runtime-dependent.
-  - [ ] If the epic requires deterministic fixtures/tests:
-    - [ ] time MUST be injected via `Psr\Clock\ClockInterface` (use `Foundation\FrozenClock` in tests),
-    - [ ] IDs MUST be deterministic when `uploads.filename_strategy=content_hash`:
-      - [ ] `id = sha256(fileBytes)` (hex)
-      - [ ] storage path derives only from `(prefix, id)` (no original filename).
-  - [ ] Metadata MUST NOT contain raw filesystem paths or original filenames.
-    - [ ] Allowed: `id`, `bytes`, `mime`, `ext`, `sha256`, optional `createdAt` (clock-controlled), and policy tokens.
-- [ ] Error mapping via `error.mapper` (no direct rendering)
-- [ ] Observability names/labels/redaction policy satisfied
-- [ ] Tests pass + docs updated (`README.md`, `docs/guides/uploads.md`, `docs/ssot/http-middleware-catalog.md`)
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Verification tests present where applicable
+- [ ] Determinism: storage schema stable + atomic writes; no nondeterministic outputs
+- [ ] Docs updated:
+  - [ ] `packages/platform/session/README.md`
+  - [ ] `docs/adr/ADR-XXXX-session-layer-file-storage.md`
+- [ ] Non-goals / out of scope
+  - [ ] Redis session storage (Phase 6+ integration)
+  - [ ] Будь-які auth/token механізми (це `platform/auth`)
+  - [ ] Логування cookie/session id (заборонено)
+- [ ] Коли модуль `platform.session` увімкнений, HTTP запити мають робочу сесію (cookie+storage), а middleware працює детерміновано і без витоку session id.
+- [ ] When first request has no cookie, then middleware creates a new session and sets cookie; when second request sends that cookie, then session data is loaded and persisted.
+- [ ] Phase-compat addendum (PHASE1 locks)
+  - [ ] No platform/session ↔ platform/auth coupling (MUST)
+    - [ ] Cross-package request attribute keys MUST come from `core/contracts`:
+      - [ ] use `Coretsia\Contracts\Runtime\RequestAttributes::SESSION` (NOT a package-local key class as the source of truth).
+  - [ ] Deterministic GC sampling (MUST if `session.gc.per_mille` is used)
+    - [ ] Session GC decision MUST be deterministic (hash-based), NOT random:
+      - [ ] sample = `sha256(session_id)` (or stable hash) → `mod 1000 < per_mille`.
+    - [ ] `random_int()` / time-based sampling MUST NOT be used (breaks determinism tests).
+  - [ ] Deterministic duration measurement (MUST)
+    - [ ] Any `*_duration_ms` metric MUST use `Coretsia\Foundation\Time\Stopwatch` (int ms); floats forbidden.
+  - [ ] SSoT registries (MUST)
+    - [ ] This epic introduces config root `session` ⇒ MUST update `docs/ssot/config-roots.md` (owner row for `session`).
 
 ---
 
-### 4.70.0 coretsia/secrets — Secrets resolver (platform implementation) (MUST) [IMPL]
+### 4.60.0 coretsia/secrets — Secrets resolver (platform implementation) (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.70.0"
+epic_id: "4.60.0"
 owner_path: "packages/platform/secrets/"
 
 package_id: "platform/secrets"
@@ -2776,8 +1848,8 @@ ssot_refs:
 - "docs/ssot/config-and-env.md"
 ---
 
-- [ ] update `4.70.0 platform/secrets` to consume shared redaction boundary and remove package-local `src/Security/Redaction.php`.
-- [ ] update `4.70.0 platform/secrets` to уже відому несумісність: фактичний `SecretsResolverInterface::resolve()` повертає `string`, тоді як чинний епік `4.70.0` передбачає `string|null` і noop resolver, який повертає `null`.
+- [ ] update `4.60.0 platform/secrets` to consume shared redaction boundary and remove package-local `src/Security/Redaction.php`.
+- [ ] update `4.60.0 platform/secrets` to уже відому несумісність: фактичний `SecretsResolverInterface::resolve()` повертає `string`, тоді як чинний епік `4.60.0` передбачає `string|null` і noop resolver, який повертає `null`.
 
 ### Dependencies (MUST)
 
@@ -2786,7 +1858,7 @@ ssot_refs:
 - Epic prerequisites:
   - (pre-existing) `core/contracts` — contains `Coretsia\Contracts\Secrets\SecretsResolverInterface` and observability ports used here.
   - (pre-existing) `core/foundation` — stable context APIs (optional usage) + container/wiring base.
-  - 2.27.0 — Sensitive data redaction boundary exists.
+  - 2.25.0 — Sensitive data redaction boundary exists.
   - `packages/core/contracts/src/Security/SensitiveDataRedactorInterface.php`
 
 - Required deliverables (exact paths):
@@ -2995,6 +2067,320 @@ N/A
     - [ ] Any `*_duration_ms` metric MUST be measured with `Coretsia\Foundation\Time\Stopwatch` (int ms). `microtime(true)` / floats are forbidden.
   - [ ] SSoT registries (MUST)
     - [ ] This epic introduces config root `secrets` ⇒ MUST update `docs/ssot/config-roots.md` (owner row for `secrets`).
+
+---
+
+### 4.70.0 coretsia/security — CSRF + Signed URLs (MUST) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.70.0"
+owner_path: "packages/platform/security/"
+
+package_id: "platform/security"
+composer: "coretsia/platform-security"
+kind: runtime
+module_id: "platform.security"
+
+goal: "Коли `platform.security` увімкнено, CSRF блокує unsafe requests без валідного токена, а signed-url verify працює детерміновано і без витоку секретів."
+provides:
+- "Central CSRF enforcement via PSR-15 middleware for unsafe methods"
+- "Signed URLs service (HMAC + TTL) з SecretsResolver (без дублювання у контролерах)"
+- "Consistent failure mapping через `error.mapper` (403/400 policy), RFC7807 responses, redaction-by-default"
+
+tags_introduced: []
+config_roots_introduced: ["security"]
+artifacts_introduced: []
+
+adr: docs/adr/ADR-XXXX-csrf-signed-urls.md
+ssot_refs: []
+---
+
+- [ ] update `4.70.0 platform/security` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
+- [ ] update `4.70.0 platform/security` to contribute `SecurityProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for CSRF/signed-URL failure descriptors, without duplicating normalization, local tag constants, or RFC7807 rendering.
+- [ ] update `4.70.0 platform/security` to consume SecretsResolverInterface for security.signed_urls.secret_ref when signing or verifying URLs, without duplicating secret resolution or exposing HMAC key material.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Required SSoT registries updated:
+  - `docs/ssot/config-roots.md` includes `security` root (owner `platform/security`)
+  - `docs/ssot/http-middleware-catalog.md` includes CsrfMiddleware entry in `http.middleware.app_pre`
+- Tag usage rule (compile-time safe):
+  - This package MUST use tag names as **string literals** (`'http.middleware.app_pre'`, `'error.mapper'`) per SSoT.
+  - MUST NOT import tag constants from `platform/http`/`platform/errors` to preserve forbidden deps.
+
+- Epic prerequisites:
+  - N/A
+
+- Required deliverables (exact paths):
+  - N/A
+
+- Required config roots/keys:
+  - `security.*` — root is introduced by this package (must be compiled/loaded into global config)
+
+- Required tags:
+  - `http.middleware.app_pre` — middleware discovery slot exists in HTTP pipeline catalog
+  - `error.mapper` — exception mapping discovery tag exists
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Context\ContextAccessorInterface` — optional (safe reads)
+  - `Coretsia\Contracts\Security\CsrfTokenManagerInterface` — CSRF token manager port
+  - `Coretsia\Contracts\Security\UrlSignerInterface` — signed url signer/verifier port
+  - `Coretsia\Contracts\Session\SessionManagerInterface` — session-backed CSRF storage
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — secret resolution by secret_ref
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface` — mapping via `error.mapper`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor` — error descriptor shape
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans (noop-safe)
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics (noop-safe)
+  - `Coretsia\Contracts\Context\ContextKeys` — context keys allowlist
+
+- Runtime expectation (policy, NOT deps):
+  - When enabled in presets/bundles: `platform/logging|tracing|metrics` provide implementations/noop-safe
+  - Session available when `platform/session` enabled (CSRF stores state in session)
+  - Secrets resolver bound when `platform/secrets` enabled (`security.signed_urls.secret_ref`)
+  - Discovery/wiring uses tags: `http.middleware.app_pre`, `error.mapper`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/session` (use contracts only)
+- `platform/secrets` (use contracts only)
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Message\ServerRequestInterface`
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Security\CsrfTokenManagerInterface`
+  - `Coretsia\Contracts\Security\UrlSignerInterface`
+  - `Coretsia\Contracts\Session\SessionManagerInterface`
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+- Foundation stable APIs:
+  - `Coretsia\Contracts\Context\ContextKeys`
+
+### Entry points / integration points (MUST)
+
+- HTTP:
+  - middleware: `\Coretsia\Security\Http\Middleware\CsrfMiddleware::class`
+  - middleware slots/tags: `http.middleware.app_pre` priority `100` meta `{"reason":"csrf before routing/controllers"}`
+- Kernel hooks/tags:
+  - N/A
+- CLI:
+  - N/A
+- Artifacts:
+  - N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/security/composer.json` — package definition
+- [ ] `packages/platform/security/src/Module/SecurityModule.php` — runtime module entry
+- [ ] `packages/platform/security/src/Provider/SecurityServiceProvider.php` — DI wiring
+- [ ] `packages/platform/security/src/Provider/SecurityServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/security/config/security.php` — config subtree (`security.*`)
+- [ ] `packages/platform/security/config/rules.php` — config shape enforcement
+- [ ] `packages/platform/security/README.md` — docs (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/security/src/Csrf/CsrfTokenManager.php` — implements `CsrfTokenManagerInterface` (session-backed)
+- [ ] `packages/platform/security/src/Http/Middleware/CsrfMiddleware.php` — PSR-15 (unsafe methods)
+- [ ] `packages/platform/security/src/SignedUrl/UrlSigner.php` — implements `UrlSignerInterface` (HMAC + TTL; secret via SecretsResolver)
+- [ ] `packages/platform/security/src/Exceptions/SecurityProblemMapper.php` — implements `ExceptionMapperInterface` (tag `error.mapper`)
+- [ ] `packages/platform/security/src/Exception/CsrfMissingException.php` — errorCode `CORETSIA_CSRF_MISSING`
+- [ ] `packages/platform/security/src/Exception/CsrfInvalidException.php` — errorCode `CORETSIA_CSRF_INVALID`
+- [ ] `packages/platform/security/src/Exception/SignedUrlInvalidException.php` — errorCode `CORETSIA_SIGNED_URL_INVALID`
+- [ ] `packages/platform/security/src/Exception/SignedUrlExpiredException.php` — errorCode `CORETSIA_SIGNED_URL_EXPIRED`
+- [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
+- [ ] `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php` — redaction/no-secret contract
+- [ ] `packages/platform/security/tests/Unit/SignedUrlCanonicalizationDeterministicTest.php` — determinism proof
+- [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksMissingTokenTest.php` — behavior proof
+- [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksInvalidTokenTest.php` — behavior proof
+- [ ] `packages/platform/security/tests/Integration/SignedUrlVerifyDeterministicTest.php` — behavior+determinism proof
+- [ ] `packages/platform/security/tests/Integration/Http/CsrfEndToEndTest.php` — pipeline proof
+- [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` — fixture wiring for E2E
+
+#### Modifies
+
+- [ ] `packages/platform/security/config/rules.php` — enforces updated/complete config shape (if expanded during impl)
+- [ ] `packages/platform/security/README.md` — include middleware slot/priority + override/disable in manual HTTP mode
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-csrf-signed-urls.md`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/security/composer.json`
+- [ ] `packages/platform/security/src/Module/SecurityModule.php` (runtime only)
+- [ ] `packages/platform/security/src/Provider/SecurityServiceProvider.php` (runtime only)
+- [ ] `packages/platform/security/config/security.php`  # returns subtree (no repeated root)
+- [ ] `packages/platform/security/config/rules.php`
+- [ ] `packages/platform/security/README.md` (must include: Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/security/config/security.php`
+- [ ] Keys (dot):
+  - [ ] `security.csrf.enabled` = true
+  - [ ] `security.csrf.header_name` = "X-CSRF-Token"
+  - [ ] `security.csrf.form_field_name` = "_csrf"
+  - [ ] `security.csrf.methods` = ["POST","PUT","PATCH","DELETE"]
+  - [ ] `security.signed_urls.enabled` = true
+  - [ ] `security.signed_urls.secret_ref` = ""
+  - [ ] `security.signed_urls.ttl_seconds` = 300
+- [ ] Rules:
+  - [ ] `packages/platform/security/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A (reuses existing tags/slots; package provides constants only)
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Contracts\Security\CsrfTokenManagerInterface` → `Coretsia\Security\Csrf\CsrfTokenManager`
+  - [ ] registers: `Coretsia\Contracts\Security\UrlSignerInterface` → `Coretsia\Security\SignedUrl\UrlSigner`
+  - [ ] registers: `Coretsia\Security\Http\Middleware\CsrfMiddleware`
+  - [ ] adds tag: `http.middleware.app_pre` priority `100` meta `{"reason":"csrf before routing/controllers"}`
+  - [ ] registers mapper: `Coretsia\Security\Exceptions\SecurityProblemMapper` tag `error.mapper` priority `300`
+- Middleware tag MUST be registered as:
+  - tag: `'http.middleware.app_pre'` (string literal), priority `100`, meta keys MUST be stable + non-sensitive.
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID`
+  - [ ] `ContextKeys::ACTOR_ID` (optional; only for safe decisions/logs)
+- [ ] Context writes (safe only):
+  - [ ] N/A (CSRF token never written to ContextStore)
+- Reset discipline:
+  - N/A (security services should be stateless)
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `security.csrf`
+  - [ ] `security.signed_url.verify`
+- [ ] Metrics:
+  - `security.csrf_missing_total` (labels: `driver`, `outcome`)
+  - `security.csrf_invalid_total` (labels: `driver`, `outcome`)
+  - `security.signed_url_invalid_total` (labels: `driver`, `outcome`)
+  - `security.signed_url_expired_total` (labels: `driver`, `outcome`)
+- MUST NOT emit raw URL/query/token; allowed logs/metrics only with `hash(x)`/`len(x)` (implementation-side).
+- [ ] Label normalization:
+  - [ ] `via → driver` (if any upstream emits `via`)
+- [ ] Logs:
+  - [ ] CSRF fail → warn (no token)
+  - [ ] signed url fail → info/warn (no URL dump; only hash/len)
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `Coretsia\Security\Exception\CsrfMissingException` — errorCode `CORETSIA_CSRF_MISSING`
+  - [ ] `Coretsia\Security\Exception\CsrfInvalidException` — errorCode `CORETSIA_CSRF_INVALID`
+  - [ ] `Coretsia\Security\Exception\SignedUrlInvalidException` — errorCode `CORETSIA_SIGNED_URL_INVALID`
+  - [ ] `Coretsia\Security\Exception\SignedUrlExpiredException` — errorCode `CORETSIA_SIGNED_URL_EXPIRED`
+- [ ] Mapping:
+  - [ ] new mapper via tag `error.mapper` (`SecurityProblemMapper`)
+- [ ] HTTP status hint policy (optional in ErrorDescriptor):
+  - [ ] CSRF missing/invalid → `httpStatus=403` (policy; 400 allowed only if explicitly chosen)
+  - [ ] signed url invalid/expired → `httpStatus=403`
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] CSRF token
+  - [ ] signed-url secret
+  - [ ] raw URL/query
+- [ ] Allowed:
+  - [ ] `hash(token)` / `len(token)` (token itself still secret-like)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A: no context writes)
+- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
+- [ ] If metrics/spans/logs exist → `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fixture app:
+  - [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` (wiring)
+- [ ] Fake adapters:
+  - [ ] FakeTracer / FakeMetrics / FakeLogger capture events for assertions (as needed by contract tests)
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/security/tests/Unit/SignedUrlCanonicalizationDeterministicTest.php`
+- Contract:
+  - [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php`
+- Integration:
+  - [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksMissingTokenTest.php`
+  - [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksInvalidTokenTest.php`
+  - [ ] `packages/platform/security/tests/Integration/SignedUrlVerifyDeterministicTest.php`
+  - [ ] `packages/platform/security/tests/Integration/Http/CsrfEndToEndTest.php`
+- Gates/Arch:
+  - N/A
+
+### DoD (MUST)
+
+- [ ] Spec locked (this epic text reviewed + no open questions)
+- [ ] Implementation complete
+- [ ] Tests green
+- [ ] Gates/Arch green
+- [ ] Docs complete
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Verification tests present where applicable
+- [ ] Determinism: signed-url canonicalization stable; no random in outputs
+- [ ] Docs updated:
+  - [ ] README includes middleware slot/priority + how to override/disable in http manual mode
+  - [ ] ADR present: `docs/adr/ADR-XXXX-csrf-signed-urls.md`
+- [ ] Non-goals / out of scope
+  - [ ] CAPTCHA/anti-bot та WAF (інший шар)
+  - [ ] Вивід токенів/секретів в дебаг-ендпоінтах (заборонено)
+  - [ ] Пер-роут policy як окремий DSL (можливо пізніше)
+- [ ] Usually present when enabled in presets/bundles:
+  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+  - [ ] session available when `platform/session` enabled (CSRF stores state in session)
+  - [ ] secrets resolver bound when `platform/secrets` enabled (signed url secret_ref)
+- [ ] Коли `platform.security` увімкнено, CSRF блокує unsafe requests без валідного токена, а signed-url verify працює детерміновано і без витоку секретів.
+- [ ] When POST request has missing/invalid CSRF token, then response is 403 RFC7807 and logs contain no token.
+- [ ] Solves:
+  - [ ] Central CSRF enforcement via PSR-15 middleware (unsafe methods)
+  - [ ] Signed URLs service (HMAC + TTL) без дублювання у контролерах
+  - [ ] Consistent failure mapping через `error.mapper` (403/400 policy)
+- [ ] Non-goals / out of scope:
+  - [ ] CAPTCHA/anti-bot та WAF (інший шар)
+  - [ ] Вивід токенів/секретів в дебаг-ендпоінтах (заборонено)
+  - [ ] Пер-роут policy як окремий DSL (можливо пізніше)
 
 ---
 
@@ -3829,1084 +3215,6 @@ N/A
 
 ---
 
-### 4.80.2 Platform database-driver-mysql (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.80.2"
-owner_path: "packages/platform/database-driver-mysql/"
-
-package_id: "platform/database-driver-mysql"
-composer: "coretsia/platform-database-driver-mysql"
-kind: runtime
-module_id: "platform.database-driver-mysql"
-
-goal: "Надати runtime MySQL драйвер для `platform/database` через tag `database.driver` із lazy-connect, deterministic DSN/options та no raw SQL/DSN/secrets у будь-яких output-paths."
-provides:
-- "MySQL driver implementation (PDO mysql) for `Coretsia\\Contracts\\Database\\DatabaseDriverInterface`"
-- "Wiring into `platform/database` via tag `database.driver` meta `{name:'mysql'}`"
-- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
-- "MySQL dialect (`SqlDialectInterface`) for limit/offset/returning semantics"
-- "Value normalization policy: no-floats (float-like DB values -> string deterministically)"
-- "Deterministic exception hygiene (never leak raw SQL/DSN/secrets; stable messages)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- "docs/ssot/database-config-schema.md"
-- "docs/ssot/database-pdo-options.md"
-- "docs/ssot/database-redaction.md"
----
-
-- [ ] update `4.80.2 platform/database-driver-mysql` to follow the shared database redaction policy.
-- [ ] update `4.80.2 platform/database-driver-mysql` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 1.150.0 — `core/contracts` Database ports exist
-  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
-
-- Canonical schema prerequisites (MUST):
-  - `docs/ssot/database-config-schema.md` exists and locks:
-    - per-driver allowlist for `connections.*.config` (this driver)
-    - per-driver allowlist for `connections.*.tuning` (NO secrets)
-    - `database.pdo.options` allowlist (string keys only)
-  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
-  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
-
-- Required tags:
-  - `database.driver` — integration point (owner: platform/database)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-- `platform/database`
-
-Forbidden:
-
-- `platform/http`
-- `platform/migrations`
-- other `platform/database-driver-*` packages
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-  - `Coretsia\Contracts\Database\QueryResultInterface`
-  - `Coretsia\Contracts\Database\SqlDialectInterface`
-
-- MUST ensure its `ConnectionInterface` implementation returns:
-  - `name()` = `$connectionName` passed into `connect(...)`
-  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
-
-### Entry points / integration points (MUST)
-
-- Kernel hooks/tags:
-  - tag: `database.driver` (owner: platform/database)
-  - meta allowlist (MUST): `{name:'mysql'}`
-  - MUST reference the owner tag constant from `platform/database` (no local duplicates).
-
-#### PDO options canonical map (MUST)
-
-- `platform/database` owns the canonical merge:
-  - effective map is passed to the driver via `$config['pdo_options']`
-  - keys are canonical string keys only (no PDO constants)
-- Driver MUST:
-  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
-  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
-  - be deterministic (stable mapping + stable normalization)
-  - MUST NOT read global config directly
-
-#### Exception hygiene (MUST)
-
-For any thrown exception from driver/connect/execute:
-- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
-- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
-
-Update the driver epic text to explicitly mention:
-- connectionName may appear in message/spans/logs
-- metrics label uses platform/database policy (allowlist/hash)
-
-#### Dependency note (MUST)
-
-Because we do NOT introduce a shared PDO epic:
-- remove any mention of dependency on `platform/database-driver-pdo`
-- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
-  - `docs/ssot/database-pdo-options.md`
-  - `docs/ssot/database-redaction.md`
-  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
-
-### Deliverables (MUST)
-
-#### Creates
-
-Package skeleton:
-- [ ] `packages/platform/database-driver-mysql/composer.json`
-- [ ] `packages/platform/database-driver-mysql/src/Module/DatabaseDriverMysqlModule.php`
-- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceProvider.php`
-- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php` — MUST return `[]`
-- [ ] `packages/platform/database-driver-mysql/config/rules.php` — MUST NOT touch `database` root rules
-- [ ] `packages/platform/database-driver-mysql/README.md`
-- [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-Shared PDO infra (duplicated per driver by design):
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoConnection.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoConnector.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
-  - MUST NOT merge global base options (ownership is platform/database)
-  - input source is `$config['pdo_options']` (already merged upstream)
-  - MUST hard-fail on unknown keys and any float-like values
-
-MySQL implementation:
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/PdoMysqlDriver.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlDialect.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlDsnBuilder.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlPdoOptionsMapper.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlValueNormalizer.php`
-- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlExceptionHygiene.php`
-
-Tests:
-- [ ] `packages/platform/database-driver-mysql/tests/Integration/Wiring/MysqlDriverServiceWiringTest.php`
-- [ ] `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Modifies
-
-- [ ] `docs/guides/database.md` — add/adjust MySQL module enable example (`platform.database-driver-mysql`)
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/database-driver-mysql/composer.json`
-- [ ] `packages/platform/database-driver-mysql/src/Module/DatabaseDriverMysqlModule.php`
-- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceProvider.php`
-- [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php`
-- [ ] `packages/platform/database-driver-mysql/config/rules.php`
-- [ ] `packages/platform/database-driver-mysql/README.md`
-- [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php`
-- [ ] Keys (dot):
-  - [ ] N/A (package does not own keys; MUST return `[]`)
-- [ ] Rules:
-  - [ ] `packages/platform/database-driver-mysql/config/rules.php` enforces: MUST return `[]`
-
-Driver MUST NOT read global config directly.
-It MUST rely exclusively on:
-- `$config` (connection config; secrets allowed)
-- `$tuning` (NO secrets; already merged by platform/database)
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\DatabaseDriverMysql\Driver\Mysql\PdoMysqlDriver`
-  - [ ] adds tag: `database.driver` priority `0` meta `{name:'mysql'}`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Delegates observability to `platform/database`
-- [ ] MUST NOT emit raw SQL/DSN/secrets
-
-#### Errors
-
-- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] DSN credentials / env secrets / raw SQL
-- [ ] Allowed:
-  - [ ] driver id, connection name, hash/len summaries
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A (wiring-only; no real MySQL server required)
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-- Integration:
-  - [ ] `packages/platform/database-driver-mysql/tests/Integration/Wiring/MysqlDriverServiceWiringTest.php`
-- Gates/Arch:
-  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
-
-### DoD (MUST)
-
-- [ ] Driver module wired via tag `database.driver` meta `{name:'mysql'}`
-- [ ] Lazy-connect enforced
-- [ ] No DSN/SQL/secrets leakage proven by contract test
-- [ ] Tests green + README/docs updated
-- [ ] No new config roots/keys introduced (config subtree is `[]`)
-
----
-
-### 4.80.3 Platform database-driver-mariadb (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.80.3"
-owner_path: "packages/platform/database-driver-mariadb/"
-
-package_id: "platform/database-driver-mariadb"
-composer: "coretsia/platform-database-driver-mariadb"
-kind: runtime
-module_id: "platform.database-driver-mariadb"
-
-goal: "Надати runtime MariaDB драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
-provides:
-- "MariaDB driver implementation (PDO mysql; driverId=mariadb) for `DatabaseDriverInterface`"
-- "Wiring into `platform/database` via tag `database.driver` meta `{name:'mariadb'}`"
-- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
-- "MariaDB dialect (`SqlDialectInterface`) (може reuse MySQL-сумісну поведінку, але без cross-package deps)"
-- "Value normalization policy: no-floats"
-- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- "docs/ssot/database-config-schema.md"
-- "docs/ssot/database-pdo-options.md"
-- "docs/ssot/database-redaction.md"
----
-
-- [ ] update `4.80.3 platform/database-driver-mariadb` to follow the shared database redaction policy.
-- [ ] update `4.80.3 platform/database-driver-mariadb` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 1.150.0 — `core/contracts` Database ports exist
-  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
-
-- Canonical schema prerequisites (MUST):
-  - `docs/ssot/database-config-schema.md` exists and locks:
-    - per-driver allowlist for `connections.*.config` (this driver)
-    - per-driver allowlist for `connections.*.tuning` (NO secrets)
-    - `database.pdo.options` allowlist (string keys only)
-  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
-  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
-
-- Required tags:
-  - `database.driver` — integration point (owner: platform/database)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-- `platform/database`
-
-Forbidden:
-
-- `platform/http`
-- `platform/migrations`
-- other `platform/database-driver-*` packages
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-  - `Coretsia\Contracts\Database\QueryResultInterface`
-  - `Coretsia\Contracts\Database\SqlDialectInterface`
-
-- MUST ensure its `ConnectionInterface` implementation returns:
-  - `name()` = `$connectionName` passed into `connect(...)`
-  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
-
-### Entry points / integration points (MUST)
-
-- Kernel hooks/tags:
-  - tag: `database.driver` (owner: platform/database)
-  - meta allowlist (MUST): `{name:'mariadb'}`
-  - MUST reference the owner tag constant from `platform/database`.
-
-#### PDO options canonical map (MUST)
-
-- `platform/database` owns the canonical merge:
-  - effective map is passed to the driver via `$config['pdo_options']`
-  - keys are canonical string keys only (no PDO constants)
-- Driver MUST:
-  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
-  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
-  - be deterministic (stable mapping + stable normalization)
-  - MUST NOT read global config directly
-
-#### Exception hygiene (MUST)
-
-For any thrown exception from driver/connect/execute:
-- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
-- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
-
-Update the driver epic text to explicitly mention:
-- connectionName may appear in message/spans/logs
-- metrics label uses platform/database policy (allowlist/hash)
-
-#### Dependency note (MUST)
-
-Because we do NOT introduce a shared PDO epic:
-- remove any mention of dependency on `platform/database-driver-pdo`
-- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
-  - `docs/ssot/database-pdo-options.md`
-  - `docs/ssot/database-redaction.md`
-  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
-
-### Deliverables (MUST)
-
-#### Creates
-
-Package skeleton:
-- [ ] `packages/platform/database-driver-mariadb/composer.json`
-- [ ] `packages/platform/database-driver-mariadb/src/Module/DatabaseDriverMariadbModule.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceProvider.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php` — MUST return `[]`
-- [ ] `packages/platform/database-driver-mariadb/config/rules.php`
-- [ ] `packages/platform/database-driver-mariadb/README.md`
-- [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-Shared PDO infra (duplicated per driver by design):
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoConnection.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoConnector.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
-  - MUST NOT merge global base options (ownership is platform/database)
-  - input source is `$config['pdo_options']` (already merged upstream)
-  - MUST hard-fail on unknown keys and any float-like values
-
-MariaDB implementation:
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/PdoMariadbDriver.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbDialect.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbDsnBuilder.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbPdoOptionsMapper.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbValueNormalizer.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbExceptionHygiene.php`
-
-Tests:
-- [ ] `packages/platform/database-driver-mariadb/tests/Integration/Wiring/MariadbDriverServiceWiringTest.php`
-- [ ] `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Modifies
-
-- [ ] `docs/guides/database.md` — add/adjust MariaDB module enable example (`platform.database-driver-mariadb`)
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/database-driver-mariadb/composer.json`
-- [ ] `packages/platform/database-driver-mariadb/src/Module/DatabaseDriverMariadbModule.php`
-- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceProvider.php`
-- [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php`
-- [ ] `packages/platform/database-driver-mariadb/config/rules.php`
-- [ ] `packages/platform/database-driver-mariadb/README.md`
-- [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php`
-- [ ] Keys (dot):
-  - [ ] N/A (package does not own keys; MUST return `[]`)
-- [ ] Rules:
-  - [ ] `packages/platform/database-driver-mariadb/config/rules.php` enforces: MUST return `[]`
-
-Driver MUST NOT read global config directly.
-It MUST rely exclusively on:
-- `$config` (connection config; secrets allowed)
-- `$tuning` (NO secrets; already merged by platform/database)
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\DatabaseDriverMariadb\Driver\Mariadb\PdoMariadbDriver`
-  - [ ] adds tag: `database.driver` priority `0` meta `{name:'mariadb'}`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Delegates observability to `platform/database`
-- [ ] MUST NOT emit raw SQL/DSN/secrets
-
-#### Errors
-
-- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
-- [ ] Allowed: driver id, connection name, hash/len summaries
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A (wiring-only; no real server required)
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-- Integration:
-  - [ ] `packages/platform/database-driver-mariadb/tests/Integration/Wiring/MariadbDriverServiceWiringTest.php`
-- Gates/Arch:
-  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
-
-### DoD (MUST)
-
-- [ ] Driver module wired via tag `database.driver` meta `{name:'mariadb'}`
-- [ ] Lazy-connect enforced
-- [ ] No DSN/SQL/secrets leakage proven by contract test
-- [ ] Tests green + README/docs updated
-- [ ] No new config roots/keys introduced (config subtree is `[]`)
-
----
-
-### 4.80.4 Platform database-driver-pgsql (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.80.4"
-owner_path: "packages/platform/database-driver-pgsql/"
-
-package_id: "platform/database-driver-pgsql"
-composer: "coretsia/platform-database-driver-pgsql"
-kind: runtime
-module_id: "platform.database-driver-pgsql"
-
-goal: "Надати runtime PostgreSQL (pgsql) драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
-provides:
-- "PostgreSQL driver implementation (PDO pgsql) for `DatabaseDriverInterface`"
-- "Wiring into `platform/database` via tag `database.driver` meta `{name:'pgsql'}`"
-- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
-- "PgSQL dialect (`SqlDialectInterface`) (returning, boolean literals, limit/offset нюанси)"
-- "Value normalization policy: no-floats"
-- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- "docs/ssot/database-config-schema.md"
-- "docs/ssot/database-pdo-options.md"
-- "docs/ssot/database-redaction.md"
----
-
-- [ ] update `4.80.4 platform/database-driver-pgsql` to follow the shared database redaction policy.
-- [ ] update `4.80.4 platform/database-driver-pgsql` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 1.150.0 — `core/contracts` Database ports exist
-  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
-
-- Canonical schema prerequisites (MUST):
-  - `docs/ssot/database-config-schema.md` exists and locks:
-    - per-driver allowlist for `connections.*.config` (this driver)
-    - per-driver allowlist for `connections.*.tuning` (NO secrets)
-    - `database.pdo.options` allowlist (string keys only)
-  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
-  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
-
-- Required tags:
-  - `database.driver` — integration point (owner: platform/database)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-- `platform/database`
-
-Forbidden:
-
-- `platform/http`
-- `platform/migrations`
-- other `platform/database-driver-*` packages
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-  - `Coretsia\Contracts\Database\QueryResultInterface`
-  - `Coretsia\Contracts\Database\SqlDialectInterface`
-
-- MUST ensure its `ConnectionInterface` implementation returns:
-  - `name()` = `$connectionName` passed into `connect(...)`
-  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
-
-### Entry points / integration points (MUST)
-
-- Kernel hooks/tags:
-  - tag: `database.driver` (owner: platform/database)
-  - meta allowlist (MUST): `{name:'pgsql'}`
-  - MUST reference the owner tag constant from `platform/database`.
-
-#### PDO options canonical map (MUST)
-
-- `platform/database` owns the canonical merge:
-  - effective map is passed to the driver via `$config['pdo_options']`
-  - keys are canonical string keys only (no PDO constants)
-- Driver MUST:
-  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
-  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
-  - be deterministic (stable mapping + stable normalization)
-  - MUST NOT read global config directly
-
-#### Exception hygiene (MUST)
-
-For any thrown exception from driver/connect/execute:
-- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
-- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
-
-Update the driver epic text to explicitly mention:
-- connectionName may appear in message/spans/logs
-- metrics label uses platform/database policy (allowlist/hash)
-
-#### Dependency note (MUST)
-
-Because we do NOT introduce a shared PDO epic:
-- remove any mention of dependency on `platform/database-driver-pdo`
-- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
-  - `docs/ssot/database-pdo-options.md`
-  - `docs/ssot/database-redaction.md`
-  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
-
-### Deliverables (MUST)
-
-#### Creates
-
-Package skeleton:
-- [ ] `packages/platform/database-driver-pgsql/composer.json`
-- [ ] `packages/platform/database-driver-pgsql/src/Module/DatabaseDriverPgsqlModule.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceProvider.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php` — MUST return `[]`
-- [ ] `packages/platform/database-driver-pgsql/config/rules.php`
-- [ ] `packages/platform/database-driver-pgsql/README.md`
-- [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-Shared PDO infra (duplicated per driver by design):
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoConnection.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoConnector.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
-  - MUST NOT merge global base options (ownership is platform/database)
-  - input source is `$config['pdo_options']` (already merged upstream)
-  - MUST hard-fail on unknown keys and any float-like values
-
-PgSQL implementation:
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PdoPgsqlDriver.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlDialect.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlDsnBuilder.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlPdoOptionsMapper.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlValueNormalizer.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlExceptionHygiene.php`
-
-Tests:
-- [ ] `packages/platform/database-driver-pgsql/tests/Integration/Wiring/PgsqlDriverServiceWiringTest.php`
-- [ ] `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Modifies
-
-- [ ] `docs/guides/database.md` — add/adjust PgSQL module enable example (`platform.database-driver-pgsql`)
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/database-driver-pgsql/composer.json`
-- [ ] `packages/platform/database-driver-pgsql/src/Module/DatabaseDriverPgsqlModule.php`
-- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceProvider.php`
-- [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php`
-- [ ] `packages/platform/database-driver-pgsql/config/rules.php`
-- [ ] `packages/platform/database-driver-pgsql/README.md`
-- [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php`
-- [ ] Keys (dot):
-  - [ ] N/A (package does not own keys; MUST return `[]`)
-- [ ] Rules:
-  - [ ] `packages/platform/database-driver-pgsql/config/rules.php` enforces: MUST return `[]`
-
-Driver MUST NOT read global config directly.
-It MUST rely exclusively on:
-- `$config` (connection config; secrets allowed)
-- `$tuning` (NO secrets; already merged by platform/database)
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\DatabaseDriverPgsql\Driver\Pgsql\PdoPgsqlDriver`
-  - [ ] adds tag: `database.driver` priority `0` meta `{name:'pgsql'}`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Delegates observability to `platform/database`
-- [ ] MUST NOT emit raw SQL/DSN/secrets
-
-#### Errors
-
-- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
-- [ ] Allowed: driver id, connection name, hash/len summaries
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A (wiring-only; no real server required)
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-- Integration:
-  - [ ] `packages/platform/database-driver-pgsql/tests/Integration/Wiring/PgsqlDriverServiceWiringTest.php`
-- Gates/Arch:
-  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
-
-### DoD (MUST)
-
-- [ ] Driver module wired via tag `database.driver` meta `{name:'pgsql'}`
-- [ ] Lazy-connect enforced
-- [ ] No DSN/SQL/secrets leakage proven by contract test
-- [ ] Tests green + README/docs updated
-- [ ] No new config roots/keys introduced (config subtree is `[]`)
-
----
-
-### 4.80.5 Platform database-driver-sqlserver (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.80.5"
-owner_path: "packages/platform/database-driver-sqlserver/"
-
-package_id: "platform/database-driver-sqlserver"
-composer: "coretsia/platform-database-driver-sqlserver"
-kind: runtime
-module_id: "platform.database-driver-sqlserver"
-
-goal: "Надати runtime SQL Server драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
-provides:
-- "SQL Server driver implementation (PDO sqlsrv) for `DatabaseDriverInterface`"
-- "Wiring into `platform/database` via tag `database.driver` meta `{name:'sqlserver'}`"
-- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
-- "SQL Server dialect (`SqlDialectInterface`) (TOP/offset-fetch, identity, returning/insert-id нюанси)"
-- "Value normalization policy: no-floats"
-- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- "docs/ssot/database-config-schema.md"
-- "docs/ssot/database-pdo-options.md"
-- "docs/ssot/database-redaction.md"
----
-
-- [ ] update `4.80.5 platform/database-driver-sqlserver` to follow the shared database redaction policy.
-- [ ] update `4.80.5 platform/database-driver-sqlserver` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - 1.150.0 — `core/contracts` Database ports exist
-  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
-
-- Canonical schema prerequisites (MUST):
-  - `docs/ssot/database-config-schema.md` exists and locks:
-    - per-driver allowlist for `connections.*.config` (this driver)
-    - per-driver allowlist for `connections.*.tuning` (NO secrets)
-    - `database.pdo.options` allowlist (string keys only)
-  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
-  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
-
-- Required tags:
-  - `database.driver` — integration point (owner: platform/database)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-- `platform/database`
-
-Forbidden:
-
-- `platform/http`
-- `platform/migrations`
-- other `platform/database-driver-*` packages
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-  - `Coretsia\Contracts\Database\QueryResultInterface`
-  - `Coretsia\Contracts\Database\SqlDialectInterface`
-
-- MUST ensure its `ConnectionInterface` implementation returns:
-  - `name()` = `$connectionName` passed into `connect(...)`
-  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
-
-### Entry points / integration points (MUST)
-
-- Kernel hooks/tags:
-  - tag: `database.driver` (owner: platform/database)
-  - meta allowlist (MUST): `{name:'sqlserver'}`
-  - MUST reference the owner tag constant from `platform/database`.
-
-#### PDO options canonical map (MUST)
-
-- `platform/database` owns the canonical merge:
-  - effective map is passed to the driver via `$config['pdo_options']`
-  - keys are canonical string keys only (no PDO constants)
-- Driver MUST:
-  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
-  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
-  - be deterministic (stable mapping + stable normalization)
-  - MUST NOT read global config directly
-
-#### Exception hygiene (MUST)
-
-For any thrown exception from driver/connect/execute:
-- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
-- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
-
-Update the driver epic text to explicitly mention:
-- connectionName may appear in message/spans/logs
-- metrics label uses platform/database policy (allowlist/hash)
-
-#### Dependency note (MUST)
-
-Because we do NOT introduce a shared PDO epic:
-- remove any mention of dependency on `platform/database-driver-pdo`
-- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
-  - `docs/ssot/database-pdo-options.md`
-  - `docs/ssot/database-redaction.md`
-  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
-
-### Deliverables (MUST)
-
-#### Creates
-
-Package skeleton:
-- [ ] `packages/platform/database-driver-sqlserver/composer.json`
-- [ ] `packages/platform/database-driver-sqlserver/src/Module/DatabaseDriverSqlserverModule.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceProvider.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php` — MUST return `[]`
-- [ ] `packages/platform/database-driver-sqlserver/config/rules.php`
-- [ ] `packages/platform/database-driver-sqlserver/README.md`
-- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-Shared PDO infra (duplicated per driver by design):
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoConnection.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoConnector.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
-  - MUST NOT merge global base options (ownership is platform/database)
-  - input source is `$config['pdo_options']` (already merged upstream)
-  - MUST hard-fail on unknown keys and any float-like values
-
-SQL Server implementation:
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/PdoSqlserverDriver.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverDialect.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverDsnBuilder.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverPdoOptionsMapper.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverValueNormalizer.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverExceptionHygiene.php`
-
-Tests:
-- [ ] `packages/platform/database-driver-sqlserver/tests/Integration/Wiring/SqlserverDriverServiceWiringTest.php`
-- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Modifies
-
-- [ ] `docs/guides/database.md` — add/adjust SQL Server module enable example (`platform.database-driver-sqlserver`)
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/database-driver-sqlserver/composer.json`
-- [ ] `packages/platform/database-driver-sqlserver/src/Module/DatabaseDriverSqlserverModule.php`
-- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceProvider.php`
-- [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php`
-- [ ] `packages/platform/database-driver-sqlserver/config/rules.php`
-- [ ] `packages/platform/database-driver-sqlserver/README.md`
-- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php`
-- [ ] Keys (dot):
-  - [ ] N/A (package does not own keys; MUST return `[]`)
-- [ ] Rules:
-  - [ ] `packages/platform/database-driver-sqlserver/config/rules.php` enforces: MUST return `[]`
-
-Driver MUST NOT read global config directly.
-It MUST rely exclusively on:
-- `$config` (connection config; secrets allowed)
-- `$tuning` (NO secrets; already merged by platform/database)
-
-#### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\DatabaseDriverSqlserver\Driver\Sqlserver\PdoSqlserverDriver`
-  - [ ] adds tag: `database.driver` priority `0` meta `{name:'sqlserver'}`
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Delegates observability to `platform/database`
-- [ ] MUST NOT emit raw SQL/DSN/secrets
-
-#### Errors
-
-- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
-- [ ] Allowed: driver id, connection name, hash/len summaries
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If redaction exists → `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A (wiring-only; no real SQL Server required)
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
-- Integration:
-  - [ ] `packages/platform/database-driver-sqlserver/tests/Integration/Wiring/SqlserverDriverServiceWiringTest.php`
-- Gates/Arch:
-  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
-
-### DoD (MUST)
-
-- [ ] Driver module wired via tag `database.driver` meta `{name:'sqlserver'}`
-- [ ] Lazy-connect enforced
-- [ ] No DSN/SQL/secrets leakage proven by contract test
-- [ ] Tests green + README/docs updated
-- [ ] No new config roots/keys introduced (config subtree is `[]`)
-
----
-
-### 4.80.6 Database drivers (MySQL/MariaDB/PostgreSQL/SQL Server) (SHOULD) [DOC]
-
----
-type: docs
-phase: 4
-epic_id: "4.80.6"
-owner_path: "docs/architecture/database-drivers.md"
-
-goal: "Зафіксувати ownership та parity-invariants для DB driver packages (`platform/database-driver-*`) без змін public API `platform/database`."
-provides:
-- "drivers are provided as separate platform runtime packages: platform/database-driver-sqlite, platform/database-driver-mysql, platform/database-driver-mariadb, platform/database-driver-pgsql, platform/database-driver-sqlserver"
-- "Parity semantics: same core operations semantics + deterministic error codes"
-- "No raw SQL leakage policy для logs/metrics/traces"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: none
-ssot_refs:
-- "docs/ssot/database-driver-parity.md"
----
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-- Required tags:
-  - `database.driver` — canonical discovery/wiring mechanism for driver modules (documented)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- none
-
-Forbidden:
-
-- none
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- Contracts:
-  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
-  - `Coretsia\Contracts\Database\ConnectionInterface`
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `docs/architecture/database-drivers.md` — drivers matrix (sqlite|mysql|mariadb|pgsql|sqlserver), ownership, env/CI notes
-  - Ensure `docs/architecture/database-drivers.md` references:
-    - `docs/ssot/database-config-schema.md` (single source for allowlists)
-    - `docs/ssot/database-driver-parity.md`
-    - `docs/ssot/database-redaction.md`
-  - include a matrix:
-    - `driverId` (logical)
-    - PDO driver name (internal)
-    - composer package id
-    - module_id
-    - CI coverage tier (sqlite real DB; others wiring-only unless you opt-in services)
-- [ ] `docs/ssot/database-driver-parity.md` — parity semantics + determinism requirements
-- [ ] `docs/ops/ci-database-services.md` — CI strategy (local docker vs CI service)
-
-- [ ] doc-only placeholders:
-  - Document planned package_ids + composer names in `docs/architecture/database-drivers.md` without creating directories.
-
-#### Modifies
-
-- [ ] (optional reference) `platform/database` README — посилання на ownership + parity rules (якщо існує; документ має це вимагати)
-- [ ] `docs/ssot/INDEX.md` — register:
-  - [ ] `docs/ssot/database-driver-parity.md`
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-N/A
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-N/A (doc-only epic)
-
-### Tests (MUST)
-
-N/A (doc-only epic)
-
-### DoD (MUST)
-
-- [ ] Ownership + parity rules documented and referenced by `platform/database` documentation
-- [ ] “No raw SQL” policy clearly reiterated for drivers
-- [ ] Test plan exists (local docker vs CI service)
-
----
-
 ### 4.90.0 Migrations (driver-agnostic) (MUST) [IMPL]
 
 ---
@@ -5225,53 +3533,774 @@ N/A
 
 ---
 
-### 4.100.0 Contracts: Queue (jobs, serialization, retry) (MUST) [CONTRACTS]
+### 4.100.0 Platform database-driver-mysql (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
 epic_id: "4.100.0"
-owner_path: "packages/core/contracts/"
+owner_path: "packages/platform/database-driver-mysql/"
 
-package_id: "core/contracts"
-composer: "coretsia/core-contracts"
-kind: library
+package_id: "platform/database-driver-mysql"
+composer: "coretsia/platform-database-driver-mysql"
+kind: runtime
+module_id: "platform.database-driver-mysql"
 
-goal: "Визначити стабільні queue contracts (job shape, serialization, driver API, retry/backoff, failed jobs, worker runtime surface) із детермінізмом та без HTTP/PSR-7 залежностей."
+goal: "Надати runtime MySQL драйвер для `platform/database` через tag `database.driver` із lazy-connect, deterministic DSN/options та no raw SQL/DSN/secrets у будь-яких output-paths."
 provides:
-- "Queue ports: job shape + driver API (reserve/ack/fail/release)"
-- "Детерміністичні правила payload (json-like; no floats; no objects) на рівні shape/serializer contract"
-- "Retry/backoff policy surface + failed jobs repository port + worker runtime surface (без реалізацій)"
+- "MySQL driver implementation (PDO mysql) for `Coretsia\\Contracts\\Database\\DatabaseDriverInterface`"
+- "Wiring into `platform/database` via tag `database.driver` meta `{name:'mysql'}`"
+- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
+- "MySQL dialect (`SqlDialectInterface`) for limit/offset/returning semantics"
+- "Value normalization policy: no-floats (float-like DB values -> string deterministically)"
+- "Deterministic exception hygiene (never leak raw SQL/DSN/secrets; stable messages)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/database-config-schema.md"
+- "docs/ssot/database-pdo-options.md"
+- "docs/ssot/database-redaction.md"
+---
+
+- [ ] update `4.100.0 platform/database-driver-mysql` to follow the shared database redaction policy.
+- [ ] update `4.100.0 platform/database-driver-mysql` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.150.0 — `core/contracts` Database ports exist
+  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
+
+- Canonical schema prerequisites (MUST):
+  - `docs/ssot/database-config-schema.md` exists and locks:
+    - per-driver allowlist for `connections.*.config` (this driver)
+    - per-driver allowlist for `connections.*.tuning` (NO secrets)
+    - `database.pdo.options` allowlist (string keys only)
+  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
+  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
+
+- Required tags:
+  - `database.driver` — integration point (owner: platform/database)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+- `platform/database`
+
+Forbidden:
+
+- `platform/http`
+- `platform/migrations`
+- other `platform/database-driver-*` packages
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+  - `Coretsia\Contracts\Database\QueryResultInterface`
+  - `Coretsia\Contracts\Database\SqlDialectInterface`
+
+- MUST ensure its `ConnectionInterface` implementation returns:
+  - `name()` = `$connectionName` passed into `connect(...)`
+  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
+
+### Entry points / integration points (MUST)
+
+- Kernel hooks/tags:
+  - tag: `database.driver` (owner: platform/database)
+  - meta allowlist (MUST): `{name:'mysql'}`
+  - MUST reference the owner tag constant from `platform/database` (no local duplicates).
+
+#### PDO options canonical map (MUST)
+
+- `platform/database` owns the canonical merge:
+  - effective map is passed to the driver via `$config['pdo_options']`
+  - keys are canonical string keys only (no PDO constants)
+- Driver MUST:
+  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
+  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
+  - be deterministic (stable mapping + stable normalization)
+  - MUST NOT read global config directly
+
+#### Exception hygiene (MUST)
+
+For any thrown exception from driver/connect/execute:
+- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
+- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
+
+Update the driver epic text to explicitly mention:
+- connectionName may appear in message/spans/logs
+- metrics label uses platform/database policy (allowlist/hash)
+
+#### Dependency note (MUST)
+
+Because we do NOT introduce a shared PDO epic:
+- remove any mention of dependency on `platform/database-driver-pdo`
+- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
+  - `docs/ssot/database-pdo-options.md`
+  - `docs/ssot/database-redaction.md`
+  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
+
+### Deliverables (MUST)
+
+#### Creates
+
+Package skeleton:
+- [ ] `packages/platform/database-driver-mysql/composer.json`
+- [ ] `packages/platform/database-driver-mysql/src/Module/DatabaseDriverMysqlModule.php`
+- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceProvider.php`
+- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php` — MUST return `[]`
+- [ ] `packages/platform/database-driver-mysql/config/rules.php` — MUST NOT touch `database` root rules
+- [ ] `packages/platform/database-driver-mysql/README.md`
+- [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+Shared PDO infra (duplicated per driver by design):
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoConnection.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoConnector.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
+  - MUST NOT merge global base options (ownership is platform/database)
+  - input source is `$config['pdo_options']` (already merged upstream)
+  - MUST hard-fail on unknown keys and any float-like values
+
+MySQL implementation:
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/PdoMysqlDriver.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlDialect.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlDsnBuilder.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlPdoOptionsMapper.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlValueNormalizer.php`
+- [ ] `packages/platform/database-driver-mysql/src/Driver/Mysql/MysqlExceptionHygiene.php`
+
+Tests:
+- [ ] `packages/platform/database-driver-mysql/tests/Integration/Wiring/MysqlDriverServiceWiringTest.php`
+- [ ] `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Modifies
+
+- [ ] `docs/guides/database.md` — add/adjust MySQL module enable example (`platform.database-driver-mysql`)
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/database-driver-mysql/composer.json`
+- [ ] `packages/platform/database-driver-mysql/src/Module/DatabaseDriverMysqlModule.php`
+- [ ] `packages/platform/database-driver-mysql/src/Provider/DatabaseDriverMysqlServiceProvider.php`
+- [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php`
+- [ ] `packages/platform/database-driver-mysql/config/rules.php`
+- [ ] `packages/platform/database-driver-mysql/README.md`
+- [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/database-driver-mysql/config/database_driver_mysql.php`
+- [ ] Keys (dot):
+  - [ ] N/A (package does not own keys; MUST return `[]`)
+- [ ] Rules:
+  - [ ] `packages/platform/database-driver-mysql/config/rules.php` enforces: MUST return `[]`
+
+Driver MUST NOT read global config directly.
+It MUST rely exclusively on:
+- `$config` (connection config; secrets allowed)
+- `$tuning` (NO secrets; already merged by platform/database)
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\DatabaseDriverMysql\Driver\Mysql\PdoMysqlDriver`
+  - [ ] adds tag: `database.driver` priority `0` meta `{name:'mysql'}`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Delegates observability to `platform/database`
+- [ ] MUST NOT emit raw SQL/DSN/secrets
+
+#### Errors
+
+- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] DSN credentials / env secrets / raw SQL
+- [ ] Allowed:
+  - [ ] driver id, connection name, hash/len summaries
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A (wiring-only; no real MySQL server required)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/database-driver-mysql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/database-driver-mysql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+- Integration:
+  - [ ] `packages/platform/database-driver-mysql/tests/Integration/Wiring/MysqlDriverServiceWiringTest.php`
+- Gates/Arch:
+  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
+
+### DoD (MUST)
+
+- [ ] Driver module wired via tag `database.driver` meta `{name:'mysql'}`
+- [ ] Lazy-connect enforced
+- [ ] No DSN/SQL/secrets leakage proven by contract test
+- [ ] Tests green + README/docs updated
+- [ ] No new config roots/keys introduced (config subtree is `[]`)
+
+---
+
+### 4.110.0 Platform database-driver-mariadb (MUST) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.110.0"
+owner_path: "packages/platform/database-driver-mariadb/"
+
+package_id: "platform/database-driver-mariadb"
+composer: "coretsia/platform-database-driver-mariadb"
+kind: runtime
+module_id: "platform.database-driver-mariadb"
+
+goal: "Надати runtime MariaDB драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
+provides:
+- "MariaDB driver implementation (PDO mysql; driverId=mariadb) for `DatabaseDriverInterface`"
+- "Wiring into `platform/database` via tag `database.driver` meta `{name:'mariadb'}`"
+- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
+- "MariaDB dialect (`SqlDialectInterface`) (може reuse MySQL-сумісну поведінку, але без cross-package deps)"
+- "Value normalization policy: no-floats"
+- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/database-config-schema.md"
+- "docs/ssot/database-pdo-options.md"
+- "docs/ssot/database-redaction.md"
+---
+
+- [ ] update `4.110.0 platform/database-driver-mariadb` to follow the shared database redaction policy.
+- [ ] update `4.110.0 platform/database-driver-mariadb` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.150.0 — `core/contracts` Database ports exist
+  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
+
+- Canonical schema prerequisites (MUST):
+  - `docs/ssot/database-config-schema.md` exists and locks:
+    - per-driver allowlist for `connections.*.config` (this driver)
+    - per-driver allowlist for `connections.*.tuning` (NO secrets)
+    - `database.pdo.options` allowlist (string keys only)
+  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
+  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
+
+- Required tags:
+  - `database.driver` — integration point (owner: platform/database)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+- `platform/database`
+
+Forbidden:
+
+- `platform/http`
+- `platform/migrations`
+- other `platform/database-driver-*` packages
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+  - `Coretsia\Contracts\Database\QueryResultInterface`
+  - `Coretsia\Contracts\Database\SqlDialectInterface`
+
+- MUST ensure its `ConnectionInterface` implementation returns:
+  - `name()` = `$connectionName` passed into `connect(...)`
+  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
+
+### Entry points / integration points (MUST)
+
+- Kernel hooks/tags:
+  - tag: `database.driver` (owner: platform/database)
+  - meta allowlist (MUST): `{name:'mariadb'}`
+  - MUST reference the owner tag constant from `platform/database`.
+
+#### PDO options canonical map (MUST)
+
+- `platform/database` owns the canonical merge:
+  - effective map is passed to the driver via `$config['pdo_options']`
+  - keys are canonical string keys only (no PDO constants)
+- Driver MUST:
+  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
+  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
+  - be deterministic (stable mapping + stable normalization)
+  - MUST NOT read global config directly
+
+#### Exception hygiene (MUST)
+
+For any thrown exception from driver/connect/execute:
+- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
+- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
+
+Update the driver epic text to explicitly mention:
+- connectionName may appear in message/spans/logs
+- metrics label uses platform/database policy (allowlist/hash)
+
+#### Dependency note (MUST)
+
+Because we do NOT introduce a shared PDO epic:
+- remove any mention of dependency on `platform/database-driver-pdo`
+- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
+  - `docs/ssot/database-pdo-options.md`
+  - `docs/ssot/database-redaction.md`
+  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
+
+### Deliverables (MUST)
+
+#### Creates
+
+Package skeleton:
+- [ ] `packages/platform/database-driver-mariadb/composer.json`
+- [ ] `packages/platform/database-driver-mariadb/src/Module/DatabaseDriverMariadbModule.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceProvider.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php` — MUST return `[]`
+- [ ] `packages/platform/database-driver-mariadb/config/rules.php`
+- [ ] `packages/platform/database-driver-mariadb/README.md`
+- [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+Shared PDO infra (duplicated per driver by design):
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoConnection.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoConnector.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
+  - MUST NOT merge global base options (ownership is platform/database)
+  - input source is `$config['pdo_options']` (already merged upstream)
+  - MUST hard-fail on unknown keys and any float-like values
+
+MariaDB implementation:
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/PdoMariadbDriver.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbDialect.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbDsnBuilder.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbPdoOptionsMapper.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbValueNormalizer.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Driver/Mariadb/MariadbExceptionHygiene.php`
+
+Tests:
+- [ ] `packages/platform/database-driver-mariadb/tests/Integration/Wiring/MariadbDriverServiceWiringTest.php`
+- [ ] `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Modifies
+
+- [ ] `docs/guides/database.md` — add/adjust MariaDB module enable example (`platform.database-driver-mariadb`)
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/database-driver-mariadb/composer.json`
+- [ ] `packages/platform/database-driver-mariadb/src/Module/DatabaseDriverMariadbModule.php`
+- [ ] `packages/platform/database-driver-mariadb/src/Provider/DatabaseDriverMariadbServiceProvider.php`
+- [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php`
+- [ ] `packages/platform/database-driver-mariadb/config/rules.php`
+- [ ] `packages/platform/database-driver-mariadb/README.md`
+- [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/database-driver-mariadb/config/database_driver_mariadb.php`
+- [ ] Keys (dot):
+  - [ ] N/A (package does not own keys; MUST return `[]`)
+- [ ] Rules:
+  - [ ] `packages/platform/database-driver-mariadb/config/rules.php` enforces: MUST return `[]`
+
+Driver MUST NOT read global config directly.
+It MUST rely exclusively on:
+- `$config` (connection config; secrets allowed)
+- `$tuning` (NO secrets; already merged by platform/database)
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\DatabaseDriverMariadb\Driver\Mariadb\PdoMariadbDriver`
+  - [ ] adds tag: `database.driver` priority `0` meta `{name:'mariadb'}`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Delegates observability to `platform/database`
+- [ ] MUST NOT emit raw SQL/DSN/secrets
+
+#### Errors
+
+- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
+- [ ] Allowed: driver id, connection name, hash/len summaries
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A (wiring-only; no real server required)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/database-driver-mariadb/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/database-driver-mariadb/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+- Integration:
+  - [ ] `packages/platform/database-driver-mariadb/tests/Integration/Wiring/MariadbDriverServiceWiringTest.php`
+- Gates/Arch:
+  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
+
+### DoD (MUST)
+
+- [ ] Driver module wired via tag `database.driver` meta `{name:'mariadb'}`
+- [ ] Lazy-connect enforced
+- [ ] No DSN/SQL/secrets leakage proven by contract test
+- [ ] Tests green + README/docs updated
+- [ ] No new config roots/keys introduced (config subtree is `[]`)
+
+---
+
+### 4.120.0 Platform database-driver-pgsql (MUST) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.120.0"
+owner_path: "packages/platform/database-driver-pgsql/"
+
+package_id: "platform/database-driver-pgsql"
+composer: "coretsia/platform-database-driver-pgsql"
+kind: runtime
+module_id: "platform.database-driver-pgsql"
+
+goal: "Надати runtime PostgreSQL (pgsql) драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
+provides:
+- "PostgreSQL driver implementation (PDO pgsql) for `DatabaseDriverInterface`"
+- "Wiring into `platform/database` via tag `database.driver` meta `{name:'pgsql'}`"
+- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
+- "PgSQL dialect (`SqlDialectInterface`) (returning, boolean literals, limit/offset нюанси)"
+- "Value normalization policy: no-floats"
+- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/database-config-schema.md"
+- "docs/ssot/database-pdo-options.md"
+- "docs/ssot/database-redaction.md"
+---
+
+- [ ] update `4.120.0 platform/database-driver-pgsql` to follow the shared database redaction policy.
+- [ ] update `4.120.0 platform/database-driver-pgsql` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.150.0 — `core/contracts` Database ports exist
+  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
+
+- Canonical schema prerequisites (MUST):
+  - `docs/ssot/database-config-schema.md` exists and locks:
+    - per-driver allowlist for `connections.*.config` (this driver)
+    - per-driver allowlist for `connections.*.tuning` (NO secrets)
+    - `database.pdo.options` allowlist (string keys only)
+  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
+  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
+
+- Required tags:
+  - `database.driver` — integration point (owner: platform/database)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+- `platform/database`
+
+Forbidden:
+
+- `platform/http`
+- `platform/migrations`
+- other `platform/database-driver-*` packages
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+  - `Coretsia\Contracts\Database\QueryResultInterface`
+  - `Coretsia\Contracts\Database\SqlDialectInterface`
+
+- MUST ensure its `ConnectionInterface` implementation returns:
+  - `name()` = `$connectionName` passed into `connect(...)`
+  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
+
+### Entry points / integration points (MUST)
+
+- Kernel hooks/tags:
+  - tag: `database.driver` (owner: platform/database)
+  - meta allowlist (MUST): `{name:'pgsql'}`
+  - MUST reference the owner tag constant from `platform/database`.
+
+#### PDO options canonical map (MUST)
+
+- `platform/database` owns the canonical merge:
+  - effective map is passed to the driver via `$config['pdo_options']`
+  - keys are canonical string keys only (no PDO constants)
+- Driver MUST:
+  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
+  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
+  - be deterministic (stable mapping + stable normalization)
+  - MUST NOT read global config directly
+
+#### Exception hygiene (MUST)
+
+For any thrown exception from driver/connect/execute:
+- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
+- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
+
+Update the driver epic text to explicitly mention:
+- connectionName may appear in message/spans/logs
+- metrics label uses platform/database policy (allowlist/hash)
+
+#### Dependency note (MUST)
+
+Because we do NOT introduce a shared PDO epic:
+- remove any mention of dependency on `platform/database-driver-pdo`
+- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
+  - `docs/ssot/database-pdo-options.md`
+  - `docs/ssot/database-redaction.md`
+  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
+
+### Deliverables (MUST)
+
+#### Creates
+
+Package skeleton:
+- [ ] `packages/platform/database-driver-pgsql/composer.json`
+- [ ] `packages/platform/database-driver-pgsql/src/Module/DatabaseDriverPgsqlModule.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceProvider.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php` — MUST return `[]`
+- [ ] `packages/platform/database-driver-pgsql/config/rules.php`
+- [ ] `packages/platform/database-driver-pgsql/README.md`
+- [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+Shared PDO infra (duplicated per driver by design):
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoConnection.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoConnector.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
+  - MUST NOT merge global base options (ownership is platform/database)
+  - input source is `$config['pdo_options']` (already merged upstream)
+  - MUST hard-fail on unknown keys and any float-like values
+
+PgSQL implementation:
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PdoPgsqlDriver.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlDialect.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlDsnBuilder.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlPdoOptionsMapper.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlValueNormalizer.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Driver/Pgsql/PgsqlExceptionHygiene.php`
+
+Tests:
+- [ ] `packages/platform/database-driver-pgsql/tests/Integration/Wiring/PgsqlDriverServiceWiringTest.php`
+- [ ] `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Modifies
+
+- [ ] `docs/guides/database.md` — add/adjust PgSQL module enable example (`platform.database-driver-pgsql`)
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/database-driver-pgsql/composer.json`
+- [ ] `packages/platform/database-driver-pgsql/src/Module/DatabaseDriverPgsqlModule.php`
+- [ ] `packages/platform/database-driver-pgsql/src/Provider/DatabaseDriverPgsqlServiceProvider.php`
+- [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php`
+- [ ] `packages/platform/database-driver-pgsql/config/rules.php`
+- [ ] `packages/platform/database-driver-pgsql/README.md`
+- [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/database-driver-pgsql/config/database_driver_pgsql.php`
+- [ ] Keys (dot):
+  - [ ] N/A (package does not own keys; MUST return `[]`)
+- [ ] Rules:
+  - [ ] `packages/platform/database-driver-pgsql/config/rules.php` enforces: MUST return `[]`
+
+Driver MUST NOT read global config directly.
+It MUST rely exclusively on:
+- `$config` (connection config; secrets allowed)
+- `$tuning` (NO secrets; already merged by platform/database)
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\DatabaseDriverPgsql\Driver\Pgsql\PdoPgsqlDriver`
+  - [ ] adds tag: `database.driver` priority `0` meta `{name:'pgsql'}`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Delegates observability to `platform/database`
+- [ ] MUST NOT emit raw SQL/DSN/secrets
+
+#### Errors
+
+- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
+- [ ] Allowed: driver id, connection name, hash/len summaries
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A (wiring-only; no real server required)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/database-driver-pgsql/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/database-driver-pgsql/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+- Integration:
+  - [ ] `packages/platform/database-driver-pgsql/tests/Integration/Wiring/PgsqlDriverServiceWiringTest.php`
+- Gates/Arch:
+  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
+
+### DoD (MUST)
+
+- [ ] Driver module wired via tag `database.driver` meta `{name:'pgsql'}`
+- [ ] Lazy-connect enforced
+- [ ] No DSN/SQL/secrets leakage proven by contract test
+- [ ] Tests green + README/docs updated
+- [ ] No new config roots/keys introduced (config subtree is `[]`)
+
+---
+
+### 4.130.0 Database drivers (MySQL/MariaDB/PostgreSQL/SQL Server) (SHOULD) [DOC]
+
+---
+type: docs
+phase: 4
+epic_id: "4.130.0"
+owner_path: "docs/architecture/database-drivers.md"
+
+goal: "Зафіксувати ownership та parity-invariants для DB driver packages (`platform/database-driver-*`) без змін public API `platform/database`."
+provides:
+- "drivers are provided as separate platform runtime packages: platform/database-driver-sqlite, platform/database-driver-mysql, platform/database-driver-mariadb, platform/database-driver-pgsql, platform/database-driver-sqlserver"
+- "Parity semantics: same core operations semantics + deterministic error codes"
+- "No raw SQL leakage policy для logs/metrics/traces"
 
 tags_introduced: []
 config_roots_introduced: []
 artifacts_introduced: []
 
-adr: docs/adr/ADR-XXXX-queue-ports-jobs-retry.md
-ssot_refs: []
+adr: none
+ssot_refs:
+- "docs/ssot/database-driver-parity.md"
 ---
 
-### Goal (MUST)
+### Dependencies (MUST)
 
-- **Definition of success:** Contracts дозволяють реалізувати sync driver і DB driver, а також worker loop, без зміни портів та без HTTP залежностей.
-- **Acceptance scenario:** When a job is serialized/deserialized, then the payload remains json-like and deterministic, and the driver API supports reserve/ack/fail/release.
+#### Preconditions (MUST)
 
-## Dependencies (MUST)
-
-### Preconditions (MUST)
-
-- Epic prerequisites:
-  - N/A
-- Required deliverables (exact paths):
-  - N/A
-- Required config roots/keys:
-  - N/A
-- Required tags:
-  - N/A
 - Required contracts / ports:
-  - N/A
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+- Required tags:
+  - `database.driver` — canonical discovery/wiring mechanism for driver modules (documented)
 
-### Compile-time deps (deptrac-enforceable) (MUST)
+#### Compile-time deps (deptrac-enforceable) (MUST)
 
 Depends on:
 
@@ -5279,206 +4308,13 @@ Depends on:
 
 Forbidden:
 
-- `platform/*`
-- `Psr\Http\Message\*`
-- `Psr\Http\Server\*`
-
-### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - none
-- Contracts:
-  - none
-- Foundation stable APIs:
-  - none
-
-## Entry points / integration points (MUST)
-
-N/A
-
-## Deliverables (exact paths only) (MUST)
-
-### Creates
-
-- [ ] `packages/core/contracts/src/Queue/JobInterface.php` — job contract (shape/metadata; payload правила на рівні contract-очікувань)
-- [ ] `packages/core/contracts/src/Queue/JobSerializerInterface.php` — серіалізація/десеріалізація з інваріантами json-like + детермінізм
-- [ ] `packages/core/contracts/src/Queue/QueueDriverInterface.php` — low-level driver port (reserve/ack/fail/release)
-- [ ] `packages/core/contracts/src/Queue/QueueInterface.php` — high-level queue facade port (dispatch/enqueue поверх driver)
-- [ ] `packages/core/contracts/src/Queue/BackoffStrategyInterface.php` — retry/backoff policy surface (delay computation)
-- [ ] `packages/core/contracts/src/Queue/FailedJobRepositoryInterface.php` — port для зберігання/читання failed jobs
-- [ ] `packages/core/contracts/src/Queue/QueueWorkerRuntimeInterface.php` — worker runtime surface (loop/control без реалізації)
-- [ ] `packages/core/contracts/src/Queue/QueueException.php` — базова доменна exception для queue contracts
-
-### Modifies
-
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-queue-ports-jobs-retry.md`
-
-### Package skeleton (if type=package)
-
-N/A (пакет `core/contracts` вже існує; цей епік додає лише Queue contracts)
-
-### Configuration (keys + defaults)
-
-N/A
-
-### Wiring / DI tags (when applicable)
-
-N/A
-
-### Artifacts / outputs (if applicable)
-
-N/A
-
-## Cross-cutting (only if applicable; otherwise `N/A`)
-
-### Context & UoW
-
-N/A
-
-### Observability (policy-compliant)
-
-N/A
-
-### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `packages/core/contracts/src/Queue/QueueException.php` — базова помилка домену Queue (конкретні errorCode/мапінг — на стороні імплементаційних пакетів)
-
-### Security / Redaction (MUST)
-
-- [ ] MUST NOT leak:
-  - [ ] payload/tokens/session id у будь-якому contract shape (payload тільки json-like; логування — відповідальність імплементації)
-
-## Verification (TEST EVIDENCE) (MUST when applicable)
-
-- [ ] `packages/core/contracts/tests/Unit/QueueContractsShapesTest.php`
-  - asserts: payload is json-like; deterministic invariants (no floats, no objects) are enforced at shape/serializer contract level
-- [ ] `packages/core/contracts/tests/Contract/QueueContractsTest.php`
-  - asserts: ports are stable/consistent; driver surface supports reserve/ack/fail/release + retry/backoff surfaces are present
-- [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
-  - asserts: contracts remain HTTP-agnostic (no PSR-7/15 deps)
-
-## Tests (MUST)
-
-- Unit:
-  - [ ] `packages/core/contracts/tests/Unit/QueueContractsShapesTest.php`
-- Contract:
-  - [ ] `packages/core/contracts/tests/Contract/QueueContractsTest.php`
-  - [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
-- Integration:
-  - N/A
-- Gates/Arch:
-  - N/A (deptrac/forbidden enforced policy-wide)
-
-## DoD (MUST)
-
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Ports/VO shapes stable + protected by contract tests
-- [ ] ADR exists and documents invariants (json-like payload, no PSR-7)
-- [ ] Docs updated:
-  - [ ] ADR: `docs/adr/ADR-XXXX-queue-ports-jobs-retry.md`
-- [ ] Contracts дозволяють реалізувати sync driver і DB driver, а також worker loop, без зміни портів та без HTTP залежностей.
-- [ ] When a job is serialized/deserialized, then the payload remains json-like and deterministic, and the driver API supports reserve/ack/fail/release.
-- [ ] Problem this epic solves
-  - [ ] Визначити contracts для queue: job shape, serialization, driver API, retry/backoff, failed jobs, worker runtime surface
-  - [ ] Забезпечити json-like payload rule + детермінізм (no floats, no objects) на рівні shape
-  - [ ] Дати стабільний базис для sync driver та DB/Redis drivers без зміни contracts
-- [ ] Non-goals / out of scope
-  - [ ] Реалізація driver/worker/CLI (це 5.50.0, 5.60.0 та 5.70.0)
-  - [ ] Storage schema (DB tables) — це імплементаційні епіки
-  - [ ] HTTP-aware типи/PSR-7 (заборонено у contracts)
-- [ ] Cutline impact
-  - [ ] blocks Phase 5 cutline
-  - [ ] MUST be completed before 5.50.0 Queue Core
-  - [ ] does not block Phase 4 Express release
-
----
-
-### 4.110.0 platform/mail (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.110.0"
-owner_path: "packages/platform/mail/"
-
-package_id: "platform/mail"
-composer: "coretsia/platform-mail"
-kind: runtime
-module_id: "platform.mail"
-
-goal: "Надати канонічний mail layer (Mailer + Transport) з NullTransport fallback та суворою політикою redaction (без PII/секретів у signals)."
-provides:
-- "MailerInterface завжди резолвиться (NullTransport fallback)"
-- "Transport selection через config (`mail.transport`) без compile-time залежності на integrations"
-- "Optional async send через contracts `QueueInterface` без compile-time залежності на `platform/queue`"
-
-tags_introduced: []
-config_roots_introduced:
-- "mail"
-
-artifacts_introduced: []
-adr: none
-ssot_refs:
-- "docs/ssot/config-roots.md"
----
-
-- [ ] update `4.110.0 platform/mail` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - `core/contracts` містить mail contracts (`MailerInterface`, `MailTransportInterface`, `MailMessage`) + secrets/queue/observability ports (як вказано нижче).
-  - `core/foundation` доступний для стабільних API (DI, ContextAccessorInterface — якщо використовується).
-  - (optional runtime) реалізації observability/secrets/queue можуть бути NOOP-safe і підʼєднуються пресетами/бандлами.
-
-- Required deliverables (exact paths):
-  - `docs/ssot/config-roots.md` — існує та дозволяє реєстрацію нового root `mail`.
-
-- Required config roots/keys:
-  - `mail.*` — платформа mail (включно з transport selection та async флагами).
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Mail\MailerInterface` — API mailer
-  - `Coretsia\Contracts\Mail\MailTransportInterface` — API transport
-  - `Coretsia\Contracts\Mail\MailMessage` — immutable message shape
-  - `Coretsia\Contracts\Queue\QueueInterface` — optional async send
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — optional (лише якщо mail layer сам резолвить refs; інакше N/A)
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics
-  - `Psr\Log\LoggerInterface` — optional logs
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/cli`
-- `integrations/*`  # transport integrations підʼєднуються без compile-time deps
+- none
 
 #### Uses ports (API surface, NOT deps) (optional)
 
-- PSR:
-  - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface`
-  - `Coretsia\Contracts\Mail\MailerInterface`
-  - `Coretsia\Contracts\Mail\MailTransportInterface`
-  - `Coretsia\Contracts\Mail\MailMessage`
-  - `Coretsia\Contracts\Queue\QueueInterface` (optional)
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
 
 ### Entry points / integration points (MUST)
 
@@ -5488,204 +4324,101 @@ N/A
 
 #### Creates
 
-- [ ] `packages/platform/mail/src/Module/MailModule.php`
-- [ ] `packages/platform/mail/src/Provider/MailServiceProvider.php`
-- [ ] `packages/platform/mail/src/Provider/MailServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/mail/config/mail.php` — returns subtree for root `mail` (no repeated root)
-- [ ] `packages/platform/mail/config/rules.php`
-- [ ] `packages/platform/mail/README.md` (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/mail/src/Mail/Mailer.php` — implements `MailerInterface`
-- [ ] `packages/platform/mail/src/Transport/NullTransport.php` — implements `MailTransportInterface`
-- [ ] `packages/platform/mail/src/Security/Redaction.php` — hash/len helpers for safe logging
-- [ ] `packages/platform/mail/src/Observability/MailInstrumentation.php` — spans/metrics helpers
-- [ ] `packages/platform/mail/src/Exception/MailException.php` — deterministic codes (`CORETSIA_MAIL_SEND_FAILED`)
+- [ ] `docs/architecture/database-drivers.md` — drivers matrix (sqlite|mysql|mariadb|pgsql|sqlserver), ownership, env/CI notes
+  - Ensure `docs/architecture/database-drivers.md` references:
+    - `docs/ssot/database-config-schema.md` (single source for allowlists)
+    - `docs/ssot/database-driver-parity.md`
+    - `docs/ssot/database-redaction.md`
+  - include a matrix:
+    - `driverId` (logical)
+    - PDO driver name (internal)
+    - composer package id
+    - module_id
+    - CI coverage tier (sqlite real DB; others wiring-only unless you opt-in services)
+- [ ] `docs/ssot/database-driver-parity.md` — parity semantics + determinism requirements
+- [ ] `docs/ops/ci-database-services.md` — CI strategy (local docker vs CI service)
 
-Optional async:
-- [ ] `packages/platform/mail/src/Queue/SendMailJob.php` — job payload (NO recipients/body)
-- [ ] `packages/platform/mail/src/Queue/SendMailJobHandler.php` — handler uses Mailer (registered explicitly)
-
-Docs:
-- [ ] `docs/architecture/mail.md` — canonical mail layer: transports, redaction, async option (SMTP section added by 4.111.0)
-
-Tests:
-- [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
-- [ ] `packages/platform/mail/tests/Integration/NullTransportDoesNotThrowTest.php`
-- [ ] `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php` (if async)
+- [ ] doc-only placeholders:
+  - Document planned package_ids + composer names in `docs/architecture/database-drivers.md` without creating directories.
 
 #### Modifies
 
-- [ ] `docs/ssot/config-roots.md` — register:
-  - `mail` (owner `platform/mail`)
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/mail/composer.json`
-- [ ] `packages/platform/mail/src/Module/MailModule.php`
-- [ ] `packages/platform/mail/src/Provider/MailServiceProvider.php`
-- [ ] `packages/platform/mail/config/mail.php`
-- [ ] `packages/platform/mail/config/rules.php`
-- [ ] `packages/platform/mail/README.md`
-- [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/mail/config/mail.php`
-- [ ] Keys (dot):
-  - [ ] `mail.enabled` = `true`
-  - [ ] `mail.transport` = `'null'` (`'null'|'smtp'`)
-  - [ ] `mail.async.enabled` = `false` (requires queue at runtime)
-- [ ] Rules:
-  - [ ] `packages/platform/mail/config/rules.php` enforces shape
-
-#### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] binds `Coretsia\Contracts\Mail\MailerInterface` → `Mailer`
-  - [ ] binds default `Coretsia\Contracts\Mail\MailTransportInterface` → `NullTransport` (fallback)
-  - [ ] transport selection is config-driven and MUST NOT import integrations at compile-time
-
-#### Artifacts / outputs (if applicable)
-
-N/A
+- [ ] (optional reference) `platform/database` README — посилання на ownership + parity rules (якщо існує; документ має це вимагати)
+- [ ] `docs/ssot/INDEX.md` — register:
+  - [ ] `docs/ssot/database-driver-parity.md`
 
 ### Cross-cutting (only if applicable; otherwise `N/A`)
 
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID`
-- [ ] Context writes (safe only):
-  - [ ] none (mail must not write recipients/body)
-- [ ] Reset discipline:
-  - N/A
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `mail.send` (attrs: transport, outcome)
-- [ ] Metrics:
-  - [ ] `mail.sent_total` (labels: `driver`, `outcome`)
-  - [ ] `mail.failed_total` (labels: `driver`, `outcome`)
-  - [ ] `mail.duration_ms` (labels: `driver`, `outcome`)
-- [ ] Label normalization applied (if needed):
-  - [ ] `via→driver`
-- [ ] Logs:
-  - [ ] never log recipients/body/headers; only counts + message id hash
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `packages/platform/mail/src/Exception/MailException.php` — errorCode `CORETSIA_MAIL_SEND_FAILED`
-- [ ] Mapping:
-  - [ ] reuse existing mapper (no dupes)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] recipients, subject/body, headers, raw payloads
-- [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` / safe ids only
+N/A
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
-#### Required policy tests matrix
-
-- [ ] If metrics/spans/logs exist → `tests/Contract/ObservabilityPolicyTest.php`
-  (asserts: names + label allowlist + no PII)
-- [ ] If redaction exists → `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
-- [ ] If async payload exists → `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fake adapters:
-  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
+N/A (doc-only epic)
 
 ### Tests (MUST)
 
-- Unit:
-  - [ ] `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
-- Contract:
-  - [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- Integration:
-  - [ ] `packages/platform/mail/tests/Integration/NullTransportDoesNotThrowTest.php`
-  - [ ] `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php` (if async)
-- Gates/Arch:
-  - [ ] deptrac expectations updated (if needed)
+N/A (doc-only epic)
 
 ### DoD (MUST)
 
-- [ ] `MailerInterface` always resolvable (NullTransport fallback)
-- [ ] Redaction policy enforced (no PII/secret leaks in signals/logs)
-- [ ] Optional async send does not serialize PII/secret payload
-- [ ] Tests green + docs complete
-- [ ] Forbidden deps respected (no compile-time deps on integrations/queue/http/cli)
-- [ ] Determinism: rerun-no-diff (where applicable)
+- [ ] Ownership + parity rules documented and referenced by `platform/database` documentation
+- [ ] “No raw SQL” policy clearly reiterated for drivers
+- [ ] Test plan exists (local docker vs CI service)
 
 ---
 
-### 4.111.0 integrations/mail-smtp (MUST) [IMPL]
+### 4.140.0 Database validation pack (OPTIONAL) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.111.0"
-owner_path: "packages/integrations/mail-smtp/"
+epic_id: "4.140.0"
+owner_path: "packages/platform/validation/"
 
-package_id: "integrations/mail-smtp"
-composer: "coretsia/integrations-mail-smtp"
+package_id: "platform/validation"
+composer: "coretsia/platform-validation"
 kind: runtime
-module_id: "integrations.mail-smtp"
+module_id: "platform.validation"
 
-goal: "Надати SMTP transport integration для mail layer: secret_ref для пароля та сувора redaction-політика (без витоку PII/секретів), без compile-time залежності на platform/mail."
+goal: "Додати optional database-backed validation rules pack через contracts-only database boundary, without coupling reference engine to concrete database adapters."
 provides:
-- "SMTP transport (`MailTransportInterface`) як окремий integrations package"
-- "Secrets resolver support через `password_secret_ref`"
-- "Deterministic SMTP client (без raw transcript leakage; optional reset discipline)"
+- "Database-backed uniqueness validation"
+- "Reference rule-to-database adapter wiring"
+- "Deterministic database validation diagnostics"
 
 tags_introduced: []
-config_roots_introduced:
-- "mail_smtp"
-
+config_roots_introduced: []
 artifacts_introduced: []
+
 adr: none
-ssot_refs:
-- "docs/ssot/config-roots.md"
+ssot_refs: []
 ---
 
-- [ ] update `4.111.0 integrations/mail-smtp` to consume `SensitiveDataRedactorInterface` for SMTP credentials, host/auth diagnostics, recipients, subject, and body summaries.
-- [ ] update `4.111.0 integrations/mail-smtp` to consume SecretsResolverInterface for mail_smtp.password_secret_ref during SMTP authentication, without exposing secret refs or resolved passwords in logs, diagnostics, or exceptions.
+- [ ] update `4.140.0 Database validation pack` to avoid leaking raw database values, SQL, bindings, or existence-check payloads.
+- [ ] update `4.140.0 Database validation pack` to consume the canonical database ConnectionInterface for existence and uniqueness checks, without creating another connection manager, SQL executor, or concrete-driver dependency inside platform/validation.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - `4.110.0` (platform/mail) — canonical layer існує; integration підʼєднується як transport опція (runtime composition).
-  - `core/contracts` містить:
-    - mail contracts (`MailTransportInterface`, `MailMessage`)
-    - secrets contract (`SecretsResolverInterface`)
-    - observability ports (tracing/metrics)
-  - `core/foundation` доступний для DI/Context APIs (якщо потрібні).
+  - 4.30.0 — reference engine exists
+  - 1.150.0 — database contracts exist
 
 - Required deliverables (exact paths):
-  - `docs/ssot/config-roots.md` — існує та дозволяє реєстрацію нового root `mail_smtp`.
-  - `docs/architecture/mail.md` — створено в `4.110.0` (ця епіка лише доповнює SMTP секцію).
+  - `packages/platform/validation/src/Rule/RuleInterface.php`
+  - `packages/core/contracts/src/Database/ConnectionInterface.php` — database boundary
+  - `packages/core/contracts/src/Database/QueryResultInterface.php` — query result boundary
 
 - Required config roots/keys:
-  - `mail_smtp.*` — smtp params (password via secret_ref)
-  - (integration point) `mail.transport='smtp'` — key owned by `platform/mail`
+  - `validation` / `validation.rules.registry`
+
+- Required tags:
+  - none
 
 - Required contracts / ports:
-  - `Coretsia\Contracts\Mail\MailTransportInterface`
-  - `Coretsia\Contracts\Mail\MailMessage`
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - `Psr\Log\LoggerInterface` (optional)
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+  - `Coretsia\Contracts\Database\QueryResultInterface`
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -5696,19 +4429,13 @@ Depends on:
 
 Forbidden:
 
-- `platform/*`  # no compile-time dependency on platform/mail, queue, etc.
-- `integrations/*` (except self)
+- `integrations/*`
+- concrete database drivers
 
 #### Uses ports (API surface, NOT deps) (optional)
 
-- PSR:
-  - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Mail\MailTransportInterface`
-  - `Coretsia\Contracts\Mail\MailMessage`
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
 
 ### Entry points / integration points (MUST)
 
@@ -5718,57 +4445,30 @@ N/A
 
 #### Creates
 
-- [ ] `packages/integrations/mail-smtp/src/Module/MailSmtpModule.php`
-- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceProvider.php`
-- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/integrations/mail-smtp/config/mail_smtp.php` — returns subtree for root `mail_smtp` (no repeated root)
-- [ ] `packages/integrations/mail-smtp/config/rules.php`
-- [ ] `packages/integrations/mail-smtp/README.md` (Observability / Errors / Security-Redaction)
-- [ ] `packages/integrations/mail-smtp/src/Smtp/SmtpTransport.php` — implements `MailTransportInterface`
-- [ ] `packages/integrations/mail-smtp/src/Smtp/SmtpClient.php` — minimal SMTP client (deterministic)
-- [ ] `packages/integrations/mail-smtp/src/Exception/SmtpTransportException.php` — deterministic codes (`CORETSIA_MAIL_SMTP_FAILED`)
-
-Tests:
-- [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
+- [ ] `packages/platform/validation/src/Rule/Database/UniqueRule.php` — DB uniqueness rule
 
 #### Modifies
 
-- [ ] `docs/ssot/config-roots.md` — register:
-  - `mail_smtp` (owner `integrations/mail-smtp`)
-- [ ] `docs/architecture/mail.md` — add SMTP transport section (config root `mail_smtp`, secret_ref, redaction rules)
+- [ ] `packages/platform/validation/config/validation.php` — extend registry
+- [ ] `packages/platform/validation/README.md` — document DB rule boundary
+- [ ] `docs/guides/validation.md` — add DB validation examples
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/integrations/mail-smtp/composer.json`
-- [ ] `packages/integrations/mail-smtp/src/Module/MailSmtpModule.php`
-- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceProvider.php`
-- [ ] `packages/integrations/mail-smtp/config/mail_smtp.php`
-- [ ] `packages/integrations/mail-smtp/config/rules.php`
-- [ ] `packages/integrations/mail-smtp/README.md`
-- [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `README.md`
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/integrations/mail-smtp/config/mail_smtp.php`
+  - [ ] `packages/platform/validation/config/validation.php`
 - [ ] Keys (dot):
-  - [ ] `mail_smtp.enabled` = `false`
-  - [ ] `mail_smtp.host` = `'localhost'`
-  - [ ] `mail_smtp.port` = `25`
-  - [ ] `mail_smtp.username` = `null`
-  - [ ] `mail_smtp.password_secret_ref` = `null`
-  - [ ] `mail_smtp.encryption` = `'none'` (`'none'|'tls'|'starttls'`)
+  - [ ] optional DB rule config only if needed
 - [ ] Rules:
-  - [ ] `packages/integrations/mail-smtp/config/rules.php` enforces shape
+  - [ ] MUST remain contracts-only at compile time
 
 #### Wiring / DI tags (when applicable)
 
-- [ ] Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers `SmtpTransport` as a concrete transport service (availability depends on package presence)
-  - [ ] runtime selection is driven by `platform/mail` (`mail.transport='smtp'`) without compile-time coupling
+N/A
 
 #### Artifacts / outputs (if applicable)
 
@@ -5778,114 +4478,112 @@ N/A
 
 #### Context & UoW
 
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (optional, for trace correlation)
-- [ ] Context writes (safe only):
-  - [ ] none
-- [ ] Reset discipline:
-  - [ ] if `SmtpClient` is stateful (buffers/connection) → implement `ResetInterface` + tag `kernel.reset`
+N/A
 
 #### Observability (policy-compliant)
 
-- [ ] Spans:
-  - [ ] `mail.send` (attrs: transport=`smtp`, outcome)
-- [ ] Metrics:
-  - [ ] `mail.sent_total` (labels: `driver`, `outcome`)
-  - [ ] `mail.failed_total` (labels: `driver`, `outcome`)
-  - [ ] `mail.duration_ms` (labels: `driver`, `outcome`)
-- [ ] Label normalization applied (if needed):
-  - [ ] `via→driver`
-- [ ] Logs:
-  - [ ] never log: password, recipients, subject/body, headers, raw SMTP transcript; only safe metadata (counts + hashed ids)
+N/A
 
 #### Errors
 
-- [ ] Exceptions introduced:
-  - [ ] `packages/integrations/mail-smtp/src/Exception/SmtpTransportException.php` — errorCode `CORETSIA_MAIL_SMTP_FAILED`
-- [ ] Mapping:
-  - [ ] reuse existing mapper (no dupes)
+N/A
 
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] smtp password (even resolved), secret_ref values, raw SMTP transcript, recipients/subject/body/headers
+  - [ ] SQL
+  - [ ] credentials
+  - [ ] raw DB values
 - [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` / safe ids only
+  - [ ] table name if policy allows
+  - [ ] safe ids
+  - [ ] counts
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If metrics/spans/logs exist → `tests/Contract/ObservabilityPolicyTest.php`
-  (asserts: names + label allowlist + no PII)
-- [ ] If secrets resolver is used → `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
-  (asserts: resolved password не зʼявляється у signals/logs/exceptions)
-- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (only if tagging is introduced)
+- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
 - [ ] Fake adapters:
-  - [ ] fake socket / fake SMTP server for SMTP tests
-  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
+  - [ ] fake connection / fake query result
 
 ### Tests (MUST)
 
+- Unit:
+  - [ ] `packages/platform/validation/tests/Unit/Rules/Database/UniqueRuleTest.php`
 - Contract:
-  - [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/validation/tests/Contract/DatabaseRulesDoNotDependOnConcreteDriversContractTest.php`
+  - [ ] `packages/platform/validation/tests/Contract/DatabaseRulesDoNotLeakSqlContractTest.php`
 - Integration:
-  - [ ] `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
+  - [ ] `packages/platform/validation/tests/Integration/DatabaseUniqueRuleIntegrationTest.php`
 - Gates/Arch:
   - [ ] deptrac updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] SMTP transport works with `password_secret_ref` via `SecretsResolverInterface`
-- [ ] No leakage: password/recipients/subject/body/headers/raw transcript не потрапляють у signals/logs/exceptions
-- [ ] Tests green + docs complete
-- [ ] Forbidden deps respected (no compile-time deps on platform/*)
-- [ ] Determinism: rerun-no-diff (where applicable)
+- [ ] DB rule implemented through contracts-only DB boundary
+- [ ] No concrete driver compile-time deps
+- [ ] No SQL/credentials/raw values leakage
 
 ---
 
-### 4.120.0 coretsia/view (MUST) [IMPL]
+### 4.150.0 coretsia/hashing — Password hashing (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.120.0"
-owner_path: "packages/platform/view/"
+epic_id: "4.150.0"
+owner_path: "packages/platform/hashing/"
 
-package_id: "platform/view"
-composer: "coretsia/platform-view"
+package_id: "platform/hashing"
+composer: "coretsia/platform-hashing"
 kind: runtime
-module_id: "platform.view"
+module_id: "platform.hashing"
 
-goal: "Надати production-usable view subsystem (PHP templates) з детермінованим resolution (areas/themes/layouts/overrides), allowlisted roots policy та суворим redaction (без витоку vars/HTML/paths)."
+goal: "Auth може інжектити `PasswordHasherInterface` і виконувати verify/needsRehash без витоку секретів і з конфігованими алгоритмами."
 provides:
-- "RendererInterface + PHP template renderer з layout support"
-- "TemplateId + deterministic TemplateLocator (overrides → theme → fallback themes → base roots)"
-- "Roots allowlist policy + admin/user separation + escaping helpers"
+- "Reference `PasswordHasherInterface` (argon2id/bcrypt) з конфігом і deterministic error codes"
+- "`needsRehash()` policy is deterministic and test-proven"
+- "Redaction-by-default: never log password/hash"
 
 tags_introduced: []
-config_roots_introduced:
-- "view"
-
+config_roots_introduced: ["hashing"]
 artifacts_introduced: []
-adr: none
+
+adr: docs/adr/ADR-XXXX-password-hashing.md
 ssot_refs: []
 ---
-
-- [ ] update `4.120.0 coretsia/view` to avoid leaking raw template context values in rendering diagnostics.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
+- Required SSoT registries updated:
+  - `docs/ssot/config-roots.md` includes `hashing` root (owner `platform/hashing`)
+
+- Epic prerequisites:
+  - N/A
+
+- Required deliverables (exact paths):
+  - N/A
+
 - Required config roots/keys:
-  - `view.*` — areas/themes/roots/overrides policy
+  - `hashing.*` — root introduced by this package
+
+- Required tags:
+  - N/A
+
 - Required contracts / ports:
-  - `Coretsia\Contracts\Filesystem\DiskInterface` (через `platform/filesystem` та filesystem integrations як runtime policy)
-  - (optional) tracing/metrics ports: `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`, `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Auth\PasswordHasherInterface` — consumed by `platform/auth`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
+  - `Psr\Log\LoggerInterface`
+
+- Runtime expectation (policy, NOT deps):
+  - `platform/logging|tracing|metrics` provide implementations/noop-safe
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -5896,6 +4594,7 @@ Depends on:
 
 Forbidden:
 
+- `platform/auth`
 - `platform/http`
 - `integrations/*`
 
@@ -5904,8 +4603,7 @@ Forbidden:
 - PSR:
   - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface`
+  - `Coretsia\Contracts\Auth\PasswordHasherInterface`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
 
@@ -5913,766 +4611,154 @@ Forbidden:
 
 N/A
 
-### Canonical behavior (SSoT for this package) (MUST)
-
-#### Template reference format (MUST)
-- Canonical template id is **logical**, not a filesystem path:
-  - `<area>::<name>` where:
-    - `<area>` = `user|admin` (extensible через config allowlist)
-    - `<name>` = posix-like relative id без `..`, напр. `dashboard/index` або `auth/login`
-- Optional layout id:
-  - `<area>::@layout/<name>` (canonical convention)
-- Template file extension default: `.php` (configurable via `view.default_extension`)
-
-#### Resolution order (deterministic) (MUST)
-Given `(area, theme, templateId)` the locator MUST resolve in this deterministic order:
-1. **Explicit override map** (per logical template id):
-- `view.overrides["<area>::<id>"] = "<area>::<otherId>"` OR `@file:<rootKey>:<relpath>`
-2. **Active theme** (if enabled):
-- theme roots for `<area>` in stable order
-3. **Fallback themes** (if configured) in stable order
-4. **Base (non-theme) roots** for `<area>` in stable order
-   Hard rules:
-- Never accept `..` segments.
-- Never accept raw absolute paths unless they are inside an allowlisted root (see “roots policy”).
-- If multiple matches exist, “first match wins” due to ordered roots list (deterministic).
-
-#### Roots & “any address” policy (MUST)
-- View reads templates **only** from allowlisted roots configured in `view.roots`.
-- A “root” is: `{key, disk, basePath}`:
-  - `key` = stable string id, e.g. `app`, `module`, `shared`, `custom1`
-  - `disk` = `DiskInterface` instance id
-  - `basePath` = path within disk
-- “будь де встановити власний шаблон” = user MAY add any directory as a root:
-  - by adding a new entry to `view.roots` (explicit allowlist)
-- TemplateLocator MUST use filesystem policy (SafePathJoiner / normalize) and MUST NOT log raw paths.
-
-#### Themes mode (MUST)
-- `view.theme` accepts:
-  - `false` or `'disable'` → themes OFF (“standard directories mode”)
-  - `<themeName>` → themes ON
-- When themes OFF:
-  - resolution uses only `view.areas.<area>.paths` (base roots) + overrides (if any)
-- When themes ON:
-  - theme contributes additional roots *ahead* of base paths (see deterministic order)
-
-#### Admin vs User separation (MUST)
-- Areas are explicit:
-  - defaults: `user`, `admin`
-- Each area has independent:
-  - `paths` (base roots)
-  - `layouts_path` (optional convention)
-  - `default_layout` (optional)
-- No implicit cross-area fallback unless explicitly configured.
-
 ### Deliverables (MUST)
 
 #### Creates
 
-Package skeleton:
-- [ ] `packages/platform/view/src/Module/ViewModule.php`
-- [ ] `packages/platform/view/src/Provider/ViewServiceProvider.php`
-- [ ] `packages/platform/view/src/Provider/ViewServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/view/config/view.php` — returns subtree for root `view` (no repeated root)
-- [ ] `packages/platform/view/config/rules.php`
-- [ ] `packages/platform/view/README.md` (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-Public API (package-level):
-- [ ] `packages/platform/view/src/View/RendererInterface.php`
-  - `render(string $template, array $vars = [], ?RenderOptions $opt = null): RenderResult`
-- [ ] `packages/platform/view/src/View/RenderOptions.php`
-  - fields: `area`, `theme`, `layout`, `strict`, `overridesEnabled`, `traceEnabled`
-- [ ] `packages/platform/view/src/View/RenderResult.php`
-  - fields: `bytes`, `contentType?`, `meta` (safe; no vars)
-
-Core:
-- [ ] `packages/platform/view/src/View/PhpTemplateRenderer.php`
-  - PHP template renderer using output buffering
-  - layout support: render content → render layout with `$content` variable
-  - provides template scope object with `e()` escaping helpers
-- [ ] `packages/platform/view/src/View/TemplateLocator.php`
-  - deterministic resolution order (overrides → theme → fallback themes → base)
-  - returns `ResolvedTemplate` (safe metadata)
-- [ ] `packages/platform/view/src/View/ResolvedTemplate.php`
-  - fields: `templateId`, `rootKey`, `relativePath`, `fullPathHash` (no raw full path in logs)
-- [ ] `packages/platform/view/src/View/TemplateId.php`
-  - parser/validator for `<area>::<name>`; forbids `..`, backslashes, null bytes
-
-Themes + areas:
-- [ ] `packages/platform/view/src/Theme/ThemeManager.php`
-  - computes theme roots for each area deterministically from config
-- [ ] `packages/platform/view/src/Theme/ThemeName.php`
-  - validator for theme names (kebab-case; no traversal)
-- [ ] `packages/platform/view/src/Area/AreaRegistry.php`
-  - validates configured areas allowlist; default `user|admin`
-
-Security:
-- [ ] `packages/platform/view/src/Security/Escaper.php`
-  - `escapeHtml`, `escapeAttr`, `escapeUrl`, `escapeJsString` (deterministic)
-- [ ] `packages/platform/view/src/Security/TemplateScope.php`
-  - object passed into template scope exposing `e()` and safe helpers only
-- [ ] `packages/platform/view/src/Security/TemplateVariableRedaction.php`
-  - helper for logging: only `hash/len` diagnostics (never values)
-
-Errors:
-- [ ] `packages/platform/view/src/Exception/ViewException.php`
-  - deterministic codes:
-    - `CORETSIA_VIEW_TEMPLATE_NOT_FOUND`
-    - `CORETSIA_VIEW_INVALID_TEMPLATE_ID`
-    - `CORETSIA_VIEW_RENDER_FAILED`
-    - `CORETSIA_VIEW_PATH_FORBIDDEN`
-- [ ] `packages/platform/view/src/Exception/ViewErrorCodes.php`
-  - string enum (single SSoT for this package)
-
-Docs:
-- [ ] `docs/architecture/view.md`
-  - canonical template locations
-  - themes vs non-themes mode
-  - admin/user areas
-  - layout convention
-  - safe roots policy + examples
-  - redaction & observability
-
-Tests:
-- [ ] `packages/platform/view/tests/Unit/TemplateIdValidationTest.php`
-- [ ] `packages/platform/view/tests/Unit/TemplateResolutionIsDeterministicTest.php`
-- [ ] `packages/platform/view/tests/Unit/ThemeResolutionOrderIsDeterministicTest.php`
-- [ ] `packages/platform/view/tests/Unit/AdminVsUserAreasDoNotCrossTest.php`
-- [ ] `packages/platform/view/tests/Unit/EscaperIsDeterministicTest.php`
-- [ ] `packages/platform/view/tests/Unit/OverridesMappingWorksTest.php`
-- [ ] `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
-- [ ] `packages/platform/view/tests/Integration/RenderSimpleTemplateTest.php`
-- [ ] `packages/platform/view/tests/Integration/RenderWithLayoutInThemeTest.php`
-- [ ] `packages/platform/view/tests/Integration/ThemeDisabledUsesBasePathsOnlyTest.php`
-- [ ] `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
-- [ ] `packages/platform/view/tests/Integration/NotFoundIsDeterministicCodeTest.php`
+- [ ] `packages/platform/hashing/composer.json` — package definition
+- [ ] `packages/platform/hashing/src/Module/HashingModule.php` — runtime module entry
+- [ ] `packages/platform/hashing/src/Provider/HashingServiceProvider.php` — DI wiring
+- [ ] `packages/platform/hashing/src/Provider/HashingServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/hashing/config/hashing.php` — config subtree (`hashing.*`)
+- [ ] `packages/platform/hashing/config/rules.php` — config shape enforcement
+- [ ] `packages/platform/hashing/README.md` — docs (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
+- [ ] `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php` — no password/hash leakage contract
+- [ ] `packages/platform/hashing/src/Password/Argon2idPasswordHasher.php`
+- [ ] `packages/platform/hashing/src/Password/BcryptPasswordHasher.php`
+- [ ] `packages/platform/hashing/src/Password/PasswordHasherManager.php`
+- [ ] `packages/platform/hashing/src/Exception/HashingException.php`
+- [ ] `packages/platform/hashing/tests/Unit/VerifyAndNeedsRehashPolicyTest.php` — policy proof
 
 #### Modifies
 
-- [ ] `docs/ssot/config-roots.md` — register `view` root (owner `platform/view`)
+- [ ] `packages/platform/hashing/README.md` — document integration expectations for `platform/auth`
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-password-hashing.md`
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/platform/view/composer.json`
-- [ ] `packages/platform/view/src/Module/ViewModule.php`
-- [ ] `packages/platform/view/src/Provider/ViewServiceProvider.php`
-- [ ] `packages/platform/view/config/view.php`
-- [ ] `packages/platform/view/config/rules.php`
-- [ ] `packages/platform/view/README.md`
-- [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/platform/hashing/composer.json`
+- [ ] `packages/platform/hashing/src/Module/HashingModule.php` (runtime only)
+- [ ] `packages/platform/hashing/src/Provider/HashingServiceProvider.php` (runtime only)
+- [ ] `packages/platform/hashing/config/hashing.php`  # returns subtree (no repeated root)
+- [ ] `packages/platform/hashing/config/rules.php`
+- [ ] `packages/platform/hashing/README.md`
+- [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/platform/view/config/view.php`
+  - [ ] `packages/platform/hashing/config/hashing.php`
 - [ ] Keys (dot):
-  - [ ] `view.enabled` = `true`
-  - [ ] `view.default_extension` = `'.php'`
-  - [ ] `view.strict` = `false`
-    - meaning: if true → deny rendering when template uses undefined vars (fixture-enforced; implementation-specific)
-  - [ ] `view.theme` = `false` (allowed: `false|'disable'|'<themeName>'`)
-  - [ ] `view.theme.fallbacks` = `[]`  # list-like, deterministic order
-  - [ ] `view.areas.user.paths` = `[]`   # list-like (base roots references)
-  - [ ] `view.areas.user.default_layout` = `null`
-  - [ ] `view.areas.admin.paths` = `[]`  # list-like
-  - [ ] `view.areas.admin.default_layout` = `null`
-  - [ ] `view.roots` = `[]` (list-like: `{(string) key, disk (service id or well-known disk name), (string) base_path}`)
-  - [ ] `view.paths` = `[]` (legacy/simple mode; transformed into roots+areas by config loader)
-    - if non-empty, MUST be transformed by config loader into `view.roots + view.areas.*.paths`
-  - [ ] `view.overrides` = `[]` (map: `"<area>::<id>" => "<area>::<id>"| "@file:<rootKey>:<relpath>"`)
-  - [ ] `view.allow_custom_file_refs` = `false`
-    - if true, allows `@file:<rootKey>:<relpath>` references (still root-restricted)
+  - [ ] `hashing.password.driver` = "argon2id"
+  - [ ] `hashing.password.argon2id.memory_cost` = 65536
+  - [ ] `hashing.password.argon2id.time_cost` = 4
+  - [ ] `hashing.password.argon2id.threads` = 2
+  - [ ] `hashing.password.bcrypt.cost` = 12
 - [ ] Rules:
-  - [ ] `packages/platform/view/config/rules.php` enforces shape (union types, list-like, template id validation)
-    - `view.theme` union type: bool|string (string must be non-empty; `'disable'` normalized to false)
-    - `view.areas` must include at least `user` and `admin` unless explicitly overridden with allowlist
-    - all lists are list-like (no associative arrays) and preserve deterministic order
-    - `view.overrides` keys MUST be valid TemplateId
-
-#### Wiring / DI tags (when applicable)
-
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\View\View\PhpTemplateRenderer::class`
-  - [ ] binds: `Coretsia\View\View\RendererInterface::class` → default renderer
-- [ ] No required DI tags.
-- [ ] Integration readiness (documented):
-  - [ ] Integrations MAY replace `RendererInterface` (Twig/Blade) by overriding DI binding.
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (safe error logs)
-- [ ] Context writes (safe only):
-  - [ ] none
-- [ ] Reset discipline:
-  - [ ] if renderer caches mutable state → `ResetInterface` + tag `kernel.reset`
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `view.render` (attrs safe):
-    - `template_hash` (hash of logical template id)
-    - `area`
-    - `theme` (name or `none`)
-    - `outcome` (`ok|not_found|error|forbidden`)
-- [ ] Metrics:
-  - [ ] `view.render_total` (labels: `outcome`)
-  - [ ] `view.render_duration_ms` (labels: `outcome`)
-- [ ] Logs:
-  - [ ] errors only; NEVER dump vars/content/html; no raw filesystem paths
-  - [ ] allowed diagnostics only: `template_hash`, `area`, `theme`, `correlation_id`, `code`
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `packages/platform/view/src/Exception/ViewException.php` — deterministic codes:
-    - `CORETSIA_VIEW_TEMPLATE_NOT_FOUND`
-    - `CORETSIA_VIEW_INVALID_TEMPLATE_ID`
-    - `CORETSIA_VIEW_RENDER_FAILED`
-    - `CORETSIA_VIEW_PATH_FORBIDDEN`
-- [ ] Mapping:
-  - [ ] reuse existing mapper (no dupes) — if http layer wants RFC7807, it maps ViewException codes safely
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] template variables, rendered HTML, raw filesystem paths, file contents
-- [ ] Allowed:
-  - [ ] `hash(value)` / `len(value)` only
-- [ ] Path policy:
-  - [ ] forbid traversal (`..`), backslashes, null bytes
-  - [ ] allow reads only from allowlisted `view.roots`
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If metrics/spans/logs exist → `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
-- [ ] If redaction exists → `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
-- [ ] Path safety/traversal forbidden → `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/view/tests/Unit/TemplateIdValidationTest.php`
-  - [ ] `packages/platform/view/tests/Unit/TemplateResolutionIsDeterministicTest.php`
-  - [ ] `packages/platform/view/tests/Unit/ThemeResolutionOrderIsDeterministicTest.php`
-  - [ ] `packages/platform/view/tests/Unit/AdminVsUserAreasDoNotCrossTest.php`
-  - [ ] `packages/platform/view/tests/Unit/EscaperIsDeterministicTest.php`
-  - [ ] `packages/platform/view/tests/Unit/OverridesMappingWorksTest.php`
-  - [ ] `packages/platform/view/tests/Unit/PathTraversalIsForbiddenTest.php`
-- Contract:
-  - [ ] `packages/platform/view/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- Integration:
-  - [ ] `packages/platform/view/tests/Integration/RenderSimpleTemplateTest.php`
-  - [ ] `packages/platform/view/tests/Integration/RenderWithLayoutInThemeTest.php`
-  - [ ] `packages/platform/view/tests/Integration/ThemeDisabledUsesBasePathsOnlyTest.php`
-  - [ ] `packages/platform/view/tests/Integration/NoVariableLeakInLogsTest.php`
-  - [ ] `packages/platform/view/tests/Integration/NotFoundIsDeterministicCodeTest.php`
-- Gates/Arch:
-  - [ ] deptrac expectations updated (if needed)
-
-### DoD (MUST)
-
-- [ ] Deterministic resolution order implemented (overrides → theme → fallbacks → base)
-- [ ] Themes on/off + fallback chain deterministic
-- [ ] Admin/User separation enforced (no implicit cross-area fallback)
-- [ ] Roots allowlist policy enforced; traversal forbidden
-- [ ] Determinism: same fixtures + same inputs → same output bytes
-- [ ] No variables/HTML/paths leaked to logs/metrics/traces
-- [ ] Tests green + docs (`README.md` + `docs/architecture/view.md`) complete
-- [ ] Дати **production-usable view subsystem** (PHP templates) з:
-  - [ ] deterministic template resolution,
-  - [ ] safe escaping policy (helpers + opt-in strict mode),
-  - [ ] **themes (template sets)** + layout support,
-  - [ ] чітким розділенням **user vs admin** templates.
-  - [ ] Дати **гнучку модель розміщення шаблонів**:
-    - [ ] стандартні директорії “без тем”,
-    - [ ] теми (themes) з власними layout’ами,
-    - [ ] можливість підключити **будь-які директорії** як roots (allowlist), включно з “будь-де” (explicit allowlist).
-  - [ ] Підготувати path/policy для mail templates (optional usage) і основу для modern template engines через integrations (twig/blade) **без перетворення view на моноліт**.
-- [ ] Non-goals / out of scope
-  - [ ] Повноцінний templating DSL (twig/blade) у coretsia/view (це окремі `integrations/view-*`).
-  - [ ] Автоматичне логування/дамп template variables або rendered HTML (заборонено).
-  - [ ] “Магічна” автоіндексація шаблонів по FS (ніяких nondeterministic directory scans у runtime).
-- [ ] Runtime expectation (policy, NOT deps):
-  - [ ] Usually present when enabled in presets/bundles:
-    - [ ] filesystem driver integration enabled for real IO (e.g. `integrations/filesystem-local`)
-  - [ ] View is pure runtime service; no required DI tags by default.
-  - [ ] Integrations MAY provide alternative renderer implementations (twig/blade) by depending on `platform/view` and wiring their own service (documented here; implemented in separate epics).
-- [ ] When a template is rendered twice with same inputs (fixtures) and the same theme/area/layout, then output bytes are identical and no variables/HTML are logged.
-- [ ] `platform.view` дозволяє **детерміновано** знайти й відрендерити template (з layout/theme/area), **без витоку** даних у логи, з чіткою політикою roots і escaping.
-
----
-
-### 4.130.0 Contracts: Auth / Session / Security / Lock (IMPL boundary ports) (MUST) [CONTRACTS]
-
----
-type: package
-phase: 4
-epic_id: "4.130.0"
-owner_path: "packages/core/contracts/"
-
-package_id: "core/contracts"
-composer: "coretsia/core-contracts"
-kind: library
-
-goal: "Contracts формалізують boundary ports/VO/exceptions для auth/session/security/lock без PSR-7 leakage, щоб platform реалізації були замінні та не створювали циклів залежностей."
-provides:
-- "Auth ports + exceptions (Identity/UserProvider/Authenticator/Authorization/PasswordHasher)"
-- "Session ports (Session/SessionStorage/SessionManager)"
-- "Security ports (CSRF token manager, URL signer) та Lock ports (Lock/LockFactory + exception)"
-- "Format-neutral RequestContext VO (json-like policy)"
-- "`RequestContext` is format-neutral and MUST be `json-like` only (null|bool|int|string + list/map arrays)"
-- "`RequestContext` MUST NOT contain: raw path/query, raw headers/cookies, Authorization/token, session id, payload/body, raw SQL, stack traces"
-- "If any identifiers are needed, they MUST be safe forms only: `hash(value)` and/or `len(value)` computed by implementation (contracts do not compute)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: "docs/adr/ADR-XXXX-auth-session-security-lock-ports.md"
-ssot_refs:
-- "docs/ssot/observability-and-errors.md"
-- "docs/ssot/config-and-env.md"
----
-
-- [ ] update `4.130.0 Contracts: Auth/Session/Security/Lock` to reference the shared redaction boundary for future runtime diagnostics.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - none
-
-- Required deliverables (exact paths):
-  - `packages/core/contracts/src/Env/EnvRepositoryInterface.php` — env reads (policy-compliant).
-  - `packages/core/contracts/src/Secrets/SecretsResolverInterface.php` — contract port consumed by this package.
-  - `packages/core/contracts/src/Observability/Tracing/TracerPortInterface.php` — tracing (noop-safe).
-  - `packages/core/contracts/src/Observability/Metrics/MeterPortInterface.php` — metrics (noop-safe).
-  - (optional) `packages/core/contracts/src/Context/ContextAccessorInterface.php` — context reads (signature `get(string $key): mixed`, no default).
-
-- Required config roots/keys:
-  - none
-
-- Required tags:
-  - none
-
-- Required contracts / ports:
-  - none (this epic INTRODUCES them)
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-- none
-
-Forbidden:
-- `platform/*`
-- `Psr\Http\Message\*` (contracts must remain format-neutral)
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-N/A
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/core/contracts/src/Runtime/RequestAttributes.php` — reserved request attribute keys (string constants only; no PSR-7 imports).
-  - RequestAttributes reserved keys (single-choice)
-    - `RequestAttributes::SESSION` — a request attribute holding `Coretsia\Contracts\Session\SessionInterface`.
-    - `RequestAttributes::IDENTITY` — a request attribute holding `Coretsia\Contracts\Auth\IdentityInterface`.
-
-- [ ] `packages/core/contracts/src/Runtime/RequestContext.php` — VO (format-neutral request context)
-- [ ] `packages/core/contracts/src/Auth/IdentityInterface.php`
-- [ ] `packages/core/contracts/src/Auth/UserProviderInterface.php`
-- [ ] `packages/core/contracts/src/Auth/PasswordHasherInterface.php`
-- [ ] `packages/core/contracts/src/Auth/AuthenticatorInterface.php`
-- [ ] `packages/core/contracts/src/Auth/AuthorizationInterface.php`
-- [ ] `packages/core/contracts/src/Auth/AuthException.php`
-- [ ] `packages/core/contracts/src/Auth/UnauthenticatedException.php`
-- [ ] `packages/core/contracts/src/Auth/ForbiddenException.php`
-
-- [ ] `packages/core/contracts/src/Session/SessionInterface.php`
-- [ ] `packages/core/contracts/src/Session/SessionStorageInterface.php`
-- [ ] `packages/core/contracts/src/Session/SessionManagerInterface.php`
-
-- [ ] `packages/core/contracts/src/Security/CsrfTokenManagerInterface.php`
-- [ ] `packages/core/contracts/src/Security/UrlSignerInterface.php`
-
-- [ ] `packages/core/contracts/src/Lock/LockInterface.php`
-- [ ] `packages/core/contracts/src/Lock/LockFactoryInterface.php`
-- [ ] `packages/core/contracts/src/Lock/LockException.php`
-
-- [ ] `packages/core/contracts/README.md` (optional) — boundary docs + policy notes
-- [ ] `packages/core/contracts/config/rules.php` (optional) — package rules (if maintained)
-
-#### Modifies
-
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-auth-session-security-lock-ports.md`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/core/contracts/composer.json`
-- [ ] `packages/core/contracts/README.md` (optional)
-- [ ] `packages/core/contracts/config/rules.php` (optional)
-
-#### Configuration (keys + defaults)
-
-N/A
-
-#### Wiring / DI tags (when applicable)
-
-N/A
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-N/A
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-> For contracts, verification is by contract/unit tests (no runtime cross-cutting emitters).
-
-#### Required policy tests matrix
-
-N/A
-
-#### Test harness / fixtures (when integration is needed)
-
-N/A
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/core/contracts/tests/Unit/RequestContextShapeTest.php`
-- Contract:
-  - [ ] `packages/core/contracts/tests/Contract/AuthContractsTest.php`
-  - [ ] `packages/core/contracts/tests/Contract/SessionContractsTest.php`
-  - [ ] `packages/core/contracts/tests/Contract/LockContractsTest.php`
-  - [ ] `packages/core/contracts/tests/Contract/RequestContextIsFormatNeutralContractTest.php`
-  - [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
-- Integration:
-  - [ ] none
-- Gates/Arch:
-  - [ ] `tools/gates/contracts_only_ports_gate.php` expectations updated (if needed)
-
-### DoD (MUST)
-
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Determinism: VO shapes stable + tests protect them
-- [ ] Tests green: contract tests pass
-- [ ] Docs updated:
-  - [ ] `docs/adr/ADR-XXXX-auth-session-security-lock-ports.md`
-  - [ ] `packages/core/contracts/README.md` (if maintained)
-- [ ] Додавання HTTP-aware типів/Response у contracts (заборонено)
-- [ ] Contracts дозволяють реалізувати session/auth/security/lock у platform layer без змін contracts і без PSR-7 leakage.
-- [ ] When `platform/auth` implements `AuthenticatorInterface`, then `platform/http` can run `AuthMiddleware` without contracts importing PSR-7.
-
----
-
-### 4.140.0 coretsia/session — Session layer (file storage + middleware) (MUST) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.140.0"
-owner_path: "packages/platform/session/"
-
-package_id: "platform/session"
-composer: "coretsia/platform-session"
-kind: runtime
-module_id: "platform.session"
-
-goal: "Коли module platform.session увімкнено, HTTP запити отримують робочу сесію (cookie+storage), middleware працює детерміновано та без витоку session id/cookie/payload."
-provides:
-- "Reference session manager + SessionInterface"
-- "File session storage через filesystem policy (safe paths)"
-- "PSR-15 SessionMiddleware (start/commit) + noop-safe observability"
-
-tags_introduced: []
-config_roots_introduced: ["session"]
-artifacts_introduced: []
-
-adr: "docs/adr/ADR-XXXX-session-layer-file-storage.md"
-ssot_refs:
-- "docs/ssot/observability-and-errors.md"
-- "docs/ssot/metrics-policy.md"
-- "docs/ssot/config-and-env.md"
----
-
-- [ ] update `4.140.0 platform/session` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - `4.130.0` — session contracts (`SessionInterface`, `SessionStorageInterface`, `SessionManagerInterface`) exist.
-  - (pre-existing) `platform/filesystem` — provides filesystem policy + disk port implementation.
-  - `4.130.0` — provides `Coretsia\Contracts\Runtime\RequestAttributes` (shared request attribute keys).
-
-- Required deliverables (exact paths):
-  - `packages/core/contracts/src/Session/SessionInterface.php` — contract port.
-  - `packages/core/contracts/src/Session/SessionStorageInterface.php` — contract port.
-  - `packages/core/contracts/src/Session/SessionManagerInterface.php` — contract port.
-  - `packages/core/contracts/src/Filesystem/DiskInterface.php` — used by file storage.
-  - `packages/core/contracts/src/Observability/Tracing/TracerPortInterface.php` — tracing (noop-safe).
-  - `packages/core/contracts/src/Observability/Metrics/MeterPortInterface.php` — metrics (noop-safe).
-
-- Required config roots/keys:
-  - `session` / `session.*` — this epic introduces and owns.
-
-- Required tags:
-  - `http.middleware.app_pre` — middleware slot (owned by http layer; referenced here).
-  - `kernel.reset` — only if stateful services are introduced (optional).
-
-- Required contracts / ports:
-  - `Psr\Http\Server\MiddlewareInterface`
-  - `Psr\Http\Message\ServerRequestInterface`
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Log\LoggerInterface`
-  - `Coretsia\Contracts\Session\SessionInterface`
-  - `Coretsia\Contracts\Session\SessionManagerInterface`
-  - `Coretsia\Contracts\Session\SessionStorageInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-- `core/contracts`
-- `core/foundation`
-- `platform/filesystem`
-
-Forbidden:
-- `platform/http` (session package MUST NOT import http runtime types)
-- `platform/auth`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Http\Server\MiddlewareInterface`
-  - `Psr\Http\Message\ServerRequestInterface`
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface` (optional safe logs)
-  - `Coretsia\Contracts\Session\SessionInterface`
-  - `Coretsia\Contracts\Session\SessionManagerInterface`
-  - `Coretsia\Contracts\Session\SessionStorageInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - `Coretsia\Contracts\Runtime\ResetInterface` (only if stateful services appear)
-
-### Entry points / integration points (MUST)
-
-- HTTP:
-  - middleware slots/tags: `http.middleware.app_pre` priority `300` meta `{"reason":"session opens/closes before auth/csrf"}`
-- Artifacts:
-  - reads: `packages/applications/skeleton/var/sessions/*` (runtime data; excluded from fingerprint)
-  - writes: `packages/applications/skeleton/var/sessions/*` (runtime data; excluded from fingerprint)
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/session/src/Module/SessionModule.php` — runtime module entry.
-- [ ] `packages/platform/session/src/Provider/SessionServiceProvider.php` — DI wiring.
-- [ ] `packages/platform/session/src/Provider/SessionServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — constants for used tags/slots.
-- [ ] `packages/platform/session/config/session.php` — config subtree `session` (no repeated root).
-- [ ] `packages/platform/session/config/rules.php` — config shape rules.
-- [ ] `packages/platform/session/README.md` — Observability / Errors / Security-Redaction.
-- [ ] `packages/platform/session/src/Session/SessionManager.php` — implements `SessionManagerInterface`.
-- [ ] `packages/platform/session/src/Session/Session.php` — implements `SessionInterface`.
-- [ ] `packages/platform/session/src/Storage/FileSessionStorage.php` — implements `SessionStorageInterface` (filesystem policy).
-- [ ] `packages/platform/session/src/Http/Middleware/SessionMiddleware.php` — PSR-15 middleware (start/commit).
-- [ ] `packages/platform/session/src/Http/SessionRequestAttributes.php` — OPTIONAL thin-alias only; MUST delegate to `Coretsia\Contracts\Runtime\RequestAttributes::SESSION` (source of truth lives in contracts).
-- [ ] `packages/platform/session/src/Exception/SessionException.php` — deterministic codes (io/corrupt).
-- [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Modifies
-
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-session-layer-file-storage.md`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/session/composer.json`
-- [ ] `packages/platform/session/src/Module/SessionModule.php`
-- [ ] `packages/platform/session/src/Provider/SessionServiceProvider.php`
-- [ ] `packages/platform/session/config/session.php`
-- [ ] `packages/platform/session/config/rules.php`
-- [ ] `packages/platform/session/README.md`
-- [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/session/config/session.php`
-- [ ] Keys (dot):
-  - [ ] `session.enabled` = true
-  - [ ] `session.driver` = "file"
-  - [ ] `session.cookie.name` = "coretsia_session"
-  - [ ] `session.cookie.secure` = false
-  - [ ] `session.cookie.http_only` = true
-  - [ ] `session.cookie.same_site` = "lax"
-  - [ ] `session.cookie.path` = "/"
-  - [ ] `session.cookie.ttl_seconds` = 7200
-  - [ ] `session.storage.path` = "packages/applications/skeleton/var/sessions"
-  - [ ] `session.gc.per_mille` = 10
-- [ ] Rules:
-  - [ ] `packages/platform/session/config/rules.php` enforces shape
+  - [ ] `packages/platform/hashing/config/rules.php` enforces shape
 
 #### Wiring / DI tags (when applicable)
 
 - [ ] Tags introduced (this epic is the OWNER):
-  - [ ] N/A (uses existing http middleware slot tag; publishes constants only)
+  - N/A
 - [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Contracts\Session\SessionManagerInterface`
-  - [ ] registers: `Coretsia\Contracts\Session\SessionStorageInterface`
-  - [ ] registers: `Coretsia\Session\Http\Middleware\SessionMiddleware`
-  - [ ] adds tag: `http.middleware.app_pre` priority `300` meta `{"reason":"session opens/closes before auth/csrf"}`
+  - [ ] registers: `Coretsia\Contracts\Auth\PasswordHasherInterface` (manager default)
+  - [ ] selects backend by `hashing.password.driver`
 
 #### Artifacts / outputs (if applicable)
 
-- [ ] Writes:
-  - [ ] `packages/applications/skeleton/var/sessions/<id>.json` (or `.php`/binary; deterministic schemaVersion; atomic write)
-- [ ] Reads:
-  - [ ] validates header + payload schema for the same file(s)
+N/A
 
 ### Cross-cutting (only if applicable; otherwise `N/A`)
 
 #### Context & UoW
 
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (safe logs)
-- [ ] Context writes (safe only):
-  - [ ] none (MUST NOT write session id / cookie / token data)
-- [ ] Reset discipline:
-  - [ ] N/A by default (no stateful caches); if added → implement `ResetInterface` + tag `kernel.reset`
+N/A
 
 #### Observability (policy-compliant)
 
 - [ ] Spans:
-  - [ ] `session.load`
-  - [ ] `session.save`
-  - [ ] `session.gc`
+  - [ ] `hash.password_verify` (optional)
 - [ ] Metrics:
-  - [ ] `session.load_total` (labels: `driver`, `outcome`)
-  - [ ] `session.save_total` (labels: `driver`, `outcome`)
-  - [ ] `session.miss_total` (labels: `driver`, `outcome`)
-  - [ ] `session.gc_total` (labels: `driver`, `outcome`)
-  - [ ] `session.op_duration_ms` (labels: `driver`, `operation`, `outcome`)
-- [ ] Label normalization applied (if needed):
-  - [ ] `guard→driver`, `op→operation`
+  - `auth.password_verify_total` (labels: `driver`, `outcome`)
+  - `auth.password_needs_rehash_total` (labels: `driver`, `outcome`)
+  - `auth.password_hash_total` (labels: `driver`, `outcome`) (optional)
 - [ ] Logs:
-  - [ ] corrupted session → warn (no cookie/session id; allowed: `hash/len` only)
-  - [ ] no secrets/PII (no Cookie header dump)
+  - [ ] only algorithm + params; never password/hash
 
 #### Errors
 
 - [ ] Exceptions introduced:
-  - [ ] `Coretsia\Session\Exception\SessionException` — errorCode `CORETSIA_SESSION_STORAGE_FAILED`
-  - [ ] `Coretsia\Session\Exception\SessionException` — errorCode `CORETSIA_SESSION_CORRUPT`
+  - [ ] `Coretsia\Hashing\Exception\HashingException` — errorCode `CORETSIA_HASH_BACKEND_UNAVAILABLE`
 - [ ] Mapping:
-  - [ ] `ExceptionMapperInterface` via tag `error.mapper` OR reuse default mapper (choose one)
-  - [ ] optional create: `packages/platform/session/src/Exception/SessionProblemMapper.php` (if dedicated mapping needed)
+  - [ ] reuse default mapper
 
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] Cookie header, session id, session payload
+  - [ ] password
+  - [ ] hash
 - [ ] Allowed:
-  - [ ] `hash(session_id)` only if absolutely required for dedupe; otherwise none
+  - [ ] algorithm name only
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If metrics/spans/logs exist → `packages/platform/session/tests/Contract/ObservabilityPolicyTest.php`
-- [ ] If redaction exists → `packages/platform/session/tests/Contract/RedactionDoesNotLeakTest.php`
+- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
+- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
+- [ ] If metrics/spans/logs exist → `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
 - [ ] Fake adapters:
-  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
-- [ ] Fixture app:
-  - [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` (only if boot wiring is asserted)
+  - [ ] FakeLogger capture messages to assert no password/hash leakage (as needed)
 
 ### Tests (MUST)
 
 - Unit:
-  - [ ] `packages/platform/session/tests/Unit/SessionIdValidationTest.php`
-  - [ ] `packages/platform/session/tests/Unit/FileSessionStorageSafePathTest.php`
+  - [ ] `packages/platform/hashing/tests/Unit/VerifyAndNeedsRehashPolicyTest.php`
 - Contract:
-  - [ ] `packages/platform/session/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php`
 - Integration:
-  - [ ] `packages/platform/session/tests/Integration/SessionMiddlewareSetsCookieAndPersistsBetweenRequestsTest.php`
-  - [ ] `packages/platform/session/tests/Integration/GcPerMilleDeterministicPolicyTest.php`
-  - [ ] `packages/platform/session/tests/Integration/Http/SessionWorksInEnterprisePresetTest.php`
+  - N/A
 - Gates/Arch:
-  - [ ] deptrac expectations updated (if needed)
+  - N/A
 
 ### DoD (MUST)
 
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Determinism: storage schema stable + atomic writes; no nondeterministic outputs
-- [ ] Docs updated:
-  - [ ] `packages/platform/session/README.md`
-  - [ ] `docs/adr/ADR-XXXX-session-layer-file-storage.md`
-- [ ] Non-goals / out of scope
-  - [ ] Redis session storage (Phase 6+ integration)
-  - [ ] Будь-які auth/token механізми (це `platform/auth`)
-  - [ ] Логування cookie/session id (заборонено)
-- [ ] Коли модуль `platform.session` увімкнений, HTTP запити мають робочу сесію (cookie+storage), а middleware працює детерміновано і без витоку session id.
-- [ ] When first request has no cookie, then middleware creates a new session and sets cookie; when second request sends that cookie, then session data is loaded and persisted.
-- [ ] Phase-compat addendum (PHASE1 locks)
-  - [ ] No platform/session ↔ platform/auth coupling (MUST)
-    - [ ] Cross-package request attribute keys MUST come from `core/contracts`:
-      - [ ] use `Coretsia\Contracts\Runtime\RequestAttributes::SESSION` (NOT a package-local key class as the source of truth).
-  - [ ] Deterministic GC sampling (MUST if `session.gc.per_mille` is used)
-    - [ ] Session GC decision MUST be deterministic (hash-based), NOT random:
-      - [ ] sample = `sha256(session_id)` (or stable hash) → `mod 1000 < per_mille`.
-    - [ ] `random_int()` / time-based sampling MUST NOT be used (breaks determinism tests).
-  - [ ] Deterministic duration measurement (MUST)
-    - [ ] Any `*_duration_ms` metric MUST use `Coretsia\Foundation\Time\Stopwatch` (int ms); floats forbidden.
-  - [ ] SSoT registries (MUST)
-    - [ ] This epic introduces config root `session` ⇒ MUST update `docs/ssot/config-roots.md` (owner row for `session`).
+- [ ] Spec locked (this epic text reviewed + no open questions)
+- [ ] Implementation complete
+- [ ] Tests green
+- [ ] Gates/Arch green
+- [ ] Docs complete
+- [ ] password never logged
+- [ ] needsRehash policy tested
+- [ ] README documents integration expectations for `platform/auth`
+- [ ] ADR present: `docs/adr/ADR-XXXX-password-hashing.md`
+- [ ] Solves:
+  - [ ] Надати reference `PasswordHasherInterface` (argon2id/bcrypt) з конфігом і deterministic error codes
+  - [ ] Забезпечити, що `platform/auth` не реалізує hashing самостійно
+- [ ] Non-goals / out of scope:
+  - [ ] Зберігати/логувати паролі або хеші (заборонено)
+  - [ ] KDF/pepper management (можливо пізніше через secrets)
+- [ ] Usually present when enabled:
+  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+- [ ] Auth може інжектити `PasswordHasherInterface` і виконувати verify/needsRehash без витоку секретів і з конфігованими алгоритмами.
+- [ ] When hashing driver is argon2id and parameters change, then `needsRehash()` returns true deterministically.
 
 ---
 
-### 4.150.0 coretsia/auth — Session auth + RBAC (MUST) [IMPL]
+### 4.160.0 coretsia/auth — Session auth + RBAC (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.150.0"
+epic_id: "4.160.0"
 owner_path: "packages/platform/auth/"
 
 package_id: "platform/auth"
@@ -6697,18 +4783,18 @@ ssot_refs:
 - "docs/ssot/config-and-env.md"
 ---
 
-- [ ] update `4.150.0 platform/auth` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-- [ ] update `4.150.0 platform/auth` to contribute `AuthProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 401/403 descriptors, without owning the global handler.
+- [ ] update `4.160.0 platform/auth` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
+- [ ] update `4.160.0 platform/auth` to contribute `AuthProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 401/403 descriptors, without owning the global handler.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - `4.130.0` — auth contracts ports/exceptions exist.
+  - `4.40.0` — auth contracts ports/exceptions exist.
   - (usually present when enabled) `platform/logging|tracing|metrics` — provide noop-safe implementations.
   - (runtime-only expectation) `platform/session` may provide session identity via request attribute (NO compile-time dependency).
-  - `4.130.0` — provides `Coretsia\Contracts\Runtime\RequestAttributes` (shared request attribute keys).
+  - `4.40.0` — provides `Coretsia\Contracts\Runtime\RequestAttributes` (shared request attribute keys).
 
 - Required deliverables (exact paths):
   - `packages/core/contracts/src/Auth/*` — ports + exceptions used here.
@@ -6968,826 +5054,12 @@ N/A
 
 ---
 
-### 4.160.0 coretsia/auth — Token/Bearer + optional JWT guard (SHOULD) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.160.0"
-owner_path: "packages/platform/auth/"
-
-package_id: "platform/auth"
-composer: "coretsia/platform-auth"
-kind: runtime
-module_id: "platform.auth"
-
-goal: "Коли увімкнено token/jwt guard, API може аутентифікуватись без session cookies, а 401/403 лишаються консистентні, без витоку токенів/claims у logs/spans/metrics."
-provides:
-- "Bearer token authenticator (PAT) як реалізація AuthenticatorInterface"
-- "Optional JWT authenticator + verifier (config-driven)"
-- "Deterministic guard selection rules (config) + redaction (hash/len only)"
-
-tags_introduced: []
-config_roots_introduced: []
-artifacts_introduced: []
-
-adr: "docs/adr/ADR-XXXX-token-bearer-jwt-guard.md"
-ssot_refs:
-- "docs/ssot/observability-and-errors.md"
-- "docs/ssot/metrics-policy.md"
-- "docs/ssot/config-and-env.md"
----
-
-- [ ] update `4.160.0 platform/auth Token/Bearer + optional JWT guard` to consume `SensitiveDataRedactorInterface` for bearer tokens, JWTs, claims, and auth failure diagnostics.
-- [ ] update `4.160.0 platform/auth Token/Bearer + optional JWT guard` to consume SecretsResolverInterface for auth.guards.jwt.secret_ref when JWT authentication is enabled, resolving verification keys and signing keys only when signing is in scope, without exposing key material or tokens.
-- [ ] update `4.160.0 platform/auth Token/Bearer + optional JWT guard` to reuse the existing AuthProblemMapper and canonical ErrorHandlerInterface for token/JWT authentication failures, without introducing a second auth exception mapper or transport-specific error normalization.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Epic prerequisites:
-  - `4.150.0` — platform/auth skeleton + AuthMiddleware + base wiring exist.
-  - `4.130.0` — auth contracts exist (AuthenticatorInterface etc).
-
-- Required deliverables (exact paths):
-  - `packages/platform/auth/src/Http/Middleware/AuthMiddleware.php` — reused; guard selection extended deterministically.
-  - `packages/platform/auth/config/auth.php` — updated with guards config.
-  - `packages/platform/auth/config/rules.php` — updated shape rules.
-
-- Required config roots/keys:
-  - `auth` / `auth.guards.*` — must exist from 4.150.0; extended here.
-
-- Required tags:
-  - none new (reuses existing wiring from 4.150.0)
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Auth\AuthenticatorInterface`
-  - `Coretsia\Contracts\Auth\IdentityInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
-  - `Psr\Log\LoggerInterface`
-
-- Rails reused (MUST):
-  - Token/JWT raw values MUST NOT be logged; only `hash(token)` / `len(token)`.
-  - Metric labels MUST NOT contain token/jwt claims or high-cardinality user data.
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-- `platform/http`
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Http\Server\MiddlewareInterface`
-  - `Psr\Http\Message\ServerRequestInterface`
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Auth\AuthenticatorInterface`
-  - `Coretsia\Contracts\Auth\IdentityInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-
-### Entry points / integration points (MUST)
-
-- HTTP:
-  - middleware: reuses existing `\Coretsia\Auth\Http\Middleware\AuthMiddleware::class` (4.150.0)
-  - integration: deterministic guard selection is config-driven (`auth.guards.*`)
-- Artifacts:
-  - none
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/auth/src/Auth/BearerTokenAuthenticator.php` — implements `AuthenticatorInterface`
-- [ ] `packages/platform/auth/src/Auth/Token/TokenRepositoryInterface.php` — internal interface (NOT cross-package port)
-- [ ] `packages/platform/auth/src/Auth/Token/InMemoryTokenRepository.php` — reference store (Phase 2)
-- [ ] `packages/platform/auth/src/Auth/Token/TokenHasher.php` — hashes only, no plaintext
-- [ ] `packages/platform/auth/src/Auth/JwtAuthenticator.php` (optional) — implements `AuthenticatorInterface`
-- [ ] `packages/platform/auth/src/Auth/Jwt/JwtVerifier.php` (optional) — issuer/audience/algs policy
-
-#### Modifies
-
-- [ ] `packages/platform/auth/config/auth.php` — add `auth.guards.*` keys + defaults; keep deterministic selection rules
-- [ ] `packages/platform/auth/config/rules.php` — enforce updated config shape
-- [ ] `packages/platform/auth/src/Provider/AuthServiceProvider.php` — register new authenticators/services; selection wiring config-driven
-- [ ] `packages/platform/auth/src/Http/Middleware/AuthMiddleware.php` — deterministic guard selection (no behavior randomness)
-- [ ] `packages/platform/auth/README.md` — document guard selection + redaction policy
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-token-bearer-jwt-guard.md`
-
-#### Package skeleton (if type=package)
-
-N/A
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/auth/config/auth.php`
-- [ ] Keys (dot):
-  - [ ] `auth.guards.default` = "session"
-  - [ ] `auth.guards.session.enabled` = true
-  - [ ] `auth.guards.token.enabled` = false
-  - [ ] `auth.guards.token.header` = "Authorization"
-  - [ ] `auth.guards.token.prefix` = "Bearer "
-  - [ ] `auth.guards.token.ttl_seconds` = 86400
-  - [ ] `auth.guards.token.revoke.enabled` = true
-  - [ ] `auth.guards.jwt.enabled` = false
-  - [ ] `auth.guards.jwt.issuer` = ""
-  - [ ] `auth.guards.jwt.audience` = ""
-  - [ ] `auth.guards.jwt.allowed_algs` = ["HS256"]
-  - [ ] `auth.guards.jwt.secret_ref` = ""   # resolved via SecretsResolverInterface; raw secrets in config are forbidden
-- [ ] Rules:
-  - [ ] `packages/platform/auth/config/rules.php` enforces shape
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Auth\Auth\BearerTokenAuthenticator`
-  - [ ] registers: `Coretsia\Auth\Auth\JwtAuthenticator` (optional)
-  - [ ] guard selection in `AuthMiddleware` is deterministic and config-driven
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context writes (safe only):
-  - [ ] `actor_id` (safe id only)
-- [ ] Reset discipline:
-  - [ ] any in-memory token store implements `ResetInterface` only if it caches per-UoW (optional)
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `auth.authenticate` (attr: `driver=token|jwt`)
-- [ ] Metrics:
-  - [ ] reuse `auth.authenticate_total` / `auth.authenticate_failed_total` with `driver=token|jwt`
-- [ ] Logs:
-  - [ ] token invalid → warn/info without token dump (`hash/len` only)
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] none new required (reuse existing unauthenticated/forbidden flow from 4.150.0)
-- [ ] Mapping:
-  - [ ] reuse existing mapper from 4.150.0
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] bearer token/jwt raw value
-  - [ ] jwt claims that are PII/high-cardinality (esp. in metrics labels)
-- [ ] Allowed:
-  - [ ] `hash(token)` / `len(token)` only
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If Context writes exist → `packages/platform/auth/tests/Contract/ContextWriteSafetyTest.php` (reuse from 4.150.0 if applicable)
-- [ ] If metrics/spans/logs exist → `packages/platform/auth/tests/Contract/ObservabilityPolicyTest.php` (reuse; assert driver=token|jwt allowed)
-- [ ] If redaction exists → `packages/platform/auth/tests/Contract/RedactionDoesNotLeakTest.php` (reuse; assert token never appears raw)
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fake adapters:
-  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] (optional) token parsing/hasher deterministic tests if implemented
-- Contract:
-  - [ ] `packages/platform/auth/tests/Contract/NoSecretLoggingContractTest.php`
-- Integration:
-  - [ ] `packages/platform/auth/tests/Integration/BearerTokenInvalidReturns401Test.php`
-  - [ ] `packages/platform/auth/tests/Integration/BearerTokenValidSetsActorIdTest.php`
-- Gates/Arch:
-  - N/A
-
-### DoD (MUST)
-
-- [ ] No payload/token leakage (logs/spans/metrics)
-- [ ] Deterministic guard selection rules documented in README
-- [ ] Tests green
-- [ ] ADR updated:
-  - [ ] `docs/adr/ADR-XXXX-token-bearer-jwt-guard.md`
-- [ ] Non-goals / out of scope
-  - [ ] OIDC/JWKS discovery, enterprise SSO
-  - [ ] Збереження plaintext токенів (заборонено)
-  - [ ] Metric labels із token/jwt claims (заборонено)
-- [ ] Коли увімкнено token/jwt guard, API може аутентифікуватись без session cookies, а 401/403 лишаються консистентні.
-- [ ] When request has `Authorization: Bearer <token>` and token is valid, then `actor_id` is set and protected route passes; when invalid token, then 401 RFC7807 without token leakage.
-- [ ] Phase-compat addendum (Secrets/Env/No-leak locks)
-  - [ ] JWT secrets MUST be refs (MUST)
-    - [ ] JWT verification MUST NOT accept raw secret material in config.
-    - [ ] Any secret material MUST be provided as `secret_ref` and resolved via `Coretsia\Contracts\Secrets\SecretsResolverInterface`.
-      - [ ] Example: `auth.guards.jwt.secret_ref = "env:JWT_SECRET"`.
-  - [ ] Deterministic duration measurement (MUST)
-    - [ ] Any `*_duration_ms` metric MUST use `Coretsia\Foundation\Time\Stopwatch` (int ms); floats forbidden.
-
----
-
-### 4.170.0 coretsia/security — CSRF + Signed URLs (MUST) [IMPL]
+### 4.170.0 platform/http — Rate limiting (identity-aware) (SHOULD) [IMPL]
 
 ---
 type: package
 phase: 4
 epic_id: "4.170.0"
-owner_path: "packages/platform/security/"
-
-package_id: "platform/security"
-composer: "coretsia/platform-security"
-kind: runtime
-module_id: "platform.security"
-
-goal: "Коли `platform.security` увімкнено, CSRF блокує unsafe requests без валідного токена, а signed-url verify працює детерміновано і без витоку секретів."
-provides:
-- "Central CSRF enforcement via PSR-15 middleware for unsafe methods"
-- "Signed URLs service (HMAC + TTL) з SecretsResolver (без дублювання у контролерах)"
-- "Consistent failure mapping через `error.mapper` (403/400 policy), RFC7807 responses, redaction-by-default"
-
-tags_introduced: []
-config_roots_introduced: ["security"]
-artifacts_introduced: []
-
-adr: docs/adr/ADR-XXXX-csrf-signed-urls.md
-ssot_refs: []
----
-
-- [ ] update `4.170.0 platform/security` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
-- [ ] update `4.170.0 platform/security` to contribute `SecurityProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for CSRF/signed-URL failure descriptors, without duplicating normalization, local tag constants, or RFC7807 rendering.
-- [ ] update `4.170.0 platform/security` to consume SecretsResolverInterface for security.signed_urls.secret_ref when signing or verifying URLs, without duplicating secret resolution or exposing HMAC key material.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Required SSoT registries updated:
-  - `docs/ssot/config-roots.md` includes `security` root (owner `platform/security`)
-  - `docs/ssot/http-middleware-catalog.md` includes CsrfMiddleware entry in `http.middleware.app_pre`
-- Tag usage rule (compile-time safe):
-  - This package MUST use tag names as **string literals** (`'http.middleware.app_pre'`, `'error.mapper'`) per SSoT.
-  - MUST NOT import tag constants from `platform/http`/`platform/errors` to preserve forbidden deps.
-
-- Epic prerequisites:
-  - N/A
-
-- Required deliverables (exact paths):
-  - N/A
-
-- Required config roots/keys:
-  - `security.*` — root is introduced by this package (must be compiled/loaded into global config)
-
-- Required tags:
-  - `http.middleware.app_pre` — middleware discovery slot exists in HTTP pipeline catalog
-  - `error.mapper` — exception mapping discovery tag exists
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface` — optional (safe reads)
-  - `Coretsia\Contracts\Security\CsrfTokenManagerInterface` — CSRF token manager port
-  - `Coretsia\Contracts\Security\UrlSignerInterface` — signed url signer/verifier port
-  - `Coretsia\Contracts\Session\SessionManagerInterface` — session-backed CSRF storage
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — secret resolution by secret_ref
-  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface` — mapping via `error.mapper`
-  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor` — error descriptor shape
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans (noop-safe)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics (noop-safe)
-  - `Coretsia\Contracts\Context\ContextKeys` — context keys allowlist
-
-- Runtime expectation (policy, NOT deps):
-  - When enabled in presets/bundles: `platform/logging|tracing|metrics` provide implementations/noop-safe
-  - Session available when `platform/session` enabled (CSRF stores state in session)
-  - Secrets resolver bound when `platform/secrets` enabled (`security.signed_urls.secret_ref`)
-  - Discovery/wiring uses tags: `http.middleware.app_pre`, `error.mapper`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/session` (use contracts only)
-- `platform/secrets` (use contracts only)
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Http\Server\MiddlewareInterface`
-  - `Psr\Http\Message\ServerRequestInterface`
-  - `Psr\Http\Message\ResponseInterface`
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Context\ContextAccessorInterface`
-  - `Coretsia\Contracts\Security\CsrfTokenManagerInterface`
-  - `Coretsia\Contracts\Security\UrlSignerInterface`
-  - `Coretsia\Contracts\Session\SessionManagerInterface`
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
-  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
-  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-- Foundation stable APIs:
-  - `Coretsia\Contracts\Context\ContextKeys`
-
-### Entry points / integration points (MUST)
-
-- HTTP:
-  - middleware: `\Coretsia\Security\Http\Middleware\CsrfMiddleware::class`
-  - middleware slots/tags: `http.middleware.app_pre` priority `100` meta `{"reason":"csrf before routing/controllers"}`
-- Kernel hooks/tags:
-  - N/A
-- CLI:
-  - N/A
-- Artifacts:
-  - N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/platform/security/composer.json` — package definition
-- [ ] `packages/platform/security/src/Module/SecurityModule.php` — runtime module entry
-- [ ] `packages/platform/security/src/Provider/SecurityServiceProvider.php` — DI wiring
-- [ ] `packages/platform/security/src/Provider/SecurityServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/security/config/security.php` — config subtree (`security.*`)
-- [ ] `packages/platform/security/config/rules.php` — config shape enforcement
-- [ ] `packages/platform/security/README.md` — docs (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/security/src/Csrf/CsrfTokenManager.php` — implements `CsrfTokenManagerInterface` (session-backed)
-- [ ] `packages/platform/security/src/Http/Middleware/CsrfMiddleware.php` — PSR-15 (unsafe methods)
-- [ ] `packages/platform/security/src/SignedUrl/UrlSigner.php` — implements `UrlSignerInterface` (HMAC + TTL; secret via SecretsResolver)
-- [ ] `packages/platform/security/src/Exceptions/SecurityProblemMapper.php` — implements `ExceptionMapperInterface` (tag `error.mapper`)
-- [ ] `packages/platform/security/src/Exception/CsrfMissingException.php` — errorCode `CORETSIA_CSRF_MISSING`
-- [ ] `packages/platform/security/src/Exception/CsrfInvalidException.php` — errorCode `CORETSIA_CSRF_INVALID`
-- [ ] `packages/platform/security/src/Exception/SignedUrlInvalidException.php` — errorCode `CORETSIA_SIGNED_URL_INVALID`
-- [ ] `packages/platform/security/src/Exception/SignedUrlExpiredException.php` — errorCode `CORETSIA_SIGNED_URL_EXPIRED`
-- [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
-- [ ] `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php` — redaction/no-secret contract
-- [ ] `packages/platform/security/tests/Unit/SignedUrlCanonicalizationDeterministicTest.php` — determinism proof
-- [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksMissingTokenTest.php` — behavior proof
-- [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksInvalidTokenTest.php` — behavior proof
-- [ ] `packages/platform/security/tests/Integration/SignedUrlVerifyDeterministicTest.php` — behavior+determinism proof
-- [ ] `packages/platform/security/tests/Integration/Http/CsrfEndToEndTest.php` — pipeline proof
-- [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` — fixture wiring for E2E
-
-#### Modifies
-
-- [ ] `packages/platform/security/config/rules.php` — enforces updated/complete config shape (if expanded during impl)
-- [ ] `packages/platform/security/README.md` — include middleware slot/priority + override/disable in manual HTTP mode
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-csrf-signed-urls.md`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/security/composer.json`
-- [ ] `packages/platform/security/src/Module/SecurityModule.php` (runtime only)
-- [ ] `packages/platform/security/src/Provider/SecurityServiceProvider.php` (runtime only)
-- [ ] `packages/platform/security/config/security.php`  # returns subtree (no repeated root)
-- [ ] `packages/platform/security/config/rules.php`
-- [ ] `packages/platform/security/README.md` (must include: Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/security/config/security.php`
-- [ ] Keys (dot):
-  - [ ] `security.csrf.enabled` = true
-  - [ ] `security.csrf.header_name` = "X-CSRF-Token"
-  - [ ] `security.csrf.form_field_name` = "_csrf"
-  - [ ] `security.csrf.methods` = ["POST","PUT","PATCH","DELETE"]
-  - [ ] `security.signed_urls.enabled` = true
-  - [ ] `security.signed_urls.secret_ref` = ""
-  - [ ] `security.signed_urls.ttl_seconds` = 300
-- [ ] Rules:
-  - [ ] `packages/platform/security/config/rules.php` enforces shape
-
-#### Wiring / DI tags (when applicable)
-
-- Tags introduced (this epic is the OWNER):
-  - N/A (reuses existing tags/slots; package provides constants only)
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Contracts\Security\CsrfTokenManagerInterface` → `Coretsia\Security\Csrf\CsrfTokenManager`
-  - [ ] registers: `Coretsia\Contracts\Security\UrlSignerInterface` → `Coretsia\Security\SignedUrl\UrlSigner`
-  - [ ] registers: `Coretsia\Security\Http\Middleware\CsrfMiddleware`
-  - [ ] adds tag: `http.middleware.app_pre` priority `100` meta `{"reason":"csrf before routing/controllers"}`
-  - [ ] registers mapper: `Coretsia\Security\Exceptions\SecurityProblemMapper` tag `error.mapper` priority `300`
-- Middleware tag MUST be registered as:
-  - tag: `'http.middleware.app_pre'` (string literal), priority `100`, meta keys MUST be stable + non-sensitive.
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID`
-  - [ ] `ContextKeys::ACTOR_ID` (optional; only for safe decisions/logs)
-- [ ] Context writes (safe only):
-  - [ ] N/A (CSRF token never written to ContextStore)
-- Reset discipline:
-  - N/A (security services should be stateless)
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `security.csrf`
-  - [ ] `security.signed_url.verify`
-- [ ] Metrics:
-  - `security.csrf_missing_total` (labels: `driver`, `outcome`)
-  - `security.csrf_invalid_total` (labels: `driver`, `outcome`)
-  - `security.signed_url_invalid_total` (labels: `driver`, `outcome`)
-  - `security.signed_url_expired_total` (labels: `driver`, `outcome`)
-- MUST NOT emit raw URL/query/token; allowed logs/metrics only with `hash(x)`/`len(x)` (implementation-side).
-- [ ] Label normalization:
-  - [ ] `via → driver` (if any upstream emits `via`)
-- [ ] Logs:
-  - [ ] CSRF fail → warn (no token)
-  - [ ] signed url fail → info/warn (no URL dump; only hash/len)
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `Coretsia\Security\Exception\CsrfMissingException` — errorCode `CORETSIA_CSRF_MISSING`
-  - [ ] `Coretsia\Security\Exception\CsrfInvalidException` — errorCode `CORETSIA_CSRF_INVALID`
-  - [ ] `Coretsia\Security\Exception\SignedUrlInvalidException` — errorCode `CORETSIA_SIGNED_URL_INVALID`
-  - [ ] `Coretsia\Security\Exception\SignedUrlExpiredException` — errorCode `CORETSIA_SIGNED_URL_EXPIRED`
-- [ ] Mapping:
-  - [ ] new mapper via tag `error.mapper` (`SecurityProblemMapper`)
-- [ ] HTTP status hint policy (optional in ErrorDescriptor):
-  - [ ] CSRF missing/invalid → `httpStatus=403` (policy; 400 allowed only if explicitly chosen)
-  - [ ] signed url invalid/expired → `httpStatus=403`
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] CSRF token
-  - [ ] signed-url secret
-  - [ ] raw URL/query
-- [ ] Allowed:
-  - [ ] `hash(token)` / `len(token)` (token itself still secret-like)
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A: no context writes)
-- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
-- [ ] If metrics/spans/logs exist → `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php`
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fixture app:
-  - [ ] `packages/core/kernel/tests/Fixtures/EnterpriseApp/config/modules.php` (wiring)
-- [ ] Fake adapters:
-  - [ ] FakeTracer / FakeMetrics / FakeLogger capture events for assertions (as needed by contract tests)
-
-### Tests (MUST)
-
-- Unit:
-  - [ ] `packages/platform/security/tests/Unit/SignedUrlCanonicalizationDeterministicTest.php`
-- Contract:
-  - [ ] `packages/platform/security/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/security/tests/Contract/NoSecretLoggingContractTest.php`
-- Integration:
-  - [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksMissingTokenTest.php`
-  - [ ] `packages/platform/security/tests/Integration/CsrfMiddlewareBlocksInvalidTokenTest.php`
-  - [ ] `packages/platform/security/tests/Integration/SignedUrlVerifyDeterministicTest.php`
-  - [ ] `packages/platform/security/tests/Integration/Http/CsrfEndToEndTest.php`
-- Gates/Arch:
-  - N/A
-
-### DoD (MUST)
-
-- [ ] Spec locked (this epic text reviewed + no open questions)
-- [ ] Implementation complete
-- [ ] Tests green
-- [ ] Gates/Arch green
-- [ ] Docs complete
-- [ ] Deliverables complete (creates+modifies), paths exact
-- [ ] Preconditions satisfied (no forward references)
-- [ ] deps/forbidden respected (deptrac; no cycles)
-- [ ] Verification tests present where applicable
-- [ ] Determinism: signed-url canonicalization stable; no random in outputs
-- [ ] Docs updated:
-  - [ ] README includes middleware slot/priority + how to override/disable in http manual mode
-  - [ ] ADR present: `docs/adr/ADR-XXXX-csrf-signed-urls.md`
-- [ ] Non-goals / out of scope
-  - [ ] CAPTCHA/anti-bot та WAF (інший шар)
-  - [ ] Вивід токенів/секретів в дебаг-ендпоінтах (заборонено)
-  - [ ] Пер-роут policy як окремий DSL (можливо пізніше)
-- [ ] Usually present when enabled in presets/bundles:
-  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
-  - [ ] session available when `platform/session` enabled (CSRF stores state in session)
-  - [ ] secrets resolver bound when `platform/secrets` enabled (signed url secret_ref)
-- [ ] Коли `platform.security` увімкнено, CSRF блокує unsafe requests без валідного токена, а signed-url verify працює детерміновано і без витоку секретів.
-- [ ] When POST request has missing/invalid CSRF token, then response is 403 RFC7807 and logs contain no token.
-- [ ] Solves:
-  - [ ] Central CSRF enforcement via PSR-15 middleware (unsafe methods)
-  - [ ] Signed URLs service (HMAC + TTL) без дублювання у контролерах
-  - [ ] Consistent failure mapping через `error.mapper` (403/400 policy)
-- [ ] Non-goals / out of scope:
-  - [ ] CAPTCHA/anti-bot та WAF (інший шар)
-  - [ ] Вивід токенів/секретів в дебаг-ендпоінтах (заборонено)
-  - [ ] Пер-роут policy як окремий DSL (можливо пізніше)
-
----
-
-### 4.180.0 coretsia/encryption — Data encryption + key management (SHOULD) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.180.0"
-owner_path: "packages/platform/encryption/"
-
-package_id: "platform/encryption"
-composer: "coretsia/platform-encryption"
-kind: runtime
-module_id: "platform.encryption"
-
-goal: "Коли `platform.encryption` увімкнено, інші пакети можуть шифрувати/дешифрувати дані через encrypter port без витоку payload/keys і з deterministic failures."
-provides:
-- "DI-resolvable encrypter (sodium) + key selection без витоку key material"
-- "Deterministic error codes + noop-safe path (NullEncrypter)"
-- "Key resolution via `SecretsResolverInterface` (`secret_ref`)"
-
-tags_introduced: []
-config_roots_introduced: ["encryption"]
-artifacts_introduced: []
-
-adr: docs/adr/ADR-XXXX-data-encryption-key-management.md
-ssot_refs: []
----
-
-- [ ] update `4.180.0 coretsia/encryption` to consume `SensitiveDataRedactorInterface` for key refs, key ids, ciphertext/plaintext diagnostics, and failure summaries.
-- [ ] update `4.180.0 platform/encryption` to consume SecretsResolverInterface for encryption.keys.*.secret_ref, ensuring fail-closed key resolution and preventing resolved key material from entering logs, diagnostics, or artifacts.
-
-### Dependencies (MUST)
-
-#### Preconditions (MUST)
-
-- Required SSoT registries updated:
-  - `docs/ssot/config-roots.md` includes `encryption` root (owner `platform/encryption`)
-- Dependency hygiene:
-  - MUST use `SecretsResolverInterface` via contracts only; MUST NOT depend on `platform/secrets` compile-time.
-
-- Epic prerequisites:
-  - N/A
-
-- Required deliverables (exact paths):
-  - N/A
-
-- Required config roots/keys:
-  - `encryption.*` — root introduced by this package
-
-- Required tags:
-  - N/A
-
-- Required contracts / ports:
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — resolves key bytes by `secret_ref`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans (noop-safe)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics (noop-safe)
-  - `Coretsia\Contracts\Runtime\ResetInterface` — only if stateful caches exist (optional)
-  - `Coretsia\Contracts\Crypto\EncrypterInterface` — encrypter port (if exists/added)
-  - `Coretsia\Contracts\Crypto\KeyManagerInterface` — key selection port (if exists/added)
-  - `Psr\Log\LoggerInterface` — logging (redacted)
-
-- Runtime expectation (policy, NOT deps):
-  - `platform/logging|tracing|metrics` provide implementations/noop-safe
-  - `platform/secrets` binds `SecretsResolverInterface`
-
-#### Compile-time deps (deptrac-enforceable) (MUST)
-
-Depends on:
-
-- `core/contracts`
-- `core/foundation`
-
-Forbidden:
-
-- `platform/http`
-- `platform/secrets` (use contracts only)
-- `integrations/*`
-
-#### Uses ports (API surface, NOT deps) (optional)
-
-- PSR:
-  - `Psr\Log\LoggerInterface`
-- Contracts:
-  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - `Coretsia\Contracts\Runtime\ResetInterface` (optional)
-  - `Coretsia\Contracts\Crypto\EncrypterInterface` (if exists/added)
-  - `Coretsia\Contracts\Crypto\KeyManagerInterface` (if exists/added)
-
-### Entry points / integration points (MUST)
-
-N/A
-
-### Deliverables (MUST)
-
-#### Creates
-
-- [ ] `packages/core/contracts/src/Crypto/EncrypterInterface.php`
-- [ ] `packages/core/contracts/src/Crypto/KeyManagerInterface.php`
-
-- [ ] `packages/platform/encryption/composer.json` — package definition
-- [ ] `packages/platform/encryption/src/Module/EncryptionModule.php` — runtime module entry
-- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceProvider.php` — DI wiring
-- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/encryption/config/encryption.php` — config subtree (`encryption.*`)
-- [ ] `packages/platform/encryption/config/rules.php` — config shape enforcement
-- [ ] `packages/platform/encryption/README.md` — docs (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
-- [ ] `packages/platform/encryption/src/Key/StaticKeyManager.php` — selects active key id (no key bytes in logs)
-- [ ] `packages/platform/encryption/src/Encryption/SodiumEncrypter.php` — ext-sodium implementation
-- [ ] `packages/platform/encryption/src/Encryption/NullEncrypter.php` — noop/dev
-- [ ] `packages/platform/encryption/src/Exception/EncryptionException.php` — deterministic error codes
-- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — optional constants (if needed)
-- [ ] `packages/platform/encryption/tests/Contract/EncryptDecryptRoundTripTest.php` — round-trip proof
-- [ ] `packages/platform/encryption/tests/Contract/WrongKeyThrowsDeterministicExceptionTest.php` — deterministic failure proof
-
-#### Modifies
-
-- [ ] `packages/platform/encryption/README.md` — integration expectations + redaction policy
-- [ ] `packages/platform/encryption/config/rules.php` — shape completeness as impl evolves
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-data-encryption-key-management.md`
-
-#### Package skeleton (if type=package)
-
-- [ ] `packages/platform/encryption/composer.json`
-- [ ] `packages/platform/encryption/src/Module/EncryptionModule.php` (runtime only)
-- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceProvider.php` (runtime only)
-- [ ] `packages/platform/encryption/config/encryption.php`  # returns subtree (no repeated root)
-- [ ] `packages/platform/encryption/config/rules.php`
-- [ ] `packages/platform/encryption/README.md`
-- [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
-
-#### Configuration (keys + defaults)
-
-- [ ] Files:
-  - [ ] `packages/platform/encryption/config/encryption.php`
-- [ ] Keys (dot):
-  - [ ] `encryption.enabled` = false
-  - [ ] `encryption.driver` = "null"   # "null"|"sodium"
-  - [ ] `encryption.active_key_id` = "default"
-  - [ ] `encryption.keys` = []         # map keyId => {secret_ref: string}
-  - [ ] `encryption.aad.enabled` = false
-- [ ] Rules:
-  - [ ] `packages/platform/encryption/config/rules.php` enforces shape
-
-- Types (cemented):
-  - `encryption.enabled`: bool
-  - `encryption.driver`: enum `"null"|"sodium"`
-  - `encryption.active_key_id`: non-empty string (when driver != "null")
-  - `encryption.keys`: map<string, {secret_ref: string}> (keys sorted/validated by rules.php)
-  - `encryption.aad.enabled`: bool
-
-#### Wiring / DI tags (when applicable)
-
-- [ ] Tags introduced (this epic is the OWNER):
-  - N/A
-- [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Contracts\Crypto\EncrypterInterface` (Null or Sodium)
-  - [ ] registers: `Coretsia\Contracts\Crypto\KeyManagerInterface` (`StaticKeyManager`)
-
-#### Artifacts / outputs (if applicable)
-
-N/A
-
-### Cross-cutting (only if applicable; otherwise `N/A`)
-
-#### Context & UoW
-
-- [ ] Context reads:
-  - [ ] `ContextKeys::CORRELATION_ID` (safe logs)
-- [ ] Context writes (safe only):
-  - N/A
-- [ ] Reset discipline:
-  - [ ] stateful caches (if any) implement `ResetInterface` + tag `kernel.reset`
-
-#### Observability (policy-compliant)
-
-- [ ] Spans:
-  - [ ] `crypto.encrypt`
-  - [ ] `crypto.decrypt`
-- [ ] Metrics:
-  - [ ] `crypto.encrypt_total` (labels: `driver`, `outcome`)
-  - [ ] `crypto.decrypt_total` (labels: `driver`, `outcome`)
-  - [ ] `crypto.decrypt_failed_total` (labels: `driver`, `outcome`)
-  - [ ] `crypto.duration_ms` (labels: `driver`, `operation`, `outcome`)
-- [ ] Logs:
-  - [ ] failures log key id only (no key bytes), no payload
-
-#### Errors
-
-- [ ] Exceptions introduced:
-  - [ ] `Coretsia\Encryption\Exception\EncryptionException` — errorCode(s) `CORETSIA_CRYPTO_ENCRYPT_FAILED`, `CORETSIA_CRYPTO_DECRYPT_FAILED`, `CORETSIA_CRYPTO_KEY_MISSING`
-- [ ] Mapping:
-  - [ ] reuse default mapper (no dupes) OR add mapper if explicit httpStatus hints are required
-- HTTP status hint policy:
-  - N/A (domain-level; mapping depends on caller)
-
-#### Security / Redaction
-
-- [ ] MUST NOT leak:
-  - [ ] key material
-  - [ ] resolved `secret_ref` value
-  - [ ] plaintext/ciphertext payload
-- [ ] Allowed:
-  - [ ] key id (safe)
-  - [ ] `len(payload)` (optional)
-
-### Verification (TEST EVIDENCE) (MUST when applicable)
-
-#### Required policy tests matrix
-
-- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
-- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (only if reset is introduced)
-- [ ] If metrics/spans/logs exist → `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → covered by contract tests (no payload/keys leak)
-
-#### Test harness / fixtures (when integration is needed)
-
-- [ ] Fake adapters:
-  - [ ] FakeTracer / FakeMetrics / FakeLogger capture events for assertions (as needed)
-
-### Tests (MUST)
-
-- Unit:
-  - N/A
-- Contract:
-  - [ ] `packages/platform/encryption/tests/Contract/EncryptDecryptRoundTripTest.php`
-  - [ ] `packages/platform/encryption/tests/Contract/WrongKeyThrowsDeterministicExceptionTest.php`
-  - [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- Integration:
-  - N/A
-- Gates/Arch:
-  - N/A
-
-### DoD (MUST)
-
-- [ ] Spec locked (this epic text reviewed + no open questions)
-- [ ] Implementation complete
-- [ ] Tests green
-- [ ] Gates/Arch green
-- [ ] Docs complete
-- [ ] No secret/payload leakage
-- [ ] Deterministic exception codes
-- [ ] If contracts ports were added: ADR merged + contracts tests updated
-- [ ] ADR present: `docs/adr/ADR-XXXX-data-encryption-key-management.md`
-- [ ] Non-goals / out of scope
-  - [ ] KMS integrations (Vault/AWS KMS) — Phase 6+
-  - [ ] Виносити crypto vendor namespaces у contracts (заборонено)
-  - [ ] Логувати payload (заборонено)
-- [ ] Usually present when enabled in presets/bundles:
-  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
-  - [ ] `platform/secrets` binds SecretsResolverInterface
-- [ ] Коли `platform.encryption` увімкнено, інші пакети можуть шифрувати/дешифрувати дані через encrypter port без витоку payload/keys і з deterministic failures.
-- [ ] When decrypt uses wrong key id, then deterministic exception code is produced and no payload is logged.
-- [ ] Solves:
-  - [ ] Дати DI-resolvable encrypter (sodium) + key selection без витоку key material
-  - [ ] Забезпечити deterministic error codes + noop-safe path (NullEncrypter)
-  - [ ] Використання `SecretsResolverInterface` для key `secret_ref`
-- [ ] Non-goals / out of scope:
-  - [ ] KMS integrations (Vault/AWS KMS) — Phase 6+
-  - [ ] Виносити crypto vendor namespaces у contracts (заборонено)
-  - [ ] Логувати payload (заборонено)
-
----
-
-### 4.190.0 platform/http — Rate limiting (identity-aware) (SHOULD) [IMPL]
-
----
-type: package
-phase: 4
-epic_id: "4.190.0"
 owner_path: "packages/platform/http/"
 
 package_id: "platform/http"
@@ -7809,9 +5081,9 @@ adr: docs/adr/ADR-XXXX-rate-limiting-identity-aware.md
 ssot_refs: []
 ---
 
-- [ ] update `4.190.0 platform/http Rate limiting` to consume `SensitiveDataRedactorInterface` for identity-aware diagnostics.
-- [ ] update `4.190.0 platform/http Rate limiting` to preserve deterministic HTTP 429 responses with `Retry-After` and, if `RateLimitedException` is propagated through the HTTP Throwable boundary, contribute a safe 429 mapper via the shared `error.mapper` tag with empty `[]` metadata, preserving HTTP-owned response-header policy without introducing another `ErrorHandlerInterface` implementation.
-- [ ] update `4.190.0 platform/http — Rate limiting (identity-aware)` to replace noncanonical HTTP middleware tag metadata `{"reason":"after auth for actor_id, before csrf"}` with the canonical `[]` or `toggle` metadata schema defined by epic 3.50.0, keeping priority in the tag registration and authentication/CSRF ordering rationale in documentation only.
+- [ ] update `4.170.0 platform/http Rate limiting` to consume `SensitiveDataRedactorInterface` for identity-aware diagnostics.
+- [ ] update `4.170.0 platform/http Rate limiting` to preserve deterministic HTTP 429 responses with `Retry-After` and, if `RateLimitedException` is propagated through the HTTP Throwable boundary, contribute a safe 429 mapper via the shared `error.mapper` tag with empty `[]` metadata, preserving HTTP-owned response-header policy without introducing another `ErrorHandlerInterface` implementation.
+- [ ] update `4.170.0 platform/http — Rate limiting (identity-aware)` to replace noncanonical HTTP middleware tag metadata `{"reason":"after auth for actor_id, before csrf"}` with the canonical `[]` or `toggle` metadata schema defined by epic 3.50.0, keeping priority in the tag registration and authentication/CSRF ordering rationale in documentation only.
 
 ### Dependencies (MUST)
 
@@ -8057,60 +5329,234 @@ N/A
 
 ---
 
-### 4.200.0 coretsia/hashing — Password hashing (SHOULD) [IMPL]
+### 4.180.0 Contracts: Queue (jobs, serialization, retry) (MUST) [CONTRACTS]
 
 ---
 type: package
 phase: 4
-epic_id: "4.200.0"
-owner_path: "packages/platform/hashing/"
+epic_id: "4.180.0"
+owner_path: "packages/core/contracts/"
 
-package_id: "platform/hashing"
-composer: "coretsia/platform-hashing"
-kind: runtime
-module_id: "platform.hashing"
+package_id: "core/contracts"
+composer: "coretsia/core-contracts"
+kind: library
 
-goal: "Auth може інжектити `PasswordHasherInterface` і виконувати verify/needsRehash без витоку секретів і з конфігованими алгоритмами."
+goal: "Визначити стабільні queue contracts (job shape, serialization, driver API, retry/backoff, failed jobs, worker runtime surface) із детермінізмом та без HTTP/PSR-7 залежностей."
 provides:
-- "Reference `PasswordHasherInterface` (argon2id/bcrypt) з конфігом і deterministic error codes"
-- "`needsRehash()` policy is deterministic and test-proven"
-- "Redaction-by-default: never log password/hash"
+- "Queue ports: job shape + driver API (reserve/ack/fail/release)"
+- "Детерміністичні правила payload (json-like; no floats; no objects) на рівні shape/serializer contract"
+- "Retry/backoff policy surface + failed jobs repository port + worker runtime surface (без реалізацій)"
 
 tags_introduced: []
-config_roots_introduced: ["hashing"]
+config_roots_introduced: []
 artifacts_introduced: []
 
-adr: docs/adr/ADR-XXXX-password-hashing.md
+adr: docs/adr/ADR-XXXX-queue-ports-jobs-retry.md
 ssot_refs: []
 ---
+
+### Goal (MUST)
+
+- **Definition of success:** Contracts дозволяють реалізувати sync driver і DB driver, а також worker loop, без зміни портів та без HTTP залежностей.
+- **Acceptance scenario:** When a job is serialized/deserialized, then the payload remains json-like and deterministic, and the driver API supports reserve/ack/fail/release.
+
+## Dependencies (MUST)
+
+### Preconditions (MUST)
+
+- Epic prerequisites:
+  - N/A
+- Required deliverables (exact paths):
+  - N/A
+- Required config roots/keys:
+  - N/A
+- Required tags:
+  - N/A
+- Required contracts / ports:
+  - N/A
+
+### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- none
+
+Forbidden:
+
+- `platform/*`
+- `Psr\Http\Message\*`
+- `Psr\Http\Server\*`
+
+### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - none
+- Contracts:
+  - none
+- Foundation stable APIs:
+  - none
+
+## Entry points / integration points (MUST)
+
+N/A
+
+## Deliverables (exact paths only) (MUST)
+
+### Creates
+
+- [ ] `packages/core/contracts/src/Queue/JobInterface.php` — job contract (shape/metadata; payload правила на рівні contract-очікувань)
+- [ ] `packages/core/contracts/src/Queue/JobSerializerInterface.php` — серіалізація/десеріалізація з інваріантами json-like + детермінізм
+- [ ] `packages/core/contracts/src/Queue/QueueDriverInterface.php` — low-level driver port (reserve/ack/fail/release)
+- [ ] `packages/core/contracts/src/Queue/QueueInterface.php` — high-level queue facade port (dispatch/enqueue поверх driver)
+- [ ] `packages/core/contracts/src/Queue/BackoffStrategyInterface.php` — retry/backoff policy surface (delay computation)
+- [ ] `packages/core/contracts/src/Queue/FailedJobRepositoryInterface.php` — port для зберігання/читання failed jobs
+- [ ] `packages/core/contracts/src/Queue/QueueWorkerRuntimeInterface.php` — worker runtime surface (loop/control без реалізації)
+- [ ] `packages/core/contracts/src/Queue/QueueException.php` — базова доменна exception для queue contracts
+
+### Modifies
+
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-queue-ports-jobs-retry.md`
+
+### Package skeleton (if type=package)
+
+N/A (пакет `core/contracts` вже існує; цей епік додає лише Queue contracts)
+
+### Configuration (keys + defaults)
+
+N/A
+
+### Wiring / DI tags (when applicable)
+
+N/A
+
+### Artifacts / outputs (if applicable)
+
+N/A
+
+## Cross-cutting (only if applicable; otherwise `N/A`)
+
+### Context & UoW
+
+N/A
+
+### Observability (policy-compliant)
+
+N/A
+
+### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `packages/core/contracts/src/Queue/QueueException.php` — базова помилка домену Queue (конкретні errorCode/мапінг — на стороні імплементаційних пакетів)
+
+### Security / Redaction (MUST)
+
+- [ ] MUST NOT leak:
+  - [ ] payload/tokens/session id у будь-якому contract shape (payload тільки json-like; логування — відповідальність імплементації)
+
+## Verification (TEST EVIDENCE) (MUST when applicable)
+
+- [ ] `packages/core/contracts/tests/Unit/QueueContractsShapesTest.php`
+  - asserts: payload is json-like; deterministic invariants (no floats, no objects) are enforced at shape/serializer contract level
+- [ ] `packages/core/contracts/tests/Contract/QueueContractsTest.php`
+  - asserts: ports are stable/consistent; driver surface supports reserve/ack/fail/release + retry/backoff surfaces are present
+- [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
+  - asserts: contracts remain HTTP-agnostic (no PSR-7/15 deps)
+
+## Tests (MUST)
+
+- Unit:
+  - [ ] `packages/core/contracts/tests/Unit/QueueContractsShapesTest.php`
+- Contract:
+  - [ ] `packages/core/contracts/tests/Contract/QueueContractsTest.php`
+  - [ ] `packages/core/contracts/tests/Contract/ContractsDoNotDependOnPsr7ContractTest.php`
+- Integration:
+  - N/A
+- Gates/Arch:
+  - N/A (deptrac/forbidden enforced policy-wide)
+
+## DoD (MUST)
+
+- [ ] Deliverables complete (creates+modifies), paths exact
+- [ ] Preconditions satisfied (no forward references)
+- [ ] deps/forbidden respected (deptrac; no cycles)
+- [ ] Verification tests present where applicable
+- [ ] Ports/VO shapes stable + protected by contract tests
+- [ ] ADR exists and documents invariants (json-like payload, no PSR-7)
+- [ ] Docs updated:
+  - [ ] ADR: `docs/adr/ADR-XXXX-queue-ports-jobs-retry.md`
+- [ ] Contracts дозволяють реалізувати sync driver і DB driver, а також worker loop, без зміни портів та без HTTP залежностей.
+- [ ] When a job is serialized/deserialized, then the payload remains json-like and deterministic, and the driver API supports reserve/ack/fail/release.
+- [ ] Problem this epic solves
+  - [ ] Визначити contracts для queue: job shape, serialization, driver API, retry/backoff, failed jobs, worker runtime surface
+  - [ ] Забезпечити json-like payload rule + детермінізм (no floats, no objects) на рівні shape
+  - [ ] Дати стабільний базис для sync driver та DB/Redis drivers без зміни contracts
+- [ ] Non-goals / out of scope
+  - [ ] Реалізація driver/worker/CLI (це 5.50.0, 5.60.0 та 5.70.0)
+  - [ ] Storage schema (DB tables) — це імплементаційні епіки
+  - [ ] HTTP-aware типи/PSR-7 (заборонено у contracts)
+- [ ] Cutline impact
+  - [ ] blocks Phase 5 cutline
+  - [ ] MUST be completed before 5.50.0 Queue Core
+  - [ ] does not block Phase 4 Express release
+
+---
+
+### 4.190.0 platform/mail (MUST) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.190.0"
+owner_path: "packages/platform/mail/"
+
+package_id: "platform/mail"
+composer: "coretsia/platform-mail"
+kind: runtime
+module_id: "platform.mail"
+
+goal: "Надати канонічний mail layer (Mailer + Transport) з NullTransport fallback та суворою політикою redaction (без PII/секретів у signals)."
+provides:
+- "MailerInterface завжди резолвиться (NullTransport fallback)"
+- "Transport selection через config (`mail.transport`) без compile-time залежності на integrations"
+- "Optional async send через contracts `QueueInterface` без compile-time залежності на `platform/queue`"
+
+tags_introduced: []
+config_roots_introduced:
+- "mail"
+
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/config-roots.md"
+---
+
+- [ ] update `4.190.0 platform/mail` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
-- Required SSoT registries updated:
-  - `docs/ssot/config-roots.md` includes `hashing` root (owner `platform/hashing`)
-
 - Epic prerequisites:
-  - N/A
+  - `core/contracts` містить mail contracts (`MailerInterface`, `MailTransportInterface`, `MailMessage`) + secrets/queue/observability ports (як вказано нижче).
+  - `core/foundation` доступний для стабільних API (DI, ContextAccessorInterface — якщо використовується).
+  - (optional runtime) реалізації observability/secrets/queue можуть бути NOOP-safe і підʼєднуються пресетами/бандлами.
 
 - Required deliverables (exact paths):
-  - N/A
+  - `docs/ssot/config-roots.md` — існує та дозволяє реєстрацію нового root `mail`.
 
 - Required config roots/keys:
-  - `hashing.*` — root introduced by this package
-
-- Required tags:
-  - N/A
+  - `mail.*` — платформа mail (включно з transport selection та async флагами).
 
 - Required contracts / ports:
-  - `Coretsia\Contracts\Auth\PasswordHasherInterface` — consumed by `platform/auth`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
-  - `Psr\Log\LoggerInterface`
-
-- Runtime expectation (policy, NOT deps):
-  - `platform/logging|tracing|metrics` provide implementations/noop-safe
+  - `Coretsia\Contracts\Mail\MailerInterface` — API mailer
+  - `Coretsia\Contracts\Mail\MailTransportInterface` — API transport
+  - `Coretsia\Contracts\Mail\MailMessage` — immutable message shape
+  - `Coretsia\Contracts\Queue\QueueInterface` — optional async send
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — optional (лише якщо mail layer сам резолвить refs; інакше N/A)
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics
+  - `Psr\Log\LoggerInterface` — optional logs
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -8121,18 +5567,22 @@ Depends on:
 
 Forbidden:
 
-- `platform/auth`
 - `platform/http`
-- `integrations/*`
+- `platform/cli`
+- `integrations/*`  # transport integrations підʼєднуються без compile-time deps
 
 #### Uses ports (API surface, NOT deps) (optional)
 
 - PSR:
   - `Psr\Log\LoggerInterface`
 - Contracts:
-  - `Coretsia\Contracts\Auth\PasswordHasherInterface`
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Mail\MailerInterface`
+  - `Coretsia\Contracts\Mail\MailTransportInterface`
+  - `Coretsia\Contracts\Mail\MailMessage`
+  - `Coretsia\Contracts\Queue\QueueInterface` (optional)
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
 
 ### Entry points / integration points (MUST)
 
@@ -8142,57 +5592,65 @@ N/A
 
 #### Creates
 
-- [ ] `packages/platform/hashing/composer.json` — package definition
-- [ ] `packages/platform/hashing/src/Module/HashingModule.php` — runtime module entry
-- [ ] `packages/platform/hashing/src/Provider/HashingServiceProvider.php` — DI wiring
-- [ ] `packages/platform/hashing/src/Provider/HashingServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/hashing/config/hashing.php` — config subtree (`hashing.*`)
-- [ ] `packages/platform/hashing/config/rules.php` — config shape enforcement
-- [ ] `packages/platform/hashing/README.md` — docs (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
-- [ ] `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php` — no password/hash leakage contract
-- [ ] `packages/platform/hashing/src/Password/Argon2idPasswordHasher.php`
-- [ ] `packages/platform/hashing/src/Password/BcryptPasswordHasher.php`
-- [ ] `packages/platform/hashing/src/Password/PasswordHasherManager.php`
-- [ ] `packages/platform/hashing/src/Exception/HashingException.php`
-- [ ] `packages/platform/hashing/tests/Unit/VerifyAndNeedsRehashPolicyTest.php` — policy proof
+- [ ] `packages/platform/mail/src/Module/MailModule.php`
+- [ ] `packages/platform/mail/src/Provider/MailServiceProvider.php`
+- [ ] `packages/platform/mail/src/Provider/MailServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/mail/config/mail.php` — returns subtree for root `mail` (no repeated root)
+- [ ] `packages/platform/mail/config/rules.php`
+- [ ] `packages/platform/mail/README.md` (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/mail/src/Mail/Mailer.php` — implements `MailerInterface`
+- [ ] `packages/platform/mail/src/Transport/NullTransport.php` — implements `MailTransportInterface`
+- [ ] `packages/platform/mail/src/Security/Redaction.php` — hash/len helpers for safe logging
+- [ ] `packages/platform/mail/src/Observability/MailInstrumentation.php` — spans/metrics helpers
+- [ ] `packages/platform/mail/src/Exception/MailException.php` — deterministic codes (`CORETSIA_MAIL_SEND_FAILED`)
+
+Optional async:
+- [ ] `packages/platform/mail/src/Queue/SendMailJob.php` — job payload (NO recipients/body)
+- [ ] `packages/platform/mail/src/Queue/SendMailJobHandler.php` — handler uses Mailer (registered explicitly)
+
+Docs:
+- [ ] `docs/architecture/mail.md` — canonical mail layer: transports, redaction, async option (SMTP section added by 4.191.0)
+
+Tests:
+- [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
+- [ ] `packages/platform/mail/tests/Integration/NullTransportDoesNotThrowTest.php`
+- [ ] `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php` (if async)
 
 #### Modifies
 
-- [ ] `packages/platform/hashing/README.md` — document integration expectations for `platform/auth`
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-password-hashing.md`
+- [ ] `docs/ssot/config-roots.md` — register:
+  - `mail` (owner `platform/mail`)
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/platform/hashing/composer.json`
-- [ ] `packages/platform/hashing/src/Module/HashingModule.php` (runtime only)
-- [ ] `packages/platform/hashing/src/Provider/HashingServiceProvider.php` (runtime only)
-- [ ] `packages/platform/hashing/config/hashing.php`  # returns subtree (no repeated root)
-- [ ] `packages/platform/hashing/config/rules.php`
-- [ ] `packages/platform/hashing/README.md`
-- [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+- [ ] `packages/platform/mail/composer.json`
+- [ ] `packages/platform/mail/src/Module/MailModule.php`
+- [ ] `packages/platform/mail/src/Provider/MailServiceProvider.php`
+- [ ] `packages/platform/mail/config/mail.php`
+- [ ] `packages/platform/mail/config/rules.php`
+- [ ] `packages/platform/mail/README.md`
+- [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/platform/hashing/config/hashing.php`
+  - [ ] `packages/platform/mail/config/mail.php`
 - [ ] Keys (dot):
-  - [ ] `hashing.password.driver` = "argon2id"
-  - [ ] `hashing.password.argon2id.memory_cost` = 65536
-  - [ ] `hashing.password.argon2id.time_cost` = 4
-  - [ ] `hashing.password.argon2id.threads` = 2
-  - [ ] `hashing.password.bcrypt.cost` = 12
+  - [ ] `mail.enabled` = `true`
+  - [ ] `mail.transport` = `'null'` (`'null'|'smtp'`)
+  - [ ] `mail.async.enabled` = `false` (requires queue at runtime)
 - [ ] Rules:
-  - [ ] `packages/platform/hashing/config/rules.php` enforces shape
+  - [ ] `packages/platform/mail/config/rules.php` enforces shape
 
 #### Wiring / DI tags (when applicable)
 
 - [ ] Tags introduced (this epic is the OWNER):
   - N/A
 - [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Contracts\Auth\PasswordHasherInterface` (manager default)
-  - [ ] selects backend by `hashing.password.driver`
+  - [ ] binds `Coretsia\Contracts\Mail\MailerInterface` → `Mailer`
+  - [ ] binds default `Coretsia\Contracts\Mail\MailTransportInterface` → `NullTransport` (fallback)
+  - [ ] transport selection is config-driven and MUST NOT import integrations at compile-time
 
 #### Artifacts / outputs (if applicable)
 
@@ -8202,146 +5660,339 @@ N/A
 
 #### Context & UoW
 
-N/A
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID`
+- [ ] Context writes (safe only):
+  - [ ] none (mail must not write recipients/body)
+- [ ] Reset discipline:
+  - N/A
 
 #### Observability (policy-compliant)
 
 - [ ] Spans:
-  - [ ] `hash.password_verify` (optional)
+  - [ ] `mail.send` (attrs: transport, outcome)
 - [ ] Metrics:
-  - `auth.password_verify_total` (labels: `driver`, `outcome`)
-  - `auth.password_needs_rehash_total` (labels: `driver`, `outcome`)
-  - `auth.password_hash_total` (labels: `driver`, `outcome`) (optional)
+  - [ ] `mail.sent_total` (labels: `driver`, `outcome`)
+  - [ ] `mail.failed_total` (labels: `driver`, `outcome`)
+  - [ ] `mail.duration_ms` (labels: `driver`, `outcome`)
+- [ ] Label normalization applied (if needed):
+  - [ ] `via→driver`
 - [ ] Logs:
-  - [ ] only algorithm + params; never password/hash
+  - [ ] never log recipients/body/headers; only counts + message id hash
 
 #### Errors
 
 - [ ] Exceptions introduced:
-  - [ ] `Coretsia\Hashing\Exception\HashingException` — errorCode `CORETSIA_HASH_BACKEND_UNAVAILABLE`
+  - [ ] `packages/platform/mail/src/Exception/MailException.php` — errorCode `CORETSIA_MAIL_SEND_FAILED`
 - [ ] Mapping:
-  - [ ] reuse default mapper
+  - [ ] reuse existing mapper (no dupes)
 
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] password
-  - [ ] hash
+  - [ ] recipients, subject/body, headers, raw payloads
 - [ ] Allowed:
-  - [ ] algorithm name only
+  - [ ] `hash(value)` / `len(value)` / safe ids only
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
-- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
-- [ ] If metrics/spans/logs exist → `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php`
+- [ ] If metrics/spans/logs exist → `tests/Contract/ObservabilityPolicyTest.php`
+  (asserts: names + label allowlist + no PII)
+- [ ] If redaction exists → `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
+- [ ] If async payload exists → `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
 - [ ] Fake adapters:
-  - [ ] FakeLogger capture messages to assert no password/hash leakage (as needed)
+  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
 
 ### Tests (MUST)
 
 - Unit:
-  - [ ] `packages/platform/hashing/tests/Unit/VerifyAndNeedsRehashPolicyTest.php`
+  - [ ] `packages/platform/mail/tests/Unit/RedactionDoesNotLeakRecipientsTest.php`
 - Contract:
-  - [ ] `packages/platform/hashing/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-  - [ ] `packages/platform/hashing/tests/Contract/NoSecretLoggingContractTest.php`
+  - [ ] `packages/platform/mail/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 - Integration:
-  - N/A
+  - [ ] `packages/platform/mail/tests/Integration/NullTransportDoesNotThrowTest.php`
+  - [ ] `packages/platform/mail/tests/Integration/AsyncJobPayloadDoesNotContainPiiTest.php` (if async)
 - Gates/Arch:
-  - N/A
+  - [ ] deptrac expectations updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] Spec locked (this epic text reviewed + no open questions)
-- [ ] Implementation complete
-- [ ] Tests green
-- [ ] Gates/Arch green
-- [ ] Docs complete
-- [ ] password never logged
-- [ ] needsRehash policy tested
-- [ ] README documents integration expectations for `platform/auth`
-- [ ] ADR present: `docs/adr/ADR-XXXX-password-hashing.md`
-- [ ] Solves:
-  - [ ] Надати reference `PasswordHasherInterface` (argon2id/bcrypt) з конфігом і deterministic error codes
-  - [ ] Забезпечити, що `platform/auth` не реалізує hashing самостійно
-- [ ] Non-goals / out of scope:
-  - [ ] Зберігати/логувати паролі або хеші (заборонено)
-  - [ ] KDF/pepper management (можливо пізніше через secrets)
-- [ ] Usually present when enabled:
-  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
-- [ ] Auth може інжектити `PasswordHasherInterface` і виконувати verify/needsRehash без витоку секретів і з конфігованими алгоритмами.
-- [ ] When hashing driver is argon2id and parameters change, then `needsRehash()` returns true deterministically.
+- [ ] `MailerInterface` always resolvable (NullTransport fallback)
+- [ ] Redaction policy enforced (no PII/secret leaks in signals/logs)
+- [ ] Optional async send does not serialize PII/secret payload
+- [ ] Tests green + docs complete
+- [ ] Forbidden deps respected (no compile-time deps on integrations/queue/http/cli)
+- [ ] Determinism: rerun-no-diff (where applicable)
 
 ---
 
-### 4.210.0 coretsia/lock — Lock factory + reference drivers (SHOULD) [IMPL]
+### 4.191.0 integrations/mail-smtp (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
-epic_id: "4.210.0"
-owner_path: "packages/platform/lock/"
+epic_id: "4.191.0"
+owner_path: "packages/integrations/mail-smtp/"
 
-package_id: "platform/lock"
-composer: "coretsia/platform-lock"
+package_id: "integrations/mail-smtp"
+composer: "coretsia/integrations-mail-smtp"
 kind: runtime
-module_id: "platform.lock"
+module_id: "integrations.mail-smtp"
 
-goal: "Коли `platform.lock` увімкнено, scheduler/queue (та інші) можуть створювати lock-и через `LockFactoryInterface` без Redis і без витоку raw key."
+goal: "Надати SMTP transport integration для mail layer: secret_ref для пароля та сувора redaction-політика (без витоку PII/секретів), без compile-time залежності на platform/mail."
 provides:
-- "Reference lock factory (`in_memory`, `file`) через contracts `LockFactoryInterface`"
-- "Safe file locks via filesystem policy (no traversal/symlinks)"
-- "Redaction helpers for lock keys (hash/len only)"
+- "SMTP transport (`MailTransportInterface`) як окремий integrations package"
+- "Secrets resolver support через `password_secret_ref`"
+- "Deterministic SMTP client (без raw transcript leakage; optional reset discipline)"
 
 tags_introduced: []
-config_roots_introduced: ["lock"]
-artifacts_introduced: []
+config_roots_introduced:
+- "mail_smtp"
 
-adr: docs/adr/ADR-XXXX-lock-factory-reference-drivers.md
-ssot_refs: []
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/config-roots.md"
 ---
 
-- [ ] update `4.210.0 platform/lock` to consume SensitiveDataRedactorInterface for lock-key and filesystem diagnostics where redaction is needed, without duplicating the shared redaction engine or replacing lock-owned safe key hash/len semantics.
+- [ ] update `4.191.0 integrations/mail-smtp` to consume `SensitiveDataRedactorInterface` for SMTP credentials, host/auth diagnostics, recipients, subject, and body summaries.
+- [ ] update `4.191.0 integrations/mail-smtp` to consume SecretsResolverInterface for mail_smtp.password_secret_ref during SMTP authentication, without exposing secret refs or resolved passwords in logs, diagnostics, or exceptions.
 
 ### Dependencies (MUST)
 
 #### Preconditions (MUST)
 
-- Required SSoT registries updated:
-  - `docs/ssot/config-roots.md` includes `lock` root (owner `platform/lock`)
-- Filesystem integration policy (optional deps safe):
-  - File lock driver MUST rely only on `Coretsia\Contracts\Filesystem\DiskInterface` (contracts).
-  - This package MUST NOT require `platform/filesystem` as compile-time dependency.
-  - If file driver selected but DiskInterface is not bound: deterministic failure `CORETSIA_LOCK_DISK_NOT_AVAILABLE` (no paths leaked).
-
 - Epic prerequisites:
-  - N/A
+  - `4.190.0` (platform/mail) — canonical layer існує; integration підʼєднується як transport опція (runtime composition).
+  - `core/contracts` містить:
+    - mail contracts (`MailTransportInterface`, `MailMessage`)
+    - secrets contract (`SecretsResolverInterface`)
+    - observability ports (tracing/metrics)
+  - `core/foundation` доступний для DI/Context APIs (якщо потрібні).
 
 - Required deliverables (exact paths):
-  - N/A
+  - `docs/ssot/config-roots.md` — існує та дозволяє реєстрацію нового root `mail_smtp`.
+  - `docs/architecture/mail.md` — створено в `4.190.0` (ця епіка лише доповнює SMTP секцію).
 
 - Required config roots/keys:
-  - `lock.*` — root introduced by this package
-
-- Required tags:
-  - N/A
+  - `mail_smtp.*` — smtp params (password via secret_ref)
+  - (integration point) `mail.transport='smtp'` — key owned by `platform/mail`
 
 - Required contracts / ports:
-  - `Coretsia\Contracts\Lock\LockFactoryInterface`
-  - `Coretsia\Contracts\Lock\LockInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface` (only if file driver uses Disk)
+  - `Coretsia\Contracts\Mail\MailTransportInterface`
+  - `Coretsia\Contracts\Mail\MailMessage`
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
   - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
   - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
-  - `Psr\Log\LoggerInterface`
+  - `Psr\Log\LoggerInterface` (optional)
 
-- Runtime expectation (policy, NOT deps):
-  - `platform/logging|tracing|metrics` provide implementations/noop-safe
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/*`  # no compile-time dependency on platform/mail, queue, etc.
+- `integrations/*` (except self)
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Mail\MailTransportInterface`
+  - `Coretsia\Contracts\Mail\MailMessage`
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/integrations/mail-smtp/src/Module/MailSmtpModule.php`
+- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceProvider.php`
+- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/integrations/mail-smtp/config/mail_smtp.php` — returns subtree for root `mail_smtp` (no repeated root)
+- [ ] `packages/integrations/mail-smtp/config/rules.php`
+- [ ] `packages/integrations/mail-smtp/README.md` (Observability / Errors / Security-Redaction)
+- [ ] `packages/integrations/mail-smtp/src/Smtp/SmtpTransport.php` — implements `MailTransportInterface`
+- [ ] `packages/integrations/mail-smtp/src/Smtp/SmtpClient.php` — minimal SMTP client (deterministic)
+- [ ] `packages/integrations/mail-smtp/src/Exception/SmtpTransportException.php` — deterministic codes (`CORETSIA_MAIL_SMTP_FAILED`)
+
+Tests:
+- [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
+
+#### Modifies
+
+- [ ] `docs/ssot/config-roots.md` — register:
+  - `mail_smtp` (owner `integrations/mail-smtp`)
+- [ ] `docs/architecture/mail.md` — add SMTP transport section (config root `mail_smtp`, secret_ref, redaction rules)
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/integrations/mail-smtp/composer.json`
+- [ ] `packages/integrations/mail-smtp/src/Module/MailSmtpModule.php`
+- [ ] `packages/integrations/mail-smtp/src/Provider/MailSmtpServiceProvider.php`
+- [ ] `packages/integrations/mail-smtp/config/mail_smtp.php`
+- [ ] `packages/integrations/mail-smtp/config/rules.php`
+- [ ] `packages/integrations/mail-smtp/README.md`
+- [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/integrations/mail-smtp/config/mail_smtp.php`
+- [ ] Keys (dot):
+  - [ ] `mail_smtp.enabled` = `false`
+  - [ ] `mail_smtp.host` = `'localhost'`
+  - [ ] `mail_smtp.port` = `25`
+  - [ ] `mail_smtp.username` = `null`
+  - [ ] `mail_smtp.password_secret_ref` = `null`
+  - [ ] `mail_smtp.encryption` = `'none'` (`'none'|'tls'|'starttls'`)
+- [ ] Rules:
+  - [ ] `packages/integrations/mail-smtp/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers `SmtpTransport` as a concrete transport service (availability depends on package presence)
+  - [ ] runtime selection is driven by `platform/mail` (`mail.transport='smtp'`) without compile-time coupling
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID` (optional, for trace correlation)
+- [ ] Context writes (safe only):
+  - [ ] none
+- [ ] Reset discipline:
+  - [ ] if `SmtpClient` is stateful (buffers/connection) → implement `ResetInterface` + tag `kernel.reset`
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `mail.send` (attrs: transport=`smtp`, outcome)
+- [ ] Metrics:
+  - [ ] `mail.sent_total` (labels: `driver`, `outcome`)
+  - [ ] `mail.failed_total` (labels: `driver`, `outcome`)
+  - [ ] `mail.duration_ms` (labels: `driver`, `outcome`)
+- [ ] Label normalization applied (if needed):
+  - [ ] `via→driver`
+- [ ] Logs:
+  - [ ] never log: password, recipients, subject/body, headers, raw SMTP transcript; only safe metadata (counts + hashed ids)
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `packages/integrations/mail-smtp/src/Exception/SmtpTransportException.php` — errorCode `CORETSIA_MAIL_SMTP_FAILED`
+- [ ] Mapping:
+  - [ ] reuse existing mapper (no dupes)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] smtp password (even resolved), secret_ref values, raw SMTP transcript, recipients/subject/body/headers
+- [ ] Allowed:
+  - [ ] `hash(value)` / `len(value)` / safe ids only
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If metrics/spans/logs exist → `tests/Contract/ObservabilityPolicyTest.php`
+  (asserts: names + label allowlist + no PII)
+- [ ] If secrets resolver is used → `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
+  (asserts: resolved password не зʼявляється у signals/logs/exceptions)
+- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (only if tagging is introduced)
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fake adapters:
+  - [ ] fake socket / fake SMTP server for SMTP tests
+  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
+
+### Tests (MUST)
+
+- Contract:
+  - [ ] `packages/integrations/mail-smtp/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- Integration:
+  - [ ] `packages/integrations/mail-smtp/tests/Integration/SmtpTransportDoesNotLeakSecretsTest.php`
+- Gates/Arch:
+  - [ ] deptrac updated (if needed)
+
+### DoD (MUST)
+
+- [ ] SMTP transport works with `password_secret_ref` via `SecretsResolverInterface`
+- [ ] No leakage: password/recipients/subject/body/headers/raw transcript не потрапляють у signals/logs/exceptions
+- [ ] Tests green + docs complete
+- [ ] Forbidden deps respected (no compile-time deps on platform/*)
+- [ ] Determinism: rerun-no-diff (where applicable)
+
+---
+
+### 4.200.0 Translation / i18n — Contracts + Runtime (MUST) [CONTRACTS+IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.200.0"
+owner_path: "packages/platform/translation/"
+
+package_id: "platform/translation"
+composer: "coretsia/platform-translation"
+kind: runtime
+module_id: "platform.translation"
+
+goal: "Надати мінімальний translation/i18n шар з детермінованим loading/resolution та policy-compliant observability (без key/value як metric labels; без витоку значень)."
+provides:
+- "Translator + loaders (PHP-array, JSON) з deterministic order"
+- "Locale resolver з fallback chain"
+- "Redaction + noop-safe observability (no high-cardinality labels)"
+
+tags_introduced: []
+config_roots_introduced:
+- "translation"
+
+artifacts_introduced: []
+adr: none
+ssot_refs: []
+---
+
+- [ ] update `4.200.0 platform/translation` to provide optional localization of platform/validation messages through the canonical translator boundary, reusing validation-owned message keys and catalogs without duplicating validation rules, MessageBag, or error normalization, and preserving deterministic English fallback when translation is unavailable.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Required config roots/keys:
+  - `translation.*` — locale/fallback/loaders/paths/disk
+
+- Required contracts / ports:
+  - (optional) `Coretsia\Contracts\Filesystem\DiskInterface` — якщо loader читає з disk binding
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
+  - `Coretsia\Contracts\Translation\TranslatorInterface`
 
 #### Compile-time deps (deptrac-enforceable) (MUST)
 
@@ -8358,13 +6009,15 @@ Forbidden:
 #### Uses ports (API surface, NOT deps) (optional)
 
 - PSR:
-  - `Psr\Log\LoggerInterface`
+  - `Psr\Log\LoggerInterface` (optional)
 - Contracts:
-  - `Coretsia\Contracts\Lock\LockFactoryInterface`
-  - `Coretsia\Contracts\Lock\LockInterface`
-  - `Coretsia\Contracts\Filesystem\DiskInterface` (if file driver uses Disk)
-  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
-  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface` (optional)
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` (optional)
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` (optional)
+  - `Coretsia\Contracts\Translation\TranslatorInterface`
+- Foundation stable APIs (if used):
+  - `Coretsia\Foundation\Discovery\DeterministicOrder`
 
 ### Entry points / integration points (MUST)
 
@@ -8374,57 +6027,284 @@ N/A
 
 #### Creates
 
-- [ ] `packages/platform/lock/composer.json` — package definition
-- [ ] `packages/platform/lock/src/Module/LockModule.php` — runtime module entry
-- [ ] `packages/platform/lock/src/Provider/LockServiceProvider.php` — DI wiring
-- [ ] `packages/platform/lock/src/Provider/LockServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
-- [ ] `packages/platform/lock/config/lock.php` — config subtree (`lock.*`)
-- [ ] `packages/platform/lock/config/rules.php` — config shape enforcement
-- [ ] `packages/platform/lock/README.md` — docs (Observability / Errors / Security-Redaction)
-- [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
-- [ ] `packages/platform/lock/src/Lock/InMemoryLock.php`
-- [ ] `packages/platform/lock/src/Lock/InMemoryLockFactory.php`
-- [ ] `packages/platform/lock/src/Lock/FileLock.php`
-- [ ] `packages/platform/lock/src/Lock/FileLockFactory.php` — uses filesystem SafePathJoiner/Disk
-- [ ] `packages/platform/lock/src/Security/Redaction.php` — `hashKey()`, `len()`
-- [ ] `packages/platform/lock/tests/Integration/InMemoryLockAcquireReleaseTest.php`
-- [ ] `packages/platform/lock/tests/Integration/FileLockAcquireReleaseTest.php`
+Package skeleton:
+- [ ] `packages/platform/translation/src/Module/TranslationModule.php`
+- [ ] `packages/platform/translation/src/Provider/TranslationServiceProvider.php`
+- [ ] `packages/platform/translation/src/Provider/TranslationServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/translation/config/translation.php` — returns subtree for root `translation` (no repeated root)
+- [ ] `packages/platform/translation/config/rules.php`
+- [ ] `packages/platform/translation/README.md` (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+Implementation:
+- [ ] `packages/core/contracts/src/Translation/TranslatorInterface.php` — app-facing translator API
+- [ ] `packages/platform/translation/src/Translation/Translator.php` — reference translator (deterministic)
+- [ ] `packages/platform/translation/src/Loader/TranslationLoaderInterface.php`
+- [ ] `packages/platform/translation/src/Loader/PhpArrayLoader.php` — load `*.php` dictionaries (sorted)
+  - Deterministic loading policy (cemented):
+    - If loaders read from filesystem/disk, they MUST:
+      - normalize relpaths (forward slashes),
+      - sort file lists by `strcmp`,
+      - hard-fail on symlinks (MUST NOT follow),
+      - never emit raw paths or file contents in diagnostics/signals.
+    - Dictionary merge order is single-choice:
+      - loaders order = `translation.loaders` (list order preserved),
+      - within a loader: files order = sorted `strcmp`,
+      - later files override earlier keys (deterministic).
+
+- [ ] `packages/platform/translation/src/Loader/JsonLoader.php` — load `*.json` dictionaries (sorted)
+  - Deterministic loading policy (cemented):
+    - If loaders read from filesystem/disk, they MUST:
+      - normalize relpaths (forward slashes),
+      - sort file lists by `strcmp`,
+      - hard-fail on symlinks (MUST NOT follow),
+      - never emit raw paths or file contents in diagnostics/signals.
+    - Dictionary merge order is single-choice:
+      - loaders order = `translation.loaders` (list order preserved),
+      - within a loader: files order = sorted `strcmp`,
+      - later files override earlier keys (deterministic).
+
+- [ ] `packages/platform/translation/src/Resolver/LocaleResolver.php` — deterministic locale + fallback chain
+- [ ] `packages/platform/translation/src/Observability/TranslationInstrumentation.php` — spans/metrics helper
+- [ ] `packages/platform/translation/src/Exception/TranslationException.php` — deterministic codes
+
+Docs:
+- [ ] `docs/architecture/translation.md` — format, ordering, redaction, integration patterns
+
+Tests:
+- [ ] `packages/platform/translation/tests/Unit/FallbackChainDeterministicTest.php`
+- [ ] `packages/platform/translation/tests/Unit/LoaderOrderDeterministicTest.php`
+- [ ] `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
+- [ ] `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
 
 #### Modifies
 
-- [ ] `packages/platform/lock/README.md` — driver options + redaction policy
-- [ ] `packages/platform/lock/config/rules.php` — shape completeness as impl evolves
-- [ ] `docs/adr/INDEX.md` — register:
-  - [ ] `docs/adr/ADR-XXXX-lock-factory-reference-drivers.md`
+- [ ] `docs/ssot/config-roots.md` — register `translation` root (owner `platform/translation`)
 
 #### Package skeleton (if type=package)
 
-- [ ] `packages/platform/lock/composer.json`
-- [ ] `packages/platform/lock/src/Module/LockModule.php` (runtime only)
-- [ ] `packages/platform/lock/src/Provider/LockServiceProvider.php` (runtime only)
-- [ ] `packages/platform/lock/config/lock.php`  # returns subtree (no repeated root)
-- [ ] `packages/platform/lock/config/rules.php`
-- [ ] `packages/platform/lock/README.md`
-- [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+- [ ] `packages/platform/translation/composer.json`
+- [ ] `packages/platform/translation/src/Module/TranslationModule.php`
+- [ ] `packages/platform/translation/src/Provider/TranslationServiceProvider.php`
+- [ ] `packages/platform/translation/config/translation.php`
+- [ ] `packages/platform/translation/config/rules.php`
+- [ ] `packages/platform/translation/README.md`
+- [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
 
 #### Configuration (keys + defaults)
 
 - [ ] Files:
-  - [ ] `packages/platform/lock/config/lock.php`
+  - [ ] `packages/platform/translation/config/translation.php`
 - [ ] Keys (dot):
-  - [ ] `lock.enabled` = true
-  - [ ] `lock.default` = "in_memory"
-  - [ ] `lock.file.path` = "packages/applications/skeleton/var/locks"
+  - [ ] `translation.enabled` = `false`
+  - [ ] `translation.default_locale` = `'en'`
+  - [ ] `translation.fallback_locales` = `['en']`
+  - [ ] `translation.loaders` = `['php','json']`
+  - [ ] `translation.paths` = `[]` (list-like; deterministic order)
+  - [ ] `translation.disk` = `'local'` (optional; resolved at runtime)
 - [ ] Rules:
-  - [ ] `packages/platform/lock/config/rules.php` enforces shape
+  - [ ] `packages/platform/translation/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] binds `TranslatorInterface` → `Translator`
+  - [ ] registers loaders + resolver as services (deterministic ordering)
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID` (optional; safe logs)
+- [ ] Context writes (safe only):
+  - [ ] none
+- [ ] Reset discipline:
+  - [ ] cached catalogs implement `ResetInterface` + tag `kernel.reset` (if cached in memory)
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `translation.lookup` (attrs: `outcome=hit|miss`, `locale` as span attr OK)
+- [ ] Metrics:
+  - [ ] `translation.lookup_total` (labels: `outcome`)
+  - [ ] `translation.lookup_duration_ms` (labels: `outcome`)
+- [ ] Logs:
+  - [ ] warn on missing key/locale (NO key/value dump; key only as `hash(key)`)
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `Coretsia\Translation\Exception\TranslationException` — deterministic codes:
+    - `CORETSIA_TRANSLATION_LOAD_FAILED`
+    - `CORETSIA_TRANSLATION_INVALID_CATALOG`
+- [ ] Mapping:
+  - [ ] reuse existing mapper (no dupes)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] translation values, user-provided interpolation values
+- [ ] Allowed:
+  - [ ] `hash(key)` / `len(value)` only
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If metrics/spans/logs exist → `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
+  (asserts: no key/value raw dump; no high-cardinality labels)
+- [ ] Deterministic ordering → `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/translation/tests/Unit/FallbackChainDeterministicTest.php`
+  - [ ] `packages/platform/translation/tests/Unit/LoaderOrderDeterministicTest.php`
+- Contract:
+  - [ ] `packages/platform/translation/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- Integration:
+  - [ ] `packages/platform/translation/tests/Integration/LoadsCatalogsInDeterministicOrderTest.php`
+  - [ ] `packages/platform/translation/tests/Integration/MissingKeyDoesNotLeakToLogsTest.php`
+- Gates/Arch:
+  - [ ] deptrac expectations updated (if needed)
+
+### DoD (MUST)
+
+- [ ] Deterministic loading + deterministic fallback chain
+- [ ] Observability policy satisfied (no locale/key as metric labels; no value leakage)
+- [ ] Tests green + docs complete (`README.md` + `docs/architecture/translation.md`)
+- [ ] What problem this epic solves
+  - [ ] Дає мінімальний translation/i18n шар (translator + loaders) з deterministic resolution order
+  - [ ] Підтримує PHP-array і JSON каталоги перекладів; без runtime FS scan без сортування
+  - [ ] Забезпечує redaction (не логити шаблонні змінні/значення) + noop-safe observability
+- [ ] Non-goals / out of scope
+  - [ ] Не робимо повноцінний ICU messageformat engine (може бути окремим пакетом пізніше)
+  - [ ] Не нав’язуємо інтеграцію іншим platform пакетам через compile-time deps (інтеграція — через app code/DI)
+  - [ ] Не додаємо висококардинальних labels (locale/key як label — заборонено)
+- [ ] Usually present when enabled in presets/bundles:
+  - [ ] a `DiskInterface` binding is provided by enabled filesystem modules (policy; not a compile-time dependency)
+  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+- [ ] When translating a key with missing locale, then translator deterministically falls back to configured fallback locale.
+- [ ] Переклади завантажуються детерміновано, локаль/fallback працюють стабільно, а логи/метрики не містять ключів/значень як labels.
+
+---
+
+### 4.210.0 Message/i18n layer (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.210.0"
+owner_path: "packages/platform/validation/"
+
+package_id: "platform/validation"
+composer: "coretsia/platform-validation"
+kind: runtime
+module_id: "platform.validation"
+
+goal: "Додати optional message/i18n layer для validation без впливу на deterministic ordering та without changing canonical violation sort keys."
+provides:
+- "MessageBag for grouped message access"
+- "MessageResolver for deterministic message resolution"
+- "Default English message catalog"
+- "Custom messages / attributes input support at presentation layer"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs: []
+---
+
+- [ ] update `4.210.0 Message/i18n layer` to ensure messages receive only safe params or redacted summaries.
+- [ ] update `4.210.0 Message/i18n layer` to keep validation-specific MessageBag, message-key resolution, safe parameters, and default English messages inside platform/validation, while delegating locale selection, localized catalog lookup, fallback chains, and general translation to the canonical platform/translation boundary introduced by 4.200.0, without duplicating a full i18n engine or affecting deterministic violation ordering.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 4.30.0 — reference engine exists
+
+- Required deliverables (exact paths):
+  - `packages/platform/validation/src/Validation/Validator.php`
+  - `packages/platform/validation/src/Validation/ViolationSorter.php`
+  - `packages/platform/validation/src/Validation/ValidationRule.php`
+
+- Required config roots/keys:
+  - `validation` / `validation.enabled`
+
+- Required tags:
+  - none
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Validation\ValidationResult`
+  - `Coretsia\Contracts\Validation\Violation`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/http-app`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Validation\ValidationResult`
+  - `Coretsia\Contracts\Validation\Violation`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/validation/src/Message/MessageBag.php` — grouped message access
+- [ ] `packages/platform/validation/src/Message/MessageResolver.php` — deterministic message lookup
+- [ ] `packages/platform/validation/resources/lang/en/validation.php` — default messages catalog
+
+#### Modifies
+
+- [ ] `packages/platform/validation/config/validation.php` — optional message-related defaults if needed
+- [ ] `packages/platform/validation/README.md` — message layer docs
+- [ ] `docs/guides/validation.md` — custom messages/attributes docs
+
+#### Package skeleton (if type=package)
+
+- [ ] `README.md`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/validation/config/validation.php`
+- [ ] Keys (dot):
+  - [ ] optional presentation keys only if introduced here
+- [ ] Rules:
+  - [ ] message config MUST NOT affect canonical violation sort order
 
 #### Wiring / DI tags (when applicable)
 
 - Tags introduced (this epic is the OWNER):
   - N/A
 - [ ] ServiceProvider wiring evidence:
-  - [ ] registers: `Coretsia\Contracts\Lock\LockFactoryInterface` (selects driver by config)
-  - [ ] registers: `Coretsia\Contracts\Lock\LockInterface` instances created by factory
+  - [ ] registers: `Coretsia\Platform\Validation\Message\MessageResolver`
 
 #### Artifacts / outputs (if applicable)
 
@@ -8438,15 +6318,7 @@ N/A
 
 #### Observability (policy-compliant)
 
-- [ ] Spans:
-  - [ ] `lock.acquire`
-  - [ ] `lock.release`
-- [ ] Metrics:
-  - [ ] `lock.acquire_total` (labels: `driver`, `outcome`)
-  - [ ] `lock.contention_total` (labels: `driver`, `outcome`)
-  - [ ] `lock.acquire_duration_ms` (labels: `driver`, `outcome`)
-- [ ] Logs:
-  - [ ] never log raw key; only `hash(key)`
+N/A
 
 #### Errors
 
@@ -8455,66 +6327,531 @@ N/A
 #### Security / Redaction
 
 - [ ] MUST NOT leak:
-  - [ ] raw lock key
+  - [ ] raw payload values through formatted messages
 - [ ] Allowed:
-  - [ ] `hash(key)` / `len(key)`
+  - [ ] safe field names
+  - [ ] safe params
 
 ### Verification (TEST EVIDENCE) (MUST when applicable)
 
 #### Required policy tests matrix
 
-- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
-- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
-- [ ] If metrics/spans/logs exist → `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
-- [ ] If redaction exists → proven by integration tests + logger assertions (no raw key)
+- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
 
 #### Test harness / fixtures (when integration is needed)
 
-- [ ] Fake adapters:
-  - [ ] FakeLogger capture messages to assert no raw key leakage (as needed)
+N/A
 
 ### Tests (MUST)
 
 - Unit:
-  - N/A
+  - [ ] `packages/platform/validation/tests/Unit/Message/MessageBagTest.php`
+  - [ ] `packages/platform/validation/tests/Unit/Message/MessageResolverTest.php`
 - Contract:
-  - [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/validation/tests/Contract/MessagesDoNotAffectViolationOrderContractTest.php`
 - Integration:
-  - [ ] `packages/platform/lock/tests/Integration/InMemoryLockAcquireReleaseTest.php`
-  - [ ] `packages/platform/lock/tests/Integration/FileLockAcquireReleaseTest.php`
+  - [ ] `packages/platform/validation/tests/Integration/MessageLayerIntegrationTest.php`
 - Gates/Arch:
-  - N/A
+  - [ ] deptrac updated (if needed)
 
 ### DoD (MUST)
 
-- [ ] Spec locked (this epic text reviewed + no open questions)
-- [ ] Implementation complete
-- [ ] Tests green
-- [ ] Gates/Arch green
-- [ ] Docs complete
-- [ ] file lock path safety enforced
-- [ ] key redaction enforced
-- [ ] ADR present: `docs/adr/ADR-XXXX-lock-factory-reference-drivers.md`
-- [ ] Solves:
-  - [ ] Reference lock factory (`in_memory`, `file`) через contracts `LockFactoryInterface`
-  - [ ] Безпечні file locks через filesystem policy (no traversal/symlinks)
-  - [ ] No secret leakage for lock keys
-- [ ] Non-goals / out of scope:
-  - [ ] Redis lock (Phase 6+ integration)
-  - [ ] Виносити lock keys у metric labels (заборонено)
-- [ ] Usually present when enabled:
-  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
-- [ ] Коли `platform.lock` увімкнено, scheduler/queue (та інші) можуть створювати lock-и через `LockFactoryInterface` без Redis і без витоку raw key.
-- [ ] When two contenders try to acquire same lock, then only one acquires and contention metric increments.
+- [ ] Message layer exists and is optional
+- [ ] Message text does not affect sorting or cap policy
+- [ ] Default English messages provided
+- [ ] No DTO/file/database/HTTP coupling introduced
 
 ---
 
-### 4.220.0 coretsia/cache — PSR-16 cache + manager + reference stores (SHOULD) [IMPL]
+### 4.220.0 Uploads: multipart parsing + validation + quarantine (MUST) [IMPL]
 
 ---
 type: package
 phase: 4
 epic_id: "4.220.0"
+owner_path: "packages/platform/uploads/"
+
+package_id: "platform/uploads"
+composer: "coretsia/platform-uploads"
+kind: runtime
+module_id: "platform.uploads"
+
+goal: "Реалізувати multipart uploads через PSR-15 middleware без superglobals, з deterministic quarantine flow (safe ids/metadata/paths) та канонічними помилками 400/413/415 через error.mapper → ProblemDetails."
+provides:
+- "PSR-15 MultipartFormDataMiddleware (no $_FILES)"
+- "UploadPolicy + UploadedFileValidator (mime/ext/size) без витоку filename/bytes"
+- "Quarantine storage on filesystem (SafePathJoiner; deterministic filename strategy)"
+- "Canonical error mapping via error.mapper (400/413/415) for RFC7807 rendering"
+
+tags_introduced: []
+config_roots_introduced: ["uploads"]
+artifacts_introduced: []
+
+adr: docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md
+ssot_refs:
+- docs/ssot/http-middleware-catalog.md
+---
+
+- [ ] update `4.220.0 platform/uploads` to consume `SensitiveDataRedactorInterface` where diagnostics/output redaction is needed.
+- [ ] update `4.220.0 platform/uploads` to contribute `UploadsProblemMapper` through the shared `error.mapper` tag with empty `[]` metadata for safe 400/413/415 descriptors, replacing any legacy `handles` tag metadata; MUST NOT delete or recreate Foundation `ReservedTags.php`.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - `core/contracts` — filesystem + observability + error mapper ports
+  - `core/foundation` — DI/config baseline
+  - `platform/filesystem` — SafePathJoiner + DiskInterface resolution policy
+  - (policy) canonical error flow exists: ExceptionMapper → ErrorDescriptor → ProblemDetails (no direct rendering here)
+
+- Required deliverables (exact paths):
+  - `docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md` — ADR (locked before impl)
+  - `docs/ssot/http-middleware-catalog.md` — catalog must include middleware row after wiring
+
+- Required config roots/keys:
+  - `uploads` / `uploads.*` — this epic introduces root & keys
+
+- Required tags:
+  - `http.middleware.app_pre` — slot tag exists and is executed by inbound HTTP runtime (this epic contributes middleware)
+  - `error.mapper` — tag exists and is collected by runtime error subsystem (this epic contributes mapper)
+
+- Required contracts / ports:
+  - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Message\ServerRequestInterface`
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Log\LoggerInterface`
+  - (optional) `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface`
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - (optional) `Coretsia\Foundation\Discovery\DeterministicOrder`
+
+- Runtime expectation (policy, NOT deps):
+  - `platform/http` executes middleware slot `http.middleware.app_pre`
+  - `platform/errors` executes `error.mapper` contributions
+  - `platform/problem-details` renders RFC7807
+  - `platform/logging|tracing|metrics` provide noop-safe implementations
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+- `core/contracts`
+- `core/foundation`
+- `platform/filesystem`
+
+Forbidden:
+- `platform/http` *(package dep forbidden; may use only PSR-7/15 types)*
+- `platform/http-app`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Message\ServerRequestInterface`
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Context\ContextAccessorInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface`
+  - `Coretsia\Contracts\Observability\Errors\ExceptionMapperInterface`
+  - `Coretsia\Contracts\Observability\Errors\ErrorDescriptor`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+- Foundation stable APIs:
+  - `Coretsia\Foundation\Discovery\DeterministicOrder`
+
+### Entry points / integration points (MUST)
+
+- CLI:
+  - N/A
+- HTTP:
+  - middleware slot/tag: `http.middleware.app_pre` priority `80` meta `{toggle:'uploads.middleware.enabled'}` →
+    `packages/platform/uploads/src/Http/Middleware/MultipartFormDataMiddleware.php`
+- Kernel hooks/tags:
+  - `error.mapper` priority `650` meta `{handles:'uploads exceptions'}` →
+    `packages/platform/uploads/src/Http/UploadsProblemMapper.php`
+- Artifacts:
+  - N/A *(quarantine writes are runtime files; fingerprint ignores `packages/applications/skeleton/var/**`)*
+
+### Middleware slot & tag ownership corrections (MUST)
+
+- **HTTP middleware taxonomy (PHASE 1.190.0) is cemented.**
+  - Replace any usage of `http.middleware.app_before_routing` with:
+    - `http.middleware.app_pre`
+  - This middleware MUST be placed only in the `app_pre` slot (not system/route), priority remains `80`.
+
+- **Reserved tag ownership:**
+  - `http.middleware.*` tags are owned by `platform/http`.
+  - `error.mapper` tag is owned by `platform/errors`.
+  - `platform/uploads` MUST NOT claim ownership and MUST NOT duplicate owner constants.
+  - Therefore: remove `packages/core/foundation/src/Tag/ReservedTags.php` **if it only contains** constants for `http.middleware.*` and/or `error.mapper`.
+  - Wiring uses string literals in ServiceProvider:
+    - `'http.middleware.app_pre'`
+    - `'error.mapper'`
+
+- **Error flow boundary:**
+  - This package maps exceptions to `ErrorDescriptor` only.
+  - It MUST NOT render RFC7807 itself; rendering is performed by `platform/problem-details` adapter.
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/uploads/src/Module/UploadsModule.php` — runtime module
+- [ ] `packages/platform/uploads/src/Provider/UploadsServiceProvider.php` — DI wiring
+- [ ] `packages/platform/uploads/src/Provider/UploadsServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/uploads/config/uploads.php` — config subtree (no repeated root)
+- [ ] `packages/platform/uploads/config/rules.php` — config shape rules
+- [ ] `packages/platform/uploads/README.md` — docs (Observability / Errors / Security-Redaction + slot/priority)
+
+Middleware:
+- [ ] `packages/platform/uploads/src/Http/Middleware/MultipartFormDataMiddleware.php` — parse multipart safely (no superglobals)
+
+Policy/validation:
+- [ ] `packages/platform/uploads/src/Upload/UploadPolicy.php` — max_files/max_bytes allowlists
+- [ ] `packages/platform/uploads/src/Upload/UploadedFileValidator.php` — mime/ext/size checks
+
+Quarantine:
+- [ ] `packages/platform/uploads/src/Upload/QuarantineEntry.php` — `{schemaVersion,id,bytes,mime,ext,sha256,createdAt}`
+- [ ] `packages/platform/uploads/src/Upload/QuarantineStorage.php` — uses DiskInterface + SafePathJoiner
+
+Errors + mapping:
+- [ ] `packages/platform/uploads/src/Exception/UploadsException.php` — base
+- [ ] `packages/platform/uploads/src/Exception/BadMultipartException.php` — `CORETSIA_HTTP_BAD_MULTIPART` (400)
+- [ ] `packages/platform/uploads/src/Exception/PayloadTooLargeException.php` — `CORETSIA_HTTP_PAYLOAD_TOO_LARGE` (413)
+- [ ] `packages/platform/uploads/src/Exception/UnsupportedMediaTypeException.php` — `CORETSIA_HTTP_UNSUPPORTED_MEDIA_TYPE` (415)
+- [ ] `packages/platform/uploads/src/Http/UploadsProblemMapper.php` — implements `ExceptionMapperInterface` (tag `error.mapper`)
+
+Docs:
+- [ ] `docs/guides/uploads.md` — policy examples + quarantine layout + security notes
+
+#### Modifies
+
+- [ ] `docs/ssot/http-middleware-catalog.md` — add/update row for `MultipartFormDataMiddleware` priority 80
+  - [ ] row MUST use slot `http.middleware.app_pre` and priority `80`.
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-multipart-parsing-validation-quarantine.md`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/uploads/composer.json`
+- [ ] `packages/platform/uploads/src/Module/UploadsModule.php`
+- [ ] `packages/platform/uploads/src/Provider/UploadsServiceProvider.php`
+- [ ] `packages/platform/uploads/config/uploads.php`
+- [ ] `packages/platform/uploads/config/rules.php`
+- [ ] `packages/platform/uploads/README.md`
+- [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/uploads/config/uploads.php`
+- [ ] Keys (dot):
+  - [ ] `uploads.enabled` = true
+  - [ ] `uploads.middleware.enabled` = true
+  - [ ] `uploads.max_files` = 10
+  - [ ] `uploads.max_total_bytes` = 10485760
+  - [ ] `uploads.max_file_bytes` = 5242880
+  - [ ] `uploads.allowed_mime` = []
+  - [ ] `uploads.allowed_extensions` = []
+  - [ ] `uploads.quarantine.enabled` = true
+  - [ ] `uploads.quarantine.disk` = 'local'
+  - [ ] `uploads.quarantine.prefix` = 'quarantine'
+  - [ ] `uploads.filename_strategy` = 'content_hash'   # deterministic
+- [ ] Rules:
+  - [ ] `packages/platform/uploads/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A *(uses global tags; contributes to slots/mappers)*
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Uploads\Http\Middleware\MultipartFormDataMiddleware`
+  - [ ] adds tag: `http.middleware.app_pre` priority `80` meta `{toggle:'uploads.middleware.enabled'}`
+  - [ ] registers: `Coretsia\Uploads\Http\UploadsProblemMapper`
+  - [ ] adds tag: `error.mapper` priority `650` meta `{handles:'uploads exceptions'}`
+
+#### Artifacts / outputs (if applicable)
+
+- [ ] Writes:
+  - [ ] `packages/applications/skeleton/var/quarantine/<id>.bin` (opaque bytes; never logged)
+  - [ ] `packages/applications/skeleton/var/quarantine/<id>.json` (schemaVersion, deterministic json-like metadata)
+- [ ] Reads:
+  - [ ] validates quarantine entry schemaVersion when reading metadata (if read-path exists)
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID` (for logs)
+- [ ] Context writes (safe only):
+  - [ ] none
+- Reset discipline:
+  - N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `uploads.process` (attrs: `outcome`, `bytes_total`)
+  - [ ] `uploads.quarantine.write` (attrs: `outcome`)
+- [ ] Metrics:
+  - [ ] `uploads.received_total` (labels: `outcome=received`)
+  - [ ] `uploads.rejected_total` (labels: `status`, `outcome=rejected`)
+  - [ ] `uploads.quarantine_total` (labels: `outcome=written|skipped`)
+  - [ ] `uploads.process_duration_ms` (labels: `outcome=ok|fail`)
+- [ ] Label normalization applied (if needed):
+  - [ ] `reason→status`
+- [ ] Logs:
+  - [ ] only counts + mime/ext/bytes; no filename/originalName/body
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `packages/platform/uploads/src/Exception/BadMultipartException.php` — `CORETSIA_HTTP_BAD_MULTIPART` (400)
+  - [ ] `packages/platform/uploads/src/Exception/PayloadTooLargeException.php` — `CORETSIA_HTTP_PAYLOAD_TOO_LARGE` (413)
+  - [ ] `packages/platform/uploads/src/Exception/UnsupportedMediaTypeException.php` — `CORETSIA_HTTP_UNSUPPORTED_MEDIA_TYPE` (415)
+- [ ] Mapping:
+  - [ ] `packages/platform/uploads/src/Http/UploadsProblemMapper.php` via tag `error.mapper`
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] Authorization/Cookie/session id/tokens
+  - [ ] raw payload/multipart bytes
+  - [ ] filename/originalName
+- [ ] Allowed:
+  - [ ] counts + mime/ext/bytes
+  - [ ] `hash(value)` / `len(value)` (safe ids; deterministic content hash)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If metrics/spans/logs exist → proof:
+  - [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → proof:
+  - [ ] `packages/platform/uploads/tests/Contract/NoSecretLoggingContractTest.php`
+- [ ] If wiring exists → proof:
+  - [ ] `packages/platform/uploads/tests/Integration/Http/UploadsMiddlewareIsActiveWhenModuleEnabledTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fixture app:
+  - [ ] `packages/platform/uploads/tests/Fixtures/UploadsApp/config/modules.php` — enables `platform.uploads`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/uploads/tests/Unit/UploadPolicyDefaultsAreSafeTest.php`
+  - [ ] `packages/platform/uploads/tests/Unit/UploadedFileValidatorRejectsForbiddenMimeAndExtTest.php`
+- Contract:
+  - [ ] `packages/platform/uploads/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/uploads/tests/Contract/NoSecretLoggingContractTest.php`
+- Integration:
+  - [ ] `packages/platform/uploads/tests/Integration/MultipartRequestIsParsedWithoutSuperglobalsTest.php`
+  - [ ] `packages/platform/uploads/tests/Integration/FileTooLargeReturns413ProblemDetailsTest.php`
+  - [ ] `packages/platform/uploads/tests/Integration/MimeNotAllowedReturns415ProblemDetailsTest.php`
+  - [ ] `packages/platform/uploads/tests/Integration/QuarantineWritesDeterministicEntryTest.php`
+  - [ ] `packages/platform/uploads/tests/Integration/Http/UploadsMiddlewareIsActiveWhenModuleEnabledTest.php`
+- Gates/Arch:
+  - [ ] deptrac expectations satisfied (no forbidden deps)
+
+### DoD (MUST)
+
+- [ ] Middleware wired into `http.middleware.app_pre` priority 80
+- [ ] Quarantine uses filesystem SafePathJoiner (NO DUPES)
+- [ ] Quarantine schema & determinism boundaries (MUST)
+  - [ ] Quarantine files are **runtime files**, not kernel artifacts.
+    - [ ] Schema MUST be stable (`schemaVersion`), but values MAY be runtime-dependent.
+  - [ ] If the epic requires deterministic fixtures/tests:
+    - [ ] time MUST be injected via `Psr\Clock\ClockInterface` (use `Foundation\FrozenClock` in tests),
+    - [ ] IDs MUST be deterministic when `uploads.filename_strategy=content_hash`:
+      - [ ] `id = sha256(fileBytes)` (hex)
+      - [ ] storage path derives only from `(prefix, id)` (no original filename).
+  - [ ] Metadata MUST NOT contain raw filesystem paths or original filenames.
+    - [ ] Allowed: `id`, `bytes`, `mime`, `ext`, `sha256`, optional `createdAt` (clock-controlled), and policy tokens.
+- [ ] Error mapping via `error.mapper` (no direct rendering)
+- [ ] Observability names/labels/redaction policy satisfied
+- [ ] Tests pass + docs updated (`README.md`, `docs/guides/uploads.md`, `docs/ssot/http-middleware-catalog.md`)
+
+---
+
+### 4.230.0 File validation pack (OPTIONAL) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.230.0"
+owner_path: "packages/platform/validation/"
+
+package_id: "platform/validation"
+composer: "coretsia/platform-validation"
+kind: runtime
+module_id: "platform.validation"
+
+goal: "Додати optional file/image validation rules pack для canonical file-like input model, без HTTP upload coupling."
+provides:
+- "File-related validation rules"
+- "Image dimension/mime validation rules"
+- "Deterministic file metadata validation"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs: []
+---
+
+- [ ] update `4.230.0 File validation pack` to redact filenames/paths and never expose raw uploaded file metadata beyond safe summaries.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 4.30.0 — reference engine exists
+
+- Required deliverables (exact paths):
+  - `packages/platform/validation/src/Rule/RuleInterface.php`
+  - `packages/platform/validation/src/Rule/RuleRegistry.php`
+
+- Required config roots/keys:
+  - `validation` / `validation.rules.registry`
+
+- Required tags:
+  - none
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Validation\Violation`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/http-app`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Validation\Violation`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/validation/src/Rule/FileRule.php`
+- [ ] `packages/platform/validation/src/Rule/ImageRule.php`
+- [ ] `packages/platform/validation/src/Rule/MimesRule.php`
+- [ ] `packages/platform/validation/src/Rule/MimetypesRule.php`
+- [ ] `packages/platform/validation/src/Rule/DimensionsRule.php`
+- [ ] `packages/platform/validation/src/Rule/MaxSizeRule.php`
+- [ ] `packages/platform/validation/src/Rule/MinSizeRule.php`
+
+#### Modifies
+
+- [ ] `packages/platform/validation/config/validation.php` — extend registry
+- [ ] `packages/platform/validation/README.md` — file rules docs
+- [ ] `docs/guides/validation.md` — add file validation examples
+
+#### Package skeleton (if type=package)
+
+- [ ] `README.md`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/validation/config/validation.php`
+- [ ] Keys (dot):
+  - [ ] no mandatory new root keys
+- [ ] Rules:
+  - [ ] canonical file-like input shape MUST be documented
+
+#### Wiring / DI tags (when applicable)
+
+N/A
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+N/A
+
+#### Errors
+
+N/A
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] file paths
+  - [ ] raw file contents
+- [ ] Allowed:
+  - [ ] mime/type
+  - [ ] size
+  - [ ] dimensions
+  - [ ] hashes/lengths
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fixture file-like inputs:
+  - [ ] `tests/Fixtures/Files/...`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] unit tests for every file rule
+- Contract:
+  - [ ] `packages/platform/validation/tests/Contract/FileRulesDoNotLeakPathsOrContentsContractTest.php`
+- Integration:
+  - [ ] `packages/platform/validation/tests/Integration/FileRulesIntegrationTest.php`
+- Gates/Arch:
+  - [ ] deptrac updated (if needed)
+
+### DoD (MUST)
+
+- [ ] File rules implemented
+- [ ] No HTTP upload dependency introduced
+- [ ] No raw paths/contents leaked
+
+---
+
+### 4.240.0 coretsia/cache — PSR-16 cache + manager + reference stores (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.240.0"
 owner_path: "packages/platform/cache/"
 
 package_id: "platform/cache"
@@ -8536,7 +6873,7 @@ adr: docs/adr/ADR-XXXX-cache-psr16-manager-stores.md
 ssot_refs: []
 ---
 
-- [ ] update `4.220.0 coretsia/cache` to consume `SensitiveDataRedactorInterface` for cache keys, values, backend diagnostics, and provider payloads where needed.
+- [ ] update `4.240.0 coretsia/cache` to consume `SensitiveDataRedactorInterface` for cache keys, values, backend diagnostics, and provider payloads where needed.
 
 ### Dependencies (MUST)
 
@@ -8761,3 +7098,1666 @@ N/A
   - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
 - [ ] Коли `platform.cache` увімкнено, інші пакети можуть використовувати PSR-16 cache без знання драйверів, а ключі не витікають у logs/metrics.
 - [ ] When using file store with TTL, then expired values are not returned and operations are observable via noop-safe meter/tracer.
+
+---
+
+### 4.250.0 coretsia/http-client (outgoing HTTP) (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.250.0"
+owner_path: "packages/platform/http-client/"
+
+package_id: "platform/http-client"
+composer: "coretsia/platform-http-client"
+kind: runtime
+module_id: "platform.http-client"
+
+goal: "Надати canonical outbound PSR-18 клієнт із deterministic middleware order та жорсткою redaction-політикою (Authorization/Cookie/URL/query), з noop-safe observability і без залежності від inbound HTTP пакетів."
+provides:
+- 'DI binding для `Psr\Http\Client\ClientInterface` (PSR-18)'
+- "Deterministic middleware stack: timeout/retry/headers/tracecontext/redacted logging"
+- "Deterministic retry/backoff (ints only, stable list, no randomness)"
+- "Tracecontext injection (noop-safe)"
+- "Security: no payload/PII/Authorization/Cookie logging; no raw URL/query"
+
+tags_introduced: []
+config_roots_introduced: ["http_client"]
+artifacts_introduced: []
+
+adr: docs/adr/ADR-XXXX-http-client-outgoing.md
+ssot_refs: []
+---
+
+- [ ] update `4.250.0 coretsia/http-client` to consume `SensitiveDataRedactorInterface` for outbound request/response diagnostics, headers, URLs, tokens, and provider payloads.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - `core/contracts` — tracing/metrics/context propagation ports
+  - `core/foundation` — DI/config baseline
+  - (policy) Phase 0 determinism: retry/backoff ints only; no randomness
+  - (policy) Phase 1 redaction: never log Authorization/Cookie/Set-Cookie; never log raw URL/query (hash/len only)
+
+- Required deliverables (exact paths):
+  - `docs/adr/ADR-XXXX-http-client-outgoing.md` — ADR (locked before impl)
+
+- Required config roots/keys:
+  - `http_client` / `http_client.*` — this epic introduces the root & keys
+
+- Required contracts / ports:
+  - `Psr\Http\Client\ClientInterface`
+  - `Psr\Http\Message\RequestInterface`
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Http\Message\UriInterface`
+  - `Psr\Http\Message\RequestFactoryInterface`
+  - `Psr\Http\Message\StreamFactoryInterface`
+  - `Psr\Log\LoggerInterface`
+  - (optional) `Coretsia\Contracts\Context\ContextAccessorInterface` (correlation/tracecontext input)
+  - `Coretsia\Contracts\Observability\Tracing\ContextPropagationInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+
+- Runtime expectation (policy, NOT deps):
+  - `platform/logging|tracing|metrics` provide implementations/noop-safe
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+- `platform/http` *(inbound)*
+- `platform/http-app`
+- `platform/errors`
+- `platform/problem-details`
+- `platform/logging`
+- `platform/tracing`
+- `platform/metrics`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Http\Client\ClientInterface`
+  - `Psr\Http\Message\RequestInterface`
+  - `Psr\Http\Message\ResponseInterface`
+  - `Psr\Http\Message\UriInterface`
+  - `Psr\Http\Message\RequestFactoryInterface`
+  - `Psr\Http\Message\StreamFactoryInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Context\ContextAccessorInterface` (if used)
+  - `Coretsia\Contracts\Observability\Tracing\ContextPropagationInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+
+### Transport ownership & discovery (MUST)
+
+- `platform/http-client` MUST NOT hard-bind to a concrete vendor transport via hidden probing/discovery.
+- One of the following single-choice models MUST be declared in ADR and enforced:
+
+  **Model A (preferred, matches filesystem/database pattern):**
+  - Introduce a discovery tag owned by this package:
+    - tag: `http_client.driver`
+  - Integrations packages provide concrete PSR-18 transports and register them via `http_client.driver` (e.g. curl/guzzle adapters).
+  - `platform/http-client` selects driver deterministically by config `http_client.driver` and decorates it with middleware.
+  - Tag introduction (MUST, if Model A)
+    tags_introduced:
+    - "http_client.driver"
+    - Owner: `platform/http-client`
+    - Owner constant MUST exist:
+      - `packages/core/foundation/src/Tag/ReservedTags.php` with `HTTP_CLIENT_DRIVER = 'http_client.driver'`
+
+  **Model B (minimal core):**
+  - This package does NOT provide a transport.
+  - It only decorates an already-bound `Psr\Http\Client\ClientInterface` from the container.
+  - If Model B is used, this epic MUST NOT claim “provides DI binding for ClientInterface”; it provides decorator/factory only.
+
+### Observability locks (MUST)
+
+- Metric labels MUST use allowlist only: `method,status,driver,operation,table,outcome`.
+  - MUST NOT label by `host`.
+  - If host is needed for debugging: only `host_hash=sha256(host)` as span attribute (NOT metric label).
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/http-client/src/Module/HttpClientModule.php` — runtime module
+- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceProvider.php` — DI wiring
+- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/http-client/config/http_client.php` — config subtree (no repeated root)
+- [ ] `packages/platform/http-client/config/rules.php` — config shape rules
+- [ ] `packages/platform/http-client/README.md` — docs (Observability / Errors / Security-Redaction)
+- [ ] `docs/guides/http-client.md` — usage examples + retry semantics
+
+- [ ] `packages/platform/http-client/src/Client/HttpClientFactory.php` — builds PSR-18 client + middleware stack
+- [ ] `packages/platform/http-client/src/Policy/HttpClientPolicy.php` — VO (timeouts, retry policy, redaction headers)
+- [ ] `packages/platform/http-client/src/Middleware/TimeoutMiddleware.php`
+- [ ] `packages/platform/http-client/src/Middleware/RetryMiddleware.php`
+- [ ] `packages/platform/http-client/src/Middleware/DefaultHeadersMiddleware.php`
+- [ ] `packages/platform/http-client/src/Middleware/TraceContextInjectMiddleware.php`
+- [ ] `packages/platform/http-client/src/Middleware/RedactingLoggerMiddleware.php`
+- [ ] `packages/platform/http-client/src/Retry/BackoffPolicy.php` — deterministic (ints only)
+- [ ] `packages/platform/http-client/src/Security/Redaction.php` — `hash/len`, header allow/deny lists
+- [ ] `packages/platform/http-client/src/Exception/HttpClientException.php` — errorCode `CORETSIA_HTTP_CLIENT_FAILED`
+
+#### Modifies
+
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-http-client-outgoing.md`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/http-client/composer.json`
+- [ ] `packages/platform/http-client/src/Module/HttpClientModule.php`
+- [ ] `packages/platform/http-client/src/Provider/HttpClientServiceProvider.php`
+- [ ] `packages/platform/http-client/config/http_client.php`
+- [ ] `packages/platform/http-client/config/rules.php`
+- [ ] `packages/platform/http-client/README.md`
+- [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/http-client/config/http_client.php`
+- [ ] Keys (dot):
+  - [ ] `http_client.enabled` = true
+  - [ ] `http_client.timeout_seconds` = 10
+  - [ ] `http_client.connect_timeout_seconds` = 3
+  - [ ] `http_client.retry.enabled` = true
+  - [ ] `http_client.retry.max_attempts` = 3
+  - [ ] `http_client.retry.allowed_methods` = ['GET','HEAD','PUT','DELETE']
+  - [ ] `http_client.retry.backoff_ms` = [0, 200, 500]
+  - [ ] `http_client.headers.default` = []
+  - [ ] `http_client.redaction.headers` = ['Authorization','Cookie','Set-Cookie']
+- [ ] Rules:
+  - [ ] `packages/platform/http-client/config/rules.php` enforces shape + int-only backoff
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] binds `Psr\Http\Client\ClientInterface` → built client instance (factory)
+  - [ ] binds PSR-17 factories if required by chosen PSR-18 implementation
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID` (for safe log context only)
+- [ ] Context writes (safe only):
+  - [ ] none
+- Reset discipline:
+  - N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `http.client` (attrs: `method`, `host`, `status`, `outcome`)
+- [ ] Metrics:
+  - [ ] `http.client.request_total` (labels: `method`, `status`, `outcome`)
+  - [ ] `http.client.duration_ms` (labels: `method`, `status`, `outcome`)
+  - [ ] `http.client.retry_total` (labels: `method`, `outcome=scheduled`)
+- [ ] Logs:
+  - [ ] never log raw URL/query/payload; only `host`, `method`, `status`, optional `hash(url)` if needed
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `packages/platform/http-client/src/Exception/HttpClientException.php` — errorCode `CORETSIA_HTTP_CLIENT_FAILED`
+- [ ] Mapping:
+  - [ ] reuse existing mapper (DefaultExceptionMapper) *(no dupes)*
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] Authorization/Cookie/Set-Cookie headers, tokens
+  - [ ] raw payload / PII
+  - [ ] raw URL/query
+- [ ] Allowed:
+  - [ ] `hash(value)` / `len(value)` / safe host+method
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If metrics/spans/logs exist → proof:
+  - [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → proof:
+  - [ ] `packages/platform/http-client/tests/Contract/RedactionNeverPrintsSensitiveHeadersContractTest.php`
+- [ ] If determinism exists → proof:
+  - [ ] `packages/platform/http-client/tests/Unit/RetryBackoffDeterministicTest.php`
+  - [ ] `packages/platform/http-client/tests/Contract/BackoffIsIntOnlyDeterministicContractTest.php`
+  - [ ] `packages/platform/http-client/tests/Contract/MiddlewareOrderDeterministicContractTest.php`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/http-client/tests/Unit/RetryBackoffDeterministicTest.php`
+  - [ ] `packages/platform/http-client/tests/Unit/RedactionHeaderListAppliedTest.php`
+- Contract:
+  - [ ] `packages/platform/http-client/tests/Contract/MiddlewareOrderDeterministicContractTest.php`
+  - [ ] `packages/platform/http-client/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/http-client/tests/Contract/BackoffIsIntOnlyDeterministicContractTest.php`
+  - [ ] `packages/platform/http-client/tests/Contract/RedactionNeverPrintsSensitiveHeadersContractTest.php`
+- Integration:
+  - [ ] `packages/platform/http-client/tests/Integration/RetryOnlyOnAllowedMethodsTest.php`
+  - [ ] `packages/platform/http-client/tests/Integration/TraceContextIsInjectedNoopSafeTest.php`
+  - [ ] `packages/platform/http-client/tests/Integration/RedactionDoesNotLogAuthorizationTest.php`
+- Gates/Arch:
+  - [ ] deptrac expectations satisfied (no forbidden deps)
+
+### DoD (MUST)
+
+- [ ] Deterministic middleware order + retry policy (ints only; no randomness)
+- [ ] No secret leakage (Authorization/Cookie/URL/query/payload) (tests)
+- [ ] Works with noop tracer/meter/logger
+- [ ] Docs updated (`README.md`, `docs/guides/http-client.md`)
+
+---
+
+### 4.260.0 coretsia/auth — Token/Bearer + optional JWT guard (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.260.0"
+owner_path: "packages/platform/auth/"
+
+package_id: "platform/auth"
+composer: "coretsia/platform-auth"
+kind: runtime
+module_id: "platform.auth"
+
+goal: "Коли увімкнено token/jwt guard, API може аутентифікуватись без session cookies, а 401/403 лишаються консистентні, без витоку токенів/claims у logs/spans/metrics."
+provides:
+- "Bearer token authenticator (PAT) як реалізація AuthenticatorInterface"
+- "Optional JWT authenticator + verifier (config-driven)"
+- "Deterministic guard selection rules (config) + redaction (hash/len only)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: "docs/adr/ADR-XXXX-token-bearer-jwt-guard.md"
+ssot_refs:
+- "docs/ssot/observability-and-errors.md"
+- "docs/ssot/metrics-policy.md"
+- "docs/ssot/config-and-env.md"
+---
+
+- [ ] update `4.260.0 platform/auth Token/Bearer + optional JWT guard` to consume `SensitiveDataRedactorInterface` for bearer tokens, JWTs, claims, and auth failure diagnostics.
+- [ ] update `4.260.0 platform/auth Token/Bearer + optional JWT guard` to consume SecretsResolverInterface for auth.guards.jwt.secret_ref when JWT authentication is enabled, resolving verification keys and signing keys only when signing is in scope, without exposing key material or tokens.
+- [ ] update `4.260.0 platform/auth Token/Bearer + optional JWT guard` to reuse the existing AuthProblemMapper and canonical ErrorHandlerInterface for token/JWT authentication failures, without introducing a second auth exception mapper or transport-specific error normalization.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - `4.160.0` — platform/auth skeleton + AuthMiddleware + base wiring exist.
+  - `4.40.0` — auth contracts exist (AuthenticatorInterface etc).
+
+- Required deliverables (exact paths):
+  - `packages/platform/auth/src/Http/Middleware/AuthMiddleware.php` — reused; guard selection extended deterministically.
+  - `packages/platform/auth/config/auth.php` — updated with guards config.
+  - `packages/platform/auth/config/rules.php` — updated shape rules.
+
+- Required config roots/keys:
+  - `auth` / `auth.guards.*` — must exist from 4.160.0; extended here.
+
+- Required tags:
+  - none new (reuses existing wiring from 4.160.0)
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Auth\AuthenticatorInterface`
+  - `Coretsia\Contracts\Auth\IdentityInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
+  - `Psr\Log\LoggerInterface`
+
+- Rails reused (MUST):
+  - Token/JWT raw values MUST NOT be logged; only `hash(token)` / `len(token)`.
+  - Metric labels MUST NOT contain token/jwt claims or high-cardinality user data.
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+- `platform/http`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Http\Server\MiddlewareInterface`
+  - `Psr\Http\Message\ServerRequestInterface`
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Auth\AuthenticatorInterface`
+  - `Coretsia\Contracts\Auth\IdentityInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+
+### Entry points / integration points (MUST)
+
+- HTTP:
+  - middleware: reuses existing `\Coretsia\Auth\Http\Middleware\AuthMiddleware::class` (4.160.0)
+  - integration: deterministic guard selection is config-driven (`auth.guards.*`)
+- Artifacts:
+  - none
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/auth/src/Auth/BearerTokenAuthenticator.php` — implements `AuthenticatorInterface`
+- [ ] `packages/platform/auth/src/Auth/Token/TokenRepositoryInterface.php` — internal interface (NOT cross-package port)
+- [ ] `packages/platform/auth/src/Auth/Token/InMemoryTokenRepository.php` — reference store (Phase 2)
+- [ ] `packages/platform/auth/src/Auth/Token/TokenHasher.php` — hashes only, no plaintext
+- [ ] `packages/platform/auth/src/Auth/JwtAuthenticator.php` (optional) — implements `AuthenticatorInterface`
+- [ ] `packages/platform/auth/src/Auth/Jwt/JwtVerifier.php` (optional) — issuer/audience/algs policy
+
+#### Modifies
+
+- [ ] `packages/platform/auth/config/auth.php` — add `auth.guards.*` keys + defaults; keep deterministic selection rules
+- [ ] `packages/platform/auth/config/rules.php` — enforce updated config shape
+- [ ] `packages/platform/auth/src/Provider/AuthServiceProvider.php` — register new authenticators/services; selection wiring config-driven
+- [ ] `packages/platform/auth/src/Http/Middleware/AuthMiddleware.php` — deterministic guard selection (no behavior randomness)
+- [ ] `packages/platform/auth/README.md` — document guard selection + redaction policy
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-token-bearer-jwt-guard.md`
+
+#### Package skeleton (if type=package)
+
+N/A
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/auth/config/auth.php`
+- [ ] Keys (dot):
+  - [ ] `auth.guards.default` = "session"
+  - [ ] `auth.guards.session.enabled` = true
+  - [ ] `auth.guards.token.enabled` = false
+  - [ ] `auth.guards.token.header` = "Authorization"
+  - [ ] `auth.guards.token.prefix` = "Bearer "
+  - [ ] `auth.guards.token.ttl_seconds` = 86400
+  - [ ] `auth.guards.token.revoke.enabled` = true
+  - [ ] `auth.guards.jwt.enabled` = false
+  - [ ] `auth.guards.jwt.issuer` = ""
+  - [ ] `auth.guards.jwt.audience` = ""
+  - [ ] `auth.guards.jwt.allowed_algs` = ["HS256"]
+  - [ ] `auth.guards.jwt.secret_ref` = ""   # resolved via SecretsResolverInterface; raw secrets in config are forbidden
+- [ ] Rules:
+  - [ ] `packages/platform/auth/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Auth\Auth\BearerTokenAuthenticator`
+  - [ ] registers: `Coretsia\Auth\Auth\JwtAuthenticator` (optional)
+  - [ ] guard selection in `AuthMiddleware` is deterministic and config-driven
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context writes (safe only):
+  - [ ] `actor_id` (safe id only)
+- [ ] Reset discipline:
+  - [ ] any in-memory token store implements `ResetInterface` only if it caches per-UoW (optional)
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `auth.authenticate` (attr: `driver=token|jwt`)
+- [ ] Metrics:
+  - [ ] reuse `auth.authenticate_total` / `auth.authenticate_failed_total` with `driver=token|jwt`
+- [ ] Logs:
+  - [ ] token invalid → warn/info without token dump (`hash/len` only)
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] none new required (reuse existing unauthenticated/forbidden flow from 4.160.0)
+- [ ] Mapping:
+  - [ ] reuse existing mapper from 4.160.0
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] bearer token/jwt raw value
+  - [ ] jwt claims that are PII/high-cardinality (esp. in metrics labels)
+- [ ] Allowed:
+  - [ ] `hash(token)` / `len(token)` only
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If Context writes exist → `packages/platform/auth/tests/Contract/ContextWriteSafetyTest.php` (reuse from 4.160.0 if applicable)
+- [ ] If metrics/spans/logs exist → `packages/platform/auth/tests/Contract/ObservabilityPolicyTest.php` (reuse; assert driver=token|jwt allowed)
+- [ ] If redaction exists → `packages/platform/auth/tests/Contract/RedactionDoesNotLeakTest.php` (reuse; assert token never appears raw)
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fake adapters:
+  - [ ] `FakeTracer` / `FakeMetrics` / `FakeLogger` capture events for assertions
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] (optional) token parsing/hasher deterministic tests if implemented
+- Contract:
+  - [ ] `packages/platform/auth/tests/Contract/NoSecretLoggingContractTest.php`
+- Integration:
+  - [ ] `packages/platform/auth/tests/Integration/BearerTokenInvalidReturns401Test.php`
+  - [ ] `packages/platform/auth/tests/Integration/BearerTokenValidSetsActorIdTest.php`
+- Gates/Arch:
+  - N/A
+
+### DoD (MUST)
+
+- [ ] No payload/token leakage (logs/spans/metrics)
+- [ ] Deterministic guard selection rules documented in README
+- [ ] Tests green
+- [ ] ADR updated:
+  - [ ] `docs/adr/ADR-XXXX-token-bearer-jwt-guard.md`
+- [ ] Non-goals / out of scope
+  - [ ] OIDC/JWKS discovery, enterprise SSO
+  - [ ] Збереження plaintext токенів (заборонено)
+  - [ ] Metric labels із token/jwt claims (заборонено)
+- [ ] Коли увімкнено token/jwt guard, API може аутентифікуватись без session cookies, а 401/403 лишаються консистентні.
+- [ ] When request has `Authorization: Bearer <token>` and token is valid, then `actor_id` is set and protected route passes; when invalid token, then 401 RFC7807 without token leakage.
+- [ ] Phase-compat addendum (Secrets/Env/No-leak locks)
+  - [ ] JWT secrets MUST be refs (MUST)
+    - [ ] JWT verification MUST NOT accept raw secret material in config.
+    - [ ] Any secret material MUST be provided as `secret_ref` and resolved via `Coretsia\Contracts\Secrets\SecretsResolverInterface`.
+      - [ ] Example: `auth.guards.jwt.secret_ref = "env:JWT_SECRET"`.
+  - [ ] Deterministic duration measurement (MUST)
+    - [ ] Any `*_duration_ms` metric MUST use `Coretsia\Foundation\Time\Stopwatch` (int ms); floats forbidden.
+
+---
+
+### 4.270.0 DTO validation adapter (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.270.0"
+owner_path: "packages/platform/validation/"
+
+package_id: "platform/validation"
+composer: "coretsia/platform-validation"
+kind: runtime
+module_id: "platform.validation"
+
+goal: "Додати DTO validation adapter поверх reference validation engine, де DTO rules декларуються атрибутами на властивостях і адаптуються в canonical array/rules model."
+provides:
+- "DTO validation adapter"
+- "Property-level validation attribute"
+- "Nested DTO flattening into canonical dot-notation rules/data"
+- "Reuse of base validator pipeline"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs: []
+---
+
+- [ ] update `4.270.0 DTO validation adapter` to avoid leaking raw DTO property values.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 4.30.0 — reference engine exists
+  - 1.50.1 — DTO policy/gate exists
+
+- Required deliverables (exact paths):
+  - `packages/platform/validation/src/Validation/Validator.php`
+  - `packages/platform/validation/src/Validation/ValidationRule.php`
+  - `packages/platform/validation/src/Support/Arr.php`
+  - `docs/guides/validation.md`
+
+- Required config roots/keys:
+  - `validation` / `validation.enabled`
+
+- Required tags:
+  - none
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Validation\ValidationResult`
+  - `Coretsia\Contracts\Validation\ValidationException`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/http-app`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Validation\ValidationResult`
+  - `Coretsia\Contracts\Validation\ValidationException`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/validation/src/Dto/DtoValidatorInterface.php` — DTO adapter API
+- [ ] `packages/platform/validation/src/Dto/DtoValidator.php` — reflection-based adapter
+- [ ] `packages/platform/validation/src/Dto/DtoValidationResult.php` — optional DTO-oriented wrapper
+- [ ] `packages/platform/validation/src/Attribute/ValidationRule.php` — property attribute for rules
+- [ ] `docs/guides/dto-validation.md` — DTO validation guide
+
+#### Modifies
+
+- [ ] `packages/platform/validation/config/validation.php` — add DTO adapter defaults if needed
+- [ ] `packages/platform/validation/README.md` — document DTO adapter
+- [ ] `docs/guides/validation.md` — cross-link DTO guide
+
+#### Package skeleton (if type=package)
+
+- [ ] `README.md`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/validation/config/validation.php`
+- [ ] Keys (dot):
+  - [ ] `validation.dto.enabled` = true
+  - [ ] `validation.dto.nullable_as_missing` = false
+  - [ ] `validation.dto.require_all_properties` = false
+  - [ ] `validation.dto.validate_nested` = true
+  - [ ] `validation.dto.nested_separator` = '.'
+- [ ] Rules:
+  - [ ] DTO config MUST NOT alter base engine determinism guarantees
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Platform\Validation\Dto\DtoValidator`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+N/A
+
+#### Errors
+
+N/A
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] raw DTO values
+  - [ ] reflection internals in diagnostics
+- [ ] Allowed:
+  - [ ] property paths
+  - [ ] rule ids
+  - [ ] safe params
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `tests/Contract/RedactionDoesNotLeakTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fixture DTO classes:
+  - [ ] `tests/Fixtures/Dto/...`
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/validation/tests/Unit/Dto/DtoValidatorTest.php`
+  - [ ] `packages/platform/validation/tests/Unit/Dto/DtoValidationResultTest.php`
+  - [ ] `packages/platform/validation/tests/Unit/Attribute/ValidationRuleTest.php`
+- Contract:
+  - [ ] `packages/platform/validation/tests/Contract/DtoAttributesDoNotAffectBaseEngineDeterminismContractTest.php`
+- Integration:
+  - [ ] `packages/platform/validation/tests/Integration/DtoValidationIntegrationTest.php`
+- Gates/Arch:
+  - [ ] deptrac updated (if needed)
+
+### DoD (MUST)
+
+- [ ] DTO adapter implemented
+- [ ] Attributes live only here, not in 4.30.0
+- [ ] Nested DTO validation works deterministically
+- [ ] DTO support reuses base validator instead of duplicating logic
+
+---
+
+### 4.280.0 Convenience facade/helpers (OPTIONAL) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.280.0"
+owner_path: "packages/platform/validation/"
+
+package_id: "platform/validation"
+composer: "coretsia/platform-validation"
+kind: runtime
+module_id: "platform.validation"
+
+goal: "Додати optional convenience facade/helpers поверх existing validation services, без зміни canonical engine contracts або deterministic policy."
+provides:
+- "Convenience facade API"
+- "Helper function for quick validator access"
+- "Sugar layer for application ergonomics"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs: []
+---
+
+- [ ] update `4.280.0 Convenience facade/helpers` to consume the shared redaction boundary instead of introducing helper-local redaction.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 4.30.0 — reference validation engine exists
+
+- Required deliverables (exact paths):
+  - `packages/platform/validation/src/Validation/Validator.php`
+  - `packages/platform/validation/src/Provider/ValidationServiceProvider.php`
+
+- Required config roots/keys:
+  - `validation` / `validation.enabled`
+
+- Required tags:
+  - none
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Validation\ValidatorInterface`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Validation\ValidatorInterface`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/validation/src/Validation.php` — facade-like convenience class
+- [ ] `packages/platform/validation/src/helpers.php` — global helper `validator()`
+
+#### Modifies
+
+- [ ] `packages/platform/validation/composer.json` — autoload helper if accepted
+- [ ] `packages/platform/validation/README.md` — helper/facade docs
+- [ ] `docs/guides/validation.md` — quick-start sugar examples
+
+#### Package skeleton (if type=package)
+
+- [ ] `README.md`
+
+#### Configuration (keys + defaults)
+
+- Files:
+  - N/A
+- Keys (dot):
+  - no new keys
+- [ ] Rules:
+  - [ ] helper/facade MUST delegate to canonical validator service
+
+#### Wiring / DI tags (when applicable)
+
+N/A
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+N/A
+
+#### Errors
+
+N/A
+
+#### Security / Redaction
+
+N/A
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+N/A
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A
+
+### Tests (MUST)
+
+- Unit:
+  - [ ] `packages/platform/validation/tests/Unit/ValidationFacadeTest.php`
+  - [ ] `packages/platform/validation/tests/Unit/Helpers/ValidatorHelperTest.php`
+- Contract:
+  - [ ] `packages/platform/validation/tests/Contract/FacadeAndHelperDelegateToCanonicalValidatorContractTest.php`
+- Integration:
+  - [ ] `packages/platform/validation/tests/Integration/FacadeAndHelperIntegrationTest.php`
+- Gates/Arch:
+  - [ ] deptrac updated (if needed)
+
+### DoD (MUST)
+
+- [ ] Facade/helper implemented
+- [ ] Canonical contracts and determinism policy unchanged
+- [ ] Sugar layer is optional and purely delegating
+
+---
+
+### 4.290.0 coretsia/encryption — Data encryption + key management (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.290.0"
+owner_path: "packages/platform/encryption/"
+
+package_id: "platform/encryption"
+composer: "coretsia/platform-encryption"
+kind: runtime
+module_id: "platform.encryption"
+
+goal: "Коли `platform.encryption` увімкнено, інші пакети можуть шифрувати/дешифрувати дані через encrypter port без витоку payload/keys і з deterministic failures."
+provides:
+- "DI-resolvable encrypter (sodium) + key selection без витоку key material"
+- "Deterministic error codes + noop-safe path (NullEncrypter)"
+- "Key resolution via `SecretsResolverInterface` (`secret_ref`)"
+
+tags_introduced: []
+config_roots_introduced: ["encryption"]
+artifacts_introduced: []
+
+adr: docs/adr/ADR-XXXX-data-encryption-key-management.md
+ssot_refs: []
+---
+
+- [ ] update `4.290.0 coretsia/encryption` to consume `SensitiveDataRedactorInterface` for key refs, key ids, ciphertext/plaintext diagnostics, and failure summaries.
+- [ ] update `4.290.0 platform/encryption` to consume SecretsResolverInterface for encryption.keys.*.secret_ref, ensuring fail-closed key resolution and preventing resolved key material from entering logs, diagnostics, or artifacts.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Required SSoT registries updated:
+  - `docs/ssot/config-roots.md` includes `encryption` root (owner `platform/encryption`)
+- Dependency hygiene:
+  - MUST use `SecretsResolverInterface` via contracts only; MUST NOT depend on `platform/secrets` compile-time.
+
+- Epic prerequisites:
+  - N/A
+
+- Required deliverables (exact paths):
+  - N/A
+
+- Required config roots/keys:
+  - `encryption.*` — root introduced by this package
+
+- Required tags:
+  - N/A
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface` — resolves key bytes by `secret_ref`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface` — spans (noop-safe)
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface` — metrics (noop-safe)
+  - `Coretsia\Contracts\Runtime\ResetInterface` — only if stateful caches exist (optional)
+  - `Coretsia\Contracts\Crypto\EncrypterInterface` — encrypter port (if exists/added)
+  - `Coretsia\Contracts\Crypto\KeyManagerInterface` — key selection port (if exists/added)
+  - `Psr\Log\LoggerInterface` — logging (redacted)
+
+- Runtime expectation (policy, NOT deps):
+  - `platform/logging|tracing|metrics` provide implementations/noop-safe
+  - `platform/secrets` binds `SecretsResolverInterface`
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `platform/secrets` (use contracts only)
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Secrets\SecretsResolverInterface`
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Coretsia\Contracts\Runtime\ResetInterface` (optional)
+  - `Coretsia\Contracts\Crypto\EncrypterInterface` (if exists/added)
+  - `Coretsia\Contracts\Crypto\KeyManagerInterface` (if exists/added)
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/core/contracts/src/Crypto/EncrypterInterface.php`
+- [ ] `packages/core/contracts/src/Crypto/KeyManagerInterface.php`
+
+- [ ] `packages/platform/encryption/composer.json` — package definition
+- [ ] `packages/platform/encryption/src/Module/EncryptionModule.php` — runtime module entry
+- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceProvider.php` — DI wiring
+- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/encryption/config/encryption.php` — config subtree (`encryption.*`)
+- [ ] `packages/platform/encryption/config/rules.php` — config shape enforcement
+- [ ] `packages/platform/encryption/README.md` — docs (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
+- [ ] `packages/platform/encryption/src/Key/StaticKeyManager.php` — selects active key id (no key bytes in logs)
+- [ ] `packages/platform/encryption/src/Encryption/SodiumEncrypter.php` — ext-sodium implementation
+- [ ] `packages/platform/encryption/src/Encryption/NullEncrypter.php` — noop/dev
+- [ ] `packages/platform/encryption/src/Exception/EncryptionException.php` — deterministic error codes
+- [ ] `packages/core/foundation/src/Tag/ReservedTags.php` — optional constants (if needed)
+- [ ] `packages/platform/encryption/tests/Contract/EncryptDecryptRoundTripTest.php` — round-trip proof
+- [ ] `packages/platform/encryption/tests/Contract/WrongKeyThrowsDeterministicExceptionTest.php` — deterministic failure proof
+
+#### Modifies
+
+- [ ] `packages/platform/encryption/README.md` — integration expectations + redaction policy
+- [ ] `packages/platform/encryption/config/rules.php` — shape completeness as impl evolves
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-data-encryption-key-management.md`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/encryption/composer.json`
+- [ ] `packages/platform/encryption/src/Module/EncryptionModule.php` (runtime only)
+- [ ] `packages/platform/encryption/src/Provider/EncryptionServiceProvider.php` (runtime only)
+- [ ] `packages/platform/encryption/config/encryption.php`  # returns subtree (no repeated root)
+- [ ] `packages/platform/encryption/config/rules.php`
+- [ ] `packages/platform/encryption/README.md`
+- [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/encryption/config/encryption.php`
+- [ ] Keys (dot):
+  - [ ] `encryption.enabled` = false
+  - [ ] `encryption.driver` = "null"   # "null"|"sodium"
+  - [ ] `encryption.active_key_id` = "default"
+  - [ ] `encryption.keys` = []         # map keyId => {secret_ref: string}
+  - [ ] `encryption.aad.enabled` = false
+- [ ] Rules:
+  - [ ] `packages/platform/encryption/config/rules.php` enforces shape
+
+- Types (cemented):
+  - `encryption.enabled`: bool
+  - `encryption.driver`: enum `"null"|"sodium"`
+  - `encryption.active_key_id`: non-empty string (when driver != "null")
+  - `encryption.keys`: map<string, {secret_ref: string}> (keys sorted/validated by rules.php)
+  - `encryption.aad.enabled`: bool
+
+#### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Contracts\Crypto\EncrypterInterface` (Null or Sodium)
+  - [ ] registers: `Coretsia\Contracts\Crypto\KeyManagerInterface` (`StaticKeyManager`)
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+- [ ] Context reads:
+  - [ ] `ContextKeys::CORRELATION_ID` (safe logs)
+- [ ] Context writes (safe only):
+  - N/A
+- [ ] Reset discipline:
+  - [ ] stateful caches (if any) implement `ResetInterface` + tag `kernel.reset`
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `crypto.encrypt`
+  - [ ] `crypto.decrypt`
+- [ ] Metrics:
+  - [ ] `crypto.encrypt_total` (labels: `driver`, `outcome`)
+  - [ ] `crypto.decrypt_total` (labels: `driver`, `outcome`)
+  - [ ] `crypto.decrypt_failed_total` (labels: `driver`, `outcome`)
+  - [ ] `crypto.duration_ms` (labels: `driver`, `operation`, `outcome`)
+- [ ] Logs:
+  - [ ] failures log key id only (no key bytes), no payload
+
+#### Errors
+
+- [ ] Exceptions introduced:
+  - [ ] `Coretsia\Encryption\Exception\EncryptionException` — errorCode(s) `CORETSIA_CRYPTO_ENCRYPT_FAILED`, `CORETSIA_CRYPTO_DECRYPT_FAILED`, `CORETSIA_CRYPTO_KEY_MISSING`
+- [ ] Mapping:
+  - [ ] reuse default mapper (no dupes) OR add mapper if explicit httpStatus hints are required
+- HTTP status hint policy:
+  - N/A (domain-level; mapping depends on caller)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] key material
+  - [ ] resolved `secret_ref` value
+  - [ ] plaintext/ciphertext payload
+- [ ] Allowed:
+  - [ ] key id (safe)
+  - [ ] `len(payload)` (optional)
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
+- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (only if reset is introduced)
+- [ ] If metrics/spans/logs exist → `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → covered by contract tests (no payload/keys leak)
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fake adapters:
+  - [ ] FakeTracer / FakeMetrics / FakeLogger capture events for assertions (as needed)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/encryption/tests/Contract/EncryptDecryptRoundTripTest.php`
+  - [ ] `packages/platform/encryption/tests/Contract/WrongKeyThrowsDeterministicExceptionTest.php`
+  - [ ] `packages/platform/encryption/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- Integration:
+  - N/A
+- Gates/Arch:
+  - N/A
+
+### DoD (MUST)
+
+- [ ] Spec locked (this epic text reviewed + no open questions)
+- [ ] Implementation complete
+- [ ] Tests green
+- [ ] Gates/Arch green
+- [ ] Docs complete
+- [ ] No secret/payload leakage
+- [ ] Deterministic exception codes
+- [ ] If contracts ports were added: ADR merged + contracts tests updated
+- [ ] ADR present: `docs/adr/ADR-XXXX-data-encryption-key-management.md`
+- [ ] Non-goals / out of scope
+  - [ ] KMS integrations (Vault/AWS KMS) — Phase 6+
+  - [ ] Виносити crypto vendor namespaces у contracts (заборонено)
+  - [ ] Логувати payload (заборонено)
+- [ ] Usually present when enabled in presets/bundles:
+  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+  - [ ] `platform/secrets` binds SecretsResolverInterface
+- [ ] Коли `platform.encryption` увімкнено, інші пакети можуть шифрувати/дешифрувати дані через encrypter port без витоку payload/keys і з deterministic failures.
+- [ ] When decrypt uses wrong key id, then deterministic exception code is produced and no payload is logged.
+- [ ] Solves:
+  - [ ] Дати DI-resolvable encrypter (sodium) + key selection без витоку key material
+  - [ ] Забезпечити deterministic error codes + noop-safe path (NullEncrypter)
+  - [ ] Використання `SecretsResolverInterface` для key `secret_ref`
+- [ ] Non-goals / out of scope:
+  - [ ] KMS integrations (Vault/AWS KMS) — Phase 6+
+  - [ ] Виносити crypto vendor namespaces у contracts (заборонено)
+  - [ ] Логувати payload (заборонено)
+
+---
+
+### 4.300.0 coretsia/lock — Lock factory + reference drivers (SHOULD) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.300.0"
+owner_path: "packages/platform/lock/"
+
+package_id: "platform/lock"
+composer: "coretsia/platform-lock"
+kind: runtime
+module_id: "platform.lock"
+
+goal: "Коли `platform.lock` увімкнено, scheduler/queue (та інші) можуть створювати lock-и через `LockFactoryInterface` без Redis і без витоку raw key."
+provides:
+- "Reference lock factory (`in_memory`, `file`) через contracts `LockFactoryInterface`"
+- "Safe file locks via filesystem policy (no traversal/symlinks)"
+- "Redaction helpers for lock keys (hash/len only)"
+
+tags_introduced: []
+config_roots_introduced: ["lock"]
+artifacts_introduced: []
+
+adr: docs/adr/ADR-XXXX-lock-factory-reference-drivers.md
+ssot_refs: []
+---
+
+- [ ] update `4.300.0 platform/lock` to consume SensitiveDataRedactorInterface for lock-key and filesystem diagnostics where redaction is needed, without duplicating the shared redaction engine or replacing lock-owned safe key hash/len semantics.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Required SSoT registries updated:
+  - `docs/ssot/config-roots.md` includes `lock` root (owner `platform/lock`)
+- Filesystem integration policy (optional deps safe):
+  - File lock driver MUST rely only on `Coretsia\Contracts\Filesystem\DiskInterface` (contracts).
+  - This package MUST NOT require `platform/filesystem` as compile-time dependency.
+  - If file driver selected but DiskInterface is not bound: deterministic failure `CORETSIA_LOCK_DISK_NOT_AVAILABLE` (no paths leaked).
+
+- Epic prerequisites:
+  - N/A
+
+- Required deliverables (exact paths):
+  - N/A
+
+- Required config roots/keys:
+  - `lock.*` — root introduced by this package
+
+- Required tags:
+  - N/A
+
+- Required contracts / ports:
+  - `Coretsia\Contracts\Lock\LockFactoryInterface`
+  - `Coretsia\Contracts\Lock\LockInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface` (only if file driver uses Disk)
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+  - `Psr\Log\LoggerInterface`
+
+- Runtime expectation (policy, NOT deps):
+  - `platform/logging|tracing|metrics` provide implementations/noop-safe
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+
+Forbidden:
+
+- `platform/http`
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- PSR:
+  - `Psr\Log\LoggerInterface`
+- Contracts:
+  - `Coretsia\Contracts\Lock\LockFactoryInterface`
+  - `Coretsia\Contracts\Lock\LockInterface`
+  - `Coretsia\Contracts\Filesystem\DiskInterface` (if file driver uses Disk)
+  - `Coretsia\Contracts\Observability\Tracing\TracerPortInterface`
+  - `Coretsia\Contracts\Observability\Metrics\MeterPortInterface`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `packages/platform/lock/composer.json` — package definition
+- [ ] `packages/platform/lock/src/Module/LockModule.php` — runtime module entry
+- [ ] `packages/platform/lock/src/Provider/LockServiceProvider.php` — DI wiring
+- [ ] `packages/platform/lock/src/Provider/LockServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/lock/config/lock.php` — config subtree (`lock.*`)
+- [ ] `packages/platform/lock/config/rules.php` — config shape enforcement
+- [ ] `packages/platform/lock/README.md` — docs (Observability / Errors / Security-Redaction)
+- [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` — noop-safe contract
+- [ ] `packages/platform/lock/src/Lock/InMemoryLock.php`
+- [ ] `packages/platform/lock/src/Lock/InMemoryLockFactory.php`
+- [ ] `packages/platform/lock/src/Lock/FileLock.php`
+- [ ] `packages/platform/lock/src/Lock/FileLockFactory.php` — uses filesystem SafePathJoiner/Disk
+- [ ] `packages/platform/lock/src/Security/Redaction.php` — `hashKey()`, `len()`
+- [ ] `packages/platform/lock/tests/Integration/InMemoryLockAcquireReleaseTest.php`
+- [ ] `packages/platform/lock/tests/Integration/FileLockAcquireReleaseTest.php`
+
+#### Modifies
+
+- [ ] `packages/platform/lock/README.md` — driver options + redaction policy
+- [ ] `packages/platform/lock/config/rules.php` — shape completeness as impl evolves
+- [ ] `docs/adr/INDEX.md` — register:
+  - [ ] `docs/adr/ADR-XXXX-lock-factory-reference-drivers.md`
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/lock/composer.json`
+- [ ] `packages/platform/lock/src/Module/LockModule.php` (runtime only)
+- [ ] `packages/platform/lock/src/Provider/LockServiceProvider.php` (runtime only)
+- [ ] `packages/platform/lock/config/lock.php`  # returns subtree (no repeated root)
+- [ ] `packages/platform/lock/config/rules.php`
+- [ ] `packages/platform/lock/README.md`
+- [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php` (runtime only)
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/lock/config/lock.php`
+- [ ] Keys (dot):
+  - [ ] `lock.enabled` = true
+  - [ ] `lock.default` = "in_memory"
+  - [ ] `lock.file.path` = "packages/applications/skeleton/var/locks"
+- [ ] Rules:
+  - [ ] `packages/platform/lock/config/rules.php` enforces shape
+
+#### Wiring / DI tags (when applicable)
+
+- Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\Contracts\Lock\LockFactoryInterface` (selects driver by config)
+  - [ ] registers: `Coretsia\Contracts\Lock\LockInterface` instances created by factory
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Spans:
+  - [ ] `lock.acquire`
+  - [ ] `lock.release`
+- [ ] Metrics:
+  - [ ] `lock.acquire_total` (labels: `driver`, `outcome`)
+  - [ ] `lock.contention_total` (labels: `driver`, `outcome`)
+  - [ ] `lock.acquire_duration_ms` (labels: `driver`, `outcome`)
+- [ ] Logs:
+  - [ ] never log raw key; only `hash(key)`
+
+#### Errors
+
+N/A
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak:
+  - [ ] raw lock key
+- [ ] Allowed:
+  - [ ] `hash(key)` / `len(key)`
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If Context writes exist → `tests/Contract/ContextWriteSafetyTest.php` (N/A)
+- [ ] If `kernel.reset` used → `tests/Contract/ResetWiringTest.php` (N/A)
+- [ ] If metrics/spans/logs exist → `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- [ ] If redaction exists → proven by integration tests + logger assertions (no raw key)
+
+#### Test harness / fixtures (when integration is needed)
+
+- [ ] Fake adapters:
+  - [ ] FakeLogger capture messages to assert no raw key leakage (as needed)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/lock/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+- Integration:
+  - [ ] `packages/platform/lock/tests/Integration/InMemoryLockAcquireReleaseTest.php`
+  - [ ] `packages/platform/lock/tests/Integration/FileLockAcquireReleaseTest.php`
+- Gates/Arch:
+  - N/A
+
+### DoD (MUST)
+
+- [ ] Spec locked (this epic text reviewed + no open questions)
+- [ ] Implementation complete
+- [ ] Tests green
+- [ ] Gates/Arch green
+- [ ] Docs complete
+- [ ] file lock path safety enforced
+- [ ] key redaction enforced
+- [ ] ADR present: `docs/adr/ADR-XXXX-lock-factory-reference-drivers.md`
+- [ ] Solves:
+  - [ ] Reference lock factory (`in_memory`, `file`) через contracts `LockFactoryInterface`
+  - [ ] Безпечні file locks через filesystem policy (no traversal/symlinks)
+  - [ ] No secret leakage for lock keys
+- [ ] Non-goals / out of scope:
+  - [ ] Redis lock (Phase 6+ integration)
+  - [ ] Виносити lock keys у metric labels (заборонено)
+- [ ] Usually present when enabled:
+  - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
+- [ ] Коли `platform.lock` увімкнено, scheduler/queue (та інші) можуть створювати lock-и через `LockFactoryInterface` без Redis і без витоку raw key.
+- [ ] When two contenders try to acquire same lock, then only one acquires and contention metric increments.
+
+---
+
+### 4.310.0 Platform database-driver-sqlserver (MUST) [IMPL]
+
+---
+type: package
+phase: 4
+epic_id: "4.310.0"
+owner_path: "packages/platform/database-driver-sqlserver/"
+
+package_id: "platform/database-driver-sqlserver"
+composer: "coretsia/platform-database-driver-sqlserver"
+kind: runtime
+module_id: "platform.database-driver-sqlserver"
+
+goal: "Надати runtime SQL Server драйвер для `platform/database` через tag `database.driver` із lazy-connect та deterministic DSN/options без leakage."
+provides:
+- "SQL Server driver implementation (PDO sqlsrv) for `DatabaseDriverInterface`"
+- "Wiring into `platform/database` via tag `database.driver` meta `{name:'sqlserver'}`"
+- "Deterministic DSN builder + canonical PDO options mapping (string keys only)"
+- "SQL Server dialect (`SqlDialectInterface`) (TOP/offset-fetch, identity, returning/insert-id нюанси)"
+- "Value normalization policy: no-floats"
+- "Deterministic exception hygiene (no raw SQL/DSN/secrets)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+adr: none
+ssot_refs:
+- "docs/ssot/database-config-schema.md"
+- "docs/ssot/database-pdo-options.md"
+- "docs/ssot/database-redaction.md"
+---
+
+- [ ] update `4.310.0 platform/database-driver-sqlserver` to follow the shared database redaction policy.
+- [ ] update `4.310.0 platform/database-driver-sqlserver` to support credentials resolved by the canonical database connection layer when secret_ref is enabled, without introducing driver-local secret resolution or logging raw credentials.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - 1.150.0 — `core/contracts` Database ports exist
+  - 4.80.0 — `platform/database` core exists and OWNS `database.driver` + `database` root schema
+
+- Canonical schema prerequisites (MUST):
+  - `docs/ssot/database-config-schema.md` exists and locks:
+    - per-driver allowlist for `connections.*.config` (this driver)
+    - per-driver allowlist for `connections.*.tuning` (NO secrets)
+    - `database.pdo.options` allowlist (string keys only)
+  - `docs/ssot/database-pdo-options.md` exists and locks canonical keys + merge policy
+  - `docs/ssot/database-redaction.md` exists and locks no-SQL/no-DSN output policy
+
+- Required tags:
+  - `database.driver` — integration point (owner: platform/database)
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+
+- `core/contracts`
+- `core/foundation`
+- `platform/database`
+
+Forbidden:
+
+- `platform/http`
+- `platform/migrations`
+- other `platform/database-driver-*` packages
+- `integrations/*`
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Database\DatabaseDriverInterface`
+  - `Coretsia\Contracts\Database\ConnectionInterface`
+  - `Coretsia\Contracts\Database\QueryResultInterface`
+  - `Coretsia\Contracts\Database\SqlDialectInterface`
+
+- MUST ensure its `ConnectionInterface` implementation returns:
+  - `name()` = `$connectionName` passed into `connect(...)`
+  - `driverId()` = driver's logical id (`sqlite|mysql|mariadb|pgsql|sqlserver`)
+
+### Entry points / integration points (MUST)
+
+- Kernel hooks/tags:
+  - tag: `database.driver` (owner: platform/database)
+  - meta allowlist (MUST): `{name:'sqlserver'}`
+  - MUST reference the owner tag constant from `platform/database`.
+
+#### PDO options canonical map (MUST)
+
+- `platform/database` owns the canonical merge:
+  - effective map is passed to the driver via `$config['pdo_options']`
+  - keys are canonical string keys only (no PDO constants)
+- Driver MUST:
+  - treat `$config['pdo_options']` as the effective canonical map (already merged upstream)
+  - map canonical keys → vendor attrs internally (PDO::ATTR_* is internal to this package)
+  - be deterministic (stable mapping + stable normalization)
+  - MUST NOT read global config directly
+
+#### Exception hygiene (MUST)
+
+For any thrown exception from driver/connect/execute:
+- MUST NOT include: raw SQL, DSN, username, password, token, file paths (if any)
+- MAY include: `driverId`, `connectionName`, `sql_hash/sql_len` (if query-related), stable error code/category
+
+Update the driver epic text to explicitly mention:
+- connectionName may appear in message/spans/logs
+- metrics label uses platform/database policy (allowlist/hash)
+
+#### Dependency note (MUST)
+
+Because we do NOT introduce a shared PDO epic:
+- remove any mention of dependency on `platform/database-driver-pdo`
+- keep duplicated PDO infra inside each driver package, but require semantic parity via tests + SSoT refs:
+  - `docs/ssot/database-pdo-options.md`
+  - `docs/ssot/database-redaction.md`
+  - (optional) `docs/ssot/database-config-schema.md` if adopted in 4.80.0
+
+### Deliverables (MUST)
+
+#### Creates
+
+Package skeleton:
+- [ ] `packages/platform/database-driver-sqlserver/composer.json`
+- [ ] `packages/platform/database-driver-sqlserver/src/Module/DatabaseDriverSqlserverModule.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceProvider.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceFactory.php` — Stateless factory/wiring helper: builds services from DI+config; MUST NOT keep mutable runtime state (no caches/buffers).
+- [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php` — MUST return `[]`
+- [ ] `packages/platform/database-driver-sqlserver/config/rules.php`
+- [ ] `packages/platform/database-driver-sqlserver/README.md`
+- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+Shared PDO infra (duplicated per driver by design):
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoConnection.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoConnector.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Pdo/PdoOptionsCanonicalizer.php` — validates + normalizes EFFECTIVE canonical options map (string keys)
+  - MUST NOT merge global base options (ownership is platform/database)
+  - input source is `$config['pdo_options']` (already merged upstream)
+  - MUST hard-fail on unknown keys and any float-like values
+
+SQL Server implementation:
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/PdoSqlserverDriver.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverDialect.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverDsnBuilder.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverPdoOptionsMapper.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverValueNormalizer.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Driver/Sqlserver/SqlserverExceptionHygiene.php`
+
+Tests:
+- [ ] `packages/platform/database-driver-sqlserver/tests/Integration/Wiring/SqlserverDriverServiceWiringTest.php`
+- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Modifies
+
+- [ ] `docs/guides/database.md` — add/adjust SQL Server module enable example (`platform.database-driver-sqlserver`)
+
+#### Package skeleton (if type=package)
+
+- [ ] `packages/platform/database-driver-sqlserver/composer.json`
+- [ ] `packages/platform/database-driver-sqlserver/src/Module/DatabaseDriverSqlserverModule.php`
+- [ ] `packages/platform/database-driver-sqlserver/src/Provider/DatabaseDriverSqlserverServiceProvider.php`
+- [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php`
+- [ ] `packages/platform/database-driver-sqlserver/config/rules.php`
+- [ ] `packages/platform/database-driver-sqlserver/README.md`
+- [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+
+#### Configuration (keys + defaults)
+
+- [ ] Files:
+  - [ ] `packages/platform/database-driver-sqlserver/config/database_driver_sqlserver.php`
+- [ ] Keys (dot):
+  - [ ] N/A (package does not own keys; MUST return `[]`)
+- [ ] Rules:
+  - [ ] `packages/platform/database-driver-sqlserver/config/rules.php` enforces: MUST return `[]`
+
+Driver MUST NOT read global config directly.
+It MUST rely exclusively on:
+- `$config` (connection config; secrets allowed)
+- `$tuning` (NO secrets; already merged by platform/database)
+
+#### Wiring / DI tags (when applicable)
+
+- [ ] Tags introduced (this epic is the OWNER):
+  - N/A
+- [ ] ServiceProvider wiring evidence:
+  - [ ] registers: `Coretsia\DatabaseDriverSqlserver\Driver\Sqlserver\PdoSqlserverDriver`
+  - [ ] adds tag: `database.driver` priority `0` meta `{name:'sqlserver'}`
+
+#### Artifacts / outputs (if applicable)
+
+N/A
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+#### Context & UoW
+
+N/A
+
+#### Observability (policy-compliant)
+
+- [ ] Delegates observability to `platform/database`
+- [ ] MUST NOT emit raw SQL/DSN/secrets
+
+#### Errors
+
+- [ ] Deterministic exception hygiene (no secrets / no SQL / no DSN)
+
+#### Security / Redaction
+
+- [ ] MUST NOT leak: DSN credentials / env secrets / raw SQL
+- [ ] Allowed: driver id, connection name, hash/len summaries
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+#### Required policy tests matrix
+
+- [ ] If redaction exists → `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+
+#### Test harness / fixtures (when integration is needed)
+
+N/A (wiring-only; no real SQL Server required)
+
+### Tests (MUST)
+
+- Unit:
+  - N/A
+- Contract:
+  - [ ] `packages/platform/database-driver-sqlserver/tests/Contract/CrossCuttingNoopDoesNotThrowTest.php`
+  - [ ] `packages/platform/database-driver-sqlserver/tests/Contract/NoDsnOrSecretLeakInDriverExceptionsContractTest.php`
+- Integration:
+  - [ ] `packages/platform/database-driver-sqlserver/tests/Integration/Wiring/SqlserverDriverServiceWiringTest.php`
+- Gates/Arch:
+  - [ ] deptrac: forbidden deps enforced (no platform/http, no platform/migrations, no other driver packages)
+
+### DoD (MUST)
+
+- [ ] Driver module wired via tag `database.driver` meta `{name:'sqlserver'}`
+- [ ] Lazy-connect enforced
+- [ ] No DSN/SQL/secrets leakage proven by contract test
+- [ ] Tests green + README/docs updated
+- [ ] No new config roots/keys introduced (config subtree is `[]`)
+
+---
+
+### 4.320.0 Filesystem drivers (S3/FTP/SFTP) (SHOULD) [DOC]
+
+---
+type: docs
+phase: 4
+epic_id: "4.320.0"
+owner_path: "docs/architecture/filesystem-drivers.md"
+
+goal: "Зафіксувати ownership та parity-інваріанти для filesystem drivers (S3/FTP/SFTP): drivers тільки в integrations/*, platform/filesystem не залежить від них, і драйвери не витікають secrets/paths."
+provides:
+- "Ownership rule: drivers only in `integrations/*`"
+- "Parity semantics invariants (exists/get/put/delete/list)"
+- "Security/redaction rules for drivers (secret_ref; no raw paths)"
+
+tags_introduced: []
+config_roots_introduced: []
+artifacts_introduced: []
+
+adr: none
+ssot_refs:
+- docs/ssot/filesystem-driver-parity.md
+---
+
+- [ ] update `4.320.0 Filesystem drivers (S3/FTP/SFTP)` to document SecretsResolverInterface consumption by future credential-bearing integrations through secret_ref, without adding secret resolution to platform/filesystem or its local driver.
+
+### Dependencies (MUST)
+
+#### Preconditions (MUST)
+
+- Epic prerequisites:
+  - `platform/filesystem` exists as canonical filesystem layer (DiskManager + SafePathJoiner)
+  - `core/contracts` provides `DiskInterface`
+
+- Required deliverables (exact paths):
+  - `packages/core/contracts/src/Filesystem/DiskInterface.php` — driver API surface
+  - `packages/platform/filesystem/README.md` — MUST reference the ownership rule doc after this epic lands
+
+#### Compile-time deps (deptrac-enforceable) (MUST)
+
+Depends on:
+- none
+
+Forbidden:
+- none
+
+#### Uses ports (API surface, NOT deps) (optional)
+
+- Contracts:
+  - `Coretsia\Contracts\Filesystem\DiskInterface`
+
+### Entry points / integration points (MUST)
+
+N/A
+
+### Deliverables (MUST)
+
+#### Creates
+
+- [ ] `docs/architecture/filesystem-drivers.md` — drivers table + invariants + tests outline
+- [ ] `docs/ssot/filesystem-driver-parity.md` — contract-like semantics (exists/get/put/delete/list)
+- [ ] `tools/tests/Fixtures/FilesystemS3App/` — framework fixtures plan (Phase 6+, optional)
+
+#### Modifies
+
+- [ ] `packages/platform/filesystem/README.md` — reference ownership rule + ssot refs
+- [ ] `docs/ssot/INDEX.md` — register:
+  - [ ] `docs/ssot/filesystem-driver-parity.md`
+
+### Cross-cutting (only if applicable; otherwise `N/A`)
+
+N/A
+
+### Verification (TEST EVIDENCE) (MUST when applicable)
+
+N/A *(DOC epic; proof is the existence of the docs + referenced links from platform/filesystem README)*
+
+### Tests (MUST)
+
+N/A
+
+### DoD (MUST)
+
+- [ ] Ownership rule written and referenced by `platform/filesystem` README
+- [ ] Parity test outline exists (what to test, where to put fixtures)
+- [ ] Security/redaction rules for drivers documented (secret_ref; no raw paths)
+- [ ] ensure `platform/filesystem/README.md` references the ownership + parity docs as normative

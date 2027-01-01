@@ -42,6 +42,98 @@ This document fixes the canonical commands/entrypoints that actually exist in th
   - which entrypoint is canonical, and which one is alias/compat, and MUST guarantee behavior equivalence (semantics/outputs) in deterministic mode.
 - When an entrypoint is migrated (the canonical one changes), the previous canonical entrypoint SHOULD remain as a compat alias for at least one development phase (or until the next cutline), and MUST be marked as `DEPRECATED` with a “remove-after” milestone.
 
+### Consumer CLI composition and command availability
+
+Normal CLI execution uses the canonical Console source-operations host. Console is a first-class application target and a mandatory member of effective project composition independently of explicitly configured `activeTargets`.
+
+After successful configured DependencySync apply, the normal CLI is available without requiring explicit Console membership in `activeTargets`. A fresh Console-only Micro composition requires no HTTP, Routing, or Worker runtime modules.
+
+The project-owned `plan`, `review`, and `apply` launcher operations remain independent of normal CLI installation and do not participate in the tag-backed command catalog. Ultra-early `doctor` remains the minimal diagnostic exception when its executable is available.
+
+The canonical available command catalog is composed from:
+
+- native providers of the enabled Console runtime modules;
+- admitted package-owned Console contribution providers;
+- application-owned providers declared for Console in `apps/providers.php`.
+
+Package-owned `enabled` contributions require successfully resolved owner-module participation in an effective project target and applicable Console exclusion admission.
+
+Package-owned `installed-project` contributions remain available independently of runtime-module participation and Console runtime-module exclusions while the owning package remains physically installed with valid module metadata.
+
+Neither contribution variant activates the owning runtime module in Console or imports another target's runtime configuration.
+
+Command registration uses the canonical `cli.command` tag and its exact seven-key metadata contract, governed by `docs/ssot/tags.md`. Trusted provider origin and effective applicability are supplied through the canonical Console composition context, not application configuration or command-supplied origin metadata.
+
+Commands declare one of the following execution scopes:
+
+| Scope     | Effective target applicability     | Execution semantics                                                                             |
+|-----------|------------------------------------|-------------------------------------------------------------------------------------------------|
+| `project` | `[]`                               | General project operation without an execution-target selector.                                 |
+| `console` | `['console']`                      | Console-local operation without an execution-target selector.                                   |
+| `target`  | Non-empty list of eligible targets | Operation against a fixed target or a target explicitly supplied through its declared selector. |
+
+Project scope defines execution semantics; it does not independently grant installed-project contribution availability.
+
+A fixed-target command has exactly one statically declared execution target and a null selector. An explicitly selected target command retains its required selector even when only one effective target is available.
+
+The available command families follow these rules:
+
+| Command family                                                                                      | Scope          | Applicability / selector                                                                               |
+|-----------------------------------------------------------------------------------------------------|----------------|--------------------------------------------------------------------------------------------------------|
+| `doctor`, `help`, `list`, `workflow:list`, `workflow:run`                                           | `project`      | Empty targets; no execution-target selector.                                                           |
+| `config:validate`, `config:debug`, `config:compile`, `config:hash`, `cache:verify`, `debug:modules` | `target`       | Effective project membership; explicit `--target`.                                                     |
+| `routes:validate`, `routes:compile`                                                                 | `target`       | Eligible Web/API targets enabling `platform.routing`; explicit `--app`.                                |
+| `maintenance:enable`, `maintenance:disable`, `maintenance:status`                                   | `project`      | Empty targets; installed-project HTTP contribution.                                                    |
+| `worker:start`                                                                                      | `target`       | Fixed Worker target enabling `platform.worker`; no target selector.                                    |
+| `worker:stop`, `worker:status`, `worker:health`                                                     | `project`      | Empty targets; installed-project Worker lifecycle contribution.                                        |
+| Application-owned business commands                                                                 | Declared scope | Effective applicability derived from their canonical static scope and trusted application composition. |
+
+Application-owned commands use the same declarative provider and command-tag contract. To register Console-local business commands, an application can add its own provider to the array returned by `apps/providers.php`, for example:
+
+```php
+AppTarget::Console->value => [
+    ConsoleServiceProvider::class,
+],
+```
+
+Here `ConsoleServiceProvider` represents an actual consumer-owned provider imported by the application, not a bundled Skeleton class. Its Console-local command metadata uses:
+
+```php
+'scope' => [
+    'kind' => 'console',
+    'targets' => [
+        ['app' => 'console'],
+    ],
+    'selector' => null,
+],
+```
+
+The provider must define the command service and register its canonical `cli.command` tag. The command becomes available through normal `list`, `help`, and command dispatch without a separate registry or generated command artifact.
+
+Application provider declarations do not select runtime modules or Composer dependencies.
+
+`list` and `help` describe actual catalog availability, not successful destination configuration validation, artifact freshness, or runtime readiness.
+
+The protected Kernel Ops commands remain applicable to targets in effective project membership even when a non-Console target's module resolution fails. This preserves the ability to execute the relevant Kernel-owned diagnostic operation and obtain its actual failure result.
+
+CLI input validation checks effective target applicability before ordinary command service resolution and execution. Target-host admission independently validates authoritative destination membership and required owner-module participation through the canonical Kernel boundary where applicable.
+
+Module enablement in multiple application targets does not imply multiple executable destinations. A command's static scope and selector determine which of those targets can actually be selected.
+
+#### Worker command availability under canonical presets
+
+- Worker-only Micro and Express compositions require explicit `platform.worker` inclusion for Worker startup.
+- Worker-only Hybrid and Enterprise compositions select `platform.worker` through their Worker-local default roots without default HTTP or Routing runtime modules.
+- Selecting Hybrid or Enterprise solely for Web or API does not install or enable `platform.worker` by default. A fresh installation without an independently installed Worker package therefore has no Worker command contributions.
+- Explicitly enabling `platform.worker` only in Web, API, or Console does not authorize `worker:start`. Worker startup requires an eligible Worker target whose actual ModulePlan enables `platform.worker`.
+- Independent physical installation of the Worker package permits its project-scoped lifecycle command contributions even without Worker runtime-module enablement.
+- An existing installation retaining the Worker package can expose lifecycle commands independently of the selected preset and current Worker membership. This does not imply that a fresh installation with the same preset would select the Worker package.
+- Worker lifecycle commands address the existing single application-root-local supervisor rather than a target selected from current configuration.
+
+Stop an active Worker pool before physically removing its owning package through Composer or configured DependencySync apply. Installed-project command contributions do not retain otherwise removable packages.
+
+See `docs/ssot/modes.md`, `docs/ssot/modules-and-manifests.md`, `docs/ssot/tags.md`, and `docs/adr/ADR-0034-cli-tag-first-command-catalog.md` for the canonical composition and command-dispatch contracts.
+
 ### Tooling output policy
 
 - This policy applies to tool-owned output, not to Composer's own script prelude lines such as `> @php ...`.
@@ -2730,10 +2822,10 @@ Outputs:
 
 Determinism:
 
-| Mode / flags                 | Determinism   | Notes                                                                               |
-|-------------------------------|---------------|-----------------------------------------------------------------------------------------|
-| default                      | deterministic | Uses effective configuration-owned `activeTargets` and persistent bootstrap policy |
-| `--preset=<target>=<preset>`  | deterministic | Temporarily overrides the preset of one configured active target for read-only planning |
+| Mode / flags                 | Determinism   | Notes                                                                                   |
+|------------------------------|---------------|-----------------------------------------------------------------------------------------|
+| default                      | deterministic | Uses effective project membership, including Console, and persistent bootstrap policy   |
+| `--preset=<target>=<preset>` | deterministic | Temporarily overrides the preset of one effective project target for read-only planning |
 
 Notes:
 - Purpose: calculate the physical Composer installation intent for the complete effective configuration-owned application set.
@@ -2742,8 +2834,9 @@ Notes:
 - The project-root `coretsia` launcher delegates directly to the canonical project-owned adapter `bin/dependency-sync.php` before normal CLI host boot.
 - Equivalent direct invocation: `php bin/dependency-sync.php plan`.
 - The operation is not registered in the normal `cli.command` catalog and does not create a Kernel UnitOfWork.
-- Effective application membership comes from `activeTargets` in `config/app.php` or permitted `CORETSIA_BOOT_ACTIVE_TARGETS` environment sources.
-- An absent `activeTargets` uses the DependencySync-owned fallback `['web']`; an explicitly empty list is invalid.
+- Configured application membership comes from `activeTargets` in `config/app.php` or permitted `CORETSIA_BOOT_ACTIVE_TARGETS` environment sources.
+- `BootstrapSourceSnapshot::effectiveActiveTargets()` uses `['web']` when configured membership is absent; an explicitly empty list is invalid.
+- `BootstrapSourceSnapshot::effectiveProjectTargets()` additionally includes the mandatory Console source host. Configured installation planning resolves this complete effective project membership without modifying configured `activeTargets`.
 - The `--target` option is not supported and fails with `INSTALLATION_INTENT_INVALID`.
 - An optional `--preset=<target>=<preset>` must reference a target in the effective application set and affects only its read-only planning result.
 - One BootstrapSourceSnapshot is reused for all targets. Each target independently resolves its effective preset, module selection, and required module closure through existing Kernel owners.
@@ -2784,10 +2877,10 @@ Outputs:
 
 Determinism:
 
-| Mode / flags                 | Determinism   | Notes                                                                     |
-|-------------------------------|---------------|---------------------------------------------------------------------------------|
-| default                      | deterministic | Reviews reconciliation for the effective configuration-owned application set |
-| `--preset=<target>=<preset>`  | deterministic | Reviews reconciliation with a temporary preset for one configured active target |
+| Mode / flags                 | Determinism   | Notes                                                                           |
+|------------------------------|---------------|---------------------------------------------------------------------------------|
+| default                      | deterministic | Reviews reconciliation for the effective configuration-owned application set    |
+| `--preset=<target>=<preset>` | deterministic | Reviews reconciliation with a temporary preset for one effective project target |
 
 Notes:
 - Purpose: inspect the proposed reconciliation between the effective configuration-owned installation plan and existing project Composer root requirements before authorizing changes.
@@ -2796,7 +2889,7 @@ Notes:
 - The project-root `coretsia` launcher delegates directly to the canonical project-owned adapter before normal CLI host boot.
 - Equivalent direct invocation: `php bin/dependency-sync.php review`.
 - The operation does not participate in the normal `cli.command` catalog or Kernel UnitOfWork lifecycle.
-- Application membership comes from effective `activeTargets`, with `['web']` used only when it is absent.
+- Review uses the same canonical effective project membership as `plan`, including the mandatory Console source host.
 - The `--target` option is not supported and fails with `INSTALLATION_INTENT_INVALID`.
 - An optional `--preset=<target>=<preset>` must reference a target in the effective application set and is never persisted.
 - Resolves the same independent target-local installation selections as `plan`, then evaluates managed Composer root reconciliation.
@@ -2856,7 +2949,7 @@ Notes:
 - The project-root `coretsia` launcher delegates directly to the canonical project-owned adapter before normal CLI host boot.
 - Equivalent direct invocation: `php bin/dependency-sync.php apply`.
 - The operation is not a normal `cli.command` service and does not participate in the Kernel UnitOfWork lifecycle.
-- The complete application set is derived from effective `activeTargets`; absence uses `['web']`, while an explicit empty list is invalid.
+- Apply uses the same canonical effective project membership as `plan` and `review`, including mandatory Console composition independently of explicitly configured Console membership.
 - `--target` and `--preset` are both forbidden for apply and fail with `INSTALLATION_INTENT_INVALID` before Composer effects.
 - Apply uses persistent effective bootstrap presets and module overrides. Temporary fixed presets are not accepted even when they match configuration.
 - Under the project lock, a configuration-driven replan re-resolves the full application set and canonical installation-relevant bootstrap identity before Composer effects.
@@ -2871,8 +2964,8 @@ Notes:
 - DependencySync may rewrite or remove only Coretsia root requirements tracked by its ownership marker.
 - Explicit non-Coretsia root requirements and their protected lock and installed identities must remain unchanged.
 - Before Composer effects, synchronization validates project state and acquires an exclusive nonblocking project lock.
-- After an effectful Composer operation, the resulting lock and installed vendor state are verified in a fresh PHP process, which independently re-resolves effective `activeTargets` and bootstrap installation identity and verifies one installed ModulePlan for every current active target.
-- A repeated synchronization from a fresh PHP process is a stable no-op when effective installation-relevant bootstrap configuration, managed Composer requirements, lock/vendor state, and every active target's installed ModulePlan already match.
+- After an effectful Composer operation, the resulting lock and installed vendor state are verified in a fresh PHP process, which independently re-resolves effective project membership and bootstrap installation identity and verifies one installed ModulePlan for every effective project target.
+- A repeated synchronization from a fresh PHP process is a stable no-op when effective installation-relevant bootstrap configuration, managed Composer requirements, lock/vendor state, and every effective project target's installed ModulePlan already match.
 - Composer effects are not transactionally atomic across `composer.json`, `composer.lock`, and `vendor/`.
 - Recovery storage at `var/dependency-sync/recovery/<recoveryReceiptId>/` is created lazily only after locked planning, state admission, protected-root validation, and verification preflight establish that an effectful Composer operation is required.
 - `plan`, `review`, preflight-determined no-op `apply`, and failures before recovery material becomes necessary MUST NOT create recovery receipts or recovery directories.
@@ -3024,26 +3117,32 @@ Notes:
   - Unknown subjects passed to `help` use the existing `CommandCatalog::require()` error path; they do not trigger top-level command-name suggestions.
 - General help policy:
   - `help` renders visible descriptors in canonical TagRegistry order.
-  - Command names, groups, and summaries originate from validated `cli.command` metadata.
+  - Command names, groups, summaries, and static scope originate from validated `cli.command` metadata.
+  - General help exposes `group`, `name`, `summary`, `scope`, `targets`, `selector`, and `owner` for each visible available command.
+  - `targets` contains the normalized effective target-string list; `owner` contains the canonical module ID or `application`, derived from trusted composition evidence.
   - Hidden commands are excluded from general help.
   - Command services MUST NOT be instantiated solely to render general help.
 - Known-subject policy:
   - `help help`, `help list`, `help workflow:list`, and `help workflow:run` render their canonical built-in command descriptors.
-  - `help <known-command>` renders the selected descriptor's name, group, summary, arguments, and options.
+  - `help <known-command>` renders the selected available descriptor's name, group, summary, arguments, options, scope, effective targets, selector, and owner.
+  - A command omitted from the available catalog cannot be discovered through command-specific help.
+  - Explicit help for an available hidden command remains supported.
+  - Command-specific help does not infer or select an execution target.
   - Command-specific help MUST NOT resolve or instantiate the described command service.
   - `help <unknown-command>` fails deterministically with `CORETSIA_CLI_INPUT_INVALID`, reason `cli-command-unknown`, and exit code `1`.
   - More than one positional command argument fails descriptor-driven structural validation.
 - Output policy:
   - `HelpCommand` emits structured records only through `OutputInterface`.
   - Final JSON, table, or plain rendering follows the effective CLI-global format and color policy.
+  - JSON and plain projections preserve effective target lists and selector values, including empty lists and null selectors.
+  - Table presentation renders target applicability and selector requirements explicitly without changing the descriptor's execution semantics.
   - The canonical output pipeline applies shared redaction before rendering.
   - No direct stdout/stderr writes are permitted in command code.
 - Entrypoint topology:
   - repo-root `coretsia` is the single canonical monorepo user-facing wrapper;
   - the wrapper delegates directly to `packages/platform/cli/bin/coretsia`;
   - the packaged CLI delegates post-autoload orchestration to `src/Bootstrap/Entrypoint/cli.php`;
-  - the Composer-installed Skeleton wrapper delegates only through `vendor/bin/coretsia`;
-  - `tools/bin/coretsia` is removed and MUST NOT be required for CLI execution.
+  - the installed Skeleton launcher delegates normal CLI commands through the Composer-generated `vendor/bin/coretsia` proxy; `plan`, `review`, and `apply` are dispatched separately through `bin/dependency-sync.php`;
 
 Usage (repo root):
 - `php coretsia help`
@@ -3051,12 +3150,19 @@ Usage (repo root):
 - `php coretsia help list`
 - `php coretsia help <command>`
 
+Usage (Skeleton application root, when the described commands are available):
+- `php coretsia help --format=json`
+- `php coretsia help config:compile --format=table`
+- `php coretsia help routes:compile --format=plain`
+- `php coretsia help maintenance:enable`
+- `php coretsia help worker:start`
+
 ---
 
 ### Coretsia CLI list
 
 Id: `cli.list` \
-Entrypoint: `php coretsia list` \
+Entrypoint: `php coretsia list [--target=<target>]` \
 Category: CLI / built-in \
 Outputs:
 - none (emits a deterministic grouped command catalog through `OutputInterface`; final console rendering is owned by the CLI output pipeline)
@@ -3065,16 +3171,22 @@ Determinism:
 
 | Mode / flags                | Determinism   | Notes                                                                                    |
 |-----------------------------|---------------|------------------------------------------------------------------------------------------|
-| `php coretsia list`         | deterministic | Renders visible built-in and enabled-package command descriptors in deterministic groups |
+| `php coretsia list`         | deterministic | Renders all visible available command descriptors in deterministic groups                |
+| `--target=<target>`         | deterministic | Filters visible commands by effective applicability to the requested project target      |
+| `--format=json`             | deterministic | Renders the catalog through the canonical `coretsia.cli-output@1` JSON envelope          |
+| `--format=table`            | deterministic | Renders grouped command descriptors and applicability through the shared table formatter |
+| `--format=plain`            | deterministic | Renders the same structured catalog through the shared plain formatter                   |
 | `php coretsia list <extra>` | deterministic | Rejects unsupported positional arguments through descriptor-driven validation            |
 
 Notes:
 - Prints a deterministic tag-backed command catalog:
   - built-ins: `doctor`, `help`, `list`, `workflow:list`, `workflow:run`, and the six Kernel operation commands;
-  - plus commands contributed by other enabled packages through the canonical `cli.command` DI tag.
+  - plus available commands contributed by admitted native, enabled, installed-project, and application-owned providers through the canonical `cli.command` DI tag.
 - Discovery policy:
   - `CommandCatalog` is the single source of command descriptors.
   - Commands are discovered through Foundation `TagRegistry`.
+  - Catalog applicability is calculated from validated static command scope and the trusted canonical Console availability context.
+  - Catalog construction does not require the runtime containers of other project targets to be booted.
   - `ListCommand` MUST NOT read a config-based command registry or synthesize built-in command names locally.
   - Catalog construction and listing MUST NOT instantiate unrelated command services.
 - Presentation policy:
@@ -3082,10 +3194,33 @@ Notes:
   - Commands are grouped by descriptor group metadata.
   - Canonical descriptor order is preserved within each group.
   - Grouping MUST NOT mutate, re-sort, or re-dedupe the underlying `CommandCatalog`.
-  - Command summaries originate from validated descriptor metadata.
+  - Each grouped command entry contains exactly `name`, `summary`, `scope`, `targets`, `selector`, and `owner`.
+  - `targets` is the effective target-string list, not the static target-record representation used by command metadata.
+  - `selector` is the declared execution-target option name or `null`; `owner` is the canonical module ID or `application`.
+  - Unfiltered listing includes all visible available commands.
+  - Filtered listing includes only commands whose effective target list contains the requested target.
+  - Project-scope commands always expose `targets: []` and appear only in unfiltered listings.
+  - Descriptors retain their complete effective target lists even when displayed by a target-filtered listing.
   - The canonical output pipeline handles JSON, table, or plain formatting and shared redaction.
+  - Table output renders target lists as comma-separated target names or `[]`, explicit selectors as `--<selector> (required)`, fixed-target selectors as `fixed`, and other null selectors as `none`.
+  - JSON preserves the canonical structured values. Plain output renders the same structured payload using stable JSON-like representation without the outer JSON command envelope.
+  - Example for a fresh Web-only Micro Skeleton without additional modules, application commands, or command presentation overrides:
+    - Unfiltered listing contains all 16 visible available commands.
+    - Web-filtered listing contains the six Kernel Ops commands and the two Routing commands.
+    - Console-filtered listing contains the six Kernel Ops commands.
+    - `config:compile` exposes target scope, effective targets `['console', 'web']`, selector `target`, and owner `platform.cli`.
+    - `routes:compile` exposes target scope, effective targets `['web']`, selector `app`, and owner `platform.routing`.
+    - `maintenance:enable` exposes project scope, empty effective targets `[]`, selector `null`, and owner `platform.http`.
+    - Web-filtered listing retains both target-scoped entries with their complete effective target lists and omits the project-scoped entry.
+    - Table output renders the corresponding selectors as `--target (required)`, `--app (required)`, and `none`.
+    - JSON and plain projections preserve the same structured descriptor values, including the command name and summary.
+    - JSON exposes the Routing command entries under `data.records[0].payload.groups.routes`; plain exposes them under `groups.routes` without the outer command envelope.
+    - Neither projection exposes command service IDs, provider classes, or raw registration metadata.
 - Input policy:
-  - `ARGUMENTS = []` and `OPTIONS = []`.
+  - `ARGUMENTS = []`.
+  - The only command-specific option is the optional, non-repeatable `--target=<target>` presentation filter. A value is required when the option is supplied.
+  - The filter must select `api`, `console`, `web`, or `worker` within effective project membership. Unknown or unavailable filter targets fail with `CORETSIA_CLI_INPUT_INVALID`, reason `cli-target-invalid`.
+  - `list --target` does not select an execution destination, change the Console host, filter physical package installation, or boot the selected target.
   - Additional positional arguments and undeclared command options fail through `CommandInputValidator`.
   - CLI-global `--format` and `--color` options remain separate from command-facing input.
 - Runtime policy:
@@ -3099,10 +3234,18 @@ Notes:
   - root `coretsia` delegates directly to `packages/platform/cli/bin/coretsia`;
   - the packaged CLI uses `src/Bootstrap/Entrypoint/cli.php` for post-autoload orchestration;
   - an installed Skeleton delegates through the Composer-generated `vendor/bin/coretsia` proxy;
-  - no `tools/bin/coretsia` launcher is required or supported.
 
 Usage (repo root):
 - `php coretsia list`
+
+Usage (Skeleton application root, with applicable project targets):
+- `php coretsia list`
+- `php coretsia list --format=json`
+- `php coretsia list --target=web`
+- `php coretsia list --target=web --format=json`
+- `php coretsia list --target=web --format=table`
+- `php coretsia list --target=console --format=plain`
+- `php coretsia list --target=worker` when Worker belongs to effective project membership.
 
 ---
 
@@ -3112,14 +3255,14 @@ Id: `cli.workflow_list` \
 Entrypoint: `php coretsia workflow:list` \
 Category: CLI / workflows / discovery \
 Outputs:
-- none (emits a deterministic list of configured workflow names and summaries through `OutputInterface`)
+- none (emits a deterministic list of admitted workflow names and summaries through `OutputInterface`)
 - Does not execute workflow steps or modify runtime artifacts
 
 Determinism:
 
 | Mode / flags                 | Determinism   | Notes                                                                                 |
 |------------------------------|---------------|---------------------------------------------------------------------------------------|
-| `php coretsia workflow:list` | deterministic | Lists validated workflow definitions in canonical byte-order name order               |
+| `php coretsia workflow:list` | deterministic | Lists admitted workflow definitions in canonical byte-order name order                |
 | `--format=json`              | deterministic | Renders workflow metadata through the canonical `coretsia.cli-output@1` JSON envelope |
 | `--format=table`             | deterministic | Renders workflow metadata through the shared table formatter                          |
 | `--format=plain`             | deterministic | Renders workflow metadata through the shared plain formatter                          |
@@ -3133,19 +3276,23 @@ Notes:
   - The normal Console workflow catalog does not scan Web or API target-local configuration for workflow definitions. Definitions placed only in `apps/web/config/cli.php` or `apps/api/config/cli.php` are not discovered by the Console catalog.
   - `prepare-web` and `prepare-api` are workflow definition names, not independent `cli.command` entries; they are invoked through the existing `workflow:run` command.
   - `WorkflowSchema` performs canonical normalization and deep structural validation.
-  - `WorkflowCatalog` validates every referenced command against the final tag-backed `CommandCatalog`.
+  - `WorkflowCatalog` admits each complete normalized workflow against the final available tag-backed `CommandCatalog` and the shared normalized input-validation boundary.
   - Workflow definitions are not discovered through filesystem scanning, command reflection, or a separate command registry.
 - Discovery policy:
   - `WorkflowCatalog` is resolved lazily when `workflow:list` is dispatched.
-  - Every configured workflow must pass definition and command-reference validation before the list is returned.
-  - Referenced commands must exist and have the `normal` execution kind.
-  - Workflow catalog construction MUST NOT resolve or instantiate referenced command services.
-  - Invalid workflow definitions fail through the existing CLI error boundary without affecting unrelated normal command discovery.
+  - `WorkflowSchema::normalize()` validates the complete configured definition map. Invalid deep definition structure fails closed for workflow catalog construction.
+  - Each successfully normalized workflow is independently admitted against the final available command catalog.
+  - A workflow containing an unavailable command, an unavailable execution target, a prohibited composite-command reference, or structurally invalid step input is omitted from the available workflow list.
+  - Workflow-local rejection does not prevent listing unrelated admitted workflows.
+  - Every admitted workflow contains only available normal commands with valid normalized step inputs and effective target applicability.
+  - Catalog admission uses `CommandInputValidator::normalizeForWorkflow()` without resolving or instantiating referenced command services.
+  - Explicit lookup of a rejected workflow retains its canonical failure code and reason.
+  - Unexpected catalog construction failures remain fail-closed.
 - Presentation policy:
   - Workflows are listed in canonical byte-order `strcmp` name order.
   - Each entry contains exactly the validated workflow `name` and `summary`.
   - Step definitions, arguments, option values, service IDs, and configuration payloads are not included.
-  - An empty definitions map produces an empty workflow list.
+  - An empty definitions map or a normalized map containing no admitted workflows produces an empty workflow list.
   - Output is emitted as one JSON-like record containing the `workflows` list.
   - Final formatting and sensitive-data redaction are owned by the existing `OutputFormatter`.
 - Input policy:
@@ -3158,7 +3305,8 @@ Notes:
   - The command executes within exactly one Kernel CLI UnitOfWork.
   - No workflow step is dispatched and no nested UnitOfWork is created.
   - Successful listing exits with code `0`.
-  - Invalid workflow definitions, invalid command references, and other execution failures follow the existing safe CLI exception boundary with exit code `1`.
+  - Complete-map normalization failures and unexpected execution failures follow the existing safe CLI exception boundary with exit code `1`.
+  - Workflow-local admission failures do not change the successful list exit code or suppress unrelated available workflows.
 - Output MUST be produced through `OutputInterface` only, without direct stdout or stderr writes.
 
 Usage (repo root):
@@ -3201,19 +3349,28 @@ Notes:
   - Nested workflows and composite commands as workflow steps are forbidden.
 - Resolution and validation policy:
   - `WorkflowCatalog` is resolved lazily when `workflow:run` is dispatched.
-  - `WorkflowSchema` validates the complete configured workflow-definition map before constructing the finalized catalog.
-  - `WorkflowCatalog` validates every configured command reference against the final `CommandCatalog` before any workflow step executes.
-  - Every referenced step command must exist and have the `normal` execution kind.
-  - `CommandInputValidator::normalizeAndValidate()` performs descriptor-dependent input normalization and structural validation immediately before each step dispatch.
-  - Command-owner domain validation remains the responsibility of the executed command.
+  - `WorkflowSchema::normalize()` validates and normalizes the complete configured workflow-definition map before catalog admission. A failure at this boundary rejects workflow catalog construction with `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID`, reason `workflow-definition-invalid`.
+  - `WorkflowCatalog` independently admits each normalized workflow against the final available `CommandCatalog`, without resolving referenced command services.
+  - Each step must reference an available normal command descriptor.
+  - `WorkflowStepInputFactory` constructs structured step input, and `CommandInputValidator::normalizeForWorkflow()` validates normalized arguments, options, and effective target applicability during catalog admission.
+  - Structurally valid input with unavailable target applicability returns `null` during workflow admission; structural validation failures retain their canonical CLI input-validation reason.
+  - Every declared step is evaluated for admission. Structural failures take precedence over command or target unavailability; within each failure category, the first failure in declared step order is retained.
+  - A rejected workflow is not included in `workflow:list`.
+  - Explicit `workflow:run` of a rejected workflow fails through `WorkflowCatalog::require()` before executing any step or resolving any referenced command service.
   - An invalid or unknown workflow name fails with `CORETSIA_CLI_WORKFLOW_NOT_FOUND`, reason `workflow-not-found`, without exposing the requested name.
-  - Invalid workflow definitions and command references fail with `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID` and a fixed safe reason.
+  - An unavailable command descriptor fails with `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID`, reason `workflow-command-unknown`.
+  - A prohibited composite-command reference fails with `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID`, reason `workflow-command-composite`.
+  - Structurally valid input selecting an unavailable target fails with `CORETSIA_CLI_INPUT_INVALID`, reason `cli-target-invalid`.
+  - Other structurally invalid step inputs retain `CORETSIA_CLI_INPUT_INVALID` and their corresponding canonical input-validation reason.
+  - For an admitted workflow, each executed step is normalized through `CommandInputValidator::normalize()` and validated at the common `CommandRunner` execution boundary before command service resolution and ordinary step execution.
+  - Command-owner domain validation and authoritative Kernel destination admission remain the responsibility of their respective execution boundaries.
 - Composite execution policy:
   - `workflow:run` is the only platform-owned composite CLI command supported by the CLI runtime.
   - It implements the internal `CompositeCommandInterface`, not the normal `CommandInterface`.
   - The composite command itself MUST NOT create an enclosing Kernel CLI UnitOfWork.
   - Each executed workflow step is dispatched through the existing `CommandRunner`.
-  - Every step receives exactly one independent Kernel CLI UnitOfWork and a fresh invocation-local `CommandOutputBuffer`.
+  - Each admitted normal step that enters execution receives exactly one independent Kernel CLI UnitOfWork and a fresh invocation-local `CommandOutputBuffer`.
+  - Workflow catalog admission and rejected step input do not create child-command UnitOfWork instances or child-command execution observations.
   - Command service resolution remains lazy and occurs through the existing normal `CommandRunner` execution boundary.
   - `WorkflowRunner` MUST NOT invoke Kernel lifecycle orchestration, command services, hooks, or reset handling directly.
 - Execution policy:
@@ -3262,7 +3419,8 @@ Notes:
 - Shipped Skeleton preparation workflows:
   - `prepare-web` and `prepare-api` are application-owned definitions supplied only by `apps/console/config/cli.php`; they are not package defaults or independent command registrations.
   - The definitions are loaded by the Console workflow catalog. The command execution target remains `console`; the step options explicitly select the Web or API operation target and do not change the workflow's command host.
-  - The Console target must retain the installed and enabled `platform.cli` command owner for `config:compile` and `cache:verify`, and the installed and enabled `platform.routing` command owner for `routes:validate` and `routes:compile`. The selected Web or API target must also enable `platform.routing` for its route operations; Composer package installation alone does not select a runtime module.
+  - Console receives mandatory `platform.cli` participation through its application-role policy. `config:compile` and `cache:verify` select effective project targets through their explicit `--target` options.
+  - `routes:validate` and `routes:compile` are available through the admitted Routing Console contribution. The selected Web or API target must belong to effective project membership and enable `platform.routing` in its successfully resolved ModulePlan, subject to applicable Console owner exclusion admission. Routing runtime-module participation in Console is not required.
   - Each definition contains exactly four steps, with no positional arguments, in this order:
     - `prepare-web` executes `config:compile --target=web`; `prepare-api` executes `config:compile --target=api`.
     - `prepare-web` executes `routes:validate --app=web`; `prepare-api` executes `routes:validate --app=api`.
@@ -3273,7 +3431,10 @@ Notes:
   - A `cache:verify` result of `dirty` or `invalid` is a completed verification step with exit code `2` or `3`; fail-fast workflow execution stops there and returns that exact first non-zero step code. A handled Kernel operation failure remains exit code `1`.
   - Workflow steps are not transactional. A later failure does not roll back a Kernel generation or Routing artifact already published by an earlier step.
   - These workflows do not run DependencySync or invoke Composer. The project-owned `plan`, `review`, and `apply` operations remain separate explicit consumer-project commands and must be completed as required to install the command-owning packages.
-  - Consumers that remove command-owning modules MUST update or remove the affected application-owned workflow definitions; the existing `WorkflowCatalog` validates all referenced commands against the final Console command catalog before any step executes.
+  - Consumers do not need to remove the shipped workflow definitions merely because a destination or command contribution is unavailable. The canonical workflow catalog omits the complete unavailable workflow without affecting unrelated admitted workflows.
+  - A Console-only composition exposes neither HTTP preparation workflow. Under the default Micro composition, a Web-only application exposes `prepare-web`, an API-only application exposes `prepare-api`, and the default Skeleton membership exposes both.
+  - Explicit Console exclusion of `platform.routing` prevents admission of its enabled command contribution and therefore prevents admission of the dependent preparation workflows.
+  - Explicit execution of a rejected preparation workflow fails before its first step executes, using the retained canonical admission error.
   - Web and API target-local workflow definitions are not a substitute for the Console-owned definitions and are not discovered by the normal Console catalog.
 - Output MUST be produced through `OutputInterface` only, without direct stdout, stderr, independent formatting, or additional redaction stages.
 - Example workflow policy:
@@ -3371,6 +3532,7 @@ Determinism:
 Notes:
 - Purpose: verify whether the current runtime artifact generation matches the expected configuration and declarative container graph.
 - Requires `--target=web|api|console|worker`; the CLI MUST NOT infer the target.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::verifyCache()` through `KernelOpsRequestResolver`.
 - Kernel recomputes the effective Bootstrap Phase A inputs, expected Phase B configuration, selected `ModulePlan`, declarative container graph, fingerprint input, generation identity, and expected artifact bytes in memory before locating and comparing the currently selected generation.
 - Verification reuses the canonical configuration and `RuntimeContainerGraphCompiler` paths. It does not invoke `ArtifactCompiler`, compile or publish a new artifact generation, repair the current generation, or write expected artifact bytes.
@@ -3428,6 +3590,7 @@ Determinism:
 Notes:
 - Purpose: compile and atomically publish one runtime artifact generation for the selected application target.
 - Requires `--target=web|api|console|worker`.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::compileConfig()`.
 - Kernel owns Bootstrap configuration, ModulePlan resolution, Phase B configuration validation, declarative runtime container graph compilation and completeness validation, fingerprint calculation, artifact generation, and atomic publication.
 - After configuration validation succeeds, `RuntimeContainerGraphCompiler` collects the selected target's enabled module and application provider definitions, compiles the final declarative graph, and validates its service, alias, parameter, factory, tag, and required-service references before fingerprinting and publication.
@@ -3484,6 +3647,7 @@ Determinism:
 Notes:
 - Purpose: inspect configuration resolution for the selected application's effective preset.
 - Requires `--target=web|api|console|worker`.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::debugConfig()`.
 - Kernel performs canonical Bootstrap, module resolution, configuration compilation, validation, and explanation.
 - Successful output contains `data.explain` together with the safe operation result envelope.
@@ -3521,6 +3685,7 @@ Determinism:
 Notes:
 - Purpose: calculate the expected graph-bound runtime artifact generation ID without publishing artifacts.
 - Requires `--target=web|api|console|worker`.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::hashConfig()`.
 - Kernel performs source configuration compilation and validation, runtime container graph construction, canonical fingerprint-input construction, and fingerprint calculation.
 - Successful output contains:
@@ -3560,6 +3725,7 @@ Determinism:
 Notes:
 - Purpose: validate configuration for the selected application target and effective Kernel preset.
 - Requires `--target=web|api|console|worker`.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::validateConfig()`.
 - Kernel owns configuration loading, merging, module selection, schema validation, and validation-result construction.
 - This command validates the effective Phase B configuration. It does not compile the declarative runtime container graph, resolve or instantiate PSR-7/17 factory services, or prove HTTP runtime readiness.
@@ -3603,6 +3769,7 @@ Determinism:
 Notes:
 - Purpose: inspect module selection and dependency ordering for the selected application target.
 - Requires `--target=web|api|console|worker`.
+- The explicitly selected target must belong to effective project membership, including the mandatory Console source host. Command applicability does not require successful non-Console module resolution; the requested operation retains its canonical Kernel-owned configuration, resolution, or artifact diagnostics.
 - Delegates exclusively to `KernelOpsInterface::debugModules()`.
 - Kernel resolves Bootstrap configuration and the canonical ModulePlan using installed package metadata and configured module selection.
 - Successful output contains:
@@ -3649,10 +3816,13 @@ Notes:
 - Purpose: compile and publish the complete validated route table for an explicitly selected application target.
 - An empty route table is valid for a general application; successful validation and compilation may report `route_count: 0`. Routing does not require an application to declare a route.
 - The shipped Skeleton contributes one application-owned home route for each Web/API target. That is a Skeleton application acceptance expectation, not a general Routing validation or compilation requirement.
-- Both Routing commands are contributed by `platform.routing` through the canonical `cli.command` DI tag, with group `routes` and `hidden = false`.
-- `platform.cli` and `platform.routing` MUST be enabled in the effective Console ModulePlan. The selected Web or API ModulePlan MUST also enable `platform.routing`, with its required module dependencies satisfied. Package installation alone does not imply module selection. Selecting Routing only for Web or API does not expose its commands in the Console catalog.
-- Both commands accept no positional arguments and require one non-repeatable `--app` option with value `web` or `api`. No implicit target, `--target` option, or application-root override is supported.
-- Both commands execute through the canonical Console source operations host. `RoutesCommandTargetResolver` uses `KernelOpsHostBooter::bootForTarget()` with the authoritative application root and the explicitly selected target. Target configuration, enabled route providers, artifact root, and environment come from that target's source host, not the Console plan.
+- Both Routing commands are contributed by `RoutingConsoleServiceProvider` through the canonical `enabled` Console contribution declaration and `cli.command` DI tag, with group `routes` and `hidden = false`.
+- Both commands declare target scope with static Web/API applicability and the explicit `app` selector.
+- Effective applicability requires an effective Web or API project target whose successfully resolved ModulePlan enables `platform.routing`, subject to applicable Console owner exclusion admission.
+- The Routing runtime module does not need to be enabled in Console. Physical package installation alone does not establish an eligible Routing destination.
+- Both commands accept no positional arguments and require one non-repeatable `--app` option with value `web` or `api`. The selector remains mandatory even when only one Routing target is available. No implicit target, `--target` option, or application-root override is supported.
+- Both commands execute through the canonical Console source operations host. `RoutesCommandTargetResolver` uses `KernelOpsHostBooter::bootForCommandTarget()` with the authoritative application root, explicitly selected target, and owner module ID `platform.routing`.
+- The Kernel destination admission boundary validates authoritative project membership, applicable Console owner exclusion, and destination-module participation. Target configuration, enabled route providers, artifact root, and environment come from the admitted destination source host, not the Console plan.
 - Neither command requires an existing routes artifact, a loaded Kernel generation, or HTTP module selection. Artifact-runtime invocation is rejected. The normal CLI UnitOfWork remains the only command lifecycle boundary; target-local source-host boot does not create an additional UnitOfWork.
 - Delegates complete source compilation and validation to `RoutesCompiler` before resolving `RoutesArtifactWriter` for publication. Provider discovery preserves canonical `routing.route_provider` TagRegistry order and provider-emitted route order. Validation includes reserved-route admission, duplicate detection, safe metadata, complete envelope validation, and serialized-byte limits.
 - Routing owns the target-local `routes@1` artifact and its fingerprint. Equivalent canonical inputs produce identical artifact bytes; timestamps and environment-specific paths are not embedded. Publication uses an exclusive owner-local lock and atomic replacement, preserves identical existing bytes without replacement, and preserves the previous valid artifact on pre-commit failure. No partial result is published.
@@ -3738,18 +3908,20 @@ Determinism:
 
 Notes:
 - Purpose: activate application-local HTTP maintenance mode and optionally publish a public maintenance message.
-- All three maintenance commands are contributed by `platform.http` through the canonical `cli.command` DI tag with group `maintenance` and `hidden = false`.
-- `platform.cli` and `platform.http` MUST be enabled in the Console ModulePlan for the maintenance commands to be available.
-- Selecting `platform.http` only for an HTTP target does not make its commands available in the Console command catalog.
+- All three maintenance commands are contributed by `HttpConsoleServiceProvider` through its canonical `installed-project` declaration and `cli.command` DI tag with group `maintenance` and `hidden = false`.
+- Maintenance commands declare general project scope with empty effective target applicability and no execution-target selector.
+- They remain available within a successfully composed Console host while `platform.http` is physically installed with valid module metadata, independently of configured Web/API membership, HTTP runtime-module enablement, target-local resolution failures, explicit Console HTTP runtime exclusions, or HTTP runtime readiness.
+- `maintenance:enable` performs one project-wide state mutation. It does not select or iterate over HTTP execution targets.
+- Maintenance commands appear in unfiltered command discovery and are excluded from every target-filtered listing.
 - Command discovery uses the existing CLI command catalog and tagged metadata. List and help discovery MUST NOT resolve executable maintenance or HTTP runtime services or create maintenance state.
 - Accepts no positional arguments.
 - Supported command-specific options:
   - `--message=<message>`: optional, value required when supplied, non-repeatable. MUST contain non-empty valid UTF-8 text of at most 1024 bytes, without control characters, Unicode line separators, or leading/trailing whitespace;
   - `--retry-after=<int>`: optional, value required when supplied, non-repeatable. MUST be supplied together with `--message` and contain a canonical positive decimal integer within `1..86400` seconds, without a sign, leading zeros, decimal fractions, or surrounding whitespace.
-- None of the maintenance commands accepts target-specific options such as `--target` or application-root overrides.
+- None of the maintenance commands accepts target-specific options such as `--target` or `--app`, per-target maintenance flags, or application-root overrides.
 - The public maintenance message is intentionally exposed as HTTP response content and MUST NOT contain sensitive information.
 - Sensitive values MUST NOT be supplied through command-line message arguments because shell history, process listings, or external command logging may retain them.
-- Delegates state mutation to `MaintenanceStateStore`.
+- Delegates state mutation to the dedicated command-side `MaintenanceStateStore` service supplied by `HttpConsoleServiceProvider`. The command-side and native HTTP runtime bindings preserve the same physical state and Foundation `ScopedFileLock` boundary without requiring HTTP runtime service construction in Console.
 - The state directory is resolved through the existing Kernel-owned `RuntimePathContext::applicationRoot()`, independently of the current working directory.
 - The runtime flag is shared by all participating HTTP targets using the same application root and filesystem.
 - Static middleware participation remains target-local and is controlled by `http.maintenance.enabled`. The runtime flag does not override disabled middleware participation.
@@ -3812,8 +3984,9 @@ Determinism:
 
 Notes:
 - Purpose: deactivate application-local HTTP maintenance mode.
-- The command is contributed by the enabled `platform.http` package through the canonical `cli.command` DI tag.
-- `platform.http` MUST be enabled in the Console ModulePlan for this command to appear in the CLI catalog.
+- The command is contributed by `HttpConsoleServiceProvider` through the canonical `installed-project` declaration and `cli.command` DI tag.
+- The command declares general project scope with empty effective target applicability and no execution-target selector.
+- The physical installation and availability requirements documented for `maintenance:enable` also apply. HTTP runtime-module enablement in Console or another application target is not required.
 - Accepts no positional arguments or command-specific options.
 - Delegates state mutation to `MaintenanceStateStore`.
 - Removes the shared application-root-local enabled flag without inspecting or removing the retained optional message.
@@ -3855,8 +4028,9 @@ Determinism:
 
 Notes:
 - Purpose: inspect the current application-local maintenance flag and optional message state.
-- The command is contributed by the enabled `platform.http` package through the canonical `cli.command` DI tag.
-- `platform.http` MUST be enabled in the Console ModulePlan for this command to appear in the CLI catalog.
+- The command is contributed by `HttpConsoleServiceProvider` through the canonical `installed-project` declaration and `cli.command` DI tag.
+- The command declares general project scope with empty effective target applicability and no execution-target selector.
+- The physical installation and availability requirements documented for `maintenance:enable` also apply. HTTP runtime-module enablement in Console or another application target is not required.
 - Accepts no positional arguments or command-specific options.
 - Delegates state inspection to `MaintenanceStateStore`.
 - Reports the shared application-root-local runtime flag, not effective middleware participation for an individual HTTP target.
@@ -3904,8 +4078,10 @@ Determinism:
 
 Notes:
 - Purpose: determine whether the active worker pool is running and every configured worker slot is ready.
-- The command is contributed by the enabled `platform.worker` package through the canonical `cli.command` DI tag.
-- `platform.worker` MUST be enabled in the Console ModulePlan for this command to appear in the CLI catalog.
+- The command is contributed by `WorkerLifecycleConsoleServiceProvider` through the canonical `installed-project` declaration and `cli.command` DI tag.
+- The command declares general project scope with empty effective target applicability and no execution-target selector.
+- It remains available within a successfully composed Console host while `platform.worker` is physically installed with valid module metadata, independently of current Worker membership, runtime-module enablement, startup configuration, artifact generation, or Console Worker runtime exclusions.
+- The command addresses the existing single application-root-local supervisor and does not boot a Worker destination host.
 - Accepts no positional arguments or command-specific options.
 - Delegates health checks through `WorkerControlClientInterface::health()`.
 - The client uses the active supervisor's canonical control channel; diagnostic state snapshots are not liveness authority.
@@ -3945,11 +4121,17 @@ Determinism:
 
 Notes:
 - Purpose: start the configured worker pool through the canonical Worker supervisor.
-- The command is contributed by the enabled `platform.worker` module through `cli.command`.
-- Accepts no positional arguments or command-specific options.
-- Resolves `WorkerPoolSpec` from validated Worker configuration.
-- Validates runtime-driver compatibility and entrypoint preconditions before resolving the foreground supervisor.
-- The supervisor is resolved lazily after precondition checks.
+- The command is contributed by `WorkerConsoleServiceProvider` through the canonical `enabled` Console contribution declaration and `cli.command` DI tag.
+- It declares fixed target scope with static Worker applicability and a null selector.
+- The command is available only for an eligible Worker project target whose successfully resolved ModulePlan enables `platform.worker`, subject to applicable Console owner exclusion admission.
+- Worker module participation in Web, API, or Console does not authorize Worker startup for those targets.
+- Accepts no positional arguments or command-specific options, including `--target` and `--app`.
+- `WorkerCommandTargetResolverInterface` resolves the admitted Worker source host through the canonical Kernel command-target admission boundary.
+- Validates actual Worker target identity and module participation before constructing `WorkerPoolSpec` from the effective Worker runtime configuration.
+- Validates runtime-driver compatibility after specification materialization and before resolving the foreground supervisor.
+- Uses the actual Worker ModulePlan and Worker runtime path context, including the Worker child artifact root, rather than the Console configuration or artifact paths.
+- The supervisor is resolved lazily through `WorkerSupervisorResolverInterface` from the admitted Worker runtime container after all required entrypoint checks succeed.
+- Command availability does not establish successful Worker startup configuration validation, task-source readiness, runtime-driver compatibility, or child artifact readiness.
 - Supervisor owns process creation, readiness, signal handling, runtime artifacts, control channels, child lifecycle, and cleanup.
 - The command itself MUST NOT fork, open sockets, launch subprocesses, or write Worker runtime files.
 - A startup state summary contains:
@@ -3960,13 +4142,19 @@ Notes:
 - Exit-code policy:
   - `0`: supervisor returns successful lifecycle completion;
   - non-zero: supervisor lifecycle failure or another execution failure.
-- Kernel runtime-driver failures preserve Kernel-owned diagnostics; Worker entrypoint and lifecycle failures preserve Worker-owned diagnostics.
+- Worker target admission failures use `CORETSIA_WORKER_START_FAILED`, with reason `worker-target-invalid` for an ineligible Worker target or `worker-module-not-enabled` for unavailable owner-module participation.
+- Remaining Kernel source-host and runtime-driver failures preserve their original Kernel-owned error codes and reasons. Concrete Worker entrypoint, configuration, and lifecycle failures preserve their Worker-owned diagnostics.
 - The command MUST NOT expose raw endpoints, credentials, environment values, process command lines, or Throwable messages.
 - This is a mutating runtime command and MUST NOT run in deterministic CI rails or rerun-no-diff workflows.
 
 Usage (repo root):
 - `php coretsia worker:start`
 - `php coretsia worker:start --format=json`
+
+Usage (Skeleton application root with an eligible Worker runtime and compatible task source):
+- `php coretsia config:compile --target=worker`
+- `php coretsia cache:verify --target=worker`
+- `php coretsia worker:start`
 
 ---
 
@@ -3988,7 +4176,10 @@ Determinism:
 
 Notes:
 - Purpose: inspect the current state of the active worker pool.
-- The command is available only when `platform.worker` contributes its tagged services to the Console CLI host.
+- The command is contributed by `WorkerLifecycleConsoleServiceProvider` through the canonical `installed-project` declaration and `cli.command` DI tag.
+- The command declares general project scope with empty effective target applicability and no execution-target selector.
+- The physical installation and availability requirements documented for `worker:health` also apply.
+- The command addresses the authoritative existing application-root-local supervisor independently of current Worker target membership, module selection, startup configuration, or artifact generation.
 - Accepts no positional arguments or command-specific options.
 - Delegates status retrieval exclusively to `WorkerControlClientInterface::status()`.
 - Uses canonical lock and private locator discovery followed by communication with the live supervisor.
@@ -4028,11 +4219,16 @@ Determinism:
 
 Notes:
 - Purpose: stop the currently active worker pool through its live supervisor control channel.
-- The command is discovered from the enabled `platform.worker` provider using `cli.command`.
+- The command is contributed by `WorkerLifecycleConsoleServiceProvider` through the canonical `installed-project` declaration and `cli.command` DI tag.
+- The command declares general project scope with empty effective target applicability and no execution-target selector.
+- The physical installation and availability requirements documented for `worker:health` also apply.
+- It addresses the existing single application-root-local supervisor independently of current Worker target membership or runtime-module enablement.
 - Accepts no positional arguments or command-specific options.
 - Delegates to `WorkerControlClientInterface::stop()`.
 - The control client verifies the canonical supervisor lock, discovers the private control locator, sends a stop request, and waits for the terminal `stopped` response.
 - The command does not resolve a new `WorkerPoolSpec` or use current Worker configuration to locate the active supervisor.
+- The command does not perform Worker destination admission, validate current Worker startup configuration, or require a current Worker artifact generation.
+- Operators MUST stop the active pool before physically removing the owning Worker package through Composer or configured DependencySync apply.
 - On successful completion, returns:
   - `status = stopped`;
   - `pid`, `worker_count`, `ready_worker_count = 0`;

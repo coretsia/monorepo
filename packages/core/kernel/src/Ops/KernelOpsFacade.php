@@ -144,6 +144,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
         private LoggerInterface $logger,
         private Stopwatch $stopwatch,
         private BootstrapSourceResolver $bootstrapSourceResolver,
+        private bool $requireProjectTarget,
     ) {
         if (!self::isStringMap($this->kernelConfig)) {
             throw new \InvalidArgumentException('kernel-ops-kernel-config-invalid');
@@ -163,6 +164,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
                 $prepared = $this->prepareConfigOperation(
                     input: $input,
                     markPreset: $markPreset,
+                    forContainerComposition: false,
                 );
 
                 $compiled = $this->configKernel->compile(
@@ -209,6 +211,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
                 $prepared = $this->prepareConfigOperation(
                     input: $input,
                     markPreset: $markPreset,
+                    forContainerComposition: false,
                 );
 
                 $compiled = $this->configKernel->compile(
@@ -292,6 +295,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
                 $prepared = $this->prepareConfigOperation(
                     input: $input,
                     markPreset: $markPreset,
+                    forContainerComposition: true,
                 );
 
                 $compiled = $this->configKernel->compile(
@@ -391,6 +395,11 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
                 callable $markPreset,
             ): OpsResult {
                 $snapshot = $this->bootstrapSourceResolver->resolve($input, $this->kernelConfig);
+
+                if ($this->requireProjectTarget) {
+                    $snapshot->assertProjectTarget($input->appTarget());
+                }
+
                 $bootstrapConfig = $this->bootstrapConfigResolver->resolve(
                     $input,
                     $this->kernelConfig,
@@ -510,8 +519,14 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
     private function prepareConfigOperation(
         BootstrapInput $input,
         callable $markPreset,
+        bool $forContainerComposition,
     ): array {
         $snapshot = $this->bootstrapSourceResolver->resolve($input, $this->kernelConfig);
+
+        if ($this->requireProjectTarget) {
+            $snapshot->assertProjectTarget($input->appTarget());
+        }
+
         $bootstrapConfig = $this->bootstrapConfigResolver->resolve(
             $input,
             $this->kernelConfig,
@@ -520,7 +535,14 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
 
         $env = $snapshot->envRepository();
 
-        $moduleResolution = $this->moduleResolutionOrchestrator->resolve($bootstrapConfig);
+        $moduleResolution = $forContainerComposition && $bootstrapConfig->appTarget() === AppTarget::Console
+            ? $this->moduleResolutionOrchestrator->resolveForContainerComposition(
+                bootstrapConfig: $bootstrapConfig,
+                snapshot: $snapshot,
+                bootstrapConfigResolver: $this->bootstrapConfigResolver,
+                kernelConfig: $this->kernelConfig,
+            )
+            : $this->moduleResolutionOrchestrator->resolve($bootstrapConfig);
 
         $markPreset($bootstrapConfig->preset());
 
@@ -661,10 +683,7 @@ final readonly class KernelOpsFacade implements KernelOpsInterface
             $identity = $artifact['identity'] ?? null;
             $basename = $artifact['basename'] ?? null;
 
-            if (
-                $identity !== $expected['identity']
-                || $basename !== $expected['basename']
-            ) {
+            if ($identity !== $expected['identity'] || $basename !== $expected['basename']) {
                 throw new \UnexpectedValueException('kernel-ops-compile-artifact-invalid');
             }
 

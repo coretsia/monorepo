@@ -172,7 +172,7 @@ final class RequestIdPolicyTest extends TestCase
         yield 'array' => [[['valid']], 128, null];
         yield 'stringable-object' => [
             [
-                new class() implements \Stringable {
+                new class () implements \Stringable {
                     public function __toString(): string
                     {
                         return 'valid';

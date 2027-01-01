@@ -18,6 +18,8 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Contract;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
+use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
 use Coretsia\Foundation\Container\ContainerBuilder;
@@ -26,7 +28,12 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
+use Coretsia\Foundation\Tag\TaggedService;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
+use Coretsia\Platform\Cli\Catalog\CommandCatalog;
+use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Command\CacheVerifyCommand;
 use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
 use Coretsia\Platform\Cli\Command\ConfigDebugCommand;
@@ -39,6 +46,7 @@ use Coretsia\Platform\Cli\Command\ListCommand;
 use Coretsia\Platform\Cli\Command\WorkflowListCommand;
 use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
 use Coretsia\Platform\Cli\Diagnostics\ExceptionRenderer;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Kernel\KernelOpsRequestResolver;
 use Coretsia\Platform\Cli\Mapper\CliExceptionMapper;
 use Coretsia\Platform\Cli\Provider\CliServiceFactory;
@@ -89,6 +97,9 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
         self::assertTrue($container->has(CliApplication::class));
         self::assertTrue($container->has(CliExceptionMapper::class));
         self::assertFalse($container->has(ErrorHandlerInterface::class));
+        self::assertFalse($container->has(CommandAvailabilityContextInterface::class));
+        self::assertTrue($container->has(CommandAvailabilityResolver::class));
+        self::assertTrue($container->has(CommandInputValidator::class));
         self::assertTrue($container->has(ExceptionRenderer::class));
         $tags = $builder->tagRegistry()->all(ReservedTags::CLI_COMMAND);
         $ids = \array_map(static fn ($tag): string => $tag->id(), $tags);
@@ -128,9 +139,7 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
 
         foreach ($tags as $tag) {
             self::assertSame(0, $tag->priority());
-            $keys = \array_keys($tag->meta());
-            \sort($keys);
-            self::assertSame(['arguments', 'group', 'hidden', 'name', 'options', 'summary'], $keys);
+            self::assertCanonicalCommandMetadata($tag->id(), $tag->meta());
         }
 
         $mappers = $builder->tagRegistry()->all(ReservedTags::ERROR_MAPPER);
@@ -143,13 +152,74 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
     public function testSourceHostResolvesCommandsWithTheRegisteredKernelOpsPort(): void
     {
         $ops = $this->createStub(KernelOpsInterface::class);
+        $config = $this->createStub(ConfigRepositoryInterface::class);
+        $config->method('has')->willReturn(true);
+        $config->method('get')->willReturn([
+            'commands' => ['overrides' => []],
+        ]);
+
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+            ],
+            serviceOrigins: \array_map(
+                static fn (string $class): array => [
+                    'serviceId' => $class,
+                    'kind' => 'native',
+                    'moduleId' => 'platform.cli',
+                    'providerClass' => CliServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+                [...self::GENERIC_COMMANDS, ...self::OPERATIONS],
+            ),
+        );
 
         $builder = new ContainerBuilder();
         $builder->instance(KernelOpsInterface::class, $ops);
+        $builder->instance(ConfigRepositoryInterface::class, $config);
+        $builder->instance(CommandAvailabilityContextInterface::class, $availability);
         $builder->register(new CliServiceProvider());
 
         $container = $builder->build();
         $resolver = $container->get(KernelOpsRequestResolver::class);
+        $catalog = $container->get(CommandCatalog::class);
+
+        self::assertSame($availability, $container->get(CommandAvailabilityContextInterface::class));
+        self::assertSame(
+            $availability,
+            new \ReflectionProperty(CommandAvailabilityResolver::class, 'context')
+                ->getValue($container->get(CommandAvailabilityResolver::class)),
+        );
+        self::assertSame(
+            $availability,
+            new \ReflectionProperty(CommandInputValidator::class, 'availabilityContext')
+                ->getValue($container->get(CommandInputValidator::class)),
+        );
+        self::assertCount(
+            \count(self::GENERIC_COMMANDS) + \count(self::OPERATIONS),
+            $catalog->descriptors(),
+        );
+
+        foreach (self::GENERIC_COMMANDS as $class) {
+            $descriptor = $catalog->require($class::NAME);
+
+            self::assertSame($class, $descriptor->serviceId());
+            self::assertSame('platform.cli', $descriptor->owner());
+            self::assertSame('project', $descriptor->scope()->kind());
+            self::assertSame([], $descriptor->effectiveTargets());
+            self::assertNull($descriptor->scope()->selector());
+        }
+
+        foreach (self::OPERATIONS as $class) {
+            $descriptor = $catalog->require($class::NAME);
+
+            self::assertSame($class, $descriptor->serviceId());
+            self::assertSame('platform.cli', $descriptor->owner());
+            self::assertSame('target', $descriptor->scope()->kind());
+            self::assertSame(['console', 'web'], $descriptor->effectiveTargets());
+            self::assertSame('target', $descriptor->scope()->selector());
+        }
 
         foreach (self::OPERATIONS as $class) {
             $command = $container->get($class);
@@ -208,12 +278,14 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
                 continue;
             }
             self::assertSame(0, $operation['priority']);
-            $keys = \array_keys($operation['meta']);
-            \sort($keys);
-            self::assertSame(['arguments', 'group', 'hidden', 'name', 'options', 'summary'], $keys);
+            self::assertCanonicalCommandMetadata($operation['serviceId'], $operation['meta']);
         }
 
         self::assertContains(ErrorHandlerInterface::class, $set->requiredServiceIds());
+        self::assertContains(CommandAvailabilityContextInterface::class, $set->requiredServiceIds());
+        self::assertNotContains(CommandAvailabilityContextInterface::class, $bindingIds);
+        self::assertNotContains(CommandAvailabilityContextInterface::class, $commandTagIds);
+        self::assertNotContains(ConsoleCommandAvailabilityContext::class, $referencedStrings);
         self::assertNotContains(ErrorHandlerInterface::class, $bindingIds);
         self::assertNotContains(ErrorHandlerInterface::class, $commandTagIds);
         self::assertNotContains(CliExceptionMapper::class, $commandTagIds);
@@ -222,6 +294,9 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
 
         foreach (
             [
+                CommandAvailabilityResolver::class => 'commandAvailabilityResolver',
+                CommandInputValidator::class => 'commandInputValidator',
+                CommandCatalog::class => 'commandCatalog',
                 WorkflowSchema::class => 'workflowSchema',
                 WorkflowCatalog::class => 'workflowCatalog',
                 WorkflowStepInputFactory::class => 'workflowStepInputFactory',
@@ -240,6 +315,27 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
             self::assertSame('service.factory.class-method', $matches[0]['kind']);
             self::assertSame(CliServiceFactory::class, $matches[0]['factoryClass']);
             self::assertSame($method, $matches[0]['method']);
+            if (\in_array($serviceId, [CommandAvailabilityResolver::class, CommandInputValidator::class], true)) {
+                self::assertSame(
+                    [
+                        [
+                            'id' => CommandAvailabilityContextInterface::class,
+                            'type' => 'service',
+                        ],
+                    ],
+                    $matches[0]['arguments'],
+                );
+            }
+
+            if ($serviceId === CommandCatalog::class) {
+                self::assertContains(
+                    [
+                        'id' => CommandAvailabilityResolver::class,
+                        'type' => 'service',
+                    ],
+                    $matches[0]['arguments'],
+                );
+            }
         }
 
         foreach (
@@ -255,6 +351,47 @@ final class CliServiceProviderSeparatesSourceOnlyKernelOpsWiringContractTest ext
         }
 
         self::assertNotContains('Coretsia\\Kernel\\Ops\\KernelOpsFacade', $referencedStrings);
+    }
+
+    /**
+     * @param class-string $class
+     * @param array<string, mixed> $metadata
+     */
+    private static function assertCanonicalCommandMetadata(string $class, array $metadata): void
+    {
+        $keys = \array_keys($metadata);
+        \sort($keys);
+
+        self::assertSame(
+            ['arguments', 'group', 'hidden', 'name', 'options', 'scope', 'summary'],
+            $keys,
+        );
+        self::assertSame(
+            CommandTagSchema::normalize([
+                'name' => $class::NAME,
+                'summary' => $class::SUMMARY,
+                'group' => $class::GROUP,
+                'hidden' => $class::HIDDEN,
+                'arguments' => $class::ARGUMENTS,
+                'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
+            ]),
+            CommandTagSchema::normalize($metadata),
+        );
+
+        $scope = new CommandTagSchema()->validate(
+            new TaggedService($class, meta: $metadata),
+        )->scope();
+
+        if (\in_array($class, self::GENERIC_COMMANDS, true)) {
+            self::assertSame('project', $scope->kind());
+            self::assertSame([], $scope->targets());
+            self::assertNull($scope->selector());
+        } else {
+            self::assertSame('target', $scope->kind());
+            self::assertSame(['api', 'console', 'web', 'worker'], $scope->targets());
+            self::assertSame('target', $scope->selector());
+        }
     }
 
     /** @param list<string> $result */

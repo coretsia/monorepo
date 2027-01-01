@@ -210,7 +210,7 @@ final class FingerprintInstalledManifestNormalizationTest extends TestCase
 
     private static function envRepository(): EnvRepositoryInterface
     {
-        return new class() implements EnvRepositoryInterface {
+        return new class () implements EnvRepositoryInterface {
             public function has(string $name): bool
             {
                 return false;

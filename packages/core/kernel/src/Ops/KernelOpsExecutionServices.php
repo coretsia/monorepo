@@ -53,6 +53,7 @@ final readonly class KernelOpsExecutionServices
         private ConfigSourceLocationBuilder $configSourceLocationBuilder,
         private KernelArtifactOperation $kernelArtifactOperation,
         private BootstrapSourceResolver $bootstrapSourceResolver,
+        private bool $requireProjectTarget,
     ) {
         if (!self::isStringMap($this->kernelConfig)) {
             throw new \InvalidArgumentException('kernel-ops-execution-kernel-config-invalid');
@@ -110,6 +111,11 @@ final readonly class KernelOpsExecutionServices
     public function kernelArtifactOperation(): KernelArtifactOperation
     {
         return $this->kernelArtifactOperation;
+    }
+
+    public function requiresProjectTarget(): bool
+    {
+        return $this->requireProjectTarget;
     }
 
     /**

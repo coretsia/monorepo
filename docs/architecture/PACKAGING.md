@@ -441,6 +441,8 @@ Runtime packages MUST declare canonical runtime metadata under `extra.coretsia`:
 - `moduleClass`
 - `providers`
 
+`consoleProviders` is optional. When present, it declares Console command-provider contributions and MAY be an empty list.
+
 `defaultsConfigPath` is conditional on the runtime package owning a reserved config root.
 
 For a runtime package at:
@@ -453,7 +455,8 @@ the metadata MUST follow these rules:
 
 - `moduleId` MUST equal `<layer>.<slug>`.
 - `moduleClass` MUST equal the canonical package-local runtime module FQCN.
-- `providers` MUST include the canonical runtime service provider FQCN.
+- `providers` MUST include the canonical native runtime service provider FQCN and preserve the declared runtime provider order.
+- `consoleProviders`, when declared, MUST contain the canonical ordered Console contribution declarations independently of native runtime `providers`.
 - `requires` and `conflicts`, when declared, MUST contain canonical runtime module ids and remain Composer-metadata-owned.
 - A runtime package that owns a reserved config root MUST declare `defaultsConfigPath`.
 - When present, `defaultsConfigPath` MUST equal `config/<root>.php`, where `<root>` is the exact reserved config root owned by that package.
@@ -465,6 +468,41 @@ the metadata MUST follow these rules:
 - A config-free runtime package MUST remain valid without `defaultsConfigPath`, `config/`, or placeholder configuration files.
 - Missing, malformed, ambiguous, or conflicting registry ownership metadata MUST fail closed without inferring an alternative config root.
 - A config-free runtime package MUST NOT be required to declare `defaultsConfigPath` or create a placeholder defaults file.
+
+The optional `extra.coretsia.consoleProviders` field declares potential package-owned Console command contributions.
+
+When present, it MUST be a declaration-ordered list of records with exactly this shape:
+
+```text
+array{
+    providerClass: string,
+    availability: 'enabled'|'installed-project'
+}
+```
+
+`providerClass` MUST satisfy the canonical runtime provider FQCN validation contract.
+
+The availability values have distinct admission semantics:
+
+- `enabled` — the owning module must participate in at least one successfully resolved project target plan and must not be explicitly excluded from the Console runtime plan.
+- `installed-project` — admission is based on the validated physically installed module declaration independently of runtime-module participation and Console runtime-module exclusion. Such contributions own general project-scoped commands.
+
+Declaration order MUST be preserved. Duplicate provider classes under case-insensitive ASCII identity, declarations duplicated across `providers` and `consoleProviders`, invalid record shapes, explicit `null`, and unsupported availability values MUST be rejected through the canonical installed module metadata validation boundary.
+
+An absent field or an explicitly empty list declares no Console contributions. Packages without Console command contributions MUST NOT be required to declare an empty `consoleProviders` field.
+
+Native runtime providers supply target-local runtime definitions. Console contribution providers supply admitted command-side definitions through canonical Console composition without activating their owning runtime module.
+
+`consoleProviders` MUST NOT:
+
+- declare Composer installation roots or retain otherwise removable Composer packages;
+- introduce runtime dependency or conflict edges;
+- extend a target-local runtime module plan;
+- load the owning module's default-config source into Console solely through contribution admission;
+- participate in release installation catalog metadata or approved installation-plan identity;
+- introduce another command discovery registry or provider composition mechanism.
+
+The canonical metadata normalization and contribution admission rules are governed by `docs/ssot/modules-and-manifests.md`, `docs/ssot/runtime-container-definitions.md`, and `docs/ssot/tags.md`.
 
 Runtime module identity, dependency/conflict edges, provider-planning declarations, and optional default-config declarations remain authoritative under validated `extra.coretsia` metadata. Package-local module helpers MUST NOT replace these metadata sources or be instantiated by Kernel discovery to derive them.
 
@@ -724,6 +762,12 @@ DependencySync may mutate only Coretsia root requirements recorded in its `extra
 Every explicit non-Coretsia root in `require` or `require-dev` is protected project state. A Coretsia synchronization MUST preserve its root constraint, locked identity, and installed identity. Composer may resolve transitive dependencies only within that protected-root boundary; a solve that requires changing a protected root fails instead of silently widening root ownership.
 
 Runtime module discovery still uses installed Composer metadata. The installation catalog is pre-install planning input, not installed-state discovery.
+
+Configured DependencySync installation derives one physical Composer package union from the complete target-local dependency closures of effective project membership, including the mandatory Console source host.
+
+Console contribution declarations remain installed runtime-composition metadata. They do not alter installation catalog entries, approved installation-plan identity, managed-root ownership, or fresh installed dependency verification.
+
+An installed-project contribution remains available only while its owning package is physically installed. Contribution admission does not establish an independent Composer package retention mechanism.
 
 ## 12) Split repository publishing targets (MUST)
 

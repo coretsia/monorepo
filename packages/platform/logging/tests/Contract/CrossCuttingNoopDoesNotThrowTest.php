@@ -43,7 +43,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
     public function testFoundationNoopIgnoresAllSeveritiesArbitraryContextAndStringable(): void
     {
         $evaluations = 0;
-        $message = new class($evaluations) implements \Stringable {
+        $message = new class ($evaluations) implements \Stringable {
             public function __construct(private int &$evaluations)
             {
             }
@@ -77,7 +77,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
     {
         $redactor = self::redactor();
         $clock = self::clock();
-        $config = new class() implements ConfigRepositoryInterface {
+        $config = new class () implements ConfigRepositoryInterface {
             public array $reads = [];
             private array $values = [
                 'logging.driver' => 'null',
@@ -123,7 +123,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
             $redactor,
             self::classifier(),
             $clock,
-            new class() implements AppTargetProviderInterface {
+            new class () implements AppTargetProviderInterface {
                 public function app(): string
                 {
                     return 'web';
@@ -347,7 +347,7 @@ PHP_CODE;
 
     private static function context(): ContextAccessorInterface
     {
-        return new class() implements ContextAccessorInterface {
+        return new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -362,7 +362,7 @@ PHP_CODE;
 
     private static function correlations(): CorrelationIdProviderInterface
     {
-        return new class() implements CorrelationIdProviderInterface {
+        return new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return null;
@@ -372,7 +372,7 @@ PHP_CODE;
 
     private static function clock(): ClockInterface
     {
-        return new class() implements ClockInterface {
+        return new class () implements ClockInterface {
             public int $calls = 0;
 
             public function now(): \DateTimeImmutable
@@ -385,7 +385,7 @@ PHP_CODE;
 
     private static function classifier(bool $throws = false): SensitiveKeyClassifierInterface
     {
-        return new class($throws) implements SensitiveKeyClassifierInterface {
+        return new class ($throws) implements SensitiveKeyClassifierInterface {
             public function __construct(private bool $throws)
             {
             }
@@ -402,7 +402,7 @@ PHP_CODE;
 
     private static function redactor(bool $throws = false): SensitiveDataRedactorInterface
     {
-        return new class($throws) implements SensitiveDataRedactorInterface {
+        return new class ($throws) implements SensitiveDataRedactorInterface {
             public int $calls = 0;
 
             public function __construct(private bool $throws)

@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Provider;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Context\ContextAccessorInterface;
 use Coretsia\Contracts\Observability\Errors\ErrorHandlerInterface;
@@ -28,6 +29,7 @@ use Coretsia\Contracts\Security\SensitiveDataRedactorInterface;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -71,9 +73,10 @@ final class CliServiceFactory
         return new ArgvInputParser();
     }
 
-    public static function commandInputValidator(): CommandInputValidator
-    {
-        return new CommandInputValidator();
+    public static function commandInputValidator(
+        CommandAvailabilityContextInterface $availabilityContext,
+    ): CommandInputValidator {
+        return new CommandInputValidator($availabilityContext);
     }
 
     public static function commandTagSchema(): CommandTagSchema
@@ -86,11 +89,18 @@ final class CliServiceFactory
         return new CommandOverrides();
     }
 
+    public static function commandAvailabilityResolver(
+        CommandAvailabilityContextInterface $availabilityContext,
+    ): CommandAvailabilityResolver {
+        return new CommandAvailabilityResolver($availabilityContext);
+    }
+
     public static function commandCatalog(
         ConfigRepositoryInterface $config,
         TagRegistry $tags,
         CommandTagSchema $schema,
         CommandOverrides $overrides,
+        CommandAvailabilityResolver $availabilityResolver,
     ): CommandCatalog {
         $root = self::cliConfigRoot($config);
         $commands = self::map($root['commands'] ?? null);
@@ -101,11 +111,8 @@ final class CliServiceFactory
             schema: $schema,
             overlay: $overrides,
             overrides: $overrideMap,
-            reservedBuiltInServiceIds: [
-                DoctorCommand::NAME => DoctorCommand::class,
-                HelpCommand::NAME => HelpCommand::class,
-                ListCommand::NAME => ListCommand::class,
-            ],
+            reservedBuiltInServiceIds: CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            availabilityResolver: $availabilityResolver,
         );
     }
 
@@ -118,12 +125,19 @@ final class CliServiceFactory
         ConfigRepositoryInterface $config,
         WorkflowSchema $schema,
         CommandCatalog $commands,
+        CommandInputValidator $validator,
+        WorkflowStepInputFactory $inputs,
     ): WorkflowCatalog {
         $root = self::cliConfigRoot($config);
         $workflows = self::map($root['workflows'] ?? null);
         $definitions = self::map($workflows['definitions'] ?? null);
 
-        return new WorkflowCatalog($schema->normalize($definitions), $commands);
+        return new WorkflowCatalog(
+            $schema->normalize($definitions),
+            $commands,
+            $validator,
+            $inputs,
+        );
     }
 
     public static function workflowStepInputFactory(): WorkflowStepInputFactory
@@ -219,6 +233,7 @@ final class CliServiceFactory
         LoggerInterface $logger,
         ContainerInterface $container,
         Stopwatch $stopwatch,
+        CommandInputValidator $validator,
     ): CommandRunner {
         return new CommandRunner(
             $runtime,
@@ -228,6 +243,7 @@ final class CliServiceFactory
             $logger,
             $container,
             $stopwatch,
+            $validator,
         );
     }
 
@@ -328,6 +344,8 @@ final class CliServiceFactory
 
     private static function invalidConfig(): CliConfigInvalidException
     {
-        return CliConfigInvalidException::withReason(CliConfigInvalidException::REASON_SERVICE_CONFIG_INVALID);
+        return CliConfigInvalidException::withReason(
+            CliConfigInvalidException::REASON_SERVICE_CONFIG_INVALID,
+        );
     }
 }

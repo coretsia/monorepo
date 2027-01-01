@@ -73,9 +73,15 @@ final class ModuleResolutionOrchestratorLogsDoNotLeakPathsTest extends TestCase
                 'name' => 'micro',
                 'description' => 'Micro test mode.',
                 'required' => [
-                    'platform.http',
+                    'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => ['platform.http'],
+                    'console' => [],
+                    'web' => ['platform.http'],
+                    'worker' => [],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -210,7 +216,7 @@ final class ModuleResolutionOrchestratorLogsDoNotLeakPathsTest extends TestCase
 
     private static function manifestReader(ModuleManifest $manifest): ManifestReaderInterface
     {
-        return new class($manifest) implements ManifestReaderInterface {
+        return new class ($manifest) implements ManifestReaderInterface {
             public function __construct(
                 private ModuleManifest $manifest,
             ) {
@@ -225,7 +231,7 @@ final class ModuleResolutionOrchestratorLogsDoNotLeakPathsTest extends TestCase
 
     private static function nullMeter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }
@@ -238,7 +244,7 @@ final class ModuleResolutionOrchestratorLogsDoNotLeakPathsTest extends TestCase
 
     private static function recordingLogger(): object
     {
-        return new class() extends AbstractLogger {
+        return new class () extends AbstractLogger {
             /**
              * @var list<array{level: string, message: string|\Stringable, context: array<string, mixed>}>
              */

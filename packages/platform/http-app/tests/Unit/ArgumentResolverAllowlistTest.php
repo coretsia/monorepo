@@ -39,7 +39,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     {
         $request = $this->createStub(ServerRequestInterface::class);
         $service = new ArgumentResolverService();
-        $action = new class() {
+        $action = new class () {
             public function __invoke(
                 ?ServerRequestInterface $request = null,
                 string $slug = 'default-slug',
@@ -95,7 +95,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     public function testRequestSourcePrecedesIncompatibleRouteParameterButOnlyForExactType(): void
     {
         $request = $this->createStub(ServerRequestInterface::class);
-        $action = new class() {
+        $action = new class () {
             public function __invoke(ServerRequestInterface $request): never
             {
                 throw new \LogicException('action-executed');
@@ -111,7 +111,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             static fn () => $disabled->resolveForAction($action, $match, $request),
             'http-app-argument-invalid',
         );
-        $other = new class() {
+        $other = new class () {
             public function __invoke(RequestInterface $request): never
             {
                 throw new \LogicException('action-executed');
@@ -152,7 +152,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     public static function incompatibleRouteActions(): iterable
     {
         yield 'int' => [
-            new class() {
+            new class () {
                 public function __invoke(int $value = 7): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -160,7 +160,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'float' => [
-            new class() {
+            new class () {
                 public function __invoke(float $value = 7.0): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -168,7 +168,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'bool' => [
-            new class() {
+            new class () {
                 public function __invoke(bool $value = false): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -176,7 +176,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'array' => [
-            new class() {
+            new class () {
                 public function __invoke(array $value = []): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -184,7 +184,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'object' => [
-            new class() {
+            new class () {
                 public function __invoke(?ArgumentResolverService $value = null): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -192,7 +192,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'callable' => [
-            new class() {
+            new class () {
                 public function __invoke(?callable $value = null): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -203,7 +203,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
 
     public function testConcreteTypeRequiresExactAllowlistAndExplicitRegistration(): void
     {
-        $action = new class() {
+        $action = new class () {
             public function __invoke(ArgumentResolverService $service): never
             {
                 throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -242,19 +242,19 @@ final class ArgumentResolverAllowlistTest extends TestCase
         $service = new ArgumentResolverService();
         $match = new RouteMatch('route', '/items', 'action');
         $actions = [
-            ArgumentResolverServiceInterface::class => new class() {
+            ArgumentResolverServiceInterface::class => new class () {
                 public function __invoke(?ArgumentResolverServiceInterface $value = null): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
                 }
             },
-            ArgumentResolverAbstractService::class => new class() {
+            ArgumentResolverAbstractService::class => new class () {
                 public function __invoke(?ArgumentResolverAbstractService $value = null): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
                 }
             },
-            ArgumentResolverEnum::class => new class() {
+            ArgumentResolverEnum::class => new class () {
                 public function __invoke(?ArgumentResolverEnum $value = null): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -280,7 +280,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             );
             self::assertSame(0, $calls);
         }
-        $optional = new class() {
+        $optional = new class () {
             public function __invoke(?ArgumentResolverService $value = null): never
             {
                 throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -328,7 +328,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
 
     public function testNullableRequiredArgumentIsNotAnImplicitDefault(): void
     {
-        $action = new class() {
+        $action = new class () {
             public function __invoke(?string $required): never
             {
                 throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -355,7 +355,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
     public static function unsupportedSignatures(): iterable
     {
         yield 'reference' => [
-            new class() {
+            new class () {
                 public function __invoke(string &$value): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -363,7 +363,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'variadic' => [
-            new class() {
+            new class () {
                 public function __invoke(string ...$value): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -371,7 +371,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'union' => [
-            new class() {
+            new class () {
                 public function __invoke(string|int $value): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');
@@ -379,7 +379,7 @@ final class ArgumentResolverAllowlistTest extends TestCase
             },
         ];
         yield 'intersection' => [
-            new class() {
+            new class () {
                 public function __invoke(\Countable&\Iterator $value): never
                 {
                     throw new \LogicException('argument-resolution-must-not-invoke-action');

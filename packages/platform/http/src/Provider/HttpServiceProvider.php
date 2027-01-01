@@ -43,9 +43,6 @@ use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
-use Coretsia\Platform\Http\Console\MaintenanceDisableCommand;
-use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
-use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
 use Coretsia\Platform\Http\Cors\CorsPolicy;
 use Coretsia\Platform\Http\Debug\DebugCacheHandler;
 use Coretsia\Platform\Http\Debug\DebugConfigHandler;
@@ -554,59 +551,6 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
             );
 
         $definitions
-            ->classService(
-                MaintenanceEnableCommand::class,
-                MaintenanceEnableCommand::class,
-                [self::ref(MaintenanceStateStore::class)],
-            )
-            ->classService(
-                MaintenanceDisableCommand::class,
-                MaintenanceDisableCommand::class,
-                [self::ref(MaintenanceStateStore::class)],
-            )
-            ->classService(
-                MaintenanceStatusCommand::class,
-                MaintenanceStatusCommand::class,
-                [self::ref(MaintenanceStateStore::class)],
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                MaintenanceEnableCommand::class,
-                meta: self::commandMeta(
-                    MaintenanceEnableCommand::NAME,
-                    MaintenanceEnableCommand::SUMMARY,
-                    MaintenanceEnableCommand::GROUP,
-                    MaintenanceEnableCommand::HIDDEN,
-                    MaintenanceEnableCommand::ARGUMENTS,
-                    MaintenanceEnableCommand::OPTIONS,
-                ),
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                MaintenanceDisableCommand::class,
-                meta: self::commandMeta(
-                    MaintenanceDisableCommand::NAME,
-                    MaintenanceDisableCommand::SUMMARY,
-                    MaintenanceDisableCommand::GROUP,
-                    MaintenanceDisableCommand::HIDDEN,
-                    MaintenanceDisableCommand::ARGUMENTS,
-                    MaintenanceDisableCommand::OPTIONS,
-                ),
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                MaintenanceStatusCommand::class,
-                meta: self::commandMeta(
-                    MaintenanceStatusCommand::NAME,
-                    MaintenanceStatusCommand::SUMMARY,
-                    MaintenanceStatusCommand::GROUP,
-                    MaintenanceStatusCommand::HIDDEN,
-                    MaintenanceStatusCommand::ARGUMENTS,
-                    MaintenanceStatusCommand::OPTIONS,
-                ),
-            );
-
-        $definitions
             ->classService(HttpExceptionMapper::class, HttpExceptionMapper::class)
             ->tag(
                 ReservedTags::ERROR_MAPPER,
@@ -681,37 +625,6 @@ final class HttpServiceProvider implements ServiceProviderInterface, ContainerDe
                 ],
             )
             ->alias(HttpKernelInterface::class, HttpKernel::class);
-    }
-
-    /**
-     * @param list<array<string, mixed>> $arguments
-     * @param list<array<string, mixed>> $options
-     *
-     * @return array{
-     *     name: string,
-     *     summary: string,
-     *     group: string,
-     *     hidden: bool,
-     *     arguments: list<array<string, mixed>>,
-     *     options: list<array<string, mixed>>
-     * }
-     */
-    private static function commandMeta(
-        string $name,
-        string $summary,
-        string $group,
-        bool $hidden,
-        array $arguments,
-        array $options,
-    ): array {
-        return \compact(
-            'name',
-            'summary',
-            'group',
-            'hidden',
-            'arguments',
-            'options',
-        );
     }
 
     private static function ref(string $serviceId): ContainerValueReference

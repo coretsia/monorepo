@@ -28,8 +28,10 @@ use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -43,15 +45,17 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
     public function testIndependentTelemetryFailuresCannotChangeExitOrRetryCommand(string $failure): void
     {
         $probe = new FailureIsolationProbe($failure);
+        $output = new CommandOutputBuffer();
         self::assertSame(
             17,
             self::runner($probe)->run(
                 self::descriptor(),
-                new ArgvInput(['owner:isolation'], 'owner:isolation', [], []),
-                new CommandOutputBuffer(),
+                self::input(),
+                $output,
                 'plain',
             ),
         );
+        self::assertSame([['text' => 'completed', 'type' => 'text']], $output->finalize()->records());
         self::assertSame(1, $probe->commandCalls);
         self::assertSame(1, $probe->uowCalls);
         self::assertSame(1, $probe->cleanupCalls);
@@ -64,6 +68,17 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
             self::assertArrayNotHasKey('correlation_id', $probe->loggedContext);
             self::assertArrayNotHasKey('uow_id', $probe->loggedContext);
         }
+        $expectedContext = [
+            'operation' => 'owner:isolation',
+            'outcome' => 'failure',
+            'exit_code' => 17,
+        ];
+        if (!\in_array($failure, ['context.has', 'context.get'], true)) {
+            $expectedContext['correlation_id'] = 'safe-context-id';
+            $expectedContext['uow_id'] = 'safe-context-id';
+        }
+        self::assertSame($expectedContext, $probe->loggedContext);
+        self::assertSame([['operation' => 'owner:isolation', 'outcome' => 'failure']], $probe->labels);
         if ($failure === 'span.attributes') {
             self::assertSame(1, $probe->spanEnds, 'Span end still attempted after attribute failure.');
         }
@@ -101,7 +116,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
         try {
             self::runner($probe)->run(
                 self::descriptor(),
-                new ArgvInput(['owner:isolation'], 'owner:isolation', [], []),
+                self::input(),
                 new CommandOutputBuffer(),
                 'json',
             );
@@ -127,7 +142,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
             17,
             self::runner($probe)->run(
                 self::descriptor(),
-                new ArgvInput(['owner:isolation'], 'owner:isolation', [], []),
+                self::input(),
                 new CommandOutputBuffer(),
                 'table',
             ),
@@ -148,7 +163,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
             17,
             self::runner($probe)->run(
                 self::descriptor(),
-                new ArgvInput(['owner:isolation'], 'owner:isolation', [], []),
+                self::input(),
                 new CommandOutputBuffer(),
                 'plain',
             ),
@@ -210,7 +225,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
 
     private static function runner(FailureIsolationProbe $probe): CommandRunner
     {
-        $runtime = new class($probe) implements KernelRuntimeInterface {
+        $runtime = new class ($probe) implements KernelRuntimeInterface {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -243,7 +258,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 throw new \LogicException('No low-level UoW.');
             }
         };
-        $context = new class($probe) implements ContextAccessorInterface {
+        $context = new class ($probe) implements ContextAccessorInterface {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -267,7 +282,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 }
             }
         };
-        $span = new class($probe) implements SpanInterface {
+        $span = new class ($probe) implements SpanInterface {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -307,7 +322,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 }
             }
         };
-        $tracer = new class($probe, $span) implements TracerPortInterface {
+        $tracer = new class ($probe, $span) implements TracerPortInterface {
             public function __construct(private FailureIsolationProbe $probe, private SpanInterface $span)
             {
             }
@@ -331,7 +346,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 return null;
             }
         };
-        $meter = new class($probe) implements MeterPortInterface {
+        $meter = new class ($probe) implements MeterPortInterface {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -354,7 +369,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 }
             }
         };
-        $logger = new class($probe) extends AbstractLogger {
+        $logger = new class ($probe) extends AbstractLogger {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -368,7 +383,7 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
                 }
             }
         };
-        $container = new class($probe) implements ContainerInterface {
+        $container = new class ($probe) implements ContainerInterface {
             public function __construct(private FailureIsolationProbe $probe)
             {
             }
@@ -394,6 +409,22 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
             $logger,
             $container,
             new Stopwatch(),
+            new CommandInputValidator(
+                new ConsoleCommandAvailabilityContext(
+                    projectTargets: [['app' => 'console'], ['app' => 'web']],
+                    serviceOrigins: [],
+                ),
+            ),
+        );
+    }
+
+    private static function input(): ArgvInput
+    {
+        return new ArgvInput(
+            [FailureIsolationCommand::NAME, '--target=web'],
+            FailureIsolationCommand::NAME,
+            [],
+            ['target' => 'web'],
         );
     }
 
@@ -406,7 +437,8 @@ final class CommandRunnerObservabilityFailureIsolationTest extends TestCase
             'hidden' => FailureIsolationCommand::HIDDEN,
             'arguments' => FailureIsolationCommand::ARGUMENTS,
             'options' => FailureIsolationCommand::OPTIONS,
-        ]);
+            'scope' => FailureIsolationCommand::SCOPE,
+        ])->withAvailability('test.isolation', ['web']);
     }
 }
 
@@ -444,7 +476,22 @@ final class FailureIsolationCommand implements CommandInterface
     public const string GROUP = 'owner';
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
-    public const array OPTIONS = [];
+    public const array OPTIONS = [
+        [
+            'name' => 'target',
+            'summary' => 'Application target.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'target',
+    ];
 
     public function __construct(private FailureIsolationProbe $probe)
     {
@@ -461,6 +508,7 @@ final class FailureIsolationCommand implements CommandInterface
         if ($this->probe->commandThrowable !== null) {
             throw $this->probe->commandThrowable;
         }
+        $output->text('completed');
         return 17;
     }
 }

@@ -152,7 +152,7 @@ final class StableJsonSerializationRootShapeContractTest extends TestCase
 
     public function testStableJsonEncoderFailuresDoNotExposeUnsafeDiagnostics(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-encoder-secret-token-/tmp/coretsia-secret';
         };
 

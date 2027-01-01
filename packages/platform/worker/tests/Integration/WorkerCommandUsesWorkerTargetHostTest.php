@@ -1057,10 +1057,9 @@ PHP;
 
     private static function normalizedRoot(string $root): string
     {
-        $real = \realpath($root);
-        self::assertIsString($real);
+        self::assertDirectoryExists($root);
 
-        return \rtrim(\str_replace('\\', '/', $real), '/');
+        return \rtrim(\str_replace('\\', '/', $root), '/');
     }
 
     private static function readProbe(string $root, string $name): int

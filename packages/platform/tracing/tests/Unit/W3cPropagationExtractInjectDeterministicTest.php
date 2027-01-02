@@ -347,7 +347,7 @@ final class W3cPropagationExtractInjectDeterministicTest extends TestCase
     public function testInvalidTraceparentScalarObjectAndResourceTypesDoNotThrowOrConvert(): void
     {
         $propagation = new W3cTraceContextPropagation();
-        $stringable = new class() {
+        $stringable = new class () {
             public function __toString(): string
             {
                 throw new \LogicException('Stringable conversion is forbidden');
@@ -389,7 +389,7 @@ final class W3cPropagationExtractInjectDeterministicTest extends TestCase
     public function testOutOfContractUnrelatedValuesAreNotTreatedAsTracingValues(): void
     {
         $propagation = new W3cTraceContextPropagation();
-        $stringable = new class() {
+        $stringable = new class () {
             public function __toString(): string
             {
                 throw new \LogicException('Do not inspect unrelated fields');
@@ -502,7 +502,7 @@ final class W3cPropagationExtractInjectDeterministicTest extends TestCase
     public function testInvalidContextValuesNeverInvokeStringableOrImplicitConversions(): void
     {
         $propagation = new W3cTraceContextPropagation();
-        $stringable = new class() {
+        $stringable = new class () {
             public function __toString(): string
             {
                 throw new \LogicException('Stringable conversion is forbidden');
@@ -736,7 +736,7 @@ final class W3cPropagationExtractInjectDeterministicTest extends TestCase
     public function testOverLimitInjectionOnlyRemovesTracingKeysWithoutInspectingValues(): void
     {
         $propagation = new W3cTraceContextPropagation();
-        $opaque = new class() {
+        $opaque = new class () {
             public function __toString(): string
             {
                 throw new \LogicException('Over-limit unrelated value must not be converted');

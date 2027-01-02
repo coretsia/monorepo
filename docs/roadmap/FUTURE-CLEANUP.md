@@ -22,8 +22,8 @@ A cleanup candidate becomes actionable only when it is promoted into a numbered 
 
 ## Contents
 
-- [Foundation compiled autowire metadata](#foundation-compiled-autowire-metadata)
-- [ModulePlan artifact for pre-container runtime entrypoint guard](#moduleplan-artifact-for-pre-container-runtime-entrypoint-guard)
+- [Removal of concrete-class autowiring from the runtime container](#removal-of-concrete-class-autowiring-from-the-runtime-container)
+- [Bounded UnitOfWorkResult extensions](#bounded-unitofworkresult-extensions)
 - [Bounded ErrorDescriptor extension construction](#bounded-errordescriptor-extension-construction)
 - [Composer Plugin + managed dependency protection + controlled update and upgrade](#composer-plugin--managed-dependency-protection--controlled-update-and-upgrade)
 
@@ -52,602 +52,421 @@ Candidate files
 
 ---
 
-## Foundation compiled autowire metadata
+## Removal of concrete-class autowiring from the runtime container
 
 - Status: candidate
 - Source epic: `1.200.0 Foundation: DI Container + Tags + DeterministicOrder + Reset orchestration`
-- Owner area: `core/foundation`
-- Priority: later cleanup
-- Type: container architecture / autowire metadata / runtime reflection boundary
+- Owner area: `core/foundation`, `platform/http`
+- Priority: cleanup after `3.200.0`
+- Type: container architecture / explicit registration / runtime service boundary
+- Replaces: `Foundation compiled autowire metadata`
 
 ### Goal
 
-Define a deterministic no-runtime-reflection path for concrete-class autowiring.
+Make explicit registration the only way a service can be resolved from the Foundation container.
 
-The current Foundation container supports conservative reflection-based concrete autowiring through:
-
-```text
-foundation.container.autowire_concrete
-foundation.container.allow_reflection_for_concrete
-```
-
-In the current runtime implementation, concrete autowiring is allowed only when both flags are `true`.
-
-A future cleanup may allow:
+An unregistered class id should behave like any other unknown service id:
 
 ```text
-foundation.container.autowire_concrete = true
-foundation.container.allow_reflection_for_concrete = false
+Container::has(UnregisteredClass::class) → false
+Container::get(UnregisteredClass::class) → NotFoundException
 ```
 
-to mean:
+This removes:
+
+- the concrete-class fallback in `Container::get()` and `Container::has()`;
+- `Container::canAutowire()`;
+- `ConcreteClassAutowireResolver`;
+- both `foundation.container.*` flags.
+
+### Motivation
+
+The compiled container already stores explicit constructor arguments for every service in `container.php`. A second metadata source for autowiring would duplicate that graph, so the previous compiled-metadata candidate is no longer needed.
+
+The two current flags also express only one decision:
 
 ```text
-concrete autowiring is allowed, but constructor metadata must come from a deterministic compiled metadata source instead of runtime reflection.
+autowire_concrete = true
+allow_reflection_for_concrete = true
+→ autowiring is allowed
+
+any other combination
+→ autowiring is disabled
 ```
+
+The remaining fallback weakens the compiled graph boundary:
+
+- a class that is absent from the compiled graph can still be created at runtime;
+- this includes host-only classes such as `KernelOpsHostBooter`, which the compiled graph deliberately excludes;
+- a forgotten registration is hidden, and every `get()` returns a new instance instead of a shared service;
+- `Container::has()` cannot prove registration, so `platform/http-app` has to check `Container::serviceIds()` separately;
+- a test can pass although the service it checks is not registered.
+
+Framework services do not depend on the fallback. With both flags disabled, a trial Web + Worker application compiled, passed cache verification, served its pages, and resolved the same set of services as with autowiring enabled.
+
+### Known dependency on current behavior
+
+Manually listed HTTP middleware is the only documented consumer of the fallback:
+
+```text
+http.middleware.<slot>
+```
+
+`docs/ssot/http-middleware-wiring.md` currently allows listing a middleware class without registering it.
+
+If autowiring is removed without changing this rule:
+
+```text
+config:compile → succeeds
+first request  → HTTP 500
+```
+
+Therefore compile-time validation of this list MUST be part of the same change.
 
 ### Candidate policy
 
-A future no-reflection autowire mode would require a canonical source of truth for constructor metadata.
+- Every service id resolved from a container MUST have an explicit definition, alias, or instance.
+- The rule MUST be identical for source and compiled containers. Autowiring MUST NOT remain in source hosts only, because source and compiled behavior would then diverge.
+- Every id in `http.middleware.<slot>` MUST be declared through `ContainerDefinitionBuilder::requireService()`, as `http_app.route_middleware` already is.
+- A missing middleware registration MUST fail during `config:compile`, before a generation is published.
+- The failure MUST use the existing `required-service-invalid` reason. No new error code is needed.
+- `Container::has()` MUST NOT read configuration or throw because `foundation.container` is missing.
+- Removed config keys MUST be rejected by the existing config rules. No compatibility aliases or ignored keys should be introduced.
 
-The metadata source MUST NOT be an arbitrary runtime array without schema ownership.
+### Explicit class-string definitions
 
-It should have a deterministic shape with:
+`ContainerBuilder::set()` and `ContainerBuilder::bind()` also accept a class-string and construct it through the same resolver. No shipped provider uses this form.
 
-- stable keys;
-- stable ordering;
-- schema version;
-- no raw reflection dumps;
-- no environment-dependent values;
-- no filesystem-order dependency;
-- no constructor argument value dumps;
-- no service instance dumps;
-- generated artifact ownership or explicit provider metadata ownership.
+It cannot simply lose the resolver: `Container::resolveDefinition()` returns non-class strings as raw values, so a class-string would silently become a string service.
 
-A conceptual shape could be:
-
-```php
-[
-    SomeService::class => [
-        'arguments' => [
-            DependencyA::class,
-            DependencyB::class,
-        ],
-    ],
-]
-```
-
-The actual accepted shape would need to be defined by a numbered epic, ADR, or SSoT update before implementation.
-
-### Candidate implementation shape
-
-The current `Container` constructor receives:
+The promoting epic must choose one behavior:
 
 ```text
-definitions
-instances
-config
-definitionShared
+preferred
+→ reject class-string definitions deterministically at registration
+
+alternative
+→ keep them as explicit definitions with their own documented construction rule
 ```
 
-A future compiled autowire mode would likely require an additional input such as:
+### Non-goals
 
-```text
-autowireMetadata
-```
-
-or a dedicated value object such as:
-
-```text
-ContainerAutowirePlan
-```
-
-This should not be added until the metadata source, schema, ownership, and diagnostics boundaries are defined.
-
-`Container::canAutowire()` would need to distinguish reflection and metadata modes.
-
-Current behavior is effectively:
-
-```php
-if (!$autowireConcrete || !$allowReflection) {
-    return false;
-}
-
-$reflection = new \ReflectionClass($id);
-
-return $reflection->isInstantiable();
-```
-
-A future implementation may need a shape closer to:
-
-```php
-if (!$autowireConcrete) {
-    return false;
-}
-
-if ($allowReflection) {
-    return $this->canAutowireWithReflection($id);
-}
-
-return $this->canAutowireFromCompiledMetadata($id);
-```
-
-This only makes sense once a compiled metadata source exists.
-
-`Container::autowire()` would also need to split current reflection-based behavior from metadata-based behavior.
-
-Current behavior is reflection-based:
-
-```php
-$reflection = new \ReflectionClass($className);
-$constructor = $reflection->getConstructor();
-```
-
-A future implementation may need separate paths:
-
-```text
-autowireWithReflection()
-autowireFromCompiledMetadata()
-```
-
-Without this split, `allow_reflection_for_concrete = false` cannot provide a real alternative concrete autowire path.
+- Removing all reflection. `CompiledContainerFactory` still uses reflection to instantiate explicitly registered classes and validate factory methods.
+- Introducing autowire metadata, an autowire plan, or a new artifact.
+- Discovering or registering application classes automatically.
+- Changing the `http_app.action` admission policy.
+- Changing shared/non-shared lifecycle of registered services.
 
 ### Candidate files
 
 ```text
 packages/core/foundation/src/Container/Container.php
 packages/core/foundation/src/Container/ContainerBuilder.php
+packages/core/foundation/src/Container/ConcreteClassAutowireResolver.php   (delete)
 packages/core/foundation/config/foundation.php
 packages/core/foundation/config/rules.php
 packages/core/foundation/README.md
 
+packages/platform/http/src/Provider/HttpServiceProvider.php
+packages/platform/http/src/Middleware/Pipeline.php
+packages/platform/http/README.md
+
+packages/platform/http-app/README.md
+packages/applications/skeleton/bootstrap/HttpFrontController.php
+
 docs/adr/ADR-0014-di-container-tags-deterministic-order-reset-orchestration.md
+docs/ssot/config-roots.md
+docs/ssot/context-store.md
 docs/ssot/di-tags-and-middleware-ordering.md
+docs/ssot/http-app-dispatch.md
+docs/ssot/http-middleware-wiring.md
+docs/ssot/tags.md
 ```
 
-Potential future files, depending on the accepted design:
-
-```text
-packages/core/foundation/src/Container/Autowire/ContainerAutowirePlan.php
-packages/core/foundation/src/Container/Autowire/ContainerAutowireMetadata.php
-packages/core/foundation/src/Container/Autowire/ContainerAutowirePlanLoader.php
-```
+`Pipeline.php` and `HttpFrontController.php` need comment updates only.
 
 ### Candidate tests
 
-A future implementation would need a test matrix covering at least:
+A future implementation should cover at least:
 
 ```text
-reflection enabled + metadata absent
-reflection disabled + metadata present
-reflection disabled + metadata absent
-metadata references unknown dependency
-metadata references interface
-metadata references abstract class
-metadata order is deterministic
-compiled metadata does not leak constructor data in diagnostics
-compiled metadata does not depend on filesystem traversal order
-compiled metadata does not depend on environment-specific values
+get() rejects an unregistered instantiable class
+has() returns false for an unregistered instantiable class
+has() and get() do not require foundation.container config
+source and compiled containers reject the same unregistered id
+compiled Web container cannot create KernelOpsHostBooter
+configured middleware without registration fails config:compile
+failed compilation does not publish a new generation
+registered middleware compiles and executes in its configured slot
+removed foundation.container keys are rejected by config validation
+class-string definition follows the selected explicit policy
 ```
 
-Candidate test files may include:
+Existing tests that assert or rely on the fallback:
 
 ```text
-packages/core/foundation/tests/Unit/ContainerConcreteAutowireRequiresBothFlagsTest.php
-packages/core/foundation/tests/Integration/ContainerAutowireUsesCompiledMetadataWhenReflectionIsDisabledTest.php
-packages/core/foundation/tests/Integration/ContainerAutowireRejectsMissingCompiledMetadataTest.php
-packages/core/foundation/tests/Contract/ContainerAutowireMetadataIsDeterministicContractTest.php
-packages/core/foundation/tests/Contract/ContainerAutowireMetadataDoesNotLeakDiagnosticsContractTest.php
+packages/core/foundation/tests/Integration/ContainerBuilderLaterBindingOverridesEarlierBindingTest.php
+packages/core/foundation/tests/Integration/ContainerDefinitionsAreSharedByDefaultTest.php
+packages/core/foundation/tests/Unit/ContainerCanAutowireIsStrictOnMissingConfigTest.php
+packages/core/foundation/tests/Unit/ContainerDoesNotAutowireInterfacesTest.php
+packages/platform/errors/tests/Integration/ErrorsModuleCompositionTest.php
+packages/platform/http/tests/Unit/MiddlewareManualAppendAndDedupeTest.php
+packages/platform/http-app/tests/Integration/NotFound405GoThroughCanonicalErrorFlowTest.php
+packages/platform/http-app/tests/Integration/RouteSpecificMiddlewareExecutionTest.php
+packages/platform/http-app/tests/Unit/ArgumentResolverAllowlistTest.php
+packages/platform/http-app/tests/Unit/HandlerResolverTest.php
+packages/platform/routing/tests/Integration/RoutingSourceCompiledContainerParityTest.php
+```
+
+Other test fixtures that only supply the removed flags should drop them mechanically.
+
+Potential new test files:
+
+```text
+packages/core/foundation/tests/Contract/ContainerResolvesOnlyRegisteredServicesContractTest.php
+packages/platform/http/tests/Integration/ConfiguredMiddlewareRequiresRegistrationAtCompileTimeTest.php
 ```
 
 ### Why not now
 
-The current Foundation container intentionally supports only conservative reflection-based concrete-class autowiring.
+Epic `1.200.0` introduced conservative reflection-based autowiring before the compiled container graph existed.
 
-The existing two-flag model reserves a future architectural boundary, but the no-reflection autowire path is not implemented yet.
+The change is not part of `3.200.0` because it:
 
-Implementing it now would expand the current cleanup scope into:
+- alters the documented behavior of manually listed HTTP middleware;
+- removes public container API and config keys;
+- requires ADR, SSoT, README, and test updates outside Console composition.
 
-- metadata schema design;
-- artifact or provider metadata ownership;
-- runtime loader design;
-- failure taxonomy;
-- deterministic metadata tests;
-- diagnostics safety tests;
-- config rule updates;
-- README, ADR, and SSoT updates;
-- possible gate or artifact drift checks.
-
-That is larger than a local runtime-boundary cleanup.
-
-For now, the active behavior should remain:
-
-```text
-autowire_concrete = true
-allow_reflection_for_concrete = true
-→ reflection-based concrete autowire is allowed
-
-any other combination
-→ concrete autowire is disabled
-```
+For now, the current two-flag behavior remains active.
 
 ### Promotion condition
 
-Promote only through a numbered epic, ADR, or SSoT update.
+Promote only through a numbered epic, ADR, or SSoT update, after `3.200.0` is complete.
 
 Promotion is appropriate when one of the following happens:
 
-- Coretsia introduces a compiled container or compiled service metadata artifact;
-- runtime reflection needs to be disabled for a supported production mode;
-- package compliance needs to verify no runtime reflection is used for concrete autowiring;
-- container autowire behavior needs to support metadata generated by module planning or build tooling;
-- long-running runtime modes require stricter boot-time/runtime separation around reflection.
+- the Foundation container or HTTP middleware wiring is changed by another epic;
+- a missing registration is hidden by autowiring in application or package code;
+- a supported runtime mode must guarantee that only compiled services can be created;
+- the container API is being prepared for a stable release.
+
+It should be completed before the first stable release, because it removes public API and config keys.
 
 ### Possible future epic shape
 
 ```text
-1.xxx.0 Foundation: Compiled Autowire Metadata
+3.xxx.0 Foundation: Explicit Container Resolution
 ```
 
 Potential deliverables:
 
-- define the canonical compiled constructor metadata shape;
-- decide whether metadata is generated artifact, provider metadata, or both;
-- introduce a value object such as `ContainerAutowirePlan` if needed;
-- split `canAutowire()` into reflection and metadata paths;
-- split `autowire()` into reflection and metadata resolution paths;
-- define deterministic failure reasons for missing or invalid metadata;
-- ensure diagnostics never expose constructor argument values or raw reflection dumps;
-- add tests for all autowire/reflection/metadata flag combinations;
-- update Foundation config rules;
-- update Foundation README;
-- update the DI container/tag SSoT;
-- record the decision in an ADR if the runtime surface changes.
+- remove the concrete-class fallback, `canAutowire()`, and `ConcreteClassAutowireResolver`;
+- remove the `foundation.container` config subtree and its rules;
+- define behavior for explicit class-string definitions;
+- require configured HTTP middleware ids during container compilation;
+- replace autowire-specific tests with explicit-registration tests;
+- update ADR-0014, the affected SSoT documents, and package READMEs.
 
 ---
 
-## ModulePlan artifact for pre-container runtime entrypoint guard
+## Bounded UnitOfWorkResult extensions
 
 - Status: candidate
-- Source epic: `1.340.0 Core Kernel: Runtime Drivers / Runtime Entrypoint Guard`
-- Owner area: `core/kernel`, `platform/worker`
-- Priority: later cleanup
-- Type: artifact runtime boot / module-plan artifact / runtime entrypoint boundary
+- Source epic: `1.270.0` / UnitOfWorkResult extensions resource-bound follow-up
+- Owner area: `core/kernel`
+- Priority: cleanup after `3.200.0`, before the first producer of non-empty result extensions
+- Type: runtime shape normalization / resource bounds / public runtime boundary
 
 ### Goal
 
-Move runtime entrypoint compatibility validation in artifact-only production boot to happen before compiled container construction.
+Apply fixed resource limits to `UnitOfWorkResult.extensions` during normalization, consistent with the limits already enforced by `ErrorDescriptor.extensions`.
 
-The current practical worker child boundary is:
+### Motivation
 
-```text
-ArtifactRuntimeBooter::boot()
-    builds runtime container from config.php + container.php artifacts
+`UnitOfWorkResult.extensions` is reachable through the public runtime contract:
 
-bin/coretsia-worker
-    resolves RuntimeEntrypointGuard, ConfigRepositoryInterface, and ModulePlan
-    from the built runtime container
-
-RuntimeEntrypointGuard
-    runs before WorkerPoolSpec, ApplicationWorker, KernelRuntime, and task execution
+```php
+KernelRuntimeInterface::afterUnitOfWork(
+    UnitOfWorkHandle $handle,
+    string $outcome,
+    ?Throwable $error = null,
+    array $extensions = [],
+): array
 ```
 
-This is acceptable for the current worker-local executable boundary because runtime execution is still blocked before worker spec resolution and task execution.
+Its values are checked for type, safe strings, and forbidden keys, but not for size:
 
-However, it is not an absolute pre-container-build guard.
+| Input                 | `ErrorDescriptor.extensions` | `UnitOfWorkResult.extensions` |
+|-----------------------|------------------------------|-------------------------------|
+| 257 nodes             | rejected                     | accepted                      |
+| 200 000 keys          | rejected                     | accepted                      |
+| container depth 5 000 | rejected                     | accepted                      |
+| 10 MB string          | rejected                     | accepted                      |
 
-A future cleanup may introduce a dedicated `module-plan.php` artifact so that `ArtifactRuntimeBooter` can run `RuntimeEntrypointGuard` before calling `CompiledContainerFactory::build()`.
+Accepted extensions are then normalized again for after-UoW hooks and returned to the caller, so one oversized value causes repeated work in the same process.
+
+This is not an active defect. The shipped HTTP, CLI, and Worker runtimes currently pass no result extensions. The limits should exist before the first adapter starts using the field.
 
 ### Candidate policy
 
-An absolute pre-container runtime entrypoint guard requires both:
+Use fixed Kernel-owned limits:
 
 ```text
-config.php artifact
-module-plan.php artifact
+maximum container depth                  8
+maximum total map-value/list-item nodes  256
+maximum bytes per map key/string value   4096
+maximum aggregate map-key/string bytes   65536
 ```
 
-before:
+Requirements:
 
-```text
-container.php artifact
-```
+- limits MUST be enforced during traversal, not after full normalization;
+- violations MUST fail closed;
+- values MUST NOT be truncated, dropped, masked, or partially normalized;
+- diagnostics MUST NOT contain rejected values or unsafe key names;
+- limits MUST NOT be configurable or disabled at runtime.
 
-The future artifact-only boot sequence should be:
+Fixed limits are preferred over new `kernel.uow.extensions.*` keys because they match `ErrorDescriptor` and `ContextStorePolicy` and add no configuration surface.
 
-```text
-ArtifactRuntimeBooter
-    reads config.php
-    reads module-plan.php
-    hydrates ModulePlan
-    runs RuntimeEntrypointGuard
-    only then builds container.php
-```
-
-The target API shape may become:
-
-```php
-public function boot(
-    string $configArtifactPath,
-    string $modulePlanArtifactPath,
-    string $containerArtifactPath,
-): ContainerInterface
-```
-
-This is preferred over:
-
-```php
-public function boot(
-    string $configArtifactPath,
-    string $containerArtifactPath,
-    ModulePlan $modulePlan,
-): ContainerInterface
-```
-
-because `ArtifactRuntimeBooter` should remain an artifact-only production runtime boot facade. Callers should provide artifact paths, not prehydrated runtime objects.
-
-### Candidate artifact shape
-
-`ModulePlan` already exposes a stable exported scalar shape through `ModulePlan::toArray()`.
-
-A future module-plan artifact should preserve the canonical top-level shape:
-
-```text
-app
-disabled
-enabled
-modules
-optionalMissing
-preset
-schemaVersion
-topologicalOrder
-warnings
-```
-
-The accepted artifact envelope name, schema version, payload validation rules, and hydration behavior must be defined by a numbered epic, ADR, or SSoT update before implementation.
-
-The module-plan artifact MUST NOT contain:
-
-- source config payloads;
-- runtime services;
-- service instances;
-- closures;
-- resources;
-- filesystem handles;
-- raw Composer payloads;
-- raw preset payloads;
-- provider class dumps;
-- environment-specific values;
-- absolute local paths;
-- nondeterministic ordering.
+`docs/ssot/uow-shapes.md` currently says that extension limits may be introduced only together with config defaults and config rules. The promoting epic must explicitly replace that statement, or choose configurable limits instead.
 
 ### Candidate implementation shape
 
-A future implementation would likely require one of:
+No new abstraction is required. Foundation already provides:
 
 ```text
-ModulePlan::fromArray()
+Coretsia\Foundation\Serialization\JsonLikeNormalizer
+Coretsia\Foundation\Serialization\JsonLikeNormalizationLimits
 ```
 
-or a dedicated hydrator such as:
+The limits should be passed only from:
 
 ```text
-ModulePlanHydrator
-ModulePlanArtifactReader
+JsonLikeShapeNormalizer::normalizeResultExtensions()
 ```
 
-The artifact boot path should not run source module discovery as a fallback.
+They MUST NOT be applied unchanged to `normalizeExportedErrorMap()`. The exported error map contains descriptor extensions one level deeper together with its own fields, so the same limits would reject a valid `ErrorDescriptor` at depth `8` or with `256` nodes.
 
-A conceptual future implementation shape:
+Constructors of `UnitOfWorkResult` and `KernelRuntime` do not need to change.
 
-```php
-public function boot(
-    string $configArtifactPath,
-    string $modulePlanArtifactPath,
-    string $containerArtifactPath,
-): ContainerInterface {
-    $reader = new PhpArtifactReader();
-    $validator = new ArtifactSchemaValidator();
+### Failure reasons
 
-    $configPayload = self::readConfigPayload(
-        reader: $reader,
-        validator: $validator,
-        configArtifactPath: $configArtifactPath,
-    );
+Without explicit mapping, limit violations would fall back to `uow-result-type-forbidden`, which is misleading.
 
-    $modulePlan = self::readModulePlan(
-        reader: $reader,
-        validator: $validator,
-        modulePlanArtifactPath: $modulePlanArtifactPath,
-    );
-
-    self::assertRuntimeEntrypointAllowed(
-        configPayload: $configPayload,
-        modulePlan: $modulePlan,
-    );
-
-    return new CompiledContainerFactory(
-        artifactReader: $reader,
-        schemaValidator: $validator,
-    )->build(
-        containerArtifactPath: $containerArtifactPath,
-        configPayload: $configPayload,
-    );
-}
-```
-
-### Worker child process shape
-
-The worker child executable should receive a module-plan artifact path, not a serialized ModulePlan payload.
-
-Future worker child arguments may become:
+Add explicit reasons to `UnitOfWorkResultInvalidException`:
 
 ```text
---coretsia-worker-config=var/cache/worker/config.php
---coretsia-worker-module-plan=var/cache/worker/module-plan.php
---coretsia-worker-container=var/cache/worker/container.php
+uow-result-extensions-max-depth-exceeded
+uow-result-extensions-max-nodes-exceeded
+uow-result-extensions-string-bytes-exceeded
+uow-result-extensions-total-string-bytes-exceeded
 ```
 
-Do not pass ModulePlan data through argv as JSON, base64, serialized PHP, or any other raw payload encoding.
+### Lifecycle behavior
 
-Command-line payload transfer is not acceptable because:
+An oversized value should follow the existing invalid-result path:
 
-- command lines may be visible in process lists;
-- command lines may be captured by logs or diagnostics;
-- it duplicates artifact-layer responsibility;
-- it bypasses the deterministic artifact boundary;
-- it increases leakage risk for runtime payload data.
+```text
+afterUnitOfWork()
+→ KernelRuntimeException: kernel-runtime-invalid-result
+→ after-UoW hooks are not invoked
+→ reset is executed
+→ the UnitOfWork gate is released
+→ the next UnitOfWork can start
+```
+
+Existing failure precedence MUST remain unchanged.
+
+### Producer responsibility
+
+These limits bound normalization, hooks, and exported results. They cannot reclaim memory already allocated by the caller.
+
+Producers must still derive small, safe metadata before calling `afterUnitOfWork()`.
+
+### Related decision: context attributes
+
+`UnitOfWorkContext.attributes` already has configurable `max_depth` and `max_keys`, but:
+
+- both limits are checked only after the complete structure has been normalized;
+- there is no individual or aggregate string-byte limit, so a 10 MB string is accepted.
+
+The promoting epic should decide whether to fix this in the same change or record it separately. Existing `kernel.uow.attributes.*` semantics must not change implicitly: `max_keys` counts map keys only, while `JsonLikeNormalizationLimits::$maxNodes` also counts list items.
 
 ### Candidate files
 
 ```text
-packages/core/kernel/src/Boot/ArtifactRuntimeBooter.php
-packages/core/kernel/src/Module/ModulePlan.php
-packages/core/kernel/src/Module/ModulePlanEntry.php
-packages/core/kernel/src/Runtime/Entrypoint/RuntimeEntrypointGuard.php
-packages/core/kernel/src/Config/ArrayConfigRepository.php
-packages/core/kernel/src/Artifacts/Builders/ModuleManifestBuilder.php
-packages/core/kernel/src/Artifacts/Compiler/ArtifactCompiler.php
-packages/core/kernel/src/Artifacts/Verifier/CacheVerifier.php
+packages/core/kernel/src/Runtime/Internal/JsonLikeShapeNormalizer.php
+packages/core/kernel/src/Runtime/Exception/UnitOfWorkResultInvalidException.php
+packages/core/kernel/README.md
 
-packages/platform/worker/src/Provider/WorkerServiceProvider.php
-packages/platform/worker/src/Provider/WorkerServiceFactory.php
-packages/platform/worker/bin/coretsia-worker
-```
-
-Potential future files, depending on the accepted design:
-
-```text
-packages/core/kernel/src/Artifacts/Builders/ModulePlanBuilder.php
-packages/core/kernel/src/Artifacts/Runtime/ModulePlanArtifactReader.php
-packages/core/kernel/src/Module/ModulePlanHydrator.php
-packages/core/kernel/src/Module/Exception/ModulePlanHydrationException.php
-```
-
-If worker process-driver wiring owns the child command vector at that time, likely candidate files may also include:
-
-```text
-packages/platform/worker/src/Manager/Driver/ProcWorkerManagerDriver.php
+docs/adr/ADR-0022-unit-of-work-result-outcome-policy.md
+docs/ssot/uow-shapes.md
+docs/ssot/uow-outcome-policy.md
+docs/ssot/json-like-runtime-values.md
 ```
 
 ### Candidate tests
 
-A future implementation would need a test matrix covering at least:
+A future implementation should cover at least:
 
 ```text
-ArtifactRuntimeBooter rejects non-classic HTTP driver without platform.http before container.php is read
-ArtifactRuntimeBooter allows non-classic HTTP driver when platform.http is present in module-plan artifact
-ArtifactRuntimeBooter allows classic HTTP without platform.http
-ArtifactRuntimeBooter rejects missing module-plan artifact deterministically
-ArtifactRuntimeBooter rejects invalid module-plan artifact deterministically
-ArtifactRuntimeBooter rejects module-plan schema version drift deterministically
-ArtifactRuntimeBooter does not run source module discovery
-ArtifactRuntimeBooter does not resolve ModulePlan from runtime container
-ArtifactRuntimeBooter does not build container.php before runtime entrypoint guard passes
-worker child passes module-plan artifact path, not serialized ModulePlan payload
-worker child rejects missing --coretsia-worker-module-plan argument
-worker child diagnostics do not expose raw paths, payloads, argv dumps, or artifact contents
+exactly 256 nodes are accepted, 257 are rejected
+container depth 8 is accepted, 9 is rejected
+4096-byte string is accepted, 4097 bytes are rejected
+65536 aggregate bytes are accepted, 65537 are rejected
+list items and map entries both consume nodes
+recursive arrays are rejected without unbounded traversal
+each limit reports its own reason
+diagnostics contain no rejected values or unsafe key names
+valid ErrorDescriptor at its own maximum limits is still exported
+rejection executes reset and releases the UnitOfWork gate
+after-UoW hooks do not receive an oversized result
 ```
 
-Candidate test files may include:
+Existing test files to update:
 
 ```text
-packages/core/kernel/tests/Integration/ArtifactRuntimeBooterRunsEntrypointGuardBeforeContainerBuildTest.php
-packages/core/kernel/tests/Integration/ArtifactRuntimeBooterRejectsMissingModulePlanArtifactTest.php
-packages/core/kernel/tests/Integration/ArtifactRuntimeBooterRejectsInvalidModulePlanArtifactTest.php
-packages/core/kernel/tests/Contract/ModulePlanArtifactShapeContractTest.php
-packages/core/kernel/tests/Contract/ModulePlanHydratorContractTest.php
+packages/core/kernel/tests/Contract/UnitOfWorkResultExtensionsAreJsonLikeContractTest.php
+packages/core/kernel/tests/Unit/HookContextNormalizerNormalizesErrorDescriptorTest.php
+```
 
-packages/platform/worker/tests/Contract/WorkerChildRequiresModulePlanArtifactArgumentTest.php
-packages/platform/worker/tests/Integration/WorkerChildBootRunsEntrypointGuardBeforeWorkerSpecTest.php
+Potential new test files:
+
+```text
+packages/core/kernel/tests/Contract/UnitOfWorkResultExtensionsAreBoundedContractTest.php
+packages/core/kernel/tests/Integration/KernelRuntimeRejectsOversizedResultExtensionsTest.php
 ```
 
 ### Why not now
 
-The current cleanup strengthened runtime entrypoint validation without expanding the artifact model.
+Epic `1.270.0` defined the shape and safety rules of `extensions` and explicitly left limits to a future owner.
 
-Implementing absolute pre-container validation now would require:
-
-- defining a module-plan artifact envelope;
-- defining schema versioning for the module-plan artifact;
-- adding a canonical ModulePlan hydration path;
-- validating ModulePlan artifact payloads;
-- deciding artifact naming and cache paths;
-- updating artifact compiler output;
-- updating cache verification;
-- updating worker child argv shape;
-- updating proc worker command construction;
-- updating artifact boot tests;
-- updating diagnostics taxonomy;
-- updating docs, ADR, or SSoT policy.
-
-That is larger than the current runtime-boundary cleanup.
-
-The current worker child guard remains acceptable because it blocks execution before:
-
-```text
-WorkerPoolSpec
-ApplicationWorker
-KernelRuntime
-task execution
-```
-
-The normal parent `worker:start` path already runs `RuntimeEntrypointGuard` before worker pool start.
-
-### Current accepted behavior
-
-For now, keep the practical worker child boundary:
-
-```text
-ArtifactRuntimeBooter::boot()
-    builds runtime container
-
-bin/coretsia-worker
-    resolves RuntimeEntrypointGuard, ConfigRepositoryInterface, ModulePlan
-    runs RuntimeEntrypointGuard
-    resolves WorkerPoolSpec
-    resolves ApplicationWorker
-    runs worker
-```
-
-Do not introduce a partial solution by passing `ModulePlan` object directly into `ArtifactRuntimeBooter::boot()`.
-
-Do not serialize ModulePlan through argv.
+The change is not part of `3.200.0` because Console composition does not produce UnitOfWork result extensions, and no shipped runtime currently uses the field.
 
 ### Promotion condition
 
-Promote only through a numbered epic, ADR, or SSoT update.
+Promote only through a numbered epic, ADR, or SSoT update, after `3.200.0` is complete.
 
-Promotion is appropriate when one of the following happens:
+Promotion is required before one of the following happens:
 
-- Coretsia introduces a dedicated module-plan artifact;
-- artifact-only production boot must validate runtime entrypoint compatibility before compiled container construction;
-- long-running runtime modes require stricter artifact/runtime separation;
-- worker child boot must be fully artifact-path-only before container build;
-- package compliance needs to verify that artifact runtime boot does not resolve ModulePlan from runtime container;
-- cache verification needs to include module-plan artifact drift;
-- runtime adapters need a uniform artifact-only pre-container guard.
+- an HTTP, CLI, Worker, queue, or scheduler adapter passes non-empty result extensions;
+- application code or plugins can contribute result extensions;
+- after-UoW hooks export results to logs, metrics, tracing, or external systems.
 
 ### Possible future epic shape
 
 ```text
-1.xxx.0 Kernel: ModulePlan Artifact for Pre-Container Runtime Entrypoint Guard
+3.xxx.0 Kernel: Bounded UnitOfWork Result Extensions
 ```
 
 Potential deliverables:
 
-- define the canonical module-plan artifact envelope and schema version;
-- introduce `ModulePlanBuilder` or equivalent artifact builder;
-- introduce `ModulePlanHydrator` or `ModulePlan::fromArray()`;
-- introduce `ModulePlanArtifactReader` if artifact reading should stay separate;
-- update `ArtifactRuntimeBooter::boot()` to accept `modulePlanArtifactPath`;
-- run `RuntimeEntrypointGuard` before `CompiledContainerFactory::build()`;
-- update worker child argv shape to include `--coretsia-worker-module-plan`;
-- update proc worker command construction;
-- update artifact compiler and cache verifier;
-- ensure diagnostics never expose raw paths, argv dumps, artifact payloads, or module-plan payload dumps;
-- add tests proving container.php is not read before entrypoint guard passes;
-- update relevant ADR and SSoT documents.
+- apply fixed limits in `normalizeResultExtensions()`;
+- add explicit limit failure reasons;
+- preserve exported error map behavior;
+- decide the related context-attribute limits;
+- add boundary and lifecycle tests;
+- update the UoW SSoT documents, ADR-0022, and Kernel README.
 
 ---
 

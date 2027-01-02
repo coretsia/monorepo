@@ -38,6 +38,13 @@ final class WorkflowExecutionProbeCommand implements CommandInterface
         ['name' => 'mode', 'summary' => 'Fixture execution mode.', 'value' => 'required', 'repeatable' => false],
         ['name' => 'item', 'summary' => 'Ordered fixture values.', 'value' => 'required', 'repeatable' => true],
     ];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [
+            ['app' => 'console'],
+        ],
+        'selector' => null,
+    ];
 
     /**
      * @var list<array{

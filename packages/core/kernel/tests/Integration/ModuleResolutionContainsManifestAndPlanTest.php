@@ -72,6 +72,12 @@ final class ModuleResolutionContainsManifestAndPlanTest extends TestCase
                     'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => [],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -107,6 +113,9 @@ final class ModuleResolutionContainsManifestAndPlanTest extends TestCase
             $resolution->manifest(),
         );
         self::assertSame(1, $manifestReader->reads);
+        self::assertSame('api', $resolution->plan()->app());
+        self::assertSame([], $resolution->projectTargets());
+        self::assertSame([], $resolution->projectModulePlans());
         self::assertSame(
             [
                 'core.kernel',
@@ -183,7 +192,7 @@ final class ModuleResolutionContainsManifestAndPlanTest extends TestCase
 
     private static function manifestReader(ModuleManifest $manifest): ManifestReaderInterface
     {
-        return new class($manifest) implements ManifestReaderInterface {
+        return new class ($manifest) implements ManifestReaderInterface {
             public int $reads = 0;
 
             public function __construct(
@@ -202,7 +211,7 @@ final class ModuleResolutionContainsManifestAndPlanTest extends TestCase
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

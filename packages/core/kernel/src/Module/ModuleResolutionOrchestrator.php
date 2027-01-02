@@ -20,11 +20,17 @@ namespace Coretsia\Kernel\Module;
 
 use Coretsia\Contracts\Module\ManifestReaderInterface;
 use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Contracts\Module\ModuleManifest;
 use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Contracts\Observability\Tracing\SpanInterface;
 use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\BootstrapConfig;
+use Coretsia\Kernel\Boot\BootstrapConfigResolver;
+use Coretsia\Kernel\Boot\BootstrapInput;
+use Coretsia\Kernel\Boot\BootstrapSourceSnapshot;
+use Coretsia\Kernel\Boot\Exception\BootstrapException;
 use Coretsia\Kernel\Module\Exception\CanonicalPresetOverrideException;
 use Coretsia\Kernel\Module\Exception\InvalidModuleSelectionException;
 use Coretsia\Kernel\Module\Exception\ModePresetInvalidException;
@@ -41,8 +47,13 @@ use Psr\Log\LoggerInterface;
 /**
  * Kernel-owned module resolution entrypoint.
  *
- * This class is the single orchestration brain for producing one installed
- * manifest and its resolved ModulePlan from the same discovery snapshot.
+ * This class owns canonical target-local module resolution and the
+ * cross-target projection required by Console container composition.
+ *
+ * Both operations reuse the same installed manifest, module selection,
+ * dependency-closure resolution and application-role validation.
+ *
+ * Only requested-target resolution owns module-resolution observability.
  *
  * Phase A preset policy and effective module selection inputs:
  *
@@ -53,8 +64,15 @@ use Psr\Log\LoggerInterface;
  * Phase B installed resolution additionally reads Composer installed metadata
  * through ManifestReaderInterface after Phase A selection is resolved.
  *
- * BootstrapConfig::appTarget() selects overrides for Phase A and is also
- * emitted as ModulePlan::app metadata. It does not alter graph traversal.
+ * BootstrapConfig::appTarget() selects target-local preset roots and
+ * overrides for Phase A and is emitted as ModulePlan::app metadata.
+ * Application-role policy belongs to ModuleSelectionFactory.
+ * Dependency-graph traversal remains target-agnostic.
+ *
+ * Console container composition additionally resolves the effective project
+ * targets against the same installed manifest. Expected non-Console
+ * target-local failures do not remove project membership or establish
+ * successful empty module plans.
  *
  * This orchestrator intentionally does not:
  *
@@ -109,18 +127,21 @@ final readonly class ModuleResolutionOrchestrator
         $this->allowedDiscoverySources = self::readAllowedDiscoverySources($modulesConfig);
     }
 
-    public function resolve(BootstrapConfig $bootstrapConfig): ModuleResolution
-    {
+    /**
+     * Resolves one explicit target using either the supplied installed
+     * manifest or canonical installed metadata discovery.
+     */
+    public function resolve(
+        BootstrapConfig $bootstrapConfig,
+        ?ModuleManifest $manifest = null,
+    ): ModuleResolution {
         $span = $this->safeStartSpan();
         $startedAt = $this->safeStartTimer();
 
         try {
-            $selection = $this->resolveSelection($bootstrapConfig);
-            $manifest = $this->manifestReader->read();
-            $plan = $this->modulePlanResolver->resolve(
-                app: $bootstrapConfig->appTarget()->value,
+            $resolution = $this->resolveTargetLocal(
+                bootstrapConfig: $bootstrapConfig,
                 manifest: $manifest,
-                selection: $selection,
             );
 
             $this->emitResolutionObservabilityForStartedAt(
@@ -129,10 +150,7 @@ final readonly class ModuleResolutionOrchestrator
                 outcome: self::OUTCOME_SUCCESS,
             );
 
-            return new ModuleResolution(
-                manifest: $manifest,
-                plan: $plan,
-            );
+            return $resolution;
         } catch (ModuleResolutionException $exception) {
             $outcome = self::outcomeForException($exception);
 
@@ -159,6 +177,111 @@ final readonly class ModuleResolutionOrchestrator
         }
     }
 
+    /**
+     * Resolves the canonical module inputs for container composition.
+     *
+     * Non-Console composition remains target-local. Console composition
+     * reuses the requested target's resolution and independently resolves
+     * the remaining project targets against the same installed manifest.
+     *
+     * @param array<string, mixed> $kernelConfig The kernel config subtree.
+     */
+    public function resolveForContainerComposition(
+        BootstrapConfig $bootstrapConfig,
+        BootstrapSourceSnapshot $snapshot,
+        BootstrapConfigResolver $bootstrapConfigResolver,
+        array $kernelConfig,
+    ): ModuleResolution {
+        if ($bootstrapConfig->appTarget() !== AppTarget::Console) {
+            return $this->resolve($bootstrapConfig);
+        }
+
+        $snapshot->assertApplicationRoot($bootstrapConfig->applicationRoot());
+
+        if ($bootstrapConfig->appEnv() !== $snapshot->appEnv()) {
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            );
+        }
+
+        if ($bootstrapConfig->envSourcePolicy() !== $snapshot->envSourcePolicy()) {
+            throw BootstrapException::withReason(
+                BootstrapException::REASON_ENV_SOURCE_POLICY_INVALID,
+            );
+        }
+
+        $resolution = $this->resolve($bootstrapConfig);
+        $manifest = $resolution->manifest();
+
+        $projectTargets = $snapshot->effectiveProjectTargets();
+
+        $projectModulePlans = [
+            AppTarget::Console->value => $resolution->plan(),
+        ];
+
+        foreach ($projectTargets as $target) {
+            if ($target === AppTarget::Console->value) {
+                continue;
+            }
+
+            $targetInput = new BootstrapInput(
+                applicationRoot: $snapshot->applicationRoot(),
+                appTarget: AppTarget::fromString($target),
+            );
+
+            try {
+                $targetBootstrapConfig = $bootstrapConfigResolver->resolve(
+                    input: $targetInput,
+                    kernelConfig: $kernelConfig,
+                    snapshot: $snapshot,
+                );
+            } catch (BootstrapException $exception) {
+                /*
+                 * With the shared source already validated and no explicit
+                 * target-local input overrides, this reason represents an
+                 * invalid target-local module override selection.
+                 *
+                 * Unrelated Bootstrap failures remain fail-closed.
+                 */
+                if ($exception->reason() !== BootstrapException::REASON_OVERRIDES_INVALID) {
+                    throw $exception;
+                }
+
+                continue;
+            }
+
+            try {
+                $targetResolution = $this->resolveTargetLocal(
+                    bootstrapConfig: $targetBootstrapConfig,
+                    manifest: $manifest,
+                );
+            } catch (
+                ModePresetNotFoundException
+                |ModePresetInvalidException
+                |InvalidModuleSelectionException
+                |ModuleConflictException
+                |ModuleRequiredMissingException
+                |ModuleCycleDetectedException $exception
+            ) {
+                $this->logResolutionFailure(
+                    $exception,
+                    $targetBootstrapConfig,
+                );
+
+                continue;
+            }
+
+            $projectModulePlans[$target] = $targetResolution->plan();
+        }
+
+        return new ModuleResolution(
+            manifest: $manifest,
+            plan: $resolution->plan(),
+            projectTargets: $projectTargets,
+            projectModulePlans: $projectModulePlans,
+        );
+    }
+
     public function resolveSelection(
         BootstrapConfig $bootstrapConfig,
     ): ModuleSelection {
@@ -178,8 +301,44 @@ final readonly class ModuleResolutionOrchestrator
             );
 
         return $this->moduleSelectionFactory->create(
-            $preset,
-            $bootstrapConfig->moduleOverrides(),
+            preset: $preset,
+            overrides: $bootstrapConfig->moduleOverrides(),
+            target: $bootstrapConfig->appTarget(),
+        );
+    }
+
+    /**
+     * Resolves one explicit target without emitting resolution observability.
+     *
+     * An explicitly supplied installed manifest is reused without invoking
+     * installed metadata discovery again.
+     *
+     * Without a supplied manifest, discovery occurs only after Phase A
+     * module selection has completed successfully.
+     */
+    private function resolveTargetLocal(
+        BootstrapConfig $bootstrapConfig,
+        ?ModuleManifest $manifest,
+    ): ModuleResolution {
+        $selection = $this->resolveSelection($bootstrapConfig);
+        $manifest ??= $this->manifestReader->read();
+
+        $plan = $this->modulePlanResolver->resolve(
+            app: $bootstrapConfig->appTarget()->value,
+            manifest: $manifest,
+            selection: $selection,
+        );
+
+        ModuleSelectionFactory::assertTargetModuleRole(
+            $bootstrapConfig->appTarget(),
+            $plan->enabled(),
+        );
+
+        return new ModuleResolution(
+            manifest: $manifest,
+            plan: $plan,
+            projectTargets: [],
+            projectModulePlans: [],
         );
     }
 

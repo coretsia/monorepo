@@ -56,7 +56,7 @@ final class ProfilingSessionInterfaceShapeContractTest extends TestCase
             payload: 'raw-private-profile-payload',
         );
 
-        $session = new class($artifact) implements ProfilingSessionInterface {
+        $session = new class ($artifact) implements ProfilingSessionInterface {
             public function __construct(
                 private ?ProfileArtifact $artifact,
             ) {

@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Routing\Tests\Contract;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Platform\Routing\Module\RoutingModule;
+use Coretsia\Platform\Routing\Provider\RoutingConsoleServiceProvider;
 use Coretsia\Platform\Routing\Provider\RoutingServiceProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -104,6 +105,12 @@ final class RoutingModuleComposerMetadataContractTest extends TestCase
             'moduleId' => $module->id(),
             'moduleClass' => RoutingModule::class,
             'providers' => $module->providers(),
+            'consoleProviders' => [
+                [
+                    'providerClass' => RoutingConsoleServiceProvider::class,
+                    'availability' => 'enabled',
+                ],
+            ],
             'requires' => ['core.foundation', 'core.kernel', 'platform.redaction'],
             'conflicts' => [],
             'defaultsConfigPath' => 'config/routing.php',

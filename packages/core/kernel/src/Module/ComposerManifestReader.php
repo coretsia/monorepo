@@ -55,9 +55,18 @@ use Coretsia\Kernel\Module\Exception\ModuleManifestInvalidException;
  *
  * Compile-time provider metadata is read from:
  *
- * - extra.coretsia.providers.
+ * - extra.coretsia.providers for native runtime providers;
+ * - extra.coretsia.consoleProviders for potential Console contributions.
  *
- * Provider class list order is preserved exactly as declared.
+ * Both declaration lists preserve their original order independently.
+ *
+ * Console contribution availability is explicitly declared:
+ *
+ * - enabled: requires actual owner-module enablement;
+ * - installed-project: requires the owning package to remain installed.
+ *
+ * Console declarations do not establish runtime graph edges, installation
+ * roots, actual command registrations, or provider admission decisions.
  *
  * Composer package-level require/conflict are installation/build constraints
  * and are intentionally ignored by this reader.
@@ -142,7 +151,7 @@ final readonly class ComposerManifestReader implements ManifestReaderInterface
         $moduleClass = $this->readOptionalSafeSingleLineString(
             value: $coretsia['moduleClass'] ?? null,
             invalid: static fn (): ModuleManifestInvalidException => ModuleManifestInvalidException::moduleClassInvalid(
-                $moduleId
+                $moduleId,
             ),
         );
 
@@ -150,6 +159,14 @@ final readonly class ComposerManifestReader implements ManifestReaderInterface
             moduleId: $moduleId,
             value: $coretsia['providers'] ?? null,
         );
+
+        $consoleProviders = \array_key_exists('consoleProviders', $coretsia)
+            ? $this->readOrderedConsoleProviderDeclarations(
+                moduleId: $moduleId,
+                value: $coretsia['consoleProviders'],
+                runtimeProviders: $providers,
+            )
+            : [];
 
         $defaultsConfigPath = $this->readOptionalDefaultsConfigPath($moduleId, $coretsia['defaultsConfigPath'] ?? null);
 
@@ -166,6 +183,10 @@ final readonly class ComposerManifestReader implements ManifestReaderInterface
 
         if ($providers !== []) {
             $metadata['providers'] = $providers;
+        }
+
+        if ($consoleProviders !== []) {
+            $metadata['consoleProviders'] = $consoleProviders;
         }
 
         try {
@@ -315,6 +336,76 @@ final readonly class ComposerManifestReader implements ManifestReaderInterface
 
         /** @var list<non-empty-string> $providers */
         return $providers;
+    }
+
+    /**
+     * Validates ordered Console provider declarations independently of
+     * native runtime provider declarations.
+     *
+     * Provider class identity validation remains owned by
+     * readOrderedProviderClassList().
+     *
+     * @param list<non-empty-string> $runtimeProviders
+     *
+     * @return list<array{
+     *     providerClass: string,
+     *     availability: 'enabled'|'installed-project'
+     * }>
+     */
+    private function readOrderedConsoleProviderDeclarations(
+        ModuleId $moduleId,
+        mixed $value,
+        array $runtimeProviders,
+    ): array {
+        if (!\is_array($value) || !\array_is_list($value)) {
+            throw ModuleManifestInvalidException::providersInvalid($moduleId);
+        }
+
+        $providerClasses = [];
+        $availability = [];
+
+        foreach ($value as $declaration) {
+            if (
+                !\is_array($declaration)
+                || \count($declaration) !== 2
+                || !\array_key_exists('providerClass', $declaration)
+                || !\array_key_exists('availability', $declaration)
+                || !\in_array($declaration['availability'], ['enabled', 'installed-project'], true)
+            ) {
+                throw ModuleManifestInvalidException::providersInvalid($moduleId);
+            }
+
+            $providerClasses[] = $declaration['providerClass'];
+            $availability[] = $declaration['availability'];
+        }
+
+        $providerClasses = $this->readOrderedProviderClassList(
+            moduleId: $moduleId,
+            value: $providerClasses,
+        );
+
+        $runtimeProviderKeys = \array_fill_keys(
+            \array_map(
+                static fn (string $providerClass): string => \strtolower($providerClass),
+                $runtimeProviders,
+            ),
+            true,
+        );
+
+        $declarations = [];
+
+        foreach ($providerClasses as $index => $providerClass) {
+            if (isset($runtimeProviderKeys[\strtolower($providerClass)])) {
+                throw ModuleManifestInvalidException::providersInvalid($moduleId);
+            }
+
+            $declarations[] = [
+                'providerClass' => $providerClass,
+                'availability' => $availability[$index],
+            ];
+        }
+
+        return $declarations;
     }
 
     /**

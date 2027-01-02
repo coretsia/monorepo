@@ -31,8 +31,7 @@ use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
 use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
-use Coretsia\Platform\Http\Provider\HttpServiceProvider;
-use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
+use Coretsia\Platform\Http\Provider\HttpConsoleServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -77,6 +76,11 @@ final class MaintenanceCommandContractTest extends TestCase
                 'repeatable' => false,
             ],
         ];
+        $scope = [
+            'kind' => 'project',
+            'targets' => [],
+            'selector' => null,
+        ];
         $expected = [
             MaintenanceEnableCommand::class => [
                 'maintenance:enable',
@@ -85,6 +89,7 @@ final class MaintenanceCommandContractTest extends TestCase
                 false,
                 [],
                 $options,
+                $scope,
             ],
             MaintenanceDisableCommand::class => [
                 'maintenance:disable',
@@ -93,6 +98,7 @@ final class MaintenanceCommandContractTest extends TestCase
                 false,
                 [],
                 [],
+                $scope,
             ],
             MaintenanceStatusCommand::class => [
                 'maintenance:status',
@@ -101,12 +107,13 @@ final class MaintenanceCommandContractTest extends TestCase
                 false,
                 [],
                 [],
+                $scope,
             ],
         ];
-        $constantNames = ['NAME', 'SUMMARY', 'GROUP', 'HIDDEN', 'ARGUMENTS', 'OPTIONS'];
-        $types = ['string', 'string', 'string', 'bool', 'array', 'array'];
-        $metadataKeys = ['name', 'summary', 'group', 'hidden', 'arguments', 'options'];
-        $normalizedKeys = ['arguments', 'group', 'hidden', 'name', 'options', 'summary'];
+        $constantNames = ['NAME', 'SUMMARY', 'GROUP', 'HIDDEN', 'ARGUMENTS', 'OPTIONS', 'SCOPE'];
+        $types = ['string', 'string', 'string', 'bool', 'array', 'array', 'array'];
+        $metadataKeys = ['name', 'summary', 'group', 'hidden', 'arguments', 'options', 'scope'];
+        $normalizedKeys = ['arguments', 'group', 'hidden', 'name', 'options', 'scope', 'summary'];
         $store = $this->store();
         $expectedTags = [];
         foreach ($expected as $class => $values) {
@@ -148,17 +155,22 @@ final class MaintenanceCommandContractTest extends TestCase
                 \ksort($option, \SORT_STRING);
             }
             unset($option);
+            \ksort($meta['scope'], \SORT_STRING);
             \ksort($meta, \SORT_STRING);
             $expectedTags[$class] = $meta;
         }
 
-        foreach ([true, false] as $enabled) {
-            $http = require __DIR__ . '/../../config/http.php';
-            $http['maintenance']['enabled'] = $enabled;
+        foreach ([null, true, false] as $enabled) {
+            $config = [];
+            if ($enabled !== null) {
+                $http = require __DIR__ . '/../../config/http.php';
+                $http['maintenance']['enabled'] = $enabled;
+                $config['http'] = $http;
+            }
+
             $definitions = new ContainerDefinitionBuilder();
-            $context = new ContainerDefinitionContext(['http' => $http]);
-            new RedactionServiceProvider()->define($definitions, $context);
-            new HttpServiceProvider()->define($definitions, $context);
+            $context = new ContainerDefinitionContext($config);
+            new HttpConsoleServiceProvider()->define($definitions, $context);
             $actual = [];
             foreach ($definitions->build()->toDescriptorStream() as $operation) {
                 if (($operation['kind'] ?? null) !== 'tag' || ($operation['tag'] ?? null) !== ReservedTags::CLI_COMMAND) {

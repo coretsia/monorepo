@@ -66,6 +66,21 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
         try {
             $manifest = self::manifest($root);
+            self::assertSame(
+                [
+                    'php' => '^8.4',
+                    'coretsia/framework' => self::publicConstraint(),
+                ],
+                $manifest['require'],
+            );
+
+            self::assertInstalledModules(
+                $root,
+                [
+                    'core.foundation',
+                    'core.kernel',
+                ],
+            );
             self::assertArrayNotHasKey('coretsia/platform-errors', $manifest['require']);
 
             $cli = \json_decode(
@@ -83,28 +98,21 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
             \mkdir($root . '/apps/worker', 0777, true);
 
-            $payload = self::successfulAdapter(
+            self::assertConfiguredInstallation(
                 $root,
                 [
-                    'apply',
+                    'console' => 'micro',
+                    'web' => 'micro',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
                 ],
             );
 
             self::assertSame(
                 self::releaseVersion(),
                 self::lockPackage($root, 'coretsia/platform-errors')['version'],
-            );
-            self::assertSame(
-                ['web'],
-                $payload['result']['plan']['applications'] ?? null,
-            );
-            self::assertNotContains(
-                'platform.worker',
-                $payload['result']['plan']['unionModuleIds'] ?? [],
-            );
-            self::assertContains(
-                'platform.errors',
-                $payload['result']['plan']['unionModuleIds'] ?? [],
             );
 
             $validation = self::runComposer(
@@ -186,56 +194,26 @@ final class DependencySyncConsumerProjectTest extends TestCase
             $reviewed = self::successfulAdapter($root, ['review']);
             $plan = $planned['result'];
 
-            $webModules = [
-                'core.foundation',
-                'core.kernel',
-                'platform.cli',
-                'platform.errors',
-                'platform.http',
-                'platform.http-app',
-                'platform.logging',
-                'platform.problem-details',
-                'platform.redaction',
-                'platform.routing',
-            ];
-            $consoleModules = \array_values(
-                \array_diff(
-                    $webModules,
-                    [
-                        'platform.http-app',
-                        'platform.problem-details',
-                    ],
-                ),
-            );
+            $webModules = self::microWebModules();
+            $consoleModules = self::microConsoleModules();
 
-            self::assertSame(['api', 'console', 'web'], $plan['applications']);
-            self::assertSame(
+            $desired = self::assertConfiguredPlan(
+                $plan,
                 [
                     'api' => 'micro',
                     'console' => 'micro',
                     'web' => 'micro',
                 ],
-                $plan['effectivePresetsByTarget'],
-            );
-            self::assertSame(
                 [
                     'api' => $webModules,
                     'console' => $consoleModules,
                     'web' => $webModules,
                 ],
-                $plan['enabledModuleIdsByTarget'],
             );
-            self::assertSame($webModules, $plan['unionModuleIds']);
 
-            $desired = [];
-
-            foreach ($webModules as $moduleId) {
-                $desired['coretsia/' . \str_replace('.', '-', $moduleId)] = self::publicConstraint();
-            }
-
-            \ksort($desired, \SORT_STRING);
-
-            self::assertSame($desired, $plan['desiredRootRequirements']);
+            self::assertCount(9, $webModules);
+            self::assertCount(6, $consoleModules);
+            self::assertCount(10, $plan['unionModuleIds']);
             self::assertArrayNotHasKey('coretsia/skeleton', $desired);
             self::assertArrayNotHasKey('nyholm/psr7', $desired);
             self::assertFalse($reviewed['result']['changed']);
@@ -294,9 +272,10 @@ final class DependencySyncConsumerProjectTest extends TestCase
             self::assertSame(\array_keys($desired), $managed['managedRequire']);
             self::assertSame($desired, $managed['lastAppliedRequire']);
 
-            foreach (\array_keys($desired) as $package) {
-                self::assertTrue(self::installedState($root, $package)['installed']);
-            }
+            self::assertInstalledModules(
+                $root,
+                $plan['unionModuleIds'],
+            );
 
             self::assertDirectoryDoesNotExist($root . '/var/dependency-sync');
             self::assertFileExists($root . '/var/locks/dependency-sync.lock');
@@ -596,26 +575,56 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
     public function testRealConsumerHybridInstallsPlatformWorkerWhenCatalogProvidesIt(): void
     {
-        $root = self::consumer();
+        self::assertWorkerOnlyConsumer('hybrid');
+    }
 
-        try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
-            $payload = self::successfulAdapter(
-                $root,
-                [
-                    'apply',
-                ],
-            );
+    public function testRealConsumerEnterpriseInstallsPlatformWorkerWhenCatalogProvidesIt(): void
+    {
+        self::assertWorkerOnlyConsumer('enterprise');
+    }
 
-            self::assertContains(
-                'platform.worker',
-                $payload['result']['plan']['unionModuleIds'] ?? [],
-            );
-            self::assertTrue(
-                self::installedState($root, 'coretsia/platform-worker')['installed'],
-            );
-        } finally {
-            self::remove($root);
+    public function testRealConsumerWebAndApiPresetsDoNotInstallPlatformWorker(): void
+    {
+        foreach (['hybrid', 'enterprise'] as $preset) {
+            $root = self::consumer();
+
+            try {
+                self::writeBootstrapConfig(
+                    $root,
+                    ['api', 'web'],
+                    [
+                        'api' => $preset,
+                        'web' => $preset,
+                    ],
+                );
+
+                self::assertConfiguredInstallation(
+                    $root,
+                    [
+                        'api' => $preset,
+                        'console' => 'micro',
+                        'web' => $preset,
+                    ],
+                    [
+                        'api' => self::webModules($preset),
+                        'console' => self::microConsoleModules(),
+                        'web' => self::webModules($preset),
+                    ],
+                );
+
+                $manifest = self::manifest($root);
+
+                self::assertArrayNotHasKey(
+                    'coretsia/platform-worker',
+                    $manifest['require'],
+                );
+                self::assertNotContains(
+                    'coretsia/platform-worker',
+                    $manifest['extra']['coretsia']['dependencySync']['managedRequire'],
+                );
+            } finally {
+                self::remove($root);
+            }
         }
     }
 
@@ -625,25 +634,18 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
         try {
             self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
-            $payload = self::successfulAdapter(
+            self::assertConfiguredInstallation(
                 $root,
                 [
-                    'apply',
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'hybrid',
                 ],
-            );
-            $plan = $payload['result']['plan'] ?? [];
-
-            self::assertSame(
-                ['web', 'worker'],
-                $plan['applications'] ?? null,
-            );
-            self::assertNotContains(
-                'platform.worker',
-                $plan['enabledModuleIdsByTarget']['web'] ?? [],
-            );
-            self::assertContains(
-                'platform.worker',
-                $plan['enabledModuleIdsByTarget']['worker'] ?? [],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
             );
             self::assertFileExists($root . '/composer.lock');
         } finally {
@@ -656,7 +658,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('plain');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             self::successfulAdapter(
                 $root,
                 [
@@ -666,7 +668,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
             $before = self::manifest($root);
 
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'micro']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'micro']);
 
             $micro = self::successfulAdapter(
                 $root,
@@ -675,6 +677,19 @@ final class DependencySyncConsumerProjectTest extends TestCase
                 ],
             );
 
+            self::assertConfiguredPlan(
+                $micro['result']['plan'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'micro',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('micro'),
+                ],
+            );
             self::assertSame(
                 [],
                 $micro['result']['managedRequireWrites'] ?? null,
@@ -723,7 +738,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('transitive-worker');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $beforeProtected = self::installedState($root, 'acme/protected');
 
             self::assertTrue(
@@ -746,13 +761,32 @@ final class DependencySyncConsumerProjectTest extends TestCase
                 ['dependencySync']['managedRequire'] ?? [],
             );
 
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'micro']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'micro']);
 
             $micro = self::successfulAdapter(
                 $root,
                 [
                     'apply',
                 ],
+            );
+
+            self::assertConfiguredPlan(
+                $micro['result']['plan'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'micro',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('micro'),
+                ],
+            );
+            self::assertSame([], $micro['result']['managedRequireWrites']);
+            self::assertSame(
+                ['coretsia/platform-worker'],
+                $micro['result']['managedRequireRemovals'],
             );
             $microManifest = self::manifest($root);
 
@@ -783,7 +817,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('conflict');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $payload = self::failedAdapter(
                 $root,
                 [
@@ -955,7 +989,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('conflict');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $payload = self::failedAdapter(
                 $root,
                 [
@@ -984,6 +1018,22 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
         try {
             self::writeBootstrapConfig($root, ['web', 'worker']);
+            $bootstrap = \file_get_contents($root . '/config/app.php');
+            $baseline = self::successfulAdapter($root, ['plan']);
+
+            self::assertConfiguredPlan(
+                $baseline['result'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'micro',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('micro'),
+                ],
+            );
             $payload = self::successfulAdapter(
                 $root,
                 [
@@ -993,16 +1043,37 @@ final class DependencySyncConsumerProjectTest extends TestCase
             );
             $plan = $payload['result'] ?? [];
 
-            self::assertSame(
+            self::assertConfiguredPlan(
+                $plan,
                 [
+                    'console' => 'micro',
                     'web' => 'micro',
                     'worker' => 'hybrid',
                 ],
-                $plan['effectivePresetsByTarget'] ?? null,
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
+            );
+
+            self::assertSame(
+                ['platform.worker'],
+                \array_values(
+                    \array_diff(
+                        $plan['unionModuleIds'],
+                        $baseline['result']['unionModuleIds'],
+                    ),
+                ),
             );
             self::assertSame(
                 ['worker' => 'hybrid'],
                 $plan['fixedPresetByTarget'] ?? null,
+            );
+            self::assertSame($bootstrap, \file_get_contents($root . '/config/app.php'));
+            self::assertSame(
+                $baseline,
+                self::successfulAdapter($root, ['plan']),
             );
         } finally {
             self::remove($root);
@@ -1014,15 +1085,35 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('plain');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $beforeLock = self::lockPackage($root, 'acme/protected');
             $beforeInstalled = self::installedState($root, 'acme/protected');
 
-            self::successfulAdapter(
+            $applied = self::successfulAdapter(
                 $root,
                 [
                     'apply',
                 ],
+            );
+
+            self::assertTrue($applied['result']['changed']);
+
+            self::assertConfiguredPlan(
+                $applied['result']['plan'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'hybrid',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
+            );
+
+            self::assertTrue(
+                self::installedState($root, 'coretsia/platform-worker')['physicalPackageRoot'],
             );
 
             self::assertSame(
@@ -1043,7 +1134,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('plain', true);
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $beforeManifest = self::manifest($root);
             $beforeLock = self::lockPackage($root, 'acme/protected');
             $beforeInstalled = self::installedState($root, 'acme/protected');
@@ -1056,11 +1147,31 @@ final class DependencySyncConsumerProjectTest extends TestCase
                 $beforeInstalled['physicalPackageRoot'] ?? false,
             );
 
-            self::successfulAdapter(
+            $applied = self::successfulAdapter(
                 $root,
                 [
                     'apply',
                 ],
+            );
+
+            self::assertTrue($applied['result']['changed']);
+
+            self::assertConfiguredPlan(
+                $applied['result']['plan'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'hybrid',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
+            );
+
+            self::assertTrue(
+                self::installedState($root, 'coretsia/platform-worker')['physicalPackageRoot'],
             );
 
             $afterManifest = self::manifest($root);
@@ -1087,7 +1198,7 @@ final class DependencySyncConsumerProjectTest extends TestCase
         $root = self::consumer('conflict');
 
         try {
-            self::writeBootstrapConfig($root, ['web'], ['web' => 'hybrid']);
+            self::writeBootstrapConfig($root, ['web', 'worker'], ['worker' => 'hybrid']);
             $beforeLock = self::lockPackage($root, 'acme/protected');
             $beforeInstalled = self::installedState($root, 'acme/protected');
 
@@ -1148,8 +1259,20 @@ final class DependencySyncConsumerProjectTest extends TestCase
             $fromDotenv = self::successfulAdapter($root, ['plan']);
 
             self::assertSame($fromPhp['result'], $fromDotenv['result']);
-            self::assertSame(['web', 'worker'], $fromDotenv['result']['applications']);
-            self::assertContains('platform.worker', $fromDotenv['result']['unionModuleIds']);
+
+            self::assertConfiguredPlan(
+                $fromDotenv['result'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'hybrid',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
+            );
         } finally {
             self::remove($root);
         }
@@ -1177,17 +1300,82 @@ final class DependencySyncConsumerProjectTest extends TestCase
 
             $after = self::successfulAdapter($root, ['plan']);
 
-            self::assertSame(['web', 'worker'], $before['result']['applications']);
-            self::assertSame(['web', 'worker'], $after['result']['applications']);
-            self::assertSame('micro', $before['result']['effectivePresetsByTarget']['web']);
-            self::assertSame('micro', $after['result']['effectivePresetsByTarget']['web']);
-            self::assertSame('hybrid', $after['result']['effectivePresetsByTarget']['worker']);
-            self::assertContains('platform.worker', $after['result']['unionModuleIds']);
-            self::assertContains('core.kernel', $after['result']['enabledModuleIdsByTarget']['web']);
+            self::assertConfiguredPlan(
+                $before['result'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'micro',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('micro'),
+                ],
+            );
+
+            self::assertConfiguredPlan(
+                $after['result'],
+                [
+                    'console' => 'micro',
+                    'web' => 'micro',
+                    'worker' => 'hybrid',
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'web' => self::microWebModules(),
+                    'worker' => self::workerModules('hybrid'),
+                ],
+            );
+
+            foreach (['console', 'web'] as $target) {
+                self::assertSame(
+                    $before['result']['enabledModuleIdsByTarget'][$target],
+                    $after['result']['enabledModuleIdsByTarget'][$target],
+                );
+            }
+
+            self::assertSame(
+                ['platform.worker'],
+                \array_values(
+                    \array_diff(
+                        $after['result']['enabledModuleIdsByTarget']['worker'],
+                        $before['result']['enabledModuleIdsByTarget']['worker'],
+                    ),
+                ),
+            );
+            self::assertSame(
+                [],
+                \array_values(
+                    \array_diff(
+                        $before['result']['enabledModuleIdsByTarget']['worker'],
+                        $after['result']['enabledModuleIdsByTarget']['worker'],
+                    ),
+                ),
+            );
+            self::assertSame(
+                ['platform.worker'],
+                \array_values(
+                    \array_diff(
+                        $after['result']['unionModuleIds'],
+                        $before['result']['unionModuleIds'],
+                    ),
+                ),
+            );
 
             $applied = self::successfulAdapter($root, ['apply']);
 
-            self::assertSame(['web', 'worker'], $applied['result']['plan']['applications']);
+            self::assertTrue($applied['result']['changed']);
+            self::assertSame($after['result'], $applied['result']['plan']);
+
+            self::assertInstalledModules(
+                $root,
+                self::expectedModuleUnion([
+                    self::microConsoleModules(),
+                    self::microWebModules(),
+                    self::workerModules('hybrid'),
+                ]),
+            );
             self::assertTrue(
                 self::installedState($root, 'coretsia/platform-worker')['installed'],
             );
@@ -1296,7 +1484,13 @@ foreach (
     [
         $webOnly,
         new ProjectInstallationIntent(
+            new ProjectApplicationSet([AppTarget::Console, AppTarget::Web]),
+        ),
+        new ProjectInstallationIntent(
             new ProjectApplicationSet([AppTarget::Web, AppTarget::Worker]),
+        ),
+        new ProjectInstallationIntent(
+            new ProjectApplicationSet([AppTarget::Console, AppTarget::Web, AppTarget::Worker]),
             ['worker' => 'hybrid'],
         ),
     ] as $intent
@@ -1344,6 +1538,8 @@ PHP,
             self::assertSame(['web'], $decoded['readOnlyApplications']);
             self::assertSame(
                 [
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+                    DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
                     DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
                     DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
                 ],
@@ -1439,6 +1635,905 @@ PHP,
         self::assertNotContains('coretsia/skeleton', $managed['managedRequire']);
         self::assertArrayNotHasKey('coretsia/skeleton', $managed['lastAppliedRequire']);
         self::assertTrue(self::installedState($root, $package)['installed']);
+    }
+
+    /** @return list<string> */
+    private static function microWebModules(): array
+    {
+        return [
+            'core.foundation',
+            'core.kernel',
+            'platform.errors',
+            'platform.http',
+            'platform.http-app',
+            'platform.logging',
+            'platform.problem-details',
+            'platform.redaction',
+            'platform.routing',
+        ];
+    }
+
+    /** @return list<string> */
+    private static function microConsoleModules(): array
+    {
+        return [
+            'core.foundation',
+            'core.kernel',
+            'platform.cli',
+            'platform.errors',
+            'platform.logging',
+            'platform.redaction',
+        ];
+    }
+
+    /** @return list<string> */
+    private static function workerModules(string $preset): array
+    {
+        $modules = [
+            'core.foundation',
+            'core.kernel',
+            'platform.logging',
+            'platform.redaction',
+        ];
+
+        if (\in_array($preset, ['hybrid', 'enterprise'], true)) {
+            $modules[] = 'platform.worker';
+        }
+
+        if ($preset === 'enterprise') {
+            $modules[] = 'platform.metrics';
+            $modules[] = 'platform.tracing';
+        }
+
+        \sort($modules, \SORT_STRING);
+
+        return $modules;
+    }
+
+    /** @return list<string> */
+    private static function webModules(string $preset): array
+    {
+        $modules = self::microWebModules();
+
+        if ($preset === 'enterprise') {
+            $modules[] = 'platform.metrics';
+            $modules[] = 'platform.tracing';
+        }
+
+        \sort($modules, \SORT_STRING);
+
+        return $modules;
+    }
+
+    /**
+     * @param array<string, list<string>> $modulesByTarget
+     *
+     * @return list<string>
+     */
+    private static function expectedModuleUnion(array $modulesByTarget): array
+    {
+        $modules = \array_values(
+            \array_unique(
+                \array_merge(...\array_values($modulesByTarget)),
+            ),
+        );
+
+        \sort($modules, \SORT_STRING);
+
+        return $modules;
+    }
+
+    /**
+     * @param list<string> $modules
+     *
+     * @return array<string, string>
+     */
+    private static function expectedRootRequirements(array $modules): array
+    {
+        $desired = [];
+
+        foreach ($modules as $moduleId) {
+            $desired['coretsia/' . \str_replace('.', '-', $moduleId)] = self::publicConstraint();
+        }
+
+        \ksort($desired, \SORT_STRING);
+
+        return $desired;
+    }
+
+    /**
+     * @param array<string, mixed> $plan
+     * @param array<string, string> $presets
+     * @param array<string, list<string>> $modulesByTarget
+     *
+     * @return array<string, string>
+     */
+    private static function assertConfiguredPlan(
+        array $plan,
+        array $presets,
+        array $modulesByTarget,
+    ): array {
+        $union = self::expectedModuleUnion($modulesByTarget);
+        $desired = self::expectedRootRequirements($union);
+
+        self::assertSame(\array_keys($presets), $plan['applications']);
+        self::assertSame($presets, $plan['effectivePresetsByTarget']);
+        self::assertSame($modulesByTarget, $plan['enabledModuleIdsByTarget']);
+        self::assertSame($union, $plan['unionModuleIds']);
+        self::assertSame($desired, $plan['desiredRootRequirements']);
+
+        return $desired;
+    }
+
+    /** @param list<string> $expectedModules */
+    private static function assertInstalledModules(
+        string $root,
+        array $expectedModules,
+    ): void {
+        $knownModules = self::expectedModuleUnion([
+            self::webModules('enterprise'),
+            self::microConsoleModules(),
+            self::workerModules('enterprise'),
+        ]);
+
+        foreach ($knownModules as $moduleId) {
+            $package = 'coretsia/' . \str_replace('.', '-', $moduleId);
+            $installed = self::installedState($root, $package);
+
+            if (!\in_array($moduleId, $expectedModules, true)) {
+                self::assertFalse($installed['installed'], $package);
+                self::assertFalse($installed['physicalPackageRoot'], $package);
+                self::assertDirectoryDoesNotExist($root . '/vendor/' . $package);
+
+                continue;
+            }
+
+            $locked = self::lockPackage($root, $package);
+
+            self::assertTrue($installed['installed'], $package);
+            self::assertTrue($installed['physicalPackageRoot'], $package);
+            self::assertSame(self::releaseVersion(), $locked['version']);
+            self::assertSame($locked['version'], $installed['version']);
+            self::assertSame(
+                $locked['distReference'] ?? $locked['sourceReference'],
+                $installed['reference'],
+            );
+            self::assertFileExists($root . '/vendor/' . $package . '/composer.json');
+        }
+    }
+
+    /**
+     * @param array<string, string> $presets
+     * @param array<string, list<string>> $modulesByTarget
+     */
+    private static function assertConfiguredInstallation(
+        string $root,
+        array $presets,
+        array $modulesByTarget,
+    ): void {
+        $manifest = \file_get_contents($root . '/composer.json');
+        $lock = \file_get_contents($root . '/composer.lock');
+        $bootstrap = \file_get_contents($root . '/config/app.php');
+
+        $plan = self::successfulAdapter($root, ['plan'])['result'];
+        $desired = self::assertConfiguredPlan($plan, $presets, $modulesByTarget);
+
+        $reviewed = self::successfulAdapter($root, ['review']);
+
+        self::assertFalse($reviewed['result']['changed']);
+        self::assertSame($plan, $reviewed['result']['plan']);
+        self::assertSame($desired, $reviewed['result']['managedRequireWrites']);
+        self::assertSame([], $reviewed['result']['managedRequireRemovals']);
+        self::assertSame($manifest, \file_get_contents($root . '/composer.json'));
+        self::assertSame($lock, \file_get_contents($root . '/composer.lock'));
+
+        $applied = self::successfulAdapter($root, ['apply']);
+
+        self::assertTrue($applied['result']['changed']);
+        self::assertSame($plan, $applied['result']['plan']);
+        self::assertSame($desired, $applied['result']['managedRequireWrites']);
+        self::assertSame([], $applied['result']['managedRequireRemovals']);
+        self::assertSame($bootstrap, \file_get_contents($root . '/config/app.php'));
+
+        $manifest = self::manifest($root);
+        $managed = $manifest['extra']['coretsia']['dependencySync'];
+
+        self::assertSame(\array_keys($desired), $managed['managedRequire']);
+        self::assertSame($desired, $managed['lastAppliedRequire']);
+        self::assertSame(
+            $desired,
+            \array_intersect_key($manifest['require'], $desired),
+        );
+
+        self::assertInstalledModules(
+            $root,
+            self::expectedModuleUnion($modulesByTarget),
+        );
+    }
+
+    private static function assertWorkerOnlyConsumer(string $preset): void
+    {
+        $root = self::consumer();
+        $cleanupComplete = true;
+
+        try {
+            self::writeBootstrapConfig(
+                $root,
+                ['worker'],
+                ['worker' => $preset],
+            );
+
+            self::assertConfiguredInstallation(
+                $root,
+                [
+                    'console' => 'micro',
+                    'worker' => $preset,
+                ],
+                [
+                    'console' => self::microConsoleModules(),
+                    'worker' => self::workerModules($preset),
+                ],
+            );
+
+            self::assertWorkerConsumerExecution($root, $preset, $cleanupComplete);
+
+            self::assertInstalledModules(
+                $root,
+                self::expectedModuleUnion([
+                    self::microConsoleModules(),
+                    self::workerModules($preset),
+                ]),
+            );
+        } finally {
+            if ($cleanupComplete) {
+                self::remove($root);
+            }
+        }
+    }
+
+    private static function writeWorkerConsumerFixture(
+        string $root,
+        int $controlPort,
+    ): void {
+        self::assertTrue(\mkdir($root . '/src/ConsumerWorker', 0777, true));
+        self::assertTrue(\mkdir($root . '/apps/worker/config', 0777, true));
+
+        self::assertIsInt(
+            \file_put_contents(
+                $root . '/apps/worker/config/worker.php',
+                "<?php\n\nreturn " . \var_export(
+                    [
+                        'workers' => 1,
+                        'max_requests' => 100,
+                        'task_type' => 'queue',
+                        'driver' => 'auto',
+                        'control' => [
+                            'transport' => 'tcp',
+                        ],
+                        'tcp' => [
+                            'host' => '127.0.0.1',
+                            'port' => $controlPort,
+                        ],
+                        'start_timeout_ms' => 20_000,
+                        'stop_timeout_ms' => 10_000,
+                        'force_kill_timeout_ms' => 2_000,
+                    ],
+                    true,
+                ) . ";\n",
+            ),
+        );
+
+        self::assertIsInt(
+            \file_put_contents(
+                $root . '/apps/providers.php',
+                <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use App\ConsumerWorker\QueueServiceProvider;
+
+return [
+    'worker' => [
+        QueueServiceProvider::class,
+    ],
+];
+PHP,
+            ),
+        );
+
+        self::assertIsInt(
+            \file_put_contents(
+                $root . '/src/ConsumerWorker/QueueServiceProvider.php',
+                <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App\ConsumerWorker;
+
+use Coretsia\Contracts\Worker\WorkerTaskType;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
+use Coretsia\Foundation\Tag\ReservedTags;
+
+final class QueueServiceProvider implements ContainerDefinitionProviderInterface
+{
+    public function define(
+        ContainerDefinitionBuilder $definitions,
+        ContainerDefinitionContext $context,
+    ): void {
+        $definitions
+            ->classService(
+                QueueTaskSource::class,
+                QueueTaskSource::class,
+            )
+            ->tag(
+                tag: ReservedTags::WORKER_TASK_SOURCE,
+                serviceId: QueueTaskSource::class,
+                meta: [
+                    'task_type' => WorkerTaskType::Queue->value,
+                ],
+            );
+    }
+}
+PHP,
+            ),
+        );
+
+        self::assertIsInt(
+            \file_put_contents(
+                $root . '/src/ConsumerWorker/QueueTaskSource.php',
+                <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App\ConsumerWorker;
+
+use Coretsia\Contracts\Worker\WorkerTaskInterface;
+use Coretsia\Contracts\Worker\WorkerTaskSourceContextInterface;
+use Coretsia\Contracts\Worker\WorkerTaskSourceInterface;
+use Coretsia\Contracts\Worker\WorkerTaskType;
+
+final class QueueTaskSource implements WorkerTaskSourceInterface
+{
+    /** @var resource|null */
+    private mixed $connection = null;
+
+    private bool $taskReceived = false;
+
+    public function taskType(): WorkerTaskType
+    {
+        return WorkerTaskType::Queue;
+    }
+
+    public function assertReady(
+        WorkerTaskSourceContextInterface $context,
+    ): void {
+        $endpoint = \file_get_contents(
+            \dirname(__DIR__, 2) . '/var/consumer-queue-endpoint',
+        );
+
+        if (!\is_string($endpoint) || $endpoint === '') {
+            throw new \RuntimeException('consumer-queue-endpoint-unavailable');
+        }
+
+        $connection = \stream_socket_client(
+            'tcp://' . $endpoint,
+            $errorCode,
+            $errorMessage,
+            5.0,
+        );
+
+        if (!\is_resource($connection)) {
+            throw new \RuntimeException('consumer-queue-connection-failed');
+        }
+
+        if (!\stream_set_blocking($connection, false)) {
+            \fclose($connection);
+
+            throw new \RuntimeException('consumer-queue-blocking-policy-failed');
+        }
+
+        $this->connection = $connection;
+    }
+
+    public function receive(
+        WorkerTaskSourceContextInterface $context,
+    ): ?WorkerTaskInterface {
+        if (!\is_resource($this->connection)) {
+            throw new \RuntimeException('consumer-queue-not-ready');
+        }
+
+        if ($this->taskReceived) {
+            $waiting = "waiting\n";
+
+            if (\fwrite($this->connection, $waiting) !== \strlen($waiting)) {
+                throw new \RuntimeException('consumer-queue-wait-notification-failed');
+            }
+        }
+
+        while (!$context->cancellationRequested()) {
+            $read = [$this->connection];
+            $write = null;
+            $except = null;
+            $waitMs = $context->maxBlockingWaitMs();
+
+            $selected = @\stream_select(
+                $read,
+                $write,
+                $except,
+                \intdiv($waitMs, 1000),
+                ($waitMs % 1000) * 1000,
+            );
+
+            if ($context->cancellationRequested()) {
+                break;
+            }
+
+            if ($selected === false) {
+                throw new \RuntimeException('consumer-queue-wait-failed');
+            }
+
+            if ($selected === 0) {
+                continue;
+            }
+
+            $payload = \fread($this->connection, 1);
+
+            if ($payload === false || $payload === '') {
+                if (\feof($this->connection)) {
+                    throw new \RuntimeException('consumer-queue-closed');
+                }
+
+                continue;
+            }
+
+            if (!\ctype_digit($payload)) {
+                throw new \RuntimeException('consumer-queue-task-invalid');
+            }
+
+            $this->taskReceived = true;
+
+            return new QueueTask(
+                (int) $payload,
+                $this->connection,
+            );
+        }
+
+        $cancelled = "cancelled\n";
+
+        if (\fwrite($this->connection, $cancelled) !== \strlen($cancelled)) {
+            throw new \RuntimeException('consumer-queue-cancellation-notification-failed');
+        }
+
+        return null;
+    }
+}
+
+final readonly class QueueTask implements WorkerTaskInterface
+{
+    /** @param resource $connection */
+    public function __construct(
+        private int $value,
+        private mixed $connection,
+    ) {
+    }
+
+    public function execute(): mixed
+    {
+        $result = $this->value * $this->value;
+
+        if (
+            \file_put_contents(
+                \dirname(__DIR__, 2) . '/var/consumer-queue-executed',
+                (string) $result,
+                \LOCK_EX,
+            ) === false
+        ) {
+            throw new \RuntimeException('consumer-queue-execution-failed');
+        }
+
+        return $result;
+    }
+
+    public function complete(mixed $result): void
+    {
+        if (!\is_int($result)) {
+            throw new \RuntimeException('consumer-queue-result-invalid');
+        }
+
+        $response = 'completed:' . $result . "\n";
+
+        if (\fwrite($this->connection, $response) !== \strlen($response)) {
+            throw new \RuntimeException('consumer-queue-settlement-failed');
+        }
+    }
+
+    public function fail(\Throwable $failure): void
+    {
+        \fwrite($this->connection, "failed\n");
+    }
+}
+PHP,
+            ),
+        );
+    }
+
+    private static function assertWorkerConsumerExecution(
+        string $root,
+        string $preset,
+        bool &$cleanupComplete,
+    ): void {
+        foreach (
+            [
+                'proc_open',
+                'proc_get_status',
+                'proc_terminate',
+                'proc_close',
+                'stream_socket_server',
+                'stream_socket_client',
+                'stream_socket_accept',
+                'stream_select',
+            ] as $function
+        ) {
+            self::assertTrue(
+                \function_exists($function),
+                $function . ' is required by the Worker consumer fixture.',
+            );
+        }
+
+        if (\PHP_OS_FAMILY === 'Windows') {
+            self::assertTrue(\function_exists('sapi_windows_set_ctrl_handler'));
+            self::assertTrue(\extension_loaded('sockets'));
+        } else {
+            foreach (
+                [
+                    'pcntl_signal',
+                    'pcntl_async_signals',
+                    'posix_kill',
+                ] as $function
+            ) {
+                self::assertTrue(\function_exists($function));
+            }
+        }
+
+        $queue = \stream_socket_server(
+            'tcp://127.0.0.1:0',
+            $errorCode,
+            $errorMessage,
+        );
+
+        self::assertIsResource($queue);
+
+        $connection = null;
+        $process = null;
+
+        try {
+            $queueEndpoint = \stream_socket_get_name($queue, false);
+
+            self::assertIsString($queueEndpoint);
+
+            $control = \stream_socket_server(
+                'tcp://127.0.0.1:0',
+                $errorCode,
+                $errorMessage,
+            );
+
+            self::assertIsResource($control);
+
+            try {
+                $controlEndpoint = \stream_socket_get_name($control, false);
+
+                self::assertIsString($controlEndpoint);
+
+                $controlPort = (int) \substr(
+                    $controlEndpoint,
+                    \strrpos($controlEndpoint, ':') + 1,
+                );
+
+                self::assertGreaterThan(0, $controlPort);
+            } finally {
+                \fclose($control);
+            }
+
+            self::writeWorkerConsumerFixture($root, $controlPort);
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/var/consumer-queue-endpoint',
+                    $queueEndpoint,
+                ),
+            );
+
+            $compiled = self::successfulConsumerCli(
+                $root,
+                ['config:compile', '--target=worker'],
+            );
+
+            self::assertSame('worker', $compiled['app_target']);
+            self::assertSame($preset, $compiled['preset']);
+            self::assertSame('config.compile', $compiled['operation']);
+            self::assertSame('success', $compiled['outcome']);
+
+            $generationId = $compiled['data']['generation_id'];
+
+            self::assertMatchesRegularExpression('/\A[a-f0-9]{64}\z/D', $generationId);
+
+            $verified = self::successfulConsumerCli(
+                $root,
+                ['cache:verify', '--target=worker'],
+            );
+
+            self::assertSame('worker', $verified['app_target']);
+            self::assertSame($preset, $verified['preset']);
+            self::assertSame('cache.verify', $verified['operation']);
+            self::assertSame('success', $verified['outcome']);
+            self::assertSame('clean', $verified['data']['state']);
+            self::assertSame($generationId, $verified['data']['expected_generation_id']);
+            self::assertSame($generationId, $verified['data']['current_generation_id']);
+            self::assertCount(4, $verified['data']['artifacts']);
+
+            self::assertFileDoesNotExist($root . '/var/consumer-queue-executed');
+
+            $stdoutPath = $root . '/var/consumer-worker-start.stdout';
+            $stderrPath = $root . '/var/consumer-worker-start.stderr';
+
+            $process = \proc_open(
+                [
+                    \PHP_BINARY,
+                    $root . '/vendor/bin/coretsia',
+                    'worker:start',
+                    '--format=json',
+                ],
+                [
+                    0 => ['pipe', 'r'],
+                    1 => ['file', $stdoutPath, 'w'],
+                    2 => ['file', $stderrPath, 'w'],
+                ],
+                $pipes,
+                $root,
+                null,
+                ['bypass_shell' => true],
+            );
+
+            self::assertIsResource($process);
+
+            $cleanupComplete = false;
+
+            \fclose($pipes[0]);
+
+            $connection = @\stream_socket_accept($queue, 30);
+
+            self::assertIsResource(
+                $connection,
+                (string) \file_get_contents($stderrPath),
+            );
+
+            self::assertTrue(\stream_set_timeout($connection, 20));
+            self::assertSame(1, \fwrite($connection, '6'));
+            self::assertSame("completed:36\n", \fgets($connection));
+            self::assertSame("waiting\n", \fgets($connection));
+            self::assertSame(
+                '36',
+                \file_get_contents($root . '/var/consumer-queue-executed'),
+            );
+
+            $deadline = \hrtime(true) + 20_000_000_000;
+            $state = null;
+
+            do {
+                $status = \proc_get_status($process);
+
+                self::assertTrue(
+                    $status['running'],
+                    (string) \file_get_contents($stderrPath),
+                );
+
+                $stateBytes = @\file_get_contents(
+                    $root . '/var/tmp/worker.state.json',
+                );
+
+                $state = \is_string($stateBytes)
+                    ? \json_decode($stateBytes, true)
+                    : null;
+
+                if (
+                    ($state['status'] ?? null) === 'running'
+                    && ($state['ready_worker_count'] ?? null) === 1
+                ) {
+                    break;
+                }
+
+                \usleep(20_000);
+            } while (\hrtime(true) < $deadline);
+
+            self::assertSame('running', $state['status'] ?? null);
+            self::assertSame(1, $state['worker_count'] ?? null);
+            self::assertSame(1, $state['ready_worker_count'] ?? null);
+
+            $stopped = self::successfulConsumerCli($root, ['worker:stop']);
+
+            self::assertSame('stopped', $stopped['status']);
+            self::assertSame(1, $stopped['worker_count']);
+            self::assertSame(0, $stopped['ready_worker_count']);
+            self::assertSame("cancelled\n", \fgets($connection));
+
+            self::assertSame(
+                0,
+                self::waitForConsumerProcessExit($process, 20_000),
+                (string) \file_get_contents($stderrPath),
+            );
+
+            $started = self::consumerCliPayload(
+                (string) \file_get_contents($stdoutPath),
+                'worker:start',
+            );
+
+            self::assertSame('running', $started['status']);
+            self::assertSame(1, $started['worker_count']);
+            self::assertSame(1, $started['ready_worker_count']);
+
+            self::assertFileDoesNotExist($root . '/var/tmp/worker.lifecycle.json');
+            self::assertFileDoesNotExist($root . '/var/tmp/worker.state.json');
+            self::assertFileDoesNotExist($root . '/var/tmp/worker.stop');
+        } finally {
+            try {
+                if (\is_resource($process)) {
+                    self::closeConsumerWorker($root, $process);
+
+                    $cleanupComplete = true;
+                }
+            } finally {
+                if (\is_resource($connection)) {
+                    \fclose($connection);
+                }
+
+                \fclose($queue);
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array<string, mixed>
+     */
+    private static function successfulConsumerCli(
+        string $root,
+        array $arguments,
+    ): array {
+        $result = new DependencySyncProcessRunner()->runPhpScript(
+            $root,
+            $root . '/vendor/bin/coretsia',
+            [...$arguments, '--format=json'],
+            60,
+        );
+
+        self::assertFalse($result['timedOut']);
+        self::assertSame(
+            0,
+            $result['exitCode'],
+            $result['stdout'] . $result['stderr'],
+        );
+
+        return self::consumerCliPayload(
+            $result['stdout'],
+            $arguments[0],
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private static function consumerCliPayload(
+        string $bytes,
+        string $command,
+    ): array {
+        $document = \json_decode(
+            $bytes,
+            true,
+            512,
+            \JSON_THROW_ON_ERROR,
+        );
+
+        self::assertSame('coretsia.cli-output@1', $document['schema']);
+        self::assertSame($command, $document['meta']['command']);
+        self::assertSame('success', $document['meta']['outcome']);
+        self::assertSame(0, $document['meta']['exit_code']);
+
+        $records = $document['data']['records'];
+
+        self::assertCount(1, $records);
+        self::assertSame('json', $records[0]['type']);
+        self::assertIsArray($records[0]['payload']);
+
+        return $records[0]['payload'];
+    }
+
+    /** @param resource $process */
+    private static function waitForConsumerProcessExit(
+        mixed $process,
+        int $timeoutMs,
+    ): ?int {
+        $deadline = \hrtime(true) + ($timeoutMs * 1_000_000);
+
+        do {
+            $status = \proc_get_status($process);
+
+            if (!$status['running']) {
+                return $status['exitcode'];
+            }
+
+            \usleep(20_000);
+        } while (\hrtime(true) < $deadline);
+
+        return null;
+    }
+
+    /** @param resource $process */
+    private static function closeConsumerWorker(
+        string $root,
+        mixed $process,
+    ): void {
+        $status = \proc_get_status($process);
+
+        if ($status['running']) {
+            try {
+                new DependencySyncProcessRunner()->runPhpScript(
+                    $root,
+                    $root . '/vendor/bin/coretsia',
+                    ['worker:stop', '--format=json'],
+                    30,
+                );
+            } catch (\Throwable) {
+                // Continue with bounded process cleanup.
+            }
+
+            if (self::waitForConsumerProcessExit($process, 5_000) === null) {
+                @\proc_terminate($process, 9);
+
+                self::assertNotNull(
+                    self::waitForConsumerProcessExit($process, 10_000),
+                    'The Worker supervisor did not terminate; consumer retained: ' . $root,
+                );
+            }
+        }
+
+        \proc_close($process);
+
+        $lockPath = $root . '/var/tmp/worker.lock';
+
+        if (!\is_file($lockPath)) {
+            return;
+        }
+
+        $lock = \fopen($lockPath, 'r+b');
+
+        self::assertIsResource(
+            $lock,
+            'The Worker lifecycle lock could not be inspected; consumer retained: ' . $root,
+        );
+
+        try {
+            $deadline = \hrtime(true) + 30_000_000_000;
+
+            do {
+                if (@\flock($lock, \LOCK_EX | \LOCK_NB)) {
+                    \flock($lock, \LOCK_UN);
+
+                    return;
+                }
+
+                \usleep(20_000);
+            } while (\hrtime(true) < $deadline);
+
+            self::fail(
+                'The Worker generation guardian did not release its lifecycle lock; consumer retained: ' . $root,
+            );
+        } finally {
+            \fclose($lock);
+        }
     }
 
     /** @param array<string, mixed> $plan */
@@ -1628,6 +2723,11 @@ PHP,
                     $releaseVersion,
                 ],
                 [
+                    'coretsia/platform-metrics',
+                    $repoRoot . '/packages/platform/metrics',
+                    $releaseVersion,
+                ],
+                [
                     'coretsia/platform-problem-details',
                     $repoRoot . '/packages/platform/problem-details',
                     $releaseVersion,
@@ -1640,6 +2740,11 @@ PHP,
                 [
                     'coretsia/platform-routing',
                     $repoRoot . '/packages/platform/routing',
+                    $releaseVersion,
+                ],
+                [
+                    'coretsia/platform-tracing',
+                    $repoRoot . '/packages/platform/tracing',
                     $releaseVersion,
                 ],
                 [
@@ -1720,6 +2825,11 @@ PHP,
             'prefer-stable' => true,
             'repositories' => $repositories,
             'require' => $require,
+            'autoload' => [
+                'psr-4' => [
+                    'App\\' => 'src/',
+                ],
+            ],
         ];
 
         if ($requireDev !== []) {
@@ -1971,6 +3081,12 @@ return [
         'core.kernel',
     ],
     'modules' => [],
+    'targetModules' => [
+        'api' => [],
+        'console' => [],
+        'web' => [],
+        'worker' => [],
+    ],
     'featureBundles' => [],
     'metadata' => [],
 ];

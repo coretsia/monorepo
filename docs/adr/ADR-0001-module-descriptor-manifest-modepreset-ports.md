@@ -21,7 +21,7 @@ owner: core/contracts
 
 ## Context
 
-Coretsia needs a stable contracts surface that allows the future Kernel owner package to build a deterministic module plan without coupling `core/contracts` to runtime package implementations, filesystem scanning, platform code, integrations, HTTP abstractions, or vendor-specific infrastructure.
+Coretsia defines a stable contracts surface that allows the Kernel owner package to build deterministic target-local module plans without coupling `core/contracts` to runtime package implementations, filesystem scanning, platform code, integrations, HTTP abstractions, or vendor-specific infrastructure.
 
 Runtime module discovery is Composer-metadata-driven. Repository package-index tooling is tooling-only and MUST NOT become a runtime or consumer installation-planning input.
 
@@ -38,7 +38,7 @@ hybrid
 enterprise
 ```
 
-The contracts must remain format-neutral. A mode preset may later be stored as PHP, JSON, YAML, generated artifact, Composer metadata, or another owner-defined representation, but contracts must not expose that storage format.
+The contracts MUST remain format-neutral. Concrete preset storage and loading belong to the Kernel and application-owned preset sources; contracts MUST NOT expose their storage representation.
 
 ## Decision
 
@@ -48,7 +48,7 @@ Introduce module and mode contracts under:
 packages/core/contracts/src/Module/
 ```
 
-The contracts introduced by epic `1.70.0` define:
+The module and mode contracts define:
 
 - `ModuleId`
 - `ModuleDescriptor`
@@ -77,6 +77,34 @@ Installed Composer metadata may provide optional descriptor input fields such as
 
 Only fields explicitly defined by the descriptor exported shape are exposed by `ModuleDescriptor::toArray()`.
 
+Installed module provider declarations belong to descriptor metadata and remain independent of canonical module identity.
+
+Kernel-owned manifest reading distinguishes the ordered runtime provider list from the ordered Console contribution declaration list:
+
+```text
+extra.coretsia.providers
+extra.coretsia.consoleProviders
+```
+
+`consoleProviders` is optional. Each declaration contains exactly:
+
+```php
+[
+    'providerClass' => 'Vendor\\Package\\ConsoleServiceProvider',
+    'availability' => 'enabled', // or 'installed-project'
+]
+```
+
+Declaration order MUST be preserved. A missing declaration list represents an empty list. Provider identities and availability values MUST satisfy the canonical manifest metadata contract defined by `docs/ssot/modules-and-manifests.md`.
+
+An `enabled` contribution is eligible for Console composition when its owner module participates in at least one successfully resolved project target plan and is not explicitly excluded from the Console runtime plan.
+
+An `installed-project` contribution is eligible through its validated physically installed declaration independently of runtime-module enablement and Console runtime-module exclusion.
+
+`ModuleDescriptor` remains a generic immutable metadata contract. Interpretation of Console contribution declarations belongs to Kernel composition, not `core/contracts`.
+
+Neither provider metadata list introduces module-selection roots, runtime dependency edges, conflict relationships, installation requirements, foreign configuration imports, command-name declarations, or command capability registrations. Actual command metadata remains owned by the admitted provider definitions and the canonical tag contract.
+
 Contracts define metadata-only discovery semantics.
 
 `ModuleManifest` is the contracts-level deterministic wrapper for installed module descriptors.
@@ -89,7 +117,34 @@ The Kernel owner package is responsible for concrete manifest reading. Runtime m
 
 Mode presets are represented by stable contracts only.
 
-`ModePresetInterface` exposes schema version `1`, preset name, description, non-excludable `required` module ids, mode-selected `modules` ids, feature bundle policy knobs, metadata, and a deterministic exported scalar/json-like shape. Its `required` and `modules` collections are disjoint; duplicates in either raw collection are rejected before normalization. A preset is policy source data, not the effective runtime module selection or the resolved module graph.
+`ModePresetInterface` exposes schema version `1` and the exact deterministic exported scalar/json-like shape:
+
+```text
+schemaVersion
+name
+description
+required
+modules
+targetModules
+featureBundles
+metadata
+```
+
+The module collections have distinct policy roles:
+
+- `required`: common mandatory, non-excludable module roots;
+- `modules`: common selectable module roots;
+- `targetModules`: selectable module roots grouped by canonical application target.
+
+`targetModules` MUST contain exactly the `api`, `console`, `web`, and `worker` keys, each mapping to a list of valid module ids. Empty target-local lists are valid.
+
+The common `required` and `modules` collections MUST be disjoint. Each target-local collection MUST be disjoint from both common collections. Duplicate ids within any individual source list MUST be rejected before normalization. The same module MAY appear in different target-local collections.
+
+Module-id lists and target map keys MUST be exported in deterministic byte-order `strcmp` order.
+
+A preset is policy source data, not effective runtime module selection or a resolved module graph. Kernel selection combines the common roots, selected target-local roots, mandatory application-role roots, and explicit target-local overrides according to `docs/ssot/modes.md`.
+
+Application-role requirements do not become additional preset schema fields and are not owned by the contracts layer.
 
 Concrete owner packages remain responsible for enforcing loaded-preset construction invariants that are at least as strict as their accepted preset source schema.
 
@@ -154,7 +209,7 @@ Descriptor invariants are governed by the contracts shape rules in:
 docs/ssot/modules-and-manifests.md
 ```
 
-They are not governed by DTO gate rules unless a future owner epic explicitly opts descriptor classes into the DTO marker policy.
+DTO marker rules apply only to classes explicitly designated by the canonical DTO marker policy; descriptor value objects do not acquire DTO marker semantics merely through deterministic export.
 
 The scalar/json-like field restriction applies to the exported descriptor shape, not to every internal field of the value object.
 

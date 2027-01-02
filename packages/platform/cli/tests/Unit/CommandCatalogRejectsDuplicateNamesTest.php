@@ -23,6 +23,8 @@ use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -51,15 +53,35 @@ final class CommandCatalogRejectsDuplicateNamesTest extends TestCase
 
         self::assertCount(2, $registry->all(ReservedTags::CLI_COMMAND));
 
-        try {
-            self::catalog($registry);
-        } catch (InvalidCommandTagMetaException $exception) {
-            self::assertSame(InvalidCommandTagMetaException::REASON_NAME_COLLISION, $exception->reason());
-            self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
-            return;
-        }
+        $singleRegistry = new TagRegistry();
+        $singleRegistry->add(
+            ReservedTags::CLI_COMMAND,
+            DuplicateNameSecondCommand::class,
+            meta: self::metadata(DuplicateNameSecondCommand::class),
+        );
 
-        self::fail('Two distinct tagged class ids cannot own the same command name.');
+        self::assertSame(
+            ['worker'],
+            self::catalog($singleRegistry, workerEnabled: true)
+                ->require(DuplicateNameSecondCommand::NAME)
+                ->effectiveTargets(),
+        );
+        self::assertNull(
+            self::catalog($singleRegistry, workerEnabled: false)
+                ->find(DuplicateNameSecondCommand::NAME),
+        );
+
+        foreach ([true, false] as $workerEnabled) {
+            try {
+                self::catalog($registry, workerEnabled: $workerEnabled);
+            } catch (InvalidCommandTagMetaException $exception) {
+                self::assertSame(InvalidCommandTagMetaException::REASON_NAME_COLLISION, $exception->reason());
+                self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+                continue;
+            }
+
+            self::fail('Two distinct tagged class ids cannot own the same command name.');
+        }
     }
 
     public function testRepeatedTagRegistrationUsesFoundationFirstWins(): void
@@ -97,12 +119,45 @@ final class CommandCatalogRejectsDuplicateNamesTest extends TestCase
             'hidden' => $commandClass::HIDDEN,
             'arguments' => $commandClass::ARGUMENTS,
             'options' => $commandClass::OPTIONS,
+            'scope' => $commandClass::SCOPE,
         ];
     }
 
-    private static function catalog(TagRegistry $registry): CommandCatalog
+    private static function catalog(TagRegistry $registry, bool $workerEnabled = true): CommandCatalog
     {
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+        $enabledTargets = [['app' => 'console']];
+
+        if ($workerEnabled) {
+            $enabledTargets[] = ['app' => 'worker'];
+        }
+
+        $origins = [];
+        foreach ($registry->all(ReservedTags::CLI_COMMAND) as $tagged) {
+            $origins[] = [
+                'serviceId' => $tagged->id(),
+                'kind' => 'native',
+                'moduleId' => 'test.duplicate',
+                'providerClass' => self::class,
+                'enabledTargets' => $enabledTargets,
+            ];
+        }
+
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver(
+                new ConsoleCommandAvailabilityContext(
+                    projectTargets: [
+                        ['app' => 'console'],
+                        ['app' => 'worker'],
+                    ],
+                    serviceOrigins: $origins,
+                ),
+            ),
+        );
     }
 }
 
@@ -114,6 +169,11 @@ final class DuplicateNameFirstCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public function __construct()
     {
@@ -139,6 +199,11 @@ final class DuplicateNameSecondCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
 
     public function __construct()
     {

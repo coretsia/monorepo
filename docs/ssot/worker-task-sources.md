@@ -33,6 +33,12 @@ Coretsia\Contracts\Worker\WorkerTaskInterface
 
 `platform/worker` consumes these ports and owns source selection, child orchestration, readiness ordering, max-request counting, and Worker failure mapping.
 
+Worker task-source selection and executable task-source resolution MUST occur only within the admitted Worker target runtime whose authoritative `ModulePlan` identifies `AppTarget::Worker` and enables `platform.worker`.
+
+Console command contribution composition, catalog discovery, and `worker:stop`, `worker:status`, and `worker:health` execution MUST NOT resolve a Worker task source, acquire work, construct `ApplicationWorker`, or boot the Worker destination runtime solely for lifecycle control.
+
+Task-source resolution during Worker startup MUST occur only after the applicable Worker target, module participation, and runtime-driver compatibility prerequisites have been satisfied.
+
 Transport/runtime adapter packages implement task sources and own queue, HTTP, broker, request-receive, response-emission, acknowledgement, retry, requeue, and dead-letter semantics.
 
 `platform/worker` MUST NOT ship a synthetic, no-op, queue-placeholder, or HTTP-placeholder task source.
@@ -229,6 +235,12 @@ Each acquired task executes through:
 Coretsia\Contracts\Runtime\KernelRuntimeInterface::runUnitOfWork(...)
 ```
 
+`ApplicationWorker` owns the canonical UnitOfWork invocation for each acquired task.
+
+An HTTP task source MUST NOT invoke `HttpKernelInterface` inside the UnitOfWork opened by `ApplicationWorker`, because the HTTP kernel owns its own HTTP UnitOfWork boundary.
+
+HTTP task execution MUST use the application request-handler boundary within the existing Worker UnitOfWork without introducing a nested HTTP UnitOfWork, additional Kernel lifecycle execution, or an independent reset attempt.
+
 `ApplicationWorker` MUST NOT invoke Kernel hooks or Foundation reset orchestration directly.
 
 The task-source type is the bounded Worker observability operation id.
@@ -305,6 +317,8 @@ RequestHandlerInterface invocation
 response emission
 failure response emission
 ```
+
+HTTP adapter implementation MUST preserve the Worker-owned task execution boundary and MUST NOT delegate acquired task execution to an HTTP entrypoint that opens another UnitOfWork. Response emission and failure settlement remain subject to the canonical task settlement contract.
 
 PSR HTTP and concrete runtime/queue dependencies belong to those adapter packages, not `platform/worker`.
 

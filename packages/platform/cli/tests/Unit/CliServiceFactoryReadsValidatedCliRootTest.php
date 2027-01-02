@@ -21,6 +21,7 @@ namespace Coretsia\Platform\Cli\Tests\Unit;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Config\ConfigValueSource;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -36,12 +37,14 @@ final class CliServiceFactoryReadsValidatedCliRootTest extends TestCase
     {
         foreach (['catalog', 'policy', 'workflow'] as $factory) {
             $config = new FactoryConfigProbe(self::root());
+            $context = self::availabilityContext();
             if ($factory === 'catalog') {
                 $result = CliServiceFactory::commandCatalog(
                     $config,
                     new TagRegistry(),
                     new CommandTagSchema(),
                     new CommandOverrides(),
+                    CliServiceFactory::commandAvailabilityResolver($context),
                 );
                 self::assertSame([], $result->descriptors());
             } elseif ($factory === 'policy') {
@@ -53,7 +56,9 @@ final class CliServiceFactoryReadsValidatedCliRootTest extends TestCase
                 $result = CliServiceFactory::workflowCatalog(
                     $config,
                     new WorkflowSchema(),
-                    new CommandCatalog(new TagRegistry(), new CommandTagSchema(), new CommandOverrides(), [], []),
+                    self::emptyCatalog($context),
+                    CliServiceFactory::commandInputValidator($context),
+                    CliServiceFactory::workflowStepInputFactory(),
                 );
                 self::assertSame([], $result->definitions());
             }
@@ -90,11 +95,14 @@ final class CliServiceFactoryReadsValidatedCliRootTest extends TestCase
             ] as $root
         ) {
             $config = new FactoryConfigProbe($root);
+            $context = self::availabilityContext();
             try {
                 CliServiceFactory::workflowCatalog(
                     $config,
                     new WorkflowSchema(),
-                    new CommandCatalog(new TagRegistry(), new CommandTagSchema(), new CommandOverrides(), [], []),
+                    self::emptyCatalog($context),
+                    CliServiceFactory::commandInputValidator($context),
+                    CliServiceFactory::workflowStepInputFactory(),
                 );
                 self::fail('Missing or invalid workflow map must fail closed.');
             } catch (CliConfigInvalidException $exception) {
@@ -115,11 +123,14 @@ final class CliServiceFactoryReadsValidatedCliRootTest extends TestCase
             'verify' => ['unexpected' => 'PRIVATE_WORKFLOW_VALUE'],
         ];
         $config = new FactoryConfigProbe($root);
+        $context = self::availabilityContext();
         try {
             CliServiceFactory::workflowCatalog(
                 $config,
                 new WorkflowSchema(),
-                new CommandCatalog(new TagRegistry(), new CommandTagSchema(), new CommandOverrides(), [], []),
+                self::emptyCatalog($context),
+                CliServiceFactory::commandInputValidator($context),
+                CliServiceFactory::workflowStepInputFactory(),
             );
             self::fail('Deep-invalid workflow definition must fail when workflow catalog is resolved.');
         } catch (WorkflowDefinitionInvalidException $exception) {
@@ -130,6 +141,26 @@ final class CliServiceFactoryReadsValidatedCliRootTest extends TestCase
         self::assertSame(['cli'], $config->gets);
         self::assertSame(0, $config->allCalls);
         self::assertSame([], $config->sources);
+    }
+
+    private static function availabilityContext(): ConsoleCommandAvailabilityContext
+    {
+        return new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [],
+        );
+    }
+
+    private static function emptyCatalog(ConsoleCommandAvailabilityContext $context): CommandCatalog
+    {
+        return new CommandCatalog(
+            new TagRegistry(),
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            CliServiceFactory::commandAvailabilityResolver($context),
+        );
     }
 
     /** @return array<string, mixed> */

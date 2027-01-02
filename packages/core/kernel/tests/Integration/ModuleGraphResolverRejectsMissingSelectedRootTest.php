@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\Exception\ModuleErrorCodes;
 use Coretsia\Kernel\Module\Exception\ModuleRequiredMissingException;
 use Coretsia\Kernel\Module\ModePresetSchemaValidator;
@@ -41,6 +42,7 @@ final class ModuleGraphResolverRejectsMissingSelectedRootTest extends TestCase
         $selection = new ModuleSelectionFactory(new ModuleIdSetNormalizer())->create(
             $preset,
             new ResolvedModuleOverrides([], []),
+            AppTarget::Web,
         );
         $manifest = ModeInfrastructureTestSupport::manifest([
             ModeInfrastructureTestSupport::descriptor('core.foundation'),

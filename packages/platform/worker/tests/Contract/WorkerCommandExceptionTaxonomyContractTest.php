@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Worker\Tests\Contract;
 
 use Coretsia\Contracts\Cli\Command\CommandInterface;
+use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Contracts\Module\ModuleId;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Module\ModulePlan;
@@ -30,10 +31,12 @@ use Coretsia\Platform\Worker\Console\WorkerStatusCommand;
 use Coretsia\Platform\Worker\Console\WorkerStopCommand;
 use Coretsia\Platform\Worker\Exception\WorkerCommunicationFailedException;
 use Coretsia\Platform\Worker\Exception\WorkerLifecycleFailedException;
+use Coretsia\Platform\Worker\Internal\WorkerCommandTargetResolverInterface;
 use Coretsia\Platform\Worker\Internal\WorkerSupervisorInterface;
 use Coretsia\Platform\Worker\Provider\WorkerServiceFactory;
 use Coretsia\Platform\Worker\Runtime\WorkerPoolSpec;
 use Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard;
+use Coretsia\Platform\Worker\Tests\Support\RecordingCommandTargetResolver;
 use Coretsia\Platform\Worker\Tests\Support\RecordingControlClient;
 use Coretsia\Platform\Worker\Tests\Support\RecordingOutput;
 use Coretsia\Platform\Worker\Tests\Support\RecordingSupervisorResolver;
@@ -128,6 +131,97 @@ final class WorkerCommandExceptionTaxonomyContractTest extends TestCase
         );
     }
 
+    public function testStartCommandPreservesKernelSourceHostFailureTaxonomy(): void
+    {
+        foreach (
+            [
+                'operation-failed',
+                'host-boot-failed',
+                'provider-invalid',
+                'definition-invalid',
+                'reference-invalid',
+                'required-service-invalid',
+            ] as $reason
+        ) {
+            $resolver = $this->createMock(WorkerCommandTargetResolverInterface::class);
+            $resolver->expects(self::once())
+                ->method('resolve')
+                ->willThrowException(new KernelOpsFailedException($reason));
+            $output = new RecordingOutput();
+
+            self::assertSame(
+                1,
+                new WorkerStartCommand($resolver)->run(
+                    new TestInput(WorkerStartCommand::NAME),
+                    $output,
+                ),
+            );
+            self::assertSame(
+                [['code' => 'CORETSIA_KERNEL_OPS_FAILED', 'message' => $reason]],
+                $output->errors,
+            );
+            self::assertSame([], $output->json);
+            self::assertSame([], $output->texts);
+        }
+    }
+
+    #[DataProvider('startupFailures')]
+    public function testStartCommandPreservesDistinctSafeFailureTaxonomy(
+        WorkerStartCommand $command,
+        string $expectedCode,
+        string $expectedReason,
+    ): void {
+        $output = new RecordingOutput();
+
+        self::assertSame(
+            1,
+            $command->run(new TestInput(WorkerStartCommand::NAME), $output),
+        );
+        self::assertSame(
+            [['code' => $expectedCode, 'message' => $expectedReason]],
+            $output->errors,
+        );
+        self::assertSame([], $output->json);
+        self::assertSame([], $output->texts);
+    }
+
+    /** @return iterable<string, array{WorkerStartCommand, string, string}> */
+    public static function startupFailures(): iterable
+    {
+        $mustNotRun = new \LogicException('unexpected-supervisor-execution');
+
+        yield 'driver-conflict' => [
+            self::startCommand($mustNotRun, self::config(['task_type' => 'http'], 'http.roadrunner')),
+            'CORETSIA_RUNTIME_DRIVER_MATRIX_CONFLICT',
+            'worker-http-conflicts-with-http-driver',
+        ];
+        yield 'invalid-driver-config' => [
+            self::startCommand($mustNotRun, self::config(httpDriver: 'private-driver-value')),
+            'CORETSIA_RUNTIME_DRIVER_MATRIX_INVALID_CONFIG',
+            'config-key-invalid',
+        ];
+        yield 'wrong-target' => [
+            self::startCommand($mustNotRun, plan: self::plan('console')),
+            'CORETSIA_WORKER_START_FAILED',
+            'worker-target-invalid',
+        ];
+        yield 'unsafe-worker-path' => [
+            self::startCommand($mustNotRun, self::config(['state_path' => '/private/worker-state.json'])),
+            'CORETSIA_WORKER_LIFECYCLE_FAILED',
+            'worker-invalid-state',
+        ];
+        yield 'process-host' => [
+            self::startCommand(WorkerLifecycleFailedException::processHostFailed()),
+            'CORETSIA_WORKER_LIFECYCLE_FAILED',
+            'worker-process-host-failed',
+        ];
+        yield 'process-guardian' => [
+            self::startCommand(WorkerLifecycleFailedException::processGuardianFailed()),
+            'CORETSIA_WORKER_LIFECYCLE_FAILED',
+            'worker-process-guardian-failed',
+        ];
+    }
+
     #[DataProvider('controlCommandsWithWorkerException')]
     public function testControlCommandsPreserveWorkerExceptionTaxonomy(
         string $commandName,
@@ -173,9 +267,12 @@ final class WorkerCommandExceptionTaxonomyContractTest extends TestCase
         ];
     }
 
-    private static function startCommand(\Throwable $failure): WorkerStartCommand
-    {
-        $supervisor = new class($failure) implements WorkerSupervisorInterface {
+    private static function startCommand(
+        \Throwable $failure,
+        ?ArrayConfigRepository $config = null,
+        ?ModulePlan $plan = null,
+    ): WorkerStartCommand {
+        $supervisor = new class ($failure) implements WorkerSupervisorInterface {
             public function __construct(private readonly \Throwable $failure)
             {
             }
@@ -189,13 +286,15 @@ final class WorkerCommandExceptionTaxonomyContractTest extends TestCase
         };
 
         return new WorkerStartCommand(
-            config: self::config(),
-            modulePlan: self::plan(),
-            runtimeEntrypointGuard: new WorkerRuntimeEntrypointGuard(
-                new RuntimeDriverResolver(),
+            new RecordingCommandTargetResolver(
+                config: $config ?? self::config(),
+                modulePlan: $plan ?? self::plan(),
+                runtimeEntrypointGuard: new WorkerRuntimeEntrypointGuard(
+                    new RuntimeDriverResolver(),
+                ),
+                factory: new WorkerServiceFactory(),
+                supervisorResolver: new RecordingSupervisorResolver($supervisor),
             ),
-            factory: new WorkerServiceFactory(),
-            supervisorResolver: new RecordingSupervisorResolver($supervisor),
         );
     }
 
@@ -223,7 +322,8 @@ final class WorkerCommandExceptionTaxonomyContractTest extends TestCase
         return new WorkerStopCommand($client);
     }
 
-    private static function config(): ArrayConfigRepository
+    /** @param array<string, mixed> $overrides */
+    private static function config(array $overrides = [], string $httpDriver = 'http.classic'): ArrayConfigRepository
     {
         $worker = require \dirname(__DIR__, 2) . '/config/worker.php';
         $worker['workers'] = 1;
@@ -233,19 +333,19 @@ final class WorkerCommandExceptionTaxonomyContractTest extends TestCase
         return new ArrayConfigRepository([
             'kernel' => [
                 'runtime' => [
-                    'http_driver' => 'http.classic',
+                    'http_driver' => $httpDriver,
                 ],
             ],
-            'worker' => $worker,
+            'worker' => \array_replace($worker, $overrides),
         ], []);
     }
 
-    private static function plan(): ModulePlan
+    private static function plan(string $app = 'worker'): ModulePlan
     {
         $id = ModuleId::fromString('platform.worker');
 
         return new ModulePlan(
-            app: 'worker',
+            app: $app,
             enabled: [$id],
             excluded: [],
             topologicalOrder: [$id],

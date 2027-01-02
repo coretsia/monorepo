@@ -117,7 +117,7 @@ final class RuntimeDriverResolverRejectsInvalidHttpDriverConfigTest extends Test
      */
     private static function config(array $values): ConfigRepositoryInterface
     {
-        return new class($values) implements ConfigRepositoryInterface {
+        return new class ($values) implements ConfigRepositoryInterface {
             /**
              * @param array<string,mixed> $values
              */

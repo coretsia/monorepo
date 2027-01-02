@@ -212,7 +212,7 @@ final class KernelServiceProviderWiresKernelRuntimeTest extends TestCase
             new KernelServiceProvider(),
         );
 
-        $accessor = new class() implements ContextAccessorInterface {
+        $accessor = new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -225,7 +225,7 @@ final class KernelServiceProviderWiresKernelRuntimeTest extends TestCase
         };
         $builder->instance(ContextAccessorInterface::class, $accessor);
 
-        $writer = new class() implements ContextWriterInterface {
+        $writer = new class () implements ContextWriterInterface {
             public function set(string $key, mixed $value): void
             {
             }

@@ -46,6 +46,13 @@ final readonly class ExternalModeCommand implements CommandInterface
             'repeatable' => true,
         ],
     ];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [
+            ['app' => 'console'],
+        ],
+        'selector' => null,
+    ];
 
     public function __construct(private ExternalOwnerService $ownerService)
     {

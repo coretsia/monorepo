@@ -112,7 +112,7 @@ final readonly class ActionDispatchMiddleware implements MiddlewareInterface
             }
         }
 
-        $terminal = new class(
+        $terminal = new class (
             function (ServerRequestInterface $effectiveRequest) use ($state, $match): ResponseInterface {
                 if (RouteDispatchState::fromRequest($effectiveRequest) !== $state) {
                     throw HttpAppDispatchException::withReason(HttpAppDispatchException::REASON_ROUTE_STATE_INVALID);

@@ -1831,7 +1831,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         return new RequestIdPolicy(
             $context,
             $context,
-            $generator ?? new class() implements IdGeneratorInterface {
+            $generator ?? new class () implements IdGeneratorInterface {
                 public function generate(): string
                 {
                     return '01ARZ3NDEKTSV4RRFFQ69G5FAA';
@@ -1864,7 +1864,7 @@ final class HttpKernelFinalResponseObservabilityTest extends TestCase
         ];
 
         $requestIds ??= self::requestIds($flags['request_id']);
-        $provider = new class() implements CorrelationIdProviderInterface {
+        $provider = new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return '01ARZ3NDEKTSV4RRFFQ69G5FAV';

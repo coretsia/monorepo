@@ -36,7 +36,6 @@ final class CompiledWorkerGraphContainsRequiredRuntimeServicesTest extends Packa
                 'WorkerControlTransport::class',
                 'WorkerControlProtocol::class',
                 'WorkerControlServer::class',
-                'WorkerControlClient::class',
                 'WorkerChildReadinessChannel::class',
                 'WorkerChildTable::class',
                 'WorkerSignalController::class',
@@ -60,6 +59,8 @@ final class CompiledWorkerGraphContainsRequiredRuntimeServicesTest extends Packa
 
         foreach (
             [
+                'WorkerControlClient::class',
+                'WorkerControlClientInterface::class',
                 'WorkerProcessGuardianTransport',
                 'StableJsonEncoder::class',
                 'StableJsonDecoder::class',
@@ -99,6 +100,10 @@ final class CompiledWorkerGraphContainsRequiredRuntimeServicesTest extends Packa
         foreach (
             [
                 'Coretsia\\Platform\\Worker\\Runtime\\WorkerLifecycleLock',
+                'Coretsia\\Platform\\Worker\\Runtime\\WorkerLifecycleLocatorStore',
+                'Coretsia\\Platform\\Worker\\Communication\\WorkerControlServer',
+                'Coretsia\\Platform\\Worker\\Communication\\WorkerControlTransport',
+                'Coretsia\\Platform\\Worker\\Communication\\WorkerControlProtocol',
                 'Coretsia\\Platform\\Worker\\Process\\Guardian\\WorkerProcessGuardianProtocol',
                 'Coretsia\\Platform\\Worker\\Process\\Guardian\\WorkerProcessGuardianClient',
                 'Coretsia\\Platform\\Worker\\Internal\\WorkerProcessGuardianInterface',
@@ -112,6 +117,8 @@ final class CompiledWorkerGraphContainsRequiredRuntimeServicesTest extends Packa
 
         foreach (
             [
+                'Coretsia\\Platform\\Worker\\Communication\\WorkerControlClient',
+                'Coretsia\\Platform\\Worker\\Internal\\WorkerControlClientInterface',
                 'Coretsia\\Foundation\\Serialization\\StableJsonEncoder',
                 'Coretsia\\Foundation\\Serialization\\StableJsonDecoder',
                 'Coretsia\\Platform\\Worker\\Process\\Bootstrap\\WorkerProcessBootstrapProtocol',

@@ -35,7 +35,19 @@ final readonly class ListCommand implements CommandInterface
     public const string GROUP = 'core';
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
-    public const array OPTIONS = [];
+    public const array OPTIONS = [
+        [
+            'name' => 'target',
+            'summary' => 'Filter commands by applicable application target.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     public function __construct(private CommandCatalog $catalog)
     {
@@ -48,16 +60,24 @@ final readonly class ListCommand implements CommandInterface
 
     public function run(InputInterface $input, OutputInterface $output): int
     {
+        $targetFilter = $input->option('target');
         $groups = [];
 
         foreach ($this->catalog->descriptors() as $descriptor) {
-            if ($descriptor->hidden()) {
+            if (
+                $descriptor->hidden()
+                || ($targetFilter !== null && !\in_array($targetFilter, $descriptor->effectiveTargets(), true))
+            ) {
                 continue;
             }
 
             $groups[$descriptor->group()][] = [
                 'name' => $descriptor->name(),
                 'summary' => $descriptor->summary(),
+                'scope' => $descriptor->scope()->kind(),
+                'targets' => $descriptor->effectiveTargets(),
+                'selector' => $descriptor->scope()->selector(),
+                'owner' => $descriptor->owner(),
             ];
         }
 

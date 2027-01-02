@@ -18,21 +18,31 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Input;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
+use Coretsia\Contracts\Cli\Input\InputInterface;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
+use Coretsia\Platform\Cli\Command\ListCommand;
 use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 
 /**
- * Descriptor-driven structural validation of parsed CLI command input.
+ * Descriptor-driven normalization and validation of CLI command input.
  *
- * Receives only the selected, previously validated catalog descriptor and
- * the immutable parsed input. Command services are never resolved here;
+ * Execution validates normalized input against the final available descriptor.
+ * Workflow admission reuses the same validation and distinguishes unavailable
+ * targets from malformed input. Command services are never resolved here;
  * owner-package and Kernel operation domain validation remain elsewhere.
  *
  * @internal
  */
-final class CommandInputValidator
+final readonly class CommandInputValidator
 {
-    public function normalizeAndValidate(CommandDescriptor $descriptor, ArgvInput $input): ArgvInput
+    public function __construct(
+        private CommandAvailabilityContextInterface $availabilityContext,
+    ) {
+    }
+
+    public function normalize(CommandDescriptor $descriptor, ArgvInput $input): ArgvInput
     {
         $options = $input->options();
 
@@ -47,22 +57,69 @@ final class CommandInputValidator
             }
         }
 
-        $normalized = new ArgvInput(
+        return new ArgvInput(
             tokens: $input->tokens(),
             commandName: $input->commandName(),
             arguments: $input->arguments(),
             options: $options,
         );
-
-        $this->validate($descriptor, $normalized);
-
-        return $normalized;
     }
 
-    public function validate(CommandDescriptor $descriptor, ArgvInput $input): void
+    public function validate(CommandDescriptor $descriptor, InputInterface $input): void
+    {
+        if (!$this->validateInput($descriptor, $input)) {
+            throw CliInputInvalidException::withReason(
+                CliInputInvalidException::REASON_TARGET_INVALID,
+            );
+        }
+    }
+
+    /**
+     * Returns null only for structurally valid input with unavailable target
+     * applicability. Invalid declarations retain their fixed input errors.
+     */
+    public function normalizeForWorkflow(CommandDescriptor $descriptor, ArgvInput $input): ?ArgvInput
+    {
+        $normalized = $this->normalize($descriptor, $input);
+
+        return $this->validateInput($descriptor, $normalized) ? $normalized : null;
+    }
+
+    private function validateInput(CommandDescriptor $descriptor, InputInterface $input): bool
     {
         $this->validateArguments($descriptor->arguments(), $input->arguments());
         $this->validateOptions($descriptor->options(), $input->options());
+
+        $scope = $descriptor->scope();
+
+        if ($scope->kind() === 'target') {
+            $selector = $scope->selector();
+            $availableTargets = $descriptor->effectiveTargets();
+
+            if ($selector === null) {
+                return \in_array($scope->fixedTarget(), $availableTargets, true);
+            }
+        } elseif (
+            $descriptor->serviceId() === ListCommand::class
+            && $descriptor->name() === ListCommand::NAME
+            && $input->hasOption('target')
+        ) {
+            // The protected ListCommand option is a presentation filter only.
+            $selector = 'target';
+            $availableTargets = $this->availabilityContext->projectTargets();
+        } else {
+            return true;
+        }
+
+        $target = $input->option($selector);
+
+        if (!$input->hasOption($selector) || !\is_string($target) || !AppTarget::isKnown($target)) {
+            throw CliInputInvalidException::withReason(
+                CliInputInvalidException::REASON_TARGET_INVALID,
+            );
+        }
+
+        return \in_array($target, $availableTargets, true);
     }
 
     /**
@@ -93,7 +150,9 @@ final class CommandInputValidator
         $actual = \count($arguments);
 
         if ($actual < $minimum || ($maximum !== null && $actual > $maximum)) {
-            throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_ARGUMENT_COUNT_INVALID);
+            throw CliInputInvalidException::withReason(
+                CliInputInvalidException::REASON_ARGUMENT_COUNT_INVALID,
+            );
         }
     }
 
@@ -120,26 +179,34 @@ final class CommandInputValidator
 
         foreach ($options as $name => $value) {
             if (!isset($allowed[$name])) {
-                throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_UNKNOWN);
+                throw CliInputInvalidException::withReason(
+                    CliInputInvalidException::REASON_OPTION_UNKNOWN,
+                );
             }
 
             $rule = $allowed[$name];
 
             if (\is_array($value) && !$rule['repeatable']) {
-                throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_REPEATED);
+                throw CliInputInvalidException::withReason(
+                    CliInputInvalidException::REASON_OPTION_REPEATED,
+                );
             }
 
             switch ($rule['value']) {
                 case 'none':
                     if ($value !== true) {
-                        throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_INVALID);
+                        throw CliInputInvalidException::withReason(
+                            CliInputInvalidException::REASON_OPTION_INVALID,
+                        );
                     }
                     break;
 
                 case 'required':
                     if (\is_string($value) && !$rule['repeatable']) {
                         if ($value === '') {
-                            throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_INVALID);
+                            throw CliInputInvalidException::withReason(
+                                CliInputInvalidException::REASON_OPTION_INVALID,
+                            );
                         }
                         break;
                     }
@@ -155,11 +222,15 @@ final class CommandInputValidator
                         break;
                     }
 
-                    throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_INVALID);
+                    throw CliInputInvalidException::withReason(
+                        CliInputInvalidException::REASON_OPTION_INVALID,
+                    );
 
                 case 'optional':
                     if ($value !== true && !\is_string($value)) {
-                        throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_INVALID);
+                        throw CliInputInvalidException::withReason(
+                            CliInputInvalidException::REASON_OPTION_INVALID,
+                        );
                     }
                     break;
             }

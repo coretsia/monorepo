@@ -36,6 +36,7 @@ final class CommandTagSchemaRejectsPriorityMetadataKeyTest extends TestCase
                 'hidden' => DoctorCommand::HIDDEN,
                 'arguments' => DoctorCommand::ARGUMENTS,
                 'options' => DoctorCommand::OPTIONS,
+                'scope' => DoctorCommand::SCOPE,
                 'priority' => $metadataPriority,
             ];
 
@@ -51,6 +52,53 @@ final class CommandTagSchemaRejectsPriorityMetadataKeyTest extends TestCase
             }
 
             self::fail('Metadata priority must be rejected regardless of its value.');
+        }
+    }
+
+    public function testNonZeroTagPriorityFailsWithStablePriorityReason(): void
+    {
+        $metadata = [
+            'name' => DoctorCommand::NAME,
+            'summary' => DoctorCommand::SUMMARY,
+            'group' => DoctorCommand::GROUP,
+            'hidden' => DoctorCommand::HIDDEN,
+            'arguments' => DoctorCommand::ARGUMENTS,
+            'options' => DoctorCommand::OPTIONS,
+            'scope' => DoctorCommand::SCOPE,
+        ];
+
+        $schema = new CommandTagSchema();
+        $descriptor = $schema->validate(
+            new TaggedService(
+                id: DoctorCommand::class,
+                priority: 0,
+                meta: $metadata,
+            ),
+        );
+
+        self::assertSame(DoctorCommand::NAME, $descriptor->name());
+
+        foreach ([100, -10] as $priority) {
+            try {
+                $schema->validate(
+                    new TaggedService(
+                        id: DoctorCommand::class,
+                        priority: $priority,
+                        meta: $metadata,
+                    ),
+                );
+            } catch (InvalidCommandTagMetaException $exception) {
+                self::assertSame(InvalidCommandTagMetaException::REASON_PRIORITY_INVALID, $exception->reason());
+                self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+                self::assertSame(
+                    InvalidCommandTagMetaException::ERROR_CODE . ': ' . InvalidCommandTagMetaException::REASON_PRIORITY_INVALID,
+                    $exception->getMessage(),
+                );
+
+                continue;
+            }
+
+            self::fail('Nonzero command tag priority must be rejected.');
         }
     }
 }

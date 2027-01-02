@@ -50,6 +50,86 @@ final class CliCommandUowAttributesAreOwnedByCommandRunnerTest extends CliIntegr
         }
     }
 
+    public function testTargetOperationsPreserveConsoleCommandAndUowContextIdentity(): void
+    {
+        $root = self::consumer();
+        try {
+            self::write(
+                $root . '/config/app.php',
+                "<?php return ['activeTargets' => ['web', 'api', 'worker']];\n",
+            );
+            self::write(
+                $root . '/config/logging.php',
+                "<?php return ['driver' => 'stream', 'format' => 'jsonl', 'level' => 'info'];\n",
+            );
+
+            foreach (['web', 'api', 'worker'] as $target) {
+                $result = self::execute($root . '/vendor/bin/coretsia', [
+                    'config:validate',
+                    '--target=' . $target,
+                    '--format=json',
+                ]);
+                self::assertSame(0, $result['exit'], $result['stderr']);
+
+                $payload = self::jsonRecord($result['stdout'])['data']['records'][0]['payload'];
+                self::assertSame($target, $payload['app_target']);
+                self::assertSame('config.validate', $payload['operation']);
+                self::assertTrue($payload['data']['valid']);
+
+                $records = self::jsonlDiagnostics($result['stderr']);
+                $lifecycle = \array_values(
+                    \array_filter(
+                        $records,
+                        static fn (array $record): bool => \in_array(
+                            $record['message'],
+                            ['coretsia.kernel.operation', 'kernel.uow', 'cli.command'],
+                            true,
+                        ),
+                    ),
+                );
+
+                self::assertSame(
+                    ['coretsia.kernel.operation', 'kernel.uow', 'cli.command'],
+                    \array_column($lifecycle, 'message'),
+                );
+
+                [$operation, $uow, $command] = $lifecycle;
+
+                self::assertSame('console', $operation['app_target']);
+                self::assertSame('console', $uow['app_target']);
+                self::assertSame('console', $command['app_target']);
+                self::assertSame($target, $operation['context']['app_target']);
+                self::assertSame('config.validate', $operation['context']['operation']);
+                self::assertSame(UnitOfWorkType::CLI, $uow['uow_type']);
+
+                self::assertIsString($uow['correlation_id']);
+                self::assertNotSame('', $uow['correlation_id']);
+                self::assertIsString($uow['uow_id']);
+                self::assertNotSame('', $uow['uow_id']);
+
+                self::assertSame($uow['correlation_id'], $operation['correlation_id']);
+                self::assertSame($uow['uow_id'], $operation['uow_id']);
+                self::assertSame(UnitOfWorkType::CLI, $operation['uow_type']);
+
+                self::assertSame([
+                    'correlation_id' => $uow['correlation_id'],
+                    'exit_code' => 0,
+                    'operation' => 'config:validate',
+                    'outcome' => 'success',
+                    'uow_id' => $uow['uow_id'],
+                ], $command['context']);
+
+                self::assertNull($command['correlation_id']);
+                self::assertNull($command['uow_id']);
+                self::assertNull($command['uow_type']);
+            }
+
+            self::assertNoArtifacts($root);
+        } finally {
+            self::removeTree($root);
+        }
+    }
+
     public function testCliCannotWriteBaseContextKeysOrInventOutputFormatContextKey(): void
     {
         $cli = self::packageRoot() . '/src';

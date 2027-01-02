@@ -75,6 +75,12 @@ final class ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest extends TestCa
                     'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => ['platform.http'],
+                    'console' => [],
+                    'web' => ['platform.http'],
+                    'worker' => [],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -97,6 +103,17 @@ final class ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest extends TestCa
                     new ModuleDescriptor(
                         id: ModuleId::fromString('core.kernel'),
                         composerName: 'coretsia/core-kernel',
+                        packageKind: 'runtime',
+                        moduleClass: null,
+                        capabilities: [],
+                        metadata: [
+                            'conflicts' => [],
+                            'requires' => [],
+                        ],
+                    ),
+                    new ModuleDescriptor(
+                        id: ModuleId::fromString('platform.http'),
+                        composerName: 'coretsia/platform-http',
                         packageKind: 'runtime',
                         moduleClass: null,
                         capabilities: [],
@@ -162,6 +179,8 @@ final class ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest extends TestCa
             self::assertStringNotContainsString('micro', $encoded);
             self::assertStringNotContainsString('core.kernel', $encoded);
             self::assertStringNotContainsString('coretsia/core-kernel', $encoded);
+            self::assertStringNotContainsString('platform.http', $encoded);
+            self::assertStringNotContainsString('coretsia/platform-http', $encoded);
             self::assertStringNotContainsString('/', $encoded);
             self::assertStringNotContainsString('\\', $encoded);
             self::assertStringNotContainsString('://', $encoded);
@@ -171,7 +190,7 @@ final class ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest extends TestCa
 
     private static function manifestReader(ModuleManifest $manifest): ManifestReaderInterface
     {
-        return new class($manifest) implements ManifestReaderInterface {
+        return new class ($manifest) implements ManifestReaderInterface {
             public function __construct(
                 private ModuleManifest $manifest,
             ) {
@@ -186,7 +205,7 @@ final class ModuleResolutionOrchestratorDoesNotEmitPathLabelsTest extends TestCa
 
     private static function recordingMeter(): object
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public array $increments = [];
             public array $observations = [];
 

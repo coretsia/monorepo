@@ -23,20 +23,27 @@ use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Tag\TaggedService;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
+use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
+use Coretsia\Platform\Cli\Command\DoctorCommand;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CommandTagSchemaTest extends TestCase
 {
-    public function testAcceptsExactSixKeyMetadataWithArgumentsAndOptions(): void
+    public function testAcceptsExactSevenKeyMetadataWithArgumentsOptionsAndScope(): void
     {
         $metadata = self::metadata();
-        $descriptor = new CommandTagSchema()->validate(
-            new TaggedService(
-                id: CommandTagSchemaRichFixture::class,
-                meta: $metadata,
-            ),
+        $schema = new CommandTagSchema();
+        $tagged = new TaggedService(
+            id: CommandTagSchemaRichFixture::class,
+            meta: $metadata,
+        );
+        $descriptor = $schema->validate($tagged);
+
+        self::assertSame(
+            ['arguments', 'group', 'hidden', 'name', 'options', 'scope', 'summary'],
+            \array_keys($schema->canonicalMetadata($tagged)),
         );
 
         self::assertSame(CommandTagSchemaRichFixture::class, $descriptor->serviceId());
@@ -53,11 +60,321 @@ final class CommandTagSchemaTest extends TestCase
             $descriptor->options(),
         );
         self::assertSame(
-            ['name', 'summary', 'group', 'hidden', 'arguments', 'options'],
+            ['name', 'summary', 'group', 'hidden', 'arguments', 'options', 'scope'],
             \array_keys($metadata),
+        );
+        self::assertSame(
+            [
+                'kind' => 'console',
+                'selector' => null,
+                'targets' => [['app' => 'console']],
+            ],
+            $descriptor->scope()->toArray(),
         );
         self::assertSame(['mode', 'preset', 'item', 'verbose'], \array_column($descriptor->options(), 'name'));
         self::assertSame(['required', 'optional', 'required', 'none'], \array_column($descriptor->options(), 'value'));
+    }
+
+    /**
+     * @param class-string $class
+     * @param list<string> $targets
+     */
+    #[DataProvider('validScopeProvider')]
+    public function testAcceptsCanonicalScopesMatchingPublicTypedDeclarations(
+        string $class,
+        string $kind,
+        array $targets,
+        ?string $selector,
+        ?string $fixedTarget,
+    ): void {
+        $constant = new \ReflectionClassConstant($class, 'SCOPE');
+        $type = $constant->getType();
+
+        self::assertTrue($constant->isPublic());
+        self::assertInstanceOf(\ReflectionNamedType::class, $type);
+        self::assertSame('array', $type->getName());
+        self::assertFalse($type->allowsNull());
+
+        $metadata = self::metadata($class);
+        $metadata['scope']['targets'] = \array_reverse($metadata['scope']['targets']);
+
+        $descriptor = new CommandTagSchema()->validate(
+            new TaggedService(id: $class, meta: $metadata),
+        );
+
+        $scope = $descriptor->scope();
+
+        self::assertSame($class, $descriptor->serviceId());
+        self::assertSame($kind, $scope->kind());
+        self::assertSame($targets, $scope->targets());
+        self::assertSame($selector, $scope->selector());
+        self::assertSame($fixedTarget, $scope->fixedTarget());
+        self::assertSame(
+            [
+                'kind' => $kind,
+                'selector' => $selector,
+                'targets' => \array_map(
+                    static fn (string $target): array => ['app' => $target],
+                    $targets,
+                ),
+            ],
+            $scope->toArray(),
+        );
+    }
+
+    /** @return iterable<string, array{class-string, string, list<string>, string|null, string|null}> */
+    public static function validScopeProvider(): iterable
+    {
+        yield 'project' => [
+            DoctorCommand::class,
+            'project',
+            [],
+            null,
+            null,
+        ];
+        yield 'console' => [
+            CommandTagSchemaRichFixture::class,
+            'console',
+            ['console'],
+            null,
+            null,
+        ];
+        yield 'fixed-target' => [
+            CommandTagSchemaFixedTargetFixture::class,
+            'target',
+            ['worker'],
+            null,
+            'worker',
+        ];
+        yield 'single-target-with-selector' => [
+            CommandTagSchemaSelectedTargetFixture::class,
+            'target',
+            ['web'],
+            'mode',
+            null,
+        ];
+        yield 'multiple-targets-with-selector' => [
+            ConfigCompileCommand::class,
+            'target',
+            ['api', 'console', 'web', 'worker'],
+            'target',
+            null,
+        ];
+        yield 'unordered-static-targets-with-selector' => [
+            CommandTagSchemaUnorderedTargetsFixture::class,
+            'target',
+            ['api', 'web', 'worker'],
+            'mode',
+            null,
+        ];
+    }
+
+    #[DataProvider('invalidScopeProvider')]
+    public function testRejectsInvalidScopeShapesAndSelectors(mixed $scope): void
+    {
+        $metadata = self::metadata();
+        $metadata['scope'] = $scope;
+
+        self::assertInvalid($metadata);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidScopeProvider(): iterable
+    {
+        $project = [
+            'kind' => 'project',
+            'targets' => [],
+            'selector' => null,
+        ];
+        $console = [
+            'kind' => 'console',
+            'targets' => [['app' => 'console']],
+            'selector' => null,
+        ];
+        $target = [
+            'kind' => 'target',
+            'targets' => [['app' => 'web']],
+            'selector' => null,
+        ];
+
+        yield 'null-scope' => [null];
+        yield 'scalar-scope' => ['target'];
+        yield 'empty-scope' => [[]];
+        yield 'missing-kind' => [\array_diff_key($target, ['kind' => true])];
+        yield 'missing-targets' => [\array_diff_key($target, ['targets' => true])];
+        yield 'missing-selector' => [\array_diff_key($target, ['selector' => true])];
+        yield 'unknown-scope-key' => [\array_merge($target, ['owner' => 'test.owner'])];
+        yield 'unknown-scope-kind' => [\array_replace($target, ['kind' => 'runtime'])];
+        yield 'uppercase-scope-kind' => [\array_replace($target, ['kind' => 'Target'])];
+
+        yield 'project-with-console-target' => [
+            \array_replace($project, ['targets' => [['app' => 'console']]]),
+        ];
+        yield 'project-with-web-target' => [
+            \array_replace($project, ['targets' => [['app' => 'web']]]),
+        ];
+        yield 'project-with-selector' => [
+            \array_replace($project, ['selector' => 'mode']),
+        ];
+        yield 'project-with-target-and-selector' => [
+            \array_replace($project, [
+                'targets' => [['app' => 'web']],
+                'selector' => 'mode',
+            ]),
+        ];
+
+        yield 'console-without-target' => [
+            \array_replace($console, ['targets' => []]),
+        ];
+        yield 'console-with-foreign-target' => [
+            \array_replace($console, ['targets' => [['app' => 'web']]]),
+        ];
+        yield 'console-with-multiple-targets' => [
+            \array_replace($console, ['targets' => [['app' => 'console'], ['app' => 'web']]]),
+        ];
+        yield 'console-with-selector' => [
+            \array_replace($console, ['selector' => 'mode']),
+        ];
+
+        yield 'target-without-targets' => [
+            \array_replace($target, ['targets' => []]),
+        ];
+        yield 'multiple-targets-without-selector' => [
+            \array_replace($target, ['targets' => [['app' => 'api'], ['app' => 'web']]]),
+        ];
+        yield 'duplicate-target' => [
+            \array_replace($target, ['targets' => [['app' => 'web'], ['app' => 'web']]]),
+        ];
+        yield 'unknown-target' => [
+            \array_replace($target, ['targets' => [['app' => 'runtime']]]),
+        ];
+        yield 'uppercase-target' => [
+            \array_replace($target, ['targets' => [['app' => 'Web']]]),
+        ];
+        yield 'scalar-target-record' => [
+            \array_replace($target, ['targets' => ['web']]),
+        ];
+        yield 'non-list-targets' => [
+            \array_replace($target, ['targets' => ['web' => ['app' => 'web']]]),
+        ];
+        yield 'unknown-target-record-key' => [
+            \array_replace($target, ['targets' => [['app' => 'web', 'owner' => 'test.owner']]]),
+        ];
+        yield 'non-string-target' => [
+            \array_replace($target, ['targets' => [['app' => true]]]),
+        ];
+
+        yield 'empty-selector' => [\array_replace($target, ['selector' => ''])];
+        yield 'invalid-selector-token' => [\array_replace($target, ['selector' => 'Bad Name'])];
+        yield 'non-string-selector' => [\array_replace($target, ['selector' => true])];
+        yield 'undeclared-selector' => [\array_replace($target, ['selector' => 'missing'])];
+        yield 'optional-value-selector' => [\array_replace($target, ['selector' => 'preset'])];
+        yield 'repeatable-selector' => [\array_replace($target, ['selector' => 'item'])];
+        yield 'flag-selector' => [\array_replace($target, ['selector' => 'verbose'])];
+    }
+
+    public function testRejectsMatchingInvalidProjectScopeDeclarations(): void
+    {
+        foreach (
+            [
+                CommandTagSchemaInvalidProjectTargetsFixture::class,
+                CommandTagSchemaInvalidProjectSelectorFixture::class,
+            ] as $class
+        ) {
+            $metadata = self::metadata($class);
+
+            self::assertInvalid($metadata, $class);
+
+            $metadata['scope'] = [
+                'kind' => 'project',
+                'targets' => [],
+                'selector' => null,
+            ];
+
+            self::assertInvalid($metadata, $class);
+        }
+    }
+
+    public function testRejectsMissingUntypedNonPublicAndNullableScopeConstants(): void
+    {
+        foreach (
+            [
+                CommandTagSchemaMissingScopeFixture::class,
+                CommandTagSchemaUntypedScopeFixture::class,
+                CommandTagSchemaNonPublicScopeFixture::class,
+                CommandTagSchemaNullableScopeFixture::class,
+            ] as $class
+        ) {
+            self::assertInvalid(self::metadata(), $class);
+        }
+    }
+
+    /**
+     * @param class-string $class
+     * @param array<string, mixed> $scope
+     */
+    #[DataProvider('mismatchedScopeProvider')]
+    public function testRejectsValidScopeMetadataThatDoesNotMatchStaticDeclaration(
+        string $class,
+        array $scope,
+    ): void {
+        $metadata = self::metadata($class);
+        $metadata['scope'] = $scope;
+
+        self::assertInvalid(
+            $metadata,
+            $class,
+            InvalidCommandTagMetaException::REASON_IDENTITY_MISMATCH,
+        );
+    }
+
+    /** @return iterable<string, array{class-string, array<string, mixed>}> */
+    public static function mismatchedScopeProvider(): iterable
+    {
+        yield 'kind-and-targets' => [
+            CommandTagSchemaRichFixture::class,
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'worker']],
+                'selector' => null,
+            ],
+        ];
+        yield 'kind-only' => [
+            CommandTagSchemaRichFixture::class,
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'console']],
+                'selector' => null,
+            ],
+        ];
+        yield 'targets-only' => [
+            CommandTagSchemaFixedTargetFixture::class,
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'web']],
+                'selector' => null,
+            ],
+        ];
+        yield 'selector-removed' => [
+            CommandTagSchemaSelectedTargetFixture::class,
+            [
+                'kind' => 'target',
+                'targets' => [['app' => 'web']],
+                'selector' => null,
+            ],
+        ];
+        yield 'selector-replaced' => [
+            CommandTagSchemaUnorderedTargetsFixture::class,
+            [
+                'kind' => 'target',
+                'targets' => [
+                    ['app' => 'api'],
+                    ['app' => 'web'],
+                    ['app' => 'worker'],
+                ],
+                'selector' => 'target',
+            ],
+        ];
     }
 
     /** @param mixed $value */
@@ -203,34 +520,44 @@ final class CommandTagSchemaTest extends TestCase
         }
     }
 
-    /** @return array<string, mixed> */
-    private static function metadata(): array
+    /**
+     * @param class-string $class
+     * @return array<string, mixed>
+     */
+    private static function metadata(string $class = CommandTagSchemaRichFixture::class): array
     {
         return [
-            'name' => CommandTagSchemaRichFixture::NAME,
-            'summary' => CommandTagSchemaRichFixture::SUMMARY,
-            'group' => CommandTagSchemaRichFixture::GROUP,
-            'hidden' => CommandTagSchemaRichFixture::HIDDEN,
-            'arguments' => CommandTagSchemaRichFixture::ARGUMENTS,
-            'options' => CommandTagSchemaRichFixture::OPTIONS,
+            'name' => $class::NAME,
+            'summary' => $class::SUMMARY,
+            'group' => $class::GROUP,
+            'hidden' => $class::HIDDEN,
+            'arguments' => $class::ARGUMENTS,
+            'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ];
     }
 
-    /** @param array<string, mixed> $metadata */
-    private static function assertInvalid(array $metadata): void
-    {
+    /**
+     * @param array<string, mixed> $metadata
+     * @param class-string $class
+     */
+    private static function assertInvalid(
+        array $metadata,
+        string $class = CommandTagSchemaRichFixture::class,
+        string $reason = InvalidCommandTagMetaException::REASON_SCHEMA_INVALID,
+    ): void {
         try {
             new CommandTagSchema()->validate(
                 new TaggedService(
-                    id: CommandTagSchemaRichFixture::class,
+                    id: $class,
                     meta: $metadata,
                 ),
             );
         } catch (InvalidCommandTagMetaException $exception) {
-            self::assertSame(InvalidCommandTagMetaException::REASON_SCHEMA_INVALID, $exception->reason());
+            self::assertSame($reason, $exception->reason());
             self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
             self::assertSame(
-                InvalidCommandTagMetaException::ERROR_CODE . ': ' . InvalidCommandTagMetaException::REASON_SCHEMA_INVALID,
+                InvalidCommandTagMetaException::ERROR_CODE . ': ' . $reason,
                 $exception->getMessage(),
             );
 
@@ -242,7 +569,7 @@ final class CommandTagSchemaTest extends TestCase
 }
 
 /** Rich metadata fixture with no constructor invocation during tag validation. */
-final class CommandTagSchemaRichFixture implements CommandInterface
+abstract class CommandTagSchemaFixtureBase implements CommandInterface
 {
     public const string NAME = 'owner:run';
     public const string SUMMARY = 'Run the owner package workflow.';
@@ -274,4 +601,90 @@ final class CommandTagSchemaRichFixture implements CommandInterface
     {
         return 0;
     }
+}
+
+final class CommandTagSchemaRichFixture extends CommandTagSchemaFixtureBase
+{
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
+}
+
+final class CommandTagSchemaFixedTargetFixture extends CommandTagSchemaFixtureBase
+{
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
+}
+
+final class CommandTagSchemaSelectedTargetFixture extends CommandTagSchemaFixtureBase
+{
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'web']],
+        'selector' => 'mode',
+    ];
+}
+
+final class CommandTagSchemaUnorderedTargetsFixture extends CommandTagSchemaFixtureBase
+{
+    public const array OPTIONS = [
+        ...parent::OPTIONS,
+        [
+            'name' => 'target',
+            'summary' => 'Application target.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'worker'],
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'mode',
+    ];
+}
+
+final class CommandTagSchemaInvalidProjectTargetsFixture extends CommandTagSchemaFixtureBase
+{
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [['app' => 'web']],
+        'selector' => null,
+    ];
+}
+
+final class CommandTagSchemaInvalidProjectSelectorFixture extends CommandTagSchemaFixtureBase
+{
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => 'mode',
+    ];
+}
+
+final class CommandTagSchemaMissingScopeFixture extends CommandTagSchemaFixtureBase
+{
+}
+
+final class CommandTagSchemaUntypedScopeFixture extends CommandTagSchemaFixtureBase
+{
+    public const SCOPE = CommandTagSchemaRichFixture::SCOPE;
+}
+
+final class CommandTagSchemaNonPublicScopeFixture extends CommandTagSchemaFixtureBase
+{
+    protected const array SCOPE = CommandTagSchemaRichFixture::SCOPE;
+}
+
+final class CommandTagSchemaNullableScopeFixture extends CommandTagSchemaFixtureBase
+{
+    public const ?array SCOPE = CommandTagSchemaRichFixture::SCOPE;
 }

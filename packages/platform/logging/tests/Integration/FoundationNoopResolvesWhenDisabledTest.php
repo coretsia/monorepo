@@ -48,7 +48,7 @@ final class FoundationNoopResolvesWhenDisabledTest extends TestCase
         self::assertSame($container->get(LoggerInterface::class), $container->get(LoggerInterface::class));
         self::assertFalse($container->has('logging.logger'));
 
-        $message = new class() implements \Stringable {
+        $message = new class () implements \Stringable {
             public function __toString(): string
             {
                 throw new \LogicException('noop-must-not-evaluate-message');
@@ -171,7 +171,7 @@ PHP_CODE;
     private static function nullDriverBuilder(string $fileDirectory): ContainerBuilder
     {
         $builder = new ContainerBuilder(['foundation' => []]);
-        $config = new class($fileDirectory) implements ConfigRepositoryInterface {
+        $config = new class ($fileDirectory) implements ConfigRepositoryInterface {
             private array $values;
 
             public function __construct(string $directory)
@@ -217,7 +217,7 @@ PHP_CODE;
         $builder->instance(ConfigRepositoryInterface::class, $config);
         $builder->instance(
             AppTargetProviderInterface::class,
-            new class() implements AppTargetProviderInterface {
+            new class () implements AppTargetProviderInterface {
                 public function app(): string
                 {
                     return 'web';
@@ -226,7 +226,7 @@ PHP_CODE;
         );
         $builder->instance(
             SensitiveKeyClassifierInterface::class,
-            new class() implements SensitiveKeyClassifierInterface {
+            new class () implements SensitiveKeyClassifierInterface {
                 public function classify(string $key): ?RedactionKind
                 {
                     return null;
@@ -235,7 +235,7 @@ PHP_CODE;
         );
         $builder->instance(
             SensitiveDataRedactorInterface::class,
-            new class() implements SensitiveDataRedactorInterface {
+            new class () implements SensitiveDataRedactorInterface {
                 public function redactValue(
                     string $value,
                     RedactionKind $kind,

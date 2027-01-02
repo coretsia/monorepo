@@ -38,14 +38,14 @@ final class SkeletonHttpEntrypointsContractTest extends ToolContractTestCase
 
     private const array UNCHANGED_BASELINE_HASHES = [
         'tools/gates/no_skeleton_http_default_gate.php' => 'f3e9047c3cd37c41526efa7713a917326562cb64de790468ee950e34b211bcfe',
-        'packages/platform/cli/config/cli.php' => '853f8ab3972288c2d7341dbb77831d6cacc5bb3791b1ceee1981b2b22e30e6e2',
+        'packages/platform/cli/config/cli.php' => '693a64e4e73b0b2ce67e9b6ef70a5c6511e1e6f3e1f29dac7e3ca24ca3899485',
         'packages/platform/cli/config/rules.php' => '9d2715ed799380fd1b06845bc4252218c2174bb896bd0fee8bf592f99c42c7b3',
         'packages/platform/cli/src/Workflow/WorkflowSchema.php' => '842eafd626d66602ed9580493f1b903c11bbf7bff515eed366a34c2dde35cc5d',
-        'packages/platform/cli/src/Workflow/WorkflowCatalog.php' => 'd68437656c9b15c90e1a246cbe83ba066961698699aaa00bdf94944fe3810065',
-        'packages/platform/cli/src/Workflow/WorkflowRunner.php' => '16c495747278f31b1bd82e7160a0fc90d8884e1abe7ca510b43c7f1e8d938ed1',
+        'packages/platform/cli/src/Workflow/WorkflowCatalog.php' => '2efbc7571d5370e59c9549f4e30296ebb4d3174778520729cdd7ad2b300431a5',
+        'packages/platform/cli/src/Workflow/WorkflowRunner.php' => '752dc403e3e692722adbfc809a1f21604d4e6d7fe7814d2d5c2e35c065386bbe',
         'packages/platform/cli/src/Workflow/WorkflowStepInputFactory.php' => 'c6dbc3dbb88bcaa39b5bbce42a4a604e624f44d027ee0dc63d449e4f3419362b',
-        'packages/platform/cli/src/Command/WorkflowListCommand.php' => 'd18c79b48115ee70e9a726e1f45a4e5f6569862cf662113000e2f7817c60ad19',
-        'packages/platform/cli/src/Command/WorkflowRunCommand.php' => '1af4e36f112c49cf2488158d42ebe00fabf1dc70a7d5d75e30719c5362ac2af7',
+        'packages/platform/cli/src/Command/WorkflowListCommand.php' => '7816f69b333fb1b6bd7994dbc420e49086438cb41ea058c8469ac3b43fd3a641',
+        'packages/platform/cli/src/Command/WorkflowRunCommand.php' => 'aead786d61f47bf041fff373acaba90269d871e9d62772d3418d55bfbdf80be6',
     ];
 
     public function testWebAndApiFrontControllersDeclareOnlyTheirCanonicalTargetAndApplicationRoot(): void

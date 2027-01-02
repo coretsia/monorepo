@@ -37,6 +37,10 @@ use Coretsia\Kernel\Runtime\Exception\KernelRuntimeException;
 use Coretsia\Kernel\Runtime\Hook\HookInvoker;
 use Coretsia\Kernel\Runtime\KernelRuntime;
 use Coretsia\Kernel\Runtime\UnitOfWorkType;
+use Coretsia\Platform\Cli\Command\ConfigValidateCommand;
+use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
+use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
+use Coretsia\Platform\Cli\Tests\Integration\Support\RecordingKernelOpsPort;
 use Coretsia\Platform\Cli\Tests\Integration\Support\WorkflowExecutionProbeCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\WorkflowIntegrationFixture;
 use PHPUnit\Framework\TestCase;
@@ -69,7 +73,7 @@ final class WorkflowRunUsesOneKernelUowPerStepTest extends TestCase
         self::assertSame([null, null, null, null], \array_column(WorkflowExecutionProbeCommand::$calls, 'previous'));
         self::assertSame(
             ['uow-1', 'uow-2', 'uow-3', 'uow-4'],
-            \array_column(WorkflowExecutionProbeCommand::$calls, 'uow')
+            \array_column(WorkflowExecutionProbeCommand::$calls, 'uow'),
         );
         self::assertSame([
             'before:uow-1',
@@ -90,7 +94,7 @@ final class WorkflowRunUsesOneKernelUowPerStepTest extends TestCase
             \array_unique(
                 \array_map(
                     static fn (array $call): int => \spl_object_id($call['output']),
-                    WorkflowExecutionProbeCommand::$calls
+                    WorkflowExecutionProbeCommand::$calls,
                 ),
             ),
         );
@@ -166,7 +170,7 @@ final class WorkflowRunUsesOneKernelUowPerStepTest extends TestCase
             \array_column(
                 WorkflowIntegrationFixture::document($nonzero)['data']['records'][0]['payload']['steps'],
                 'index',
-            )
+            ),
         );
 
         WorkflowExecutionProbeCommand::reset();
@@ -192,6 +196,106 @@ final class WorkflowRunUsesOneKernelUowPerStepTest extends TestCase
             'after:uow-3',
             'reset:uow-3',
         ], $events->events);
+    }
+
+    public function testDeniedTargetStartsNoKernelUowAndAcceptedStepsRetainIndependentLifecycle(): void
+    {
+        [$runtime, $store, $events] = self::kernelRuntime();
+
+        $probeStep = [
+            'command' => WorkflowExecutionProbeCommand::NAME,
+            'arguments' => ['one'],
+            'options' => [],
+        ];
+
+        $fixture = new WorkflowIntegrationFixture([
+            'denied' => [
+                'summary' => 'Reject an unavailable target before any step starts.',
+                'steps' => [
+                    $probeStep,
+                    [
+                        'command' => ConfigValidateCommand::NAME,
+                        'arguments' => [],
+                        'options' => ['target' => 'worker'],
+                    ],
+                ],
+            ],
+            'verify' => [
+                'summary' => 'Execute each admitted step in its own Kernel UoW.',
+                'steps' => [
+                    $probeStep,
+                    [
+                        'command' => ConfigValidateCommand::NAME,
+                        'arguments' => [],
+                        'options' => ['target' => 'web'],
+                    ],
+                ],
+            ],
+        ], kernelRuntime: $runtime, context: $store, withProbe: true, projectTargets: ['console', 'web']);
+        WorkflowExecutionProbeCommand::$context = $store;
+
+        $fixture->ops->respondTo(
+            'validateConfig',
+            RecordingKernelOpsPort::success(
+                'config.validate',
+                'web',
+                'micro',
+                ['valid' => true],
+            ),
+        );
+
+        self::assertSame(['verify'], \array_keys($fixture->workflows->definitions()));
+
+        $denied = $fixture->run(['workflow:run', 'denied', '--format=json']);
+
+        self::assertSame(1, $denied['exit']);
+        self::assertSame('', $denied['stderr']);
+        self::assertSame([
+            [
+                'code' => CliInputInvalidException::ERROR_CODE,
+                'message' => CliInputInvalidException::REASON_TARGET_INVALID,
+                'type' => 'error',
+            ],
+        ], WorkflowIntegrationFixture::document($denied)['data']['records']);
+
+        self::assertSame([WorkflowRunCommand::class], $fixture->container->resolved);
+        self::assertSame([], $fixture->ops->calls);
+        self::assertSame(0, WorkflowExecutionProbeCommand::$constructed);
+        self::assertSame([], WorkflowExecutionProbeCommand::$calls);
+        self::assertSame([], $events->events);
+        self::assertSame([], $store->all());
+
+        $accepted = $fixture->run(['workflow:run', 'verify', '--format=json']);
+
+        self::assertSame(0, $accepted['exit'], $accepted['stderr']);
+        self::assertSame([
+            WorkflowRunCommand::class,
+            WorkflowRunCommand::class,
+            WorkflowExecutionProbeCommand::class,
+            ConfigValidateCommand::class,
+        ], $fixture->container->resolved);
+        self::assertSame([
+            ['method' => 'validateConfig', 'appTarget' => 'web'],
+        ], $fixture->ops->calls);
+        self::assertSame(1, WorkflowExecutionProbeCommand::$constructed);
+        self::assertSame(['one'], \array_column(WorkflowExecutionProbeCommand::$calls, 'subject'));
+        self::assertSame(['uow-1'], \array_column(WorkflowExecutionProbeCommand::$calls, 'uow'));
+        self::assertSame([
+            'before:uow-1',
+            'after:uow-1',
+            'reset:uow-1',
+            'before:uow-2',
+            'after:uow-2',
+            'reset:uow-2',
+        ], $events->events);
+        self::assertSame([], $store->all());
+
+        $payload = WorkflowIntegrationFixture::document($accepted)['data']['records'][0]['payload'];
+        self::assertSame([
+            WorkflowExecutionProbeCommand::NAME,
+            ConfigValidateCommand::NAME,
+        ], \array_column($payload['steps'], 'command'));
+        self::assertSame('web', $payload['steps'][1]['records'][0]['data']['app_target']);
     }
 
     public function testKernelItselfStillRejectsActualNestedUowThroughLifecycleGate(): void

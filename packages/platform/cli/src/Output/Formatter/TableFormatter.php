@@ -18,6 +18,9 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Output\Formatter;
 
+use Coretsia\Contracts\Security\RedactedValue;
+use Coretsia\Contracts\Security\RedactionKind;
+use Coretsia\Contracts\Security\RedactionMode;
 use Coretsia\Platform\Cli\Exception\CliOutputFormatException;
 use Coretsia\Platform\Cli\Output\Ansi\AnsiDecorator;
 use Coretsia\Platform\Cli\Output\CommandOutputBatch;
@@ -90,29 +93,95 @@ final readonly class TableFormatter
     }
 
     /** @param array<int|string, mixed> $payload */
-    private function table(array $payload, bool $color, bool $catalogRoot = false): string
-    {
+    private function table(
+        array $payload,
+        bool $color,
+        bool $catalogRoot = false,
+        bool $embeddedJsonRecord = false,
+    ): string {
         if ($payload === []) {
             return $this->grid(['Value'], [['[]']], $color);
         }
 
-        if ($catalogRoot && \array_keys($payload) === ['groups']) {
+        if (($catalogRoot || $embeddedJsonRecord) && \array_keys($payload) === ['groups']) {
             $nested = $payload['groups'];
 
             if (\is_array($nested) && $nested !== []) {
-                $sections = [];
+                $groups = $nested;
+                $allGroupsAreLists = true;
+
                 foreach ($nested as $group => $items) {
                     if (!\is_string($group) || !\is_array($items) || !\array_is_list($items)) {
-                        $sections = [];
-                        break;
+                        $allGroupsAreLists = false;
+                        continue;
                     }
 
-                    $sections[] = $this->sectionLabel($group) . "\n" . $this->table($items, $color);
+                    $groups[$group] = self::catalogRows($items, withGroup: false);
                 }
 
-                if ($sections !== []) {
+                if ($catalogRoot && $allGroupsAreLists) {
+                    $sections = [];
+
+                    foreach ($groups as $group => $items) {
+                        $sections[] = $this->sectionLabel($group) . "\n" . $this->table($items, $color);
+                    }
+
                     return \implode("\n\n", $sections);
                 }
+
+                $payload['groups'] = $groups;
+            }
+        }
+
+        if (($catalogRoot || $embeddedJsonRecord) && \array_keys($payload) === ['commands']) {
+            $commands = $payload['commands'];
+
+            if (\is_array($commands) && \array_is_list($commands)) {
+                $payload['commands'] = self::catalogRows($commands, withGroup: true);
+            }
+        }
+
+        if (
+            ($catalogRoot || $embeddedJsonRecord)
+            && (
+                \array_keys($payload) === [
+                    'arguments',
+                    'group',
+                    'name',
+                    'options',
+                    'owner',
+                    'scope',
+                    'selector',
+                    'summary',
+                    'targets',
+                ]
+                || \array_keys($payload) === [
+                    'arguments',
+                    'group',
+                    'name',
+                    'note',
+                    'options',
+                    'owner',
+                    'scope',
+                    'selector',
+                    'summary',
+                    'targets',
+                ]
+            )
+            && \is_array($payload['arguments'])
+            && \array_is_list($payload['arguments'])
+            && \is_array($payload['options'])
+            && \array_is_list($payload['options'])
+            && \is_string($payload['group'])
+            && \is_string($payload['name'])
+            && \is_string($payload['owner'])
+            && self::isCatalogSummary($payload['summary'])
+            && (!\array_key_exists('note', $payload) || \is_string($payload['note']))
+        ) {
+            $applicability = self::catalogApplicabilityCells($payload);
+
+            if ($applicability !== null) {
+                $payload = \array_replace($payload, $applicability);
             }
         }
 
@@ -130,7 +199,13 @@ final readonly class TableFormatter
                     $rows = [];
                 }
 
-                $sections[] = $this->sectionLabel((string) $key) . "\n" . $this->table($value, $color);
+                $sections[] = $this->sectionLabel((string) $key) . "\n" . $this->table(
+                    $value,
+                    $color,
+                    embeddedJsonRecord: $key === 'data'
+                        && \array_keys($payload) === ['data', 'type']
+                        && $payload['type'] === 'json',
+                );
                 continue;
             }
 
@@ -142,6 +217,110 @@ final readonly class TableFormatter
         }
 
         return \implode("\n\n", $sections);
+    }
+
+    /**
+     * Projects canonical catalog records into scalar presentation rows.
+     *
+     * Non-catalog lists retain their original structured presentation.
+     *
+     * @param list<mixed> $items
+     *
+     * @return list<mixed>
+     */
+    private static function catalogRows(array $items, bool $withGroup): array
+    {
+        $keys = $withGroup
+            ? ['group', 'name', 'owner', 'scope', 'selector', 'summary', 'targets']
+            : ['name', 'owner', 'scope', 'selector', 'summary', 'targets'];
+        $rows = [];
+
+        foreach ($items as $item) {
+            if (
+                !\is_array($item)
+                || \array_keys($item) !== $keys
+                || !\is_string($item['name'])
+                || !self::isCatalogSummary($item['summary'])
+                || !\is_string($item['owner'])
+                || ($withGroup && !\is_string($item['group']))
+            ) {
+                return $items;
+            }
+
+            $applicability = self::catalogApplicabilityCells($item);
+
+            if ($applicability === null) {
+                return $items;
+            }
+
+            $rows[] = [
+                ...($withGroup ? ['group' => $item['group']] : []),
+                'name' => $item['name'],
+                'summary' => \is_string($item['summary'])
+                    ? $item['summary']
+                    : PlainFormatter::stableValue($item['summary']),
+                ...$applicability,
+                'owner' => $item['owner'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    private static function isCatalogSummary(mixed $value): bool
+    {
+        if (\is_string($value)) {
+            return true;
+        }
+
+        return \is_array($value)
+            && \array_keys($value) === ['hash', 'kind', 'length', 'mode', 'redacted', 'schemaVersion']
+            && $value['hash'] === null
+            && \is_string($value['kind'])
+            && RedactionKind::tryFrom($value['kind']) !== null
+            && $value['length'] === null
+            && $value['mode'] === RedactionMode::Placeholder->value
+            && $value['redacted'] === true
+            && $value['schemaVersion'] === RedactedValue::SCHEMA_VERSION;
+    }
+
+    /**
+     * Presentation only; target applicability and selector policy have already
+     * been validated by the catalog.
+     *
+     * @param array<string, mixed> $record
+     *
+     * @return array{scope: string, targets: string, selector: string}|null
+     */
+    private static function catalogApplicabilityCells(array $record): ?array
+    {
+        $scope = $record['scope'];
+        $targets = $record['targets'];
+        $selector = $record['selector'];
+
+        if (
+            !\is_string($scope)
+            || !\in_array($scope, ['project', 'console', 'target'], true)
+            || !\is_array($targets)
+            || !\array_is_list($targets)
+            || ($selector !== null && !\is_string($selector))
+        ) {
+            return null;
+        }
+
+        foreach ($targets as $target) {
+            if (!\is_string($target)) {
+                return null;
+            }
+        }
+
+        return [
+            'scope' => $scope,
+            'targets' => $targets === [] ? '[]' : \implode(', ', $targets),
+            'selector' => $selector !== null
+                ? '--' . $selector . ' (required)'
+                : ($scope === 'target' ? 'fixed' : 'none'),
+        ];
     }
 
     /** @param list<mixed> $values */

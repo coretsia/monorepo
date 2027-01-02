@@ -100,7 +100,17 @@ php coretsia review
 php coretsia apply
 ```
 
-These operations are separate from the framework metapackage implementation. Their normative behavior is defined in [Application Dependency Sync SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/application-dependency-sync.md).
+These operations are separate from the framework metapackage implementation.
+
+Configured dependency synchronization derives effective project membership from configured application membership and the mandatory Console source host. Each target retains its independent runtime module selection.
+
+Successful configured apply installs the mandatory Console CLI dependency closure independently of explicit Console membership in `activeTargets`. Normal CLI execution additionally requires successful canonical Console source-host composition.
+
+The CLI module is required exclusively for Console. Its physical installation does not enable `platform.cli` in Web, API, or Worker runtime module plans.
+
+The initial Kernel-only Composer bootstrap does not provide normal CLI availability by itself.
+
+The normative synchronization behavior is defined in [Application Dependency Sync SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/application-dependency-sync.md).
 
 ## Metapackage boundary
 

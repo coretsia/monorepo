@@ -151,6 +151,92 @@ final class ComposerManifestReaderReadsOnlyComposerMetadataTest extends TestCase
         );
     }
 
+    public function testReadsConsoleProvidersWithoutLoadingClassesOrAccessingPackageSources(): void
+    {
+        $autoloadAttempts = [];
+        $guard = static function (string $class) use (&$autoloadAttempts): void {
+            if (\str_starts_with(\strtolower($class), 'fixture\\manifestmetadata\\')) {
+                $autoloadAttempts[] = $class;
+            }
+        };
+
+        self::assertTrue(
+            \stream_wrapper_register(
+                'coretsia-manifest-source-probe',
+                ManifestSourceAccessProbe::class,
+            ),
+        );
+
+        try {
+            ManifestSourceAccessProbe::$accesses = 0;
+            \spl_autoload_register($guard, prepend: true);
+
+            try {
+                $manifest = self::readerForInstalledData([
+                    [
+                        'root' => [],
+                        'versions' => [
+                            'coretsia/core-kernel' => [
+                                'type' => 'library',
+                                'install_path' => 'coretsia-manifest-source-probe://core-kernel',
+                                'extra' => [
+                                    'coretsia' => [
+                                        'moduleId' => 'core.kernel',
+                                        'kind' => 'runtime',
+                                        'moduleClass' => 'Fixture\\ManifestMetadata\\KernelModule',
+                                        'providers' => [
+                                            'Fixture\\ManifestMetadata\\RuntimeProvider',
+                                        ],
+                                        'consoleProviders' => [
+                                            [
+                                                'providerClass' => 'Fixture\\ManifestMetadata\\ZuluConsoleProvider',
+                                                'availability' => 'enabled',
+                                            ],
+                                            [
+                                                'providerClass' => 'Fixture\\ManifestMetadata\\AlphaConsoleProvider',
+                                                'availability' => 'installed-project',
+                                            ],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ])->read();
+            } finally {
+                \spl_autoload_unregister($guard);
+            }
+
+            $kernel = $manifest->get('core.kernel');
+
+            self::assertSame(['core.kernel'], $manifest->ids());
+            self::assertInstanceOf(ModuleDescriptor::class, $kernel);
+            self::assertSame('Fixture\\ManifestMetadata\\KernelModule', $kernel->moduleClass());
+            self::assertSame(
+                ['Fixture\\ManifestMetadata\\RuntimeProvider'],
+                $kernel->metadata()['providers'] ?? null,
+            );
+            self::assertSame(
+                [
+                    [
+                        'availability' => 'enabled',
+                        'providerClass' => 'Fixture\\ManifestMetadata\\ZuluConsoleProvider',
+                    ],
+                    [
+                        'availability' => 'installed-project',
+                        'providerClass' => 'Fixture\\ManifestMetadata\\AlphaConsoleProvider',
+                    ],
+                ],
+                $kernel->metadata()['consoleProviders'] ?? null,
+            );
+            self::assertSame([], $autoloadAttempts);
+            self::assertSame(0, ManifestSourceAccessProbe::$accesses);
+        } finally {
+            ManifestSourceAccessProbe::$accesses = 0;
+            self::assertTrue(\stream_wrapper_unregister('coretsia-manifest-source-probe'));
+        }
+    }
+
     public function testMalformedCoretsiaMetadataRemainsRejected(): void
     {
         $reader = self::readerForInstalledData([
@@ -186,5 +272,37 @@ final class ComposerManifestReaderReadsOnlyComposerMetadataTest extends TestCase
         return new ComposerManifestReader(
             new ComposerInstalledMetadataProvider($installedData),
         );
+    }
+}
+
+final class ManifestSourceAccessProbe
+{
+    public mixed $context = null;
+
+    public static int $accesses = 0;
+
+    public function url_stat(string $path, int $flags): array|false
+    {
+        ++self::$accesses;
+
+        return false;
+    }
+
+    public function stream_open(
+        string $path,
+        string $mode,
+        int $options,
+        ?string &$openedPath,
+    ): bool {
+        ++self::$accesses;
+
+        return false;
+    }
+
+    public function dir_opendir(string $path, int $options): bool
+    {
+        ++self::$accesses;
+
+        return false;
     }
 }

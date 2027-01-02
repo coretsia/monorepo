@@ -923,7 +923,7 @@ final class PipelineContinuationGuardTest extends TestCase
 
     private static function middleware(\Closure $process): MiddlewareInterface
     {
-        return new readonly class($process) implements MiddlewareInterface {
+        return new readonly class ($process) implements MiddlewareInterface {
             public function __construct(private \Closure $process)
             {
             }
@@ -939,7 +939,7 @@ final class PipelineContinuationGuardTest extends TestCase
 
     private static function handler(\Closure $handle): RequestHandlerInterface
     {
-        return new readonly class($handle) implements RequestHandlerInterface {
+        return new readonly class ($handle) implements RequestHandlerInterface {
             public function __construct(private \Closure $handle)
             {
             }

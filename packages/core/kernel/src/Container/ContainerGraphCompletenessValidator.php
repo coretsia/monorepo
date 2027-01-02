@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Container;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Env\EnvRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Module\ManifestReaderInterface;
@@ -25,6 +26,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionKind;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionSet;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
+use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Kernel\Artifacts\ArtifactEnvelopeFactory;
 use Coretsia\Kernel\Artifacts\ArtifactWriter;
 use Coretsia\Kernel\Artifacts\Builders\CompiledConfigBuilder;
@@ -70,6 +72,8 @@ use Coretsia\Kernel\Config\Source\ComposerPackageInstallPathResolver;
 use Coretsia\Kernel\Config\Source\ConfigSourceLocationBuilder;
 use Coretsia\Kernel\Config\Validation\ConfigNamespaceGuard;
 use Coretsia\Kernel\Container\Definition\DefinitionGraph;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Module\ComposerManifestReader;
 use Coretsia\Kernel\Module\ModePresetLoaderFactory;
@@ -95,16 +99,37 @@ use Coretsia\Kernel\Ops\KernelOpsSourceDefinitionProviderAdapter;
  * canonical runtime seed allowlist. Runtime seed ids and compile-host services
  * must never be defined by the compiled runtime graph.
  *
- * Application-owned definition contributions are admitted before merging.
+ * Application and Console provider contributions are admitted before merging.
  * They must not replace protected runtime seed or host-owned bindings,
  * contribute forbidden host implementation classes, or tag protected
  * service identities.
+ *
+ * Console command ownership is validated against actual provider-local
+ * tag claims and service binding operations before generic collision and
+ * tag deduplication policies are applied.
  *
  * @internal Kernel compiled-container completeness policy.
  */
 final class ContainerGraphCompletenessValidator
 {
     private const string FACTORY_SERVICE_METHOD = 'service-method';
+
+    public const string PARAM_CONSOLE_PROJECT_TARGETS = 'kernel.console.project_targets';
+    public const string PARAM_CONSOLE_SERVICE_ORIGINS = 'kernel.console.service_origins';
+    public const string PARAM_CONSOLE_PROVIDER_PLAN = 'kernel.console.provider_plan';
+
+    /** @var array<string, true> */
+    private const array AVAILABILITY_SERVICE_IDS = [
+        CommandAvailabilityContextInterface::class => true,
+        ConsoleCommandAvailabilityContext::class => true,
+    ];
+
+    /** @var array<string, true> */
+    private const array AVAILABILITY_PARAMETER_NAMES = [
+        self::PARAM_CONSOLE_PROJECT_TARGETS => true,
+        self::PARAM_CONSOLE_SERVICE_ORIGINS => true,
+        self::PARAM_CONSOLE_PROVIDER_PLAN => true,
+    ];
 
     /**
      * Includes protected pre-runtime-only identities that are not registered
@@ -216,12 +241,11 @@ final class ContainerGraphCompletenessValidator
                 BootstrapConfig::class,
                 EnvRepositoryInterface::class,
             ]);
-        $forbiddenClassIds = \array_change_key_case(
-            $forbiddenRuntimeServiceIds,
-            \CASE_LOWER,
-        );
+        $forbiddenClassIds = \array_change_key_case($forbiddenRuntimeServiceIds, \CASE_LOWER);
 
         foreach (\array_slice($operations, $operationOffset) as $operation) {
+            self::assertAvailabilityOperationAllowed($operation);
+
             switch ($operation['kind']) {
                 case ContainerDefinitionKind::SERVICE_CLASS->value:
                 case ContainerDefinitionKind::SERVICE_FACTORY_CLASS_METHOD->value:
@@ -236,10 +260,7 @@ final class ContainerGraphCompletenessValidator
                         default => null,
                     };
 
-                    if (
-                        $class !== null
-                        && isset($forbiddenClassIds[\strtolower($class)])
-                    ) {
+                    if ($class !== null && isset($forbiddenClassIds[\strtolower($class)])) {
                         throw self::invalidDefinition();
                     }
 
@@ -281,6 +302,214 @@ final class ContainerGraphCompletenessValidator
                 );
             }
         }
+    }
+
+    /**
+     * Admits actual registration evidence against the canonical provider plan.
+     *
+     * Immediate source operations precede application of the shared definition
+     * stream; both streams retain the original provider indexes.
+     *
+     * @param list<array{
+     *     definitions: ContainerDefinitionSet,
+     *     imperativeOperations: list<array<string, mixed>>
+     * }> $registrations
+     *
+     * @return list<array{
+     *     serviceId: string,
+     *     kind: 'native'|'contribution'|'project-contribution'|'application',
+     *     moduleId: string|null,
+     *     providerClass: string,
+     *     enabledTargets: list<array{app: string}>
+     * }>
+     */
+    public function validateProviderRegistrations(
+        ContainerProviderPlan $providerPlan,
+        array $registrations,
+        bool $console,
+    ): array {
+        $entries = $providerPlan->entries();
+
+        if (!\array_is_list($registrations) || \count($registrations) !== \count($entries)) {
+            throw self::invalidDefinition();
+        }
+
+        $contributions = [];
+        $bindings = [];
+        $bindingClaims = [];
+        $parameterClaims = [];
+        $commandOwners = [];
+
+        foreach ($registrations as $index => $registration) {
+            $kind = $entries[$index]['kind'];
+
+            if ($kind !== 'native') {
+                if ($registration['imperativeOperations'] !== []) {
+                    throw self::invalidDefinition();
+                }
+
+                $this->validateApplicationContribution($registration['definitions'], 0);
+            }
+
+            if ($kind === 'contribution' || $kind === 'project-contribution') {
+                if (!$console) {
+                    throw self::invalidDefinition();
+                }
+
+                $contributions[$index] = true;
+            }
+        }
+
+        foreach ([true, false] as $imperative) {
+            foreach ($registrations as $index => $registration) {
+                $operations = $imperative
+                    ? $registration['imperativeOperations']
+                    : $registration['definitions']->toDescriptorStream();
+
+                foreach ($operations as $operation) {
+                    self::assertAvailabilityOperationAllowed($operation);
+
+                    if (!$console) {
+                        continue;
+                    }
+
+                    $contribution = isset($contributions[$index]);
+
+                    switch ($operation['kind']) {
+                        case 'binding':
+                        case ContainerDefinitionKind::SERVICE_CLASS->value:
+                        case ContainerDefinitionKind::SERVICE_FACTORY_CLASS_METHOD->value:
+                        case ContainerDefinitionKind::SERVICE_FACTORY_SERVICE_METHOD->value:
+                        case ContainerDefinitionKind::ALIAS->value:
+                            $id = $operation['kind'] === ContainerDefinitionKind::ALIAS->value
+                                ? $operation['alias']
+                                : $operation['id'];
+
+                            if ($contribution && self::isCoreServiceIdentity($id)) {
+                                throw self::invalidDefinition();
+                            }
+
+                            $previous = $bindings[$id] ?? null;
+                            $alias = $operation['kind'] === ContainerDefinitionKind::ALIAS->value;
+
+                            $bindings[$id] = [
+                                'provider' => $index,
+                                'operation' => $operation,
+                                'conflictingKinds' => $previous !== null
+                                    && (
+                                        $previous['conflictingKinds']
+                                        || (
+                                            $previous['operation']['kind'] !== 'binding'
+                                            && ($previous['operation']['kind'] === ContainerDefinitionKind::ALIAS->value) !== $alias
+                                        )
+                                    ),
+                            ];
+
+                            $bindingClaims[$id][$index] = true;
+                            break;
+
+                        case ContainerDefinitionKind::PARAMETER->value:
+                            $name = $operation['name'];
+
+                            if (
+                                $contribution
+                                && (
+                                    $name === 'kernel'
+                                    || $name === 'foundation'
+                                    || \str_starts_with($name, 'kernel.')
+                                    || \str_starts_with($name, 'foundation.')
+                                )
+                            ) {
+                                throw self::invalidDefinition();
+                            }
+
+                            $parameterClaims[$name][$index] = true;
+                            break;
+
+                        case ContainerDefinitionKind::TAG->value:
+                            if ($operation['tag'] !== ReservedTags::CLI_COMMAND) {
+                                if ($contribution) {
+                                    throw self::invalidDefinition();
+                                }
+
+                                break;
+                            }
+
+                            $id = $operation['serviceId'];
+
+                            $previousOwner = $commandOwners[$id] ?? null;
+
+                            if ($previousOwner !== null && $previousOwner['provider'] !== $index) {
+                                throw self::invalidDefinition();
+                            }
+
+                            $commandOwners[$id] = [
+                                'provider' => $index,
+                                'declarative' => !$imperative || ($previousOwner['declarative'] ?? false),
+                            ];
+                            break;
+
+                        default:
+                            throw self::invalidDefinition();
+                    }
+                }
+            }
+        }
+
+        if (!$console) {
+            return [];
+        }
+
+        $origins = [];
+
+        foreach ($commandOwners as $id => $owner) {
+            $index = $owner['provider'];
+
+            self::assertRegistrationBindingResolvable(
+                serviceId: $id,
+                bindings: $bindings,
+                bindingClaims: $bindingClaims,
+                runtimeSeedIds: [],
+                expectedOwner: $index,
+                allowSourceOnlyBinding: !$owner['declarative'],
+            );
+
+            $entry = $entries[$index];
+
+            $origins[] = [
+                'serviceId' => $id,
+                'kind' => $entry['kind'],
+                'moduleId' => $entry['moduleId'],
+                'providerClass' => $entry['providerClass'],
+                'enabledTargets' => self::targetRecords($entry['enabledTargets']),
+            ];
+        }
+
+        if ($contributions !== []) {
+            self::assertContributionDependencies(
+                registrations: $registrations,
+                contributions: $contributions,
+                bindings: $bindings,
+                bindingClaims: $bindingClaims,
+                parameterClaims: $parameterClaims,
+                commandIds: \array_keys($commandOwners),
+            );
+        }
+
+        return $origins;
+    }
+
+    /**
+     * @param list<string> $targets
+     *
+     * @return list<array{app: string}>
+     */
+    public static function targetRecords(array $targets): array
+    {
+        return \array_map(
+            static fn (string $target): array => ['app' => $target],
+            $targets,
+        );
     }
 
     public function validate(
@@ -360,6 +589,340 @@ final class ContainerGraphCompletenessValidator
     }
 
     /**
+     * @param array<string, mixed> $operation
+     */
+    private static function assertAvailabilityOperationAllowed(array $operation): void
+    {
+        switch ($operation['kind']) {
+            case 'binding':
+            case ContainerDefinitionKind::SERVICE_CLASS->value:
+            case ContainerDefinitionKind::SERVICE_FACTORY_CLASS_METHOD->value:
+            case ContainerDefinitionKind::SERVICE_FACTORY_SERVICE_METHOD->value:
+                $class = $operation['class'] ?? $operation['factoryClass'] ?? null;
+
+                if (
+                    isset(self::AVAILABILITY_SERVICE_IDS[$operation['id']])
+                    || isset(self::AVAILABILITY_SERVICE_IDS[$operation['factoryServiceId'] ?? ''])
+                    || (
+                        \is_string($class)
+                        && (
+                            \strcasecmp($class, ConsoleCommandAvailabilityContext::class) === 0
+                            || \strcasecmp($class, CommandAvailabilityContextInterface::class) === 0
+                        )
+                    )
+                ) {
+                    throw self::invalidDefinition();
+                }
+                break;
+
+            case ContainerDefinitionKind::ALIAS->value:
+                if (isset(self::AVAILABILITY_SERVICE_IDS[$operation['alias']])) {
+                    throw self::invalidDefinition();
+                }
+
+                if (isset(self::AVAILABILITY_SERVICE_IDS[$operation['serviceId']])) {
+                    throw self::invalidReference();
+                }
+                break;
+
+            case ContainerDefinitionKind::TAG->value:
+                if (isset(self::AVAILABILITY_SERVICE_IDS[$operation['serviceId']])) {
+                    throw self::invalidReference();
+                }
+                break;
+
+            case ContainerDefinitionKind::PARAMETER->value:
+                if (isset(self::AVAILABILITY_PARAMETER_NAMES[$operation['name']])) {
+                    throw self::invalidDefinition();
+                }
+                break;
+        }
+    }
+
+    private static function isCoreServiceIdentity(string $id): bool
+    {
+        $id = \strtolower($id);
+
+        return \str_starts_with($id, 'coretsia\\contracts\\')
+            || \str_starts_with($id, 'coretsia\\foundation\\')
+            || \str_starts_with($id, 'coretsia\\kernel\\')
+            || \str_starts_with($id, 'psr\\');
+    }
+
+    /**
+     * @param array<string, array{
+     *     provider: int,
+     *     operation: array<string, mixed>,
+     *     conflictingKinds: bool
+     * }> $bindings
+     * @param array<string, array<int, true>> $bindingClaims
+     * @param array<string, true> $runtimeSeedIds
+     */
+    private static function assertRegistrationBindingResolvable(
+        string $serviceId,
+        array $bindings,
+        array $bindingClaims,
+        array $runtimeSeedIds,
+        ?int $expectedOwner,
+        bool $allowSourceOnlyBinding = false,
+    ): void {
+        if ($expectedOwner === null && isset($runtimeSeedIds[$serviceId])) {
+            return;
+        }
+
+        $path = [];
+        $forbidden = self::forbiddenRuntimeServiceIdSet() + self::serviceIdSet([
+                BootstrapConfig::class,
+                EnvRepositoryInterface::class,
+            ]);
+
+        if ($expectedOwner !== null) {
+            $forbidden += self::serviceIdSet(RuntimeContainerSeedIds::all());
+        }
+
+        while (true) {
+            if (isset($path[$serviceId]) || isset($forbidden[$serviceId])) {
+                throw self::invalidReference();
+            }
+
+            $path[$serviceId] = true;
+            $binding = $bindings[$serviceId] ?? null;
+
+            if ($binding === null) {
+                throw self::invalidReference();
+            }
+
+            if ($binding['conflictingKinds']) {
+                throw self::invalidDefinition();
+            }
+
+            if (
+                $expectedOwner !== null
+                && (
+                    $binding['provider'] !== $expectedOwner
+                    || \count($bindingClaims[$serviceId]) !== 1
+                )
+            ) {
+                throw self::invalidDefinition();
+            }
+
+            if ($binding['operation']['kind'] !== ContainerDefinitionKind::ALIAS->value) {
+                // Only a directly tagged imperative command may rely on an
+                // imperative-only binding. A declarative tag or alias must
+                // remain satisfiable by the compiled graph.
+                if (
+                    $binding['operation']['kind'] === 'binding'
+                    && (
+                        $expectedOwner === null
+                        || !$allowSourceOnlyBinding
+                        || \count($path) !== 1
+                    )
+                ) {
+                    throw self::invalidReference();
+                }
+
+                return;
+            }
+
+            $serviceId = $binding['operation']['serviceId'];
+        }
+    }
+
+    /**
+     * Verifies imported bindings against actual declarative command dependencies,
+     * without building another container or resolving service instances.
+     *
+     * @param list<array{
+     *     definitions: ContainerDefinitionSet,
+     *     imperativeOperations: list<array<string, mixed>>
+     * }> $registrations
+     * @param array<int, true> $contributions
+     * @param array<string, array{
+     *     provider: int,
+     *     operation: array<string, mixed>,
+     *     conflictingKinds: bool
+     * }> $bindings
+     * @param array<string, array<int, true>> $bindingClaims
+     * @param array<string, array<int, true>> $parameterClaims
+     * @param list<string> $commandIds
+     */
+    private static function assertContributionDependencies(
+        array $registrations,
+        array $contributions,
+        array $bindings,
+        array $bindingClaims,
+        array $parameterClaims,
+        array $commandIds,
+    ): void {
+        $runtimeSeedIds = self::serviceIdSet(RuntimeContainerSeedIds::all())
+            + self::AVAILABILITY_SERVICE_IDS;
+
+        // Imported declarations cannot replace separately owned bindings.
+        foreach ([$bindingClaims, $parameterClaims] as $claimsById) {
+            foreach ($claimsById as $claims) {
+                if (\count($claims) > 1 && \array_intersect_key($claims, $contributions) !== []) {
+                    throw self::invalidDefinition();
+                }
+            }
+        }
+
+        foreach ($contributions as $index => $_true) {
+            foreach ($registrations[$index]['definitions']->requiredServiceIds() as $id) {
+                try {
+                    self::assertRegistrationBindingResolvable(
+                        $id,
+                        $bindings,
+                        $bindingClaims,
+                        $runtimeSeedIds,
+                        null,
+                    );
+                } catch (ContainerDefinitionInvalidException) {
+                    throw ContainerDefinitionInvalidException::withReason(
+                        ContainerDefinitionInvalidException::REASON_REQUIRED_SERVICE_INVALID,
+                    );
+                }
+            }
+        }
+
+        $pending = \array_map(
+            static fn (string $id): array => [$id, false],
+            $commandIds,
+        );
+
+        $reachableServices = [];
+        $reachableParameters = [];
+
+        while ($pending !== []) {
+            [$id, $strict] = \array_pop($pending);
+
+            $binding = $bindings[$id] ?? null;
+            $strict = $strict || (
+                $binding !== null
+                    && isset($contributions[$binding['provider']])
+            );
+
+            if (isset($reachableServices[$id]) && ($reachableServices[$id] || !$strict)) {
+                continue;
+            }
+
+            $reachableServices[$id] = $strict;
+
+            if ($binding === null) {
+                continue;
+            }
+
+            $operation = $binding['operation'];
+            $references = [];
+            $parameters = [];
+
+            if ($operation['kind'] === ContainerDefinitionKind::ALIAS->value) {
+                $references[] = $operation['serviceId'];
+
+                if ($strict) {
+                    self::assertRegistrationBindingResolvable(
+                        serviceId: $operation['serviceId'],
+                        bindings: $bindings,
+                        bindingClaims: $bindingClaims,
+                        runtimeSeedIds: [],
+                        expectedOwner: null,
+                    );
+                }
+            } else {
+                if ($operation['kind'] === ContainerDefinitionKind::SERVICE_FACTORY_SERVICE_METHOD->value) {
+                    $references[] = $operation['factoryServiceId'];
+
+                    if ($strict) {
+                        self::assertRegistrationBindingResolvable(
+                            serviceId: $operation['factoryServiceId'],
+                            bindings: $bindings,
+                            bindingClaims: $bindingClaims,
+                            runtimeSeedIds: [],
+                            expectedOwner: null,
+                        );
+                    }
+                }
+
+                self::collectRegistrationReferences(
+                    $operation['arguments'] ?? [],
+                    $references,
+                    $parameters,
+                );
+            }
+
+            foreach ($references as $reference) {
+                if ($strict) {
+                    self::assertRegistrationBindingResolvable(
+                        serviceId: $reference,
+                        bindings: $bindings,
+                        bindingClaims: $bindingClaims,
+                        runtimeSeedIds: $runtimeSeedIds,
+                        expectedOwner: null,
+                    );
+                }
+
+                $pending[] = [$reference, $strict];
+            }
+
+            foreach ($parameters as $name) {
+                if ($strict && !isset($parameterClaims[$name])) {
+                    throw self::invalidReference();
+                }
+
+                $reachableParameters[$name] = true;
+            }
+        }
+
+        foreach ($bindingClaims as $id => $claims) {
+            if (
+                \array_intersect_key($claims, $contributions) !== []
+                && !isset($reachableServices[$id])
+            ) {
+                throw self::invalidDefinition();
+            }
+        }
+
+        foreach ($parameterClaims as $name => $claims) {
+            if (\array_intersect_key($claims, $contributions) !== [] && !isset($reachableParameters[$name])) {
+                throw self::invalidDefinition();
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $services
+     * @param list<string> $parameters
+     */
+    private static function collectRegistrationReferences(
+        mixed $value,
+        array &$services,
+        array &$parameters,
+    ): void {
+        if (!\is_array($value)) {
+            return;
+        }
+
+        if (self::isServiceReference($value) && \is_string($value['id'])) {
+            $services[] = $value['id'];
+
+            return;
+        }
+
+        if (self::isParameterReference($value) && \is_string($value['name'])) {
+            $parameters[] = $value['name'];
+
+            return;
+        }
+
+        foreach ($value as $item) {
+            self::collectRegistrationReferences(
+                $item,
+                $services,
+                $parameters,
+            );
+        }
+    }
+
+    /**
      * @param array<string, array<string, mixed>> $services
      * @param array<string, string> $aliases
      * @param array<string, true> $forbiddenServiceIds
@@ -370,10 +933,7 @@ final class ContainerGraphCompletenessValidator
         array $forbiddenServiceIds,
     ): void {
         foreach ($forbiddenServiceIds as $serviceId => $_true) {
-            if (
-                isset($services[$serviceId])
-                || isset($aliases[$serviceId])
-            ) {
+            if (isset($services[$serviceId]) || isset($aliases[$serviceId])) {
                 throw self::invalidDefinition();
             }
         }
@@ -413,19 +973,13 @@ final class ContainerGraphCompletenessValidator
         $construction = $service['construction'] ?? null;
         $arguments = $service['arguments'] ?? null;
 
-        if (
-            !\is_array($construction)
-            || !\is_array($arguments)
-        ) {
+        if (!\is_array($construction) || !\is_array($arguments)) {
             throw self::invalidDefinition();
         }
 
         $class = $construction['class'] ?? null;
 
-        if (
-            \is_string($class)
-            && isset($forbiddenRuntimeServiceIds[$class])
-        ) {
+        if (\is_string($class) && isset($forbiddenRuntimeServiceIds[$class])) {
             throw self::invalidDefinition();
         }
 
@@ -556,15 +1110,10 @@ final class ContainerGraphCompletenessValidator
         string $reason,
     ): void {
         if (isset($forbiddenRuntimeServiceIds[$serviceId])) {
-            throw ContainerDefinitionInvalidException::withReason(
-                reason: $reason,
-            );
+            throw ContainerDefinitionInvalidException::withReason($reason);
         }
 
-        if (
-            isset($services[$serviceId])
-            || isset($runtimeSeedIds[$serviceId])
-        ) {
+        if (isset($services[$serviceId]) || isset($runtimeSeedIds[$serviceId])) {
             return;
         }
 
@@ -578,17 +1127,13 @@ final class ContainerGraphCompletenessValidator
                     path: [],
                 );
             } catch (ContainerDefinitionInvalidException) {
-                throw ContainerDefinitionInvalidException::withReason(
-                    reason: $reason,
-                );
+                throw ContainerDefinitionInvalidException::withReason($reason);
             }
 
             return;
         }
 
-        throw ContainerDefinitionInvalidException::withReason(
-            reason: $reason,
-        );
+        throw ContainerDefinitionInvalidException::withReason($reason);
     }
 
     /**
@@ -749,14 +1294,14 @@ final class ContainerGraphCompletenessValidator
     private static function invalidDefinition(): ContainerDefinitionInvalidException
     {
         return ContainerDefinitionInvalidException::withReason(
-            reason: ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+            ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
         );
     }
 
     private static function invalidReference(): ContainerDefinitionInvalidException
     {
         return ContainerDefinitionInvalidException::withReason(
-            reason: ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
+            ContainerDefinitionInvalidException::REASON_REFERENCE_INVALID,
         );
     }
 }

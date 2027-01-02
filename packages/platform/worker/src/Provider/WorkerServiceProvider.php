@@ -29,22 +29,15 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\ServiceProviderInterface;
-use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Worker\Communication\WorkerChildReadinessChannel;
-use Coretsia\Platform\Worker\Communication\WorkerControlClient;
 use Coretsia\Platform\Worker\Communication\WorkerControlProtocol;
 use Coretsia\Platform\Worker\Communication\WorkerControlServer;
 use Coretsia\Platform\Worker\Communication\WorkerControlTransport;
-use Coretsia\Platform\Worker\Console\WorkerHealthCommand;
-use Coretsia\Platform\Worker\Console\WorkerStartCommand;
-use Coretsia\Platform\Worker\Console\WorkerStatusCommand;
-use Coretsia\Platform\Worker\Console\WorkerStopCommand;
-use Coretsia\Platform\Worker\Internal\WorkerControlClientInterface;
 use Coretsia\Platform\Worker\Internal\WorkerProcessDriverResolverInterface;
 use Coretsia\Platform\Worker\Internal\WorkerProcessGuardianInterface;
 use Coretsia\Platform\Worker\Internal\WorkerSupervisorInterface;
@@ -71,7 +64,7 @@ use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Platform worker DI wiring entrypoint.
+ * Platform worker runtime DI wiring entrypoint.
  *
  * Runtime wiring is produced through one canonical declarative contribution.
  * Source registration delegates that contribution to ContainerBuilder, while
@@ -85,17 +78,12 @@ use Psr\Log\LoggerInterface;
  *   task-source tag after the WorkerPoolSpec task type is known;
  * - path-owning process services consume RuntimePathContext instead of
  *   BootstrapConfig or raw provider-owned path closures;
- * - WorkerStartCommand resolves WorkerSupervisorInterface lazily through
- *   WorkerSupervisorResolverInterface after runtime entrypoint validation;
+ * - WorkerSupervisorResolverInterface resolves the foreground supervisor
+ *   lazily after Worker runtime entrypoint validation;
  * - WorkerProcessGuardianInterface owns the generation fence and child process
  *   containment independently of foreground-supervisor survival;
  * - WorkerProcessDriverResolverInterface resolves only the selected concrete
- *   process adapter after WorkerSupervisor is resolved;
- * - status, health, and stop commands resolve the active lifecycle locator
- *   through WorkerControlClientInterface, do not resolve WorkerPoolSpec, and do
- *   not read WorkerStateStore as a liveness authority;
- * - worker command metadata remains static and owner-approved;
- * - command tags preserve canonical TagRegistry ordering and first-wins policy.
+ *   process adapter after WorkerSupervisor is resolved.
  *
  * Definition production must not resolve services, execute worker lifecycle,
  * inspect environment or filesystem state, start processes, open sockets, write
@@ -124,7 +112,6 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
             ->requireService(WorkerProcessDriverResolverInterface::class)
             ->requireService(ApplicationWorker::class)
             ->requireService(WorkerSupervisorInterface::class)
-            ->requireService(WorkerControlClientInterface::class)
             ->requireService(TagRegistry::class)
             ->classService(WorkerServiceFactory::class, WorkerServiceFactory::class)
             ->serviceMethodFactory(
@@ -165,7 +152,7 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
                 'workerLifecycleLock',
                 [
                     ContainerValueReference::service(RuntimePathContext::class),
-                ]
+                ],
             )
             ->serviceMethodFactory(
                 WorkerStopSignal::class,
@@ -173,7 +160,7 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
                 'workerStopSignal',
                 [
                     ContainerValueReference::service(RuntimePathContext::class),
-                ]
+                ],
             )
             ->serviceMethodFactory(
                 WorkerControlTransport::class,
@@ -181,7 +168,7 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
                 'workerControlTransport',
                 [
                     ContainerValueReference::service(RuntimePathContext::class),
-                ]
+                ],
             )
             ->serviceMethodFactory(
                 WorkerControlProtocol::class,
@@ -199,22 +186,6 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
                     ContainerValueReference::service(WorkerControlProtocol::class),
                 ],
             )
-            ->serviceMethodFactory(
-                WorkerControlClient::class,
-                WorkerServiceFactory::class,
-                'workerControlClient',
-                [
-                    ContainerValueReference::service(WorkerControlTransport::class),
-                    ContainerValueReference::service(WorkerControlProtocol::class),
-                    ContainerValueReference::service(WorkerLifecycleLock::class),
-                    ContainerValueReference::service(WorkerLifecycleLocatorStore::class),
-                    ContainerValueReference::service(TracerPortInterface::class),
-                    ContainerValueReference::service(MeterPortInterface::class),
-                    ContainerValueReference::service(LoggerInterface::class),
-                    ContainerValueReference::service(Stopwatch::class),
-                ],
-            )
-            ->alias(WorkerControlClientInterface::class, WorkerControlClient::class)
             ->serviceMethodFactory(
                 WorkerChildReadinessChannel::class,
                 WorkerServiceFactory::class,
@@ -352,117 +323,6 @@ final class WorkerServiceProvider implements ServiceProviderInterface, Container
                     ContainerValueReference::service(ContainerInterface::class),
                 ],
             )
-            ->alias(WorkerSupervisorResolverInterface::class, ContainerWorkerSupervisorResolver::class)
-            ->classService(
-                WorkerStartCommand::class,
-                WorkerStartCommand::class,
-                [
-                    ContainerValueReference::service(ConfigRepositoryInterface::class),
-                    ContainerValueReference::service(ModulePlan::class),
-                    ContainerValueReference::service(WorkerRuntimeEntrypointGuard::class),
-                    ContainerValueReference::service(WorkerServiceFactory::class),
-                    ContainerValueReference::service(WorkerSupervisorResolverInterface::class),
-                ],
-            )
-            ->classService(
-                WorkerStopCommand::class,
-                WorkerStopCommand::class,
-                [
-                    ContainerValueReference::service(WorkerControlClientInterface::class),
-                ]
-            )
-            ->classService(
-                WorkerStatusCommand::class,
-                WorkerStatusCommand::class,
-                [
-                    ContainerValueReference::service(WorkerControlClientInterface::class),
-                ]
-            )
-            ->classService(
-                WorkerHealthCommand::class,
-                WorkerHealthCommand::class,
-                [
-                    ContainerValueReference::service(WorkerControlClientInterface::class),
-                ]
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                WorkerStartCommand::class,
-                meta: self::commandMeta(
-                    WorkerStartCommand::NAME,
-                    WorkerStartCommand::SUMMARY,
-                    WorkerStartCommand::GROUP,
-                    WorkerStartCommand::HIDDEN,
-                    WorkerStartCommand::ARGUMENTS,
-                    WorkerStartCommand::OPTIONS,
-                )
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                WorkerStopCommand::class,
-                meta: self::commandMeta(
-                    WorkerStopCommand::NAME,
-                    WorkerStopCommand::SUMMARY,
-                    WorkerStopCommand::GROUP,
-                    WorkerStopCommand::HIDDEN,
-                    WorkerStopCommand::ARGUMENTS,
-                    WorkerStopCommand::OPTIONS,
-                )
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                WorkerStatusCommand::class,
-                meta: self::commandMeta(
-                    WorkerStatusCommand::NAME,
-                    WorkerStatusCommand::SUMMARY,
-                    WorkerStatusCommand::GROUP,
-                    WorkerStatusCommand::HIDDEN,
-                    WorkerStatusCommand::ARGUMENTS,
-                    WorkerStatusCommand::OPTIONS,
-                )
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                WorkerHealthCommand::class,
-                meta: self::commandMeta(
-                    WorkerHealthCommand::NAME,
-                    WorkerHealthCommand::SUMMARY,
-                    WorkerHealthCommand::GROUP,
-                    WorkerHealthCommand::HIDDEN,
-                    WorkerHealthCommand::ARGUMENTS,
-                    WorkerHealthCommand::OPTIONS,
-                )
-            );
-    }
-
-    /**
-     * @param list<array<string, mixed>> $arguments
-     * @param list<array<string, mixed>> $options
-     *
-     * @return array{
-     *     name: string,
-     *     summary: string,
-     *     group: string,
-     *     hidden: bool,
-     *     arguments: list<array<string, mixed>>,
-     *     options: list<array<string, mixed>>
-     * }
-     */
-    private static function commandMeta(
-        string $name,
-        string $summary,
-        string $group,
-        bool $hidden,
-        array $arguments,
-        array $options
-    ): array {
-        return compact(
-            'name',
-            'summary',
-            'group',
-            'hidden',
-            'arguments',
-            'options',
-        );
+            ->alias(WorkerSupervisorResolverInterface::class, ContainerWorkerSupervisorResolver::class);
     }
 }

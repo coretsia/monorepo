@@ -97,6 +97,12 @@ final class KernelCompileArtifactBootUowResetE2ETest extends TestCase
                         'platform.lifecycle-fixture',
                     ],
                     'modules' => [],
+                    'targetModules' => [
+                        'api' => [],
+                        'console' => [],
+                        'web' => [],
+                        'worker' => [],
+                    ],
                     'featureBundles' => [],
                     'metadata' => [],
                 ],
@@ -229,6 +235,7 @@ final class KernelCompileArtifactBootUowResetE2ETest extends TestCase
                 cacheVerifier: ArtifactPipelineTestSupport::cacheVerifier($this),
                 kernelConfig: $kernelConfig,
                 bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+                requireProjectTarget: false,
             );
 
             $compileResult = $operation->compile($bootstrapInput);
@@ -692,6 +699,12 @@ final class KernelCompileArtifactBootUowResetE2ETest extends TestCase
                         'platform.lifecycle-fixture',
                     ],
                     'modules' => [],
+                    'targetModules' => [
+                        'api' => [],
+                        'console' => [],
+                        'web' => [],
+                        'worker' => [],
+                    ],
                     'featureBundles' => [],
                     'metadata' => [],
                 ],
@@ -853,6 +866,7 @@ final class KernelCompileArtifactBootUowResetE2ETest extends TestCase
                 cacheVerifier: ArtifactPipelineTestSupport::cacheVerifier($this),
                 kernelConfig: $kernelConfig,
                 bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+                requireProjectTarget: false,
             );
 
             $baselineCompileResult = $operation->compile($bootstrapInput);
@@ -973,6 +987,7 @@ final class KernelCompileArtifactBootUowResetE2ETest extends TestCase
                 cacheVerifier: ArtifactPipelineTestSupport::cacheVerifier($this),
                 kernelConfig: $kernelConfig,
                 bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+                requireProjectTarget: false,
             );
 
             self::assertSame(

@@ -108,7 +108,7 @@ final class CompiledRouterSetsPathTemplateInContextStoreTest extends TestCase
             self::assertTrue(
                 RoutingIntegrationFixture::writer($root)->write(RoutingIntegrationFixture::envelope('detail')),
             );
-            $writer = new class() implements ContextWriterInterface {
+            $writer = new class () implements ContextWriterInterface {
                 /** @var list<array<mixed>> */
                 public array $calls = [];
 

@@ -397,7 +397,7 @@ final class HandlerResolverTest extends TestCase
         yield 'object' => [new \stdClass()];
         yield 'closure' => [static fn () => self::fail('closure-executed')];
         yield 'magic-only' => [
-            new class() {
+            new class () {
                 public function __call(string $name, array $arguments): never
                 {
                     throw new \LogicException('magic-executed');
@@ -405,7 +405,7 @@ final class HandlerResolverTest extends TestCase
             },
         ];
         yield 'reference' => [
-            new class() {
+            new class () {
                 public function __invoke(string &$value): never
                 {
                     throw new \LogicException('action-executed');
@@ -413,7 +413,7 @@ final class HandlerResolverTest extends TestCase
             },
         ];
         yield 'variadic' => [
-            new class() {
+            new class () {
                 public function __invoke(string ...$values): never
                 {
                     throw new \LogicException('action-executed');
@@ -421,7 +421,7 @@ final class HandlerResolverTest extends TestCase
             },
         ];
         yield 'union' => [
-            new class() {
+            new class () {
                 public function __invoke(string|int $value): never
                 {
                     throw new \LogicException('action-executed');
@@ -429,7 +429,7 @@ final class HandlerResolverTest extends TestCase
             },
         ];
         yield 'intersection' => [
-            new class() {
+            new class () {
                 public function __invoke(\Countable&\Iterator $value): never
                 {
                     throw new \LogicException('action-executed');

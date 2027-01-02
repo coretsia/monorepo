@@ -20,6 +20,7 @@ namespace Coretsia\Kernel\Module;
 
 use Coretsia\Contracts\Module\ModePresetInterface;
 use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Kernel\Boot\AppTarget;
 
 /**
  * Immutable Kernel-owned loaded mode preset value object.
@@ -58,6 +59,11 @@ final readonly class ModePreset implements ModePresetInterface
     private array $modules;
 
     /**
+     * @var array<string, list<ModuleId>>
+     */
+    private array $targetModules;
+
+    /**
      * @var array<string, mixed>
      */
     private array $featureBundles;
@@ -70,6 +76,7 @@ final readonly class ModePreset implements ModePresetInterface
     /**
      * @param list<ModuleId> $required
      * @param list<ModuleId> $modules
+     * @param array<string, list<ModuleId>> $targetModules
      * @param array<string, mixed> $featureBundles
      * @param array<string, mixed> $metadata
      */
@@ -79,6 +86,7 @@ final readonly class ModePreset implements ModePresetInterface
         private ?string $description,
         array $required,
         array $modules,
+        array $targetModules,
         array $featureBundles = [],
         array $metadata = [],
     ) {
@@ -101,6 +109,7 @@ final readonly class ModePreset implements ModePresetInterface
 
         $this->required = $requiredSet;
         $this->modules = $modulesSet;
+        $this->targetModules = self::normalizeTargetModules($targetModules, $requiredSet, $modulesSet);
         $this->featureBundles = self::normalizeJsonLikeMap($featureBundles, 'featureBundles');
         $this->metadata = self::normalizeJsonLikeMap($metadata, 'metadata');
     }
@@ -137,6 +146,14 @@ final readonly class ModePreset implements ModePresetInterface
     }
 
     /**
+     * @return array<string, list<ModuleId>>
+     */
+    public function targetModules(): array
+    {
+        return $this->targetModules;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function featureBundles(): array
@@ -159,31 +176,68 @@ final readonly class ModePreset implements ModePresetInterface
      *     description: string|null,
      *     required: list<string>,
      *     modules: list<string>,
+     *     targetModules: array<string, list<string>>,
      *     featureBundles: array<string, mixed>,
      *     metadata: array<string, mixed>
      * }
      */
     public function toArray(): array
     {
+        $targetModules = [];
+
+        foreach ($this->targetModules as $target => $moduleIds) {
+            $targetModules[$target] = self::moduleIdsToStrings($moduleIds);
+        }
+
         return [
             'schemaVersion' => $this->schemaVersion,
             'name' => $this->name,
             'description' => $this->description,
             'required' => self::moduleIdsToStrings($this->required),
             'modules' => self::moduleIdsToStrings($this->modules),
+            'targetModules' => $targetModules,
             'featureBundles' => $this->featureBundles,
             'metadata' => $this->metadata,
         ];
     }
 
     /**
-     * @param list<ModuleId> $moduleIds
+     * @param array<string, list<ModuleId>> $targetModules
+     * @param list<ModuleId> $required
+     * @param list<ModuleId> $modules
      *
+     * @return array<string, list<ModuleId>>
+     */
+    private static function normalizeTargetModules(array $targetModules, array $required, array $modules): array
+    {
+        $targets = AppTarget::values();
+        \sort($targets, \SORT_STRING);
+        \ksort($targetModules, \SORT_STRING);
+
+        if (\array_keys($targetModules) !== $targets) {
+            throw new \InvalidArgumentException('mode-preset-targetModules-map-invalid');
+        }
+
+        $normalized = [];
+
+        foreach ($targets as $target) {
+            $targetSet = self::normalizeModuleIdSet($targetModules[$target], 'targetModules');
+
+            self::assertDisjoint($required, $targetSet, 'mode-preset-required-target-modules-overlap');
+            self::assertDisjoint($modules, $targetSet, 'mode-preset-modules-target-modules-overlap');
+
+            $normalized[$target] = $targetSet;
+        }
+
+        return $normalized;
+    }
+
+    /**
      * @return list<ModuleId>
      */
-    private static function normalizeModuleIdSet(array $moduleIds, string $field): array
+    private static function normalizeModuleIdSet(mixed $moduleIds, string $field): array
     {
-        if (!\array_is_list($moduleIds)) {
+        if (!\is_array($moduleIds) || !\array_is_list($moduleIds)) {
             throw new \InvalidArgumentException('mode-preset-' . $field . '-module-ids-must-be-list');
         }
         $set = [];

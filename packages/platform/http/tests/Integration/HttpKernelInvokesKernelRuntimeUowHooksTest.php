@@ -335,7 +335,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
     public function testRealKernelRuntimeOwnsIdentityAndResetExactlyOncePerRequest(): void
     {
         $context = new ContextStore();
-        $probe = new class($context) implements ResetInterface {
+        $probe = new class ($context) implements ResetInterface {
             public int $calls = 0;
 
             public function __construct(private ContextStore $context)
@@ -462,7 +462,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
 
         $requestIndex = 0;
         $requestId = static fn (int $index): string => \sprintf('01ARZ3NDEKTSV4RT%010d', $index);
-        $probe = new class() implements ResetInterface {
+        $probe = new class () implements ResetInterface {
             public int $calls = 0;
             public ?int $requestIndex = null;
 
@@ -473,7 +473,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
             }
         };
 
-        $after = new class(
+        $after = new class (
             static fn (): ?int => $probe->requestIndex,
             static function () use ($context, $requestIdEnabled, $requestId, &$requestIndex): bool {
                 if (!$requestIdEnabled) {
@@ -953,7 +953,7 @@ final class HttpKernelInvokesKernelRuntimeUowHooksTest extends TestCase
         Pipeline $pipeline,
         ?MeterPortInterface $meter = null,
     ): HttpKernel {
-        $correlation = new class() implements CorrelationIdProviderInterface {
+        $correlation = new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return '01ARZ3NDEKTSV4RRFFQ69G5FAV';

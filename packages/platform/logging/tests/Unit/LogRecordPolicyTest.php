@@ -383,7 +383,7 @@ final class LogRecordPolicyTest extends TestCase
     {
         [$policy] = self::fixture();
         $evaluations = 0;
-        $stringable = new class($evaluations) implements \Stringable {
+        $stringable = new class ($evaluations) implements \Stringable {
             public function __construct(private int &$evaluations)
             {
             }
@@ -739,7 +739,7 @@ final class LogRecordPolicyTest extends TestCase
 
                     return $record;
                 });
-                $clock = new class() implements ClockInterface {
+                $clock = new class () implements ClockInterface {
                     public function now(): \DateTimeImmutable
                     {
                         return new \DateTimeImmutable('2026-10-31T12:30:40Z');
@@ -940,7 +940,7 @@ PHP;
         [$policy, $redactor] = self::fixture();
         $directory = \sys_get_temp_dir() . '/coretsia-logging-identity-' . \bin2hex(\random_bytes(8));
         self::assertTrue(\mkdir($directory, 0700));
-        $clock = new class() implements ClockInterface {
+        $clock = new class () implements ClockInterface {
             public function now(): \DateTimeImmutable
             {
                 return new \DateTimeImmutable('2026-10-31T12:30:40.123456Z');
@@ -1092,7 +1092,7 @@ PHP;
         self::assertTrue(\mkdir($directory, 0700));
         try {
             foreach ([new JsonLineFormatter(), new LogfmtLineFormatter()] as $index => $formatter) {
-                $clock = new class() implements ClockInterface {
+                $clock = new class () implements ClockInterface {
                     public int $calls = 0;
 
                     public function now(): \DateTimeImmutable
@@ -1131,7 +1131,7 @@ PHP;
     private static function processor(): ContextBagProcessor
     {
         return new ContextBagProcessor(
-            new class() implements ContextAccessorInterface {
+            new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -1142,7 +1142,7 @@ PHP;
                     throw new \LogicException('no-runtime-context');
                 }
             },
-            new class() implements CorrelationIdProviderInterface {
+            new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -1228,7 +1228,7 @@ PHP;
      */
     private static function fixture(?\Closure $transform = null, ?\Closure $classify = null): array
     {
-        $redactor = new class($transform) implements SensitiveDataRedactorInterface {
+        $redactor = new class ($transform) implements SensitiveDataRedactorInterface {
             public int $calls = 0;
             public array $inputs = [];
             public array $contexts = [];
@@ -1250,7 +1250,7 @@ PHP;
                 return $this->transform === null ? $value : ($this->transform)($value, $context);
             }
         };
-        $classifier = new class($classify) implements SensitiveKeyClassifierInterface {
+        $classifier = new class ($classify) implements SensitiveKeyClassifierInterface {
             public array $keys = [];
 
             public function __construct(private ?\Closure $classify)

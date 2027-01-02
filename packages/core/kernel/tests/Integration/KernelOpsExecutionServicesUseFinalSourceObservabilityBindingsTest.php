@@ -36,6 +36,7 @@ use Coretsia\Kernel\Module\KernelModule;
 use Coretsia\Kernel\Ops\KernelOpsExecutionServices;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Provider\KernelServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
@@ -44,8 +45,10 @@ use ReflectionProperty;
 
 final class KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest extends TestCase
 {
-    public function testExecutionServicesReuseExactFinalObservabilityBindingsWithoutExecutingOperations(): void
-    {
+    #[DataProvider('projectTargetPolicies')]
+    public function testExecutionServicesReuseExactFinalObservabilityBindingsWithoutExecutingOperations(
+        bool $requireProjectTarget,
+    ): void {
         $baseline = self::baselineConfig();
 
         $finalBuilder = new ContainerBuilder(config: $baseline);
@@ -68,6 +71,7 @@ final class KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest ex
                 FoundationServiceProvider::class,
                 KernelServiceProvider::class,
             ],
+            $requireProjectTarget,
         );
 
         $finalContainer = $finalBuilder->build();
@@ -89,6 +93,8 @@ final class KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest ex
         self::assertNotInstanceOf(NoopMeter::class, $meter);
 
         self::assertSame($baseline['kernel'], $execution->kernelConfig());
+        self::assertSame($execution, $finalContainer->get(KernelOpsExecutionServices::class));
+        self::assertSame($requireProjectTarget, $execution->requiresProjectTarget());
 
         foreach (
             [
@@ -103,6 +109,10 @@ final class KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest ex
         }
 
         $operation = $execution->kernelArtifactOperation();
+
+        self::assertSame($operation, $execution->kernelArtifactOperation());
+        self::assertSame($requireProjectTarget, self::property($operation, 'requireProjectTarget'));
+
         $compiler = self::property($operation, 'artifactCompiler');
         $verifier = self::property($operation, 'cacheVerifier');
         $compilerConfigKernel = self::property($compiler, 'configKernel');
@@ -167,6 +177,13 @@ final class KernelOpsExecutionServicesUseFinalSourceObservabilityBindingsTest ex
         self::assertSame(0, $logger->calls);
         self::assertSame(0, $tracer->calls);
         self::assertSame(0, $meter->calls);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function projectTargetPolicies(): iterable
+    {
+        yield 'normal Console source host' => [true];
+        yield 'programmatic target source host' => [false];
     }
 
     private static function property(object $object, string $name): mixed

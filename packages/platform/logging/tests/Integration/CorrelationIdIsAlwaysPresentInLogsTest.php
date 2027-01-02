@@ -164,7 +164,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
             $logger = self::logger($store, new CorrelationIdProvider($store), self::redactor(), $directory);
             $logger->info('kernel.invalid_context');
 
-            $throwing = new class() implements ContextAccessorInterface {
+            $throwing = new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     throw new \RuntimeException('private-context-error');
@@ -177,7 +177,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
             };
             self::logger(
                 $throwing,
-                new class() implements CorrelationIdProviderInterface {
+                new class () implements CorrelationIdProviderInterface {
                     public function correlationId(): ?string
                     {
                         throw new \RuntimeException('private-correlation-error');
@@ -209,7 +209,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
     {
         $directory = self::directory();
         try {
-            $context = new class() implements ContextAccessorInterface {
+            $context = new class () implements ContextAccessorInterface {
                 public int $reads = 0;
 
                 public function has(string $key): bool
@@ -576,7 +576,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
     {
         $directory = self::directory();
         try {
-            $redactor = new class() implements SensitiveDataRedactorInterface {
+            $redactor = new class () implements SensitiveDataRedactorInterface {
                 public int $calls = 0;
 
                 public function redactValue(
@@ -625,7 +625,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
     {
         $directory = self::directory();
         try {
-            $redactor = new class() implements SensitiveDataRedactorInterface {
+            $redactor = new class () implements SensitiveDataRedactorInterface {
                 public int $calls = 0;
 
                 public function redactValue(
@@ -758,7 +758,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
         return new StreamLogger(
             new LogRecordPolicy(
                 $redactor,
-                new class() implements SensitiveKeyClassifierInterface {
+                new class () implements SensitiveKeyClassifierInterface {
                     public function classify(string $key): ?RedactionKind
                     {
                         return null;
@@ -767,7 +767,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
             ),
             new ContextBagProcessor($context, $correlations),
             $formatter,
-            new class() implements ClockInterface {
+            new class () implements ClockInterface {
                 public function now(): \DateTimeImmutable
                 {
                     return new \DateTimeImmutable('2026-10-31T12:00:00Z');
@@ -785,7 +785,7 @@ final class CorrelationIdIsAlwaysPresentInLogsTest extends TestCase
 
     private static function redactor(): SensitiveDataRedactorInterface
     {
-        return new class() implements SensitiveDataRedactorInterface {
+        return new class () implements SensitiveDataRedactorInterface {
             public int $calls = 0;
 
             public function redactValue(string $value, RedactionKind $kind, RedactionContext $context): RedactedValue

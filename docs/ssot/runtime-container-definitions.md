@@ -41,18 +41,25 @@ Foundation source runtime application
     -> applies one shared definition set once
 
 Kernel source operations host
-    -> resolves one target-local ModuleResolution
-    -> compiles and validates Phase-B configuration
+    -> resolves one authoritative module-resolution snapshot for the selected target
+    -> includes successful project target plans only for Console composition
+    -> compiles and validates target-local Phase-B configuration
     -> resolves the selected target's canonical provider plan
-    -> adapts definition-only providers through KernelOpsSourceDefinitionProviderAdapter
+    -> adapts selected providers through KernelOpsSourceDefinitionProviderAdapter where required
+    -> captures actual ordered provider registration evidence
+    -> admits provider contributions and command origins
     -> applies one canonical source definition batch
+    -> installs the protected Console availability context when composing Console
 
 Kernel production container compilation
     -> consumes one ModuleResolution and authoritative application root
-    -> compiles and validates one Phase-B configuration snapshot
+    -> compiles and validates one target-local Phase-B configuration snapshot
     -> resolves one ContainerProviderPlan
-    -> collects enabled module providers followed by selected-target application providers
-    -> validates application-owned definition contributions
+    -> collects native runtime providers
+    -> collects admitted Console contribution providers only for Console
+    -> collects selected-target application providers
+    -> validates actual provider registration evidence and contribution ownership
+    -> contributes canonical Console availability definitions when composing Console
     -> merges ordered provider definition sets
     -> compiles and validates one DefinitionGraph
 
@@ -110,10 +117,12 @@ This document owns:
 - the canonical application-root `apps/providers.php` declaration contract;
 - application provider declaration path provenance and fail-closed admission;
 - complete application declaration shape validation and selected-target provider class admission;
-- application-owned provider-plan entry semantics;
-- application-owned definition contribution ownership admission;
-- the distinction between module-owned and application-owned provider contributions;
-- the boundary between application contribution admission and final graph completeness validation;
+- canonical provider-plan entry semantics for native, Console contribution, and application-owned providers;
+- actual provider registration evidence and trusted command origin association;
+- Console and application-owned definition contribution ownership admission;
+- the distinction between target-local runtime contributions, Console command contributions, and application-owned contributions;
+- the protected Console command availability context definition boundary;
+- the boundary between provider contribution admission and final graph completeness validation;
 - application composition-root delegation through the existing declarative definition model;
 - the boundary between the canonical model and artifacts.
 
@@ -199,6 +208,8 @@ The Kernel production definition-collection and completeness integration points 
 ```text
 packages/core/kernel/src/Container/RuntimeContainerGraphCompiler.php
 packages/core/kernel/src/Container/ContainerGraphCompletenessValidator.php
+packages/core/kernel/src/Container/Provider/ConsoleCommandAvailabilityContext.php
+packages/core/contracts/src/Cli/Discovery/CommandAvailabilityContextInterface.php
 packages/core/kernel/src/Container/RuntimeContainerSeedIds.php
 packages/core/kernel/src/Container/ContainerCompiler.php
 ```
@@ -244,38 +255,106 @@ Both entrypoints use the same authoritative application root.
 
 The selected application target is obtained exclusively from the `ModulePlan` belonging to the supplied `ModuleResolution`.
 
-The provider plan order is:
+The canonical provider plan contains three ordered contribution tiers:
 
 ```text
-ModulePlan::topologicalOrder()
+target-local native runtime providers
+    -> ModulePlan::topologicalOrder()
     -> declared provider order within each enabled module
-    -> selected-target application provider declaration order
+
+Console contribution providers, only for Console composition
+    -> owner ModuleId ascending by byte-order strcmp
+    -> admitted declaration order within each owner module
+
+selected-target application providers
+    -> exact selected-target application provider declaration order
 ```
 
-Application-owned providers form one terminal ordering group after all enabled module providers.
+Native runtime providers are selected exclusively from the target-local `ModulePlan`.
 
-The resulting provider plan preserves:
+Console contribution admission uses the installed manifest and successful project target plan projection belonging to the same `ModuleResolution`.
+
+An `enabled` Console provider declaration is admitted only when its owner module participates in at least one successfully resolved project target plan and is not explicitly excluded from the Console runtime plan.
+
+An `installed-project` Console provider declaration is admitted independently of runtime-module enablement and Console runtime-module exclusion.
+
+Contribution admission MUST NOT add foreign runtime modules, dependency edges, package defaults, application providers, or foreign target configuration to the selected target.
+
+Non-Console composition MUST NOT admit Console contribution providers.
+
+Application-owned providers form one terminal ordering group after all native runtime providers and all admitted Console contribution providers.
+
+Every `ContainerProviderPlan::entries()` record MUST contain exactly the following six keys in canonical order:
 
 ```text
 moduleId
 providerClass
 moduleOrder
 providerOrder
+kind
+enabledTargets
 ```
 
-For application-owned entries:
+The canonical entry shape is:
 
 ```text
-moduleId = null
-moduleOrder = count(ModulePlan::topologicalOrder())
-providerOrder = contiguous zero-based declaration index
+array{
+    moduleId: non-empty-string|null,
+    providerClass: non-empty-string,
+    moduleOrder: int,
+    providerOrder: int,
+    kind: 'native'|'contribution'|'project-contribution'|'application',
+    enabledTargets: list<string>
+}
 ```
+
+The origin kinds identify:
+
+- `native`: a provider declared by an enabled target-local runtime module;
+- `contribution`: an admitted `enabled` Console provider declaration;
+- `project-contribution`: an admitted `installed-project` Console provider declaration;
+- `application`: a provider declared by the selected application's provider list.
 
 `moduleId = null` is reserved exclusively for application-owned provider entries.
 
-The plan stores class names and ordering metadata only. It never stores provider instances or definition operations.
+Module-owned entries MUST retain their canonical owner ModuleId.
 
-`ModuleResolution` and `ContainerProviderPlan` remain Kernel compile-time values. They are not part of the Foundation canonical definition model, runtime services, runtime seeds, generated artifact payloads, or fingerprint inputs.
+`enabledTargets` MUST be normalized to canonical AppTarget tokens, duplicate-free and sorted by byte-order `strcmp`.
+
+For Console composition, module-owned entries retain the actual owner-enabled membership derived from successfully resolved project target plans. Entries belonging to the same owner module MUST retain the same enabled-target membership.
+
+Native entries and ordinary contribution entries require non-empty enabled-target membership. An installed-project contribution MAY retain empty enabled-target membership.
+
+For non-Console native entries, `enabledTargets` contains only the selected application target.
+
+For application-owned entries, `enabledTargets` contains exactly the selected application target. It identifies actual provider composition, not module enablement.
+
+Ordering invariants are:
+
+- `moduleOrder` and `providerOrder` MUST be non-negative integers;
+- native `moduleOrder` is the owning module's zero-based position in the complete `ModulePlan::topologicalOrder()`;
+- native modules declaring no providers retain their topological positions without producing provider entries;
+- native `providerOrder` is the zero-based position in the module's declared provider list;
+- the first admitted Console contribution owner group starts at `count(ModulePlan::topologicalOrder())`;
+- every subsequent admitted Console contribution owner group increments `moduleOrder` by one;
+- declaration order is preserved within each contribution owner group, including mixed `contribution` and `project-contribution` entries;
+- contribution `providerOrder` is contiguous and zero-based across admitted declarations within the owner group;
+- the terminal application `moduleOrder` equals `count(ModulePlan::topologicalOrder())` plus the number of admitted Console contribution owner groups;
+- application `providerOrder` is the contiguous zero-based selected-target declaration index.
+
+All admitted provider classes MUST have exact reflected class identity, be instantiable without required constructor arguments, and implement `ContainerDefinitionProviderInterface`.
+
+Duplicate provider classes MUST fail case-insensitively across the complete selected provider plan, including collisions between different contribution tiers.
+
+Provider planning MUST NOT instantiate providers or resolve runtime services.
+
+`ContainerProviderPlan::providerClasses()` preserves the exact entry order and is a class-name projection of the canonical entry list.
+
+The plan contains scalar provider identity, ordering and origin data. It never stores provider instances or definition operations.
+
+`ModuleResolution` and `ContainerProviderPlan` remain Kernel compile-time values. Their objects and complete cross-target plans MUST NOT become runtime services, runtime seeds, artifact payload fields, or independent fingerprint inputs.
+
+For Console compilation, normalized provider identity and trusted command origin data participate in the canonical `DefinitionGraph` through the protected availability-context definition contribution. The provider plan object itself is not serialized.
 
 The canonical module-resolution snapshot and provider-plan ordering policy remain owned by:
 
@@ -351,9 +430,9 @@ The application provider declaration is independent of:
 
 An omitted target or an empty provider list contributes no application providers and MUST NOT disable the target.
 
-The same provider class MAY be declared independently in multiple target lists. Duplicate provider identities MUST be rejected case-insensitively within the complete selected module and application provider plan.
+The same provider class MAY be declared independently in multiple target lists. Duplicate provider identities MUST be rejected case-insensitively within the complete selected provider plan, including native runtime providers, admitted Console contribution providers, and selected-target application providers.
 
-Application-owned provider entries MUST follow all enabled module providers in exact declaration order.
+Application-owned provider entries MUST follow all native runtime providers and, for Console composition, all admitted Console contribution providers in exact selected-target declaration order.
 
 Applications without an application provider declaration MUST use the same canonical planning and graph compilation contracts.
 
@@ -431,7 +510,9 @@ Compile-mode orchestration that uses module composition supplies provider order 
 
 Neither path may sort provider FQCNs.
 
-`ContainerProviderPlan` eligibility is defined solely by `ContainerDefinitionProviderInterface`. Implementing `ServiceProviderInterface` is not a production provider-plan eligibility requirement.
+The declarative SPI requirement for `ContainerProviderPlan` admission is `ContainerDefinitionProviderInterface`. Implementing `ServiceProviderInterface` is not a production provider-plan eligibility requirement.
+
+Provider classes remain subject to canonical selected-target admission, contribution availability, duplicate-identity rejection, and class validation.
 
 The same provider implementation MUST be used by both modes whenever the provider implements the declarative SPI.
 
@@ -469,6 +550,25 @@ $builder->registerDefinitionProvider($this);
 A declarative provider MAY perform deterministic source-host prevalidation before delegation.
 
 `KernelServiceProvider::register()` MAY also register Kernel compile-host factories before delegating its runtime contribution.
+
+`CliServiceProvider::register()` additionally owns the source-only Kernel Ops command registration boundary.
+
+It registers `KernelOpsRequestResolver` and the six Kernel Ops command services:
+
+- `DebugModulesCommand`;
+- `ConfigValidateCommand`;
+- `ConfigDebugCommand`;
+- `ConfigCompileCommand`;
+- `ConfigHashCommand`;
+- `CacheVerifyCommand`.
+
+Their direct imperative service bindings and `cli.command` claims participate in actual provider-origin admission during Console source-host composition.
+
+These registrations consume the protected source-host `KernelOpsInterface` binding. They MUST NOT enter `CliServiceProvider::define()`, the canonical compiled runtime graph, or generated container artifacts.
+
+The source-only exception MUST NOT authorize Console contribution providers, application-owned providers, declaratively tagged command services, or command alias chains to depend exclusively on imperative source-host bindings.
+
+All declarative CLI runtime definitions remain owned by the canonical `define()` contribution.
 
 `WorkerServiceProvider::register()` MUST delegate its complete runtime contribution through:
 
@@ -632,7 +732,32 @@ These values MUST NOT appear in the Kernel runtime definition operations or comp
 
 ### Kernel source-operations-host-only boundary (MUST)
 
-`KernelOpsHostBooter::boot(KernelOpsHostInput $input): ContainerInterface` selects `AppTarget::Console` by delegating to `bootForTarget(KernelOpsHostInput $input, AppTarget $target): ContainerInterface`. The latter builds an explicit target-local source host from the canonical Bootstrap Phase A, module resolution, ConfigKernel Phase B, and resolved provider plan using the same selected target snapshot. It MUST NOT infer the target, inherit the Console provider plan for Web or API, or read a current artifact generation.
+`KernelOpsHostBooter::boot()`, `KernelOpsHostBooter::bootForTarget()`, and `KernelOpsHostBooter::bootForCommandTarget()` share one internal source-host composition pipeline.
+
+`KernelOpsHostBooter::boot(KernelOpsHostInput $input): ContainerInterface` selects `AppTarget::Console` and enables authoritative project-target admission for normal Kernel Ops execution. The effective project membership includes the mandatory Console source host.
+
+`KernelOpsHostBooter::bootForTarget(KernelOpsHostInput $input, AppTarget $target): ContainerInterface` builds the explicitly selected source host without imposing normal CLI project-target admission on unrestricted programmatic Kernel Ops composition.
+
+`KernelOpsHostBooter::bootForCommandTarget(KernelOpsHostInput $input, AppTarget $target, string $ownerModuleId): ContainerInterface` performs authoritative destination admission for a module-owned command.
+
+Command destination admission MUST use the canonical Bootstrap source snapshot to:
+
+- validate destination membership in the effective project target set;
+- validate the applicable Console owner-module exclusion;
+- resolve the destination's target-local module graph;
+- require actual owner-module participation in that graph.
+
+Destination admission MUST precede destination Phase-B configuration compilation and runtime provider registration. Kernel MUST NOT reconstruct the CLI catalog or independently repeat CLI command applicability calculation.
+
+The shared source-host pipeline resolves the selected target through canonical Bootstrap Phase A, module resolution, ConfigKernel Phase B, provider planning, and source definition application.
+
+Console composition uses `ModuleResolutionOrchestrator::resolveForContainerComposition()` with the authoritative Bootstrap source snapshot. The selected Console plan and successful project target plan projection supply one provider-planning input.
+
+Other target compositions use ordinary target-local module resolution.
+
+Only the selected target's Phase-B configuration and application providers participate in source-host construction. Resolving Console contribution eligibility MUST NOT boot other target runtime containers or import their configuration roots.
+
+Source hosting MUST NOT infer an execution target, inherit the Console provider plan for another target, or read a current artifact generation.
 
 The final source host contains the selected target's effective configuration, `ModulePlan`, `RuntimePathContext`, and `RuntimeDiagnosticsInput`. Host-owned metadata and operations services remain source-host-only. Boot preserves host-owned service/tag restrictions and translates failures through `KernelOpsFailedException`. Source hosting MUST NOT invoke a Kernel operation, perform owner-artifact operations, or start another UnitOfWork.
 
@@ -671,9 +796,13 @@ They MUST NOT appear as:
 
 The production `RuntimeContainerSeedIds` set MUST NOT include any source-operations-host-only id.
 
-Source-operations hosting does not change `ContainerProviderPlan` eligibility. Eligibility remains defined solely by `ContainerDefinitionProviderInterface`.
+Source-operations hosting consumes the same canonical provider-plan admission policy and declarative SPI as production graph compilation.
 
-For one-batch source registration, the source-operations host MAY adapt a canonical definition-only provider to `ServiceProviderInterface` through `KernelOpsSourceDefinitionProviderAdapter`.
+For one-batch source registration, the source-operations host uses the existing native provider registration entrypoint when the admitted native provider implements `ServiceProviderInterface`.
+
+Native definition-only providers, admitted Console contribution providers, and selected application-owned providers are adapted to `ServiceProviderInterface` through `KernelOpsSourceDefinitionProviderAdapter` where required.
+
+Console contribution and application-owned providers MUST contribute through their canonical declarative definitions rather than independent imperative source registration.
 
 That adapter MUST:
 
@@ -712,14 +841,13 @@ Source-host diagnostics construction uses the frozen `BootstrapConfig::appEnv()`
 
 ## Routing runtime contribution and runtime-seed boundary (MUST)
 
-`RoutingServiceProvider::define()` is the sole canonical closure-free contribution for source and compiled containers. It consumes the validated `routing` config root and MUST contribute the shared services and aliases for:
+`RoutingServiceProvider::define()` is the sole canonical closure-free contribution for the native Routing runtime graph in source and compiled containers. It consumes the validated `routing` config root and MUST contribute the shared services and aliases for:
 
 - route provider aggregation, template and reserved-domain admission, and `RoutesCompiler`;
 - Foundation `StablePhpArrayDumper`, `StablePhpArrayParser`, and `AtomicFileWriter` as shared stateless services;
 - `RoutesArtifactSchema`, `RoutesArtifactPath`, `RoutesArtifactWriter`, and `RoutesArtifactReader`;
 - `CompiledRouteTable`, `CompiledRouter`, and `RoutingArtifactReadiness`;
-- `RoutingMatchObserver` through `RoutingServiceFactory::matchObserver()`;
-- `RoutesCommandTargetResolver`, `RoutesCompileCommand`, and `RoutesValidateCommand` through the canonical stateless factory methods and `cli.command` tags.
+- `RoutingMatchObserver` through `RoutingServiceFactory::matchObserver()`.
 
 The aliases are:
 
@@ -754,13 +882,38 @@ Routing MUST consume the existing bindings through canonical service references.
 
 Provider definition production MUST NOT resolve route providers, read artifacts, hydrate the route table, instantiate commands, or boot a source host. The router and readiness service MUST consume the same shared lazily hydrated validated immutable table. Route provider resolution occurs only during explicit target-local source compilation. The compiler MUST reject artifact-runtime invocation.
 
-The command target resolver receives the existing `RuntimePathContext`, `RuntimeDiagnosticsInput`, and `ModulePlan`; `RoutingServiceFactory::commandTargetResolver()` explicitly constructs the stateless public `KernelOpsHostBooter` without registering it in the graph. Only command execution from the Console source host may invoke the booter for explicit Web or API compilation. `KernelOpsHostBooter`, `KernelOpsHostInput`, `KernelOpsInterface`, and `BootstrapConfig` MUST NOT enter the Routing runtime service definitions, required ids, or external runtime seed set.
+`RoutingConsoleServiceProvider::define()` is the canonical owner of the Routing command-side definitions.
+
+It is admitted exclusively through the `enabled` Console provider declaration of `platform.routing`.
+
+Its contribution contains:
+
+- `RoutesCommandTargetResolver`;
+- `RoutesCompileCommand`;
+- `RoutesValidateCommand`;
+- the two canonical `cli.command` tags with priority `0`.
+
+The command metadata and static execution scope MUST follow `docs/ssot/tags.md`. Both commands require explicit selection of an applicable Web or API target through the declared `app` option.
+
+The contribution requires the existing `RuntimePathContext`, `RuntimeDiagnosticsInput`, and `ModulePlan` services.
+
+`RoutingServiceFactory::commandTargetResolver()` explicitly constructs the stateless public `KernelOpsHostBooter` without registering it in the graph.
+
+Only command execution from a Console source host MAY invoke the canonical `bootForCommandTarget()` boundary for the explicitly selected Web or API destination.
+
+`RoutesCommandTargetResolver` MUST reject a non-Console host or a host with `RuntimeDiagnosticsInput::artifactGenerationLoaded() === true` before destination source-host composition. The presence of declarative Routing command definitions in a compiled Console graph does not authorize source boot or Routing artifact operations from that graph.
+
+The Console contribution MUST NOT define `RoutesCompiler`, `CompiledRouter`, route-table hydration services, or require the Console `routing` config root solely for command discovery or construction.
+
+Native Routing runtime providers MUST NOT register these command definitions or their `cli.command` tags.
+
+`KernelOpsHostBooter`, `KernelOpsHostInput`, `KernelOpsInterface`, and `BootstrapConfig` MUST NOT enter the Routing runtime or Console contribution service definitions, required ids, or external runtime seed set.
 
 Routing uses the same provider-plan resolution, ordered definition collection, graph merge, and completeness validation as other declarative providers. Artifact-only boot MUST NOT execute Routing providers as fallback. Owner artifact production and readiness remain governed by `docs/ssot/routing-artifact.md`, outside Kernel generation publication and verification.
 
 ## Worker runtime contribution and runtime-seed boundary (MUST)
 
-`WorkerServiceProvider::define()` is the canonical source for the complete Worker runtime contribution.
+`WorkerServiceProvider::define()` is the sole canonical source for the complete native Worker runtime contribution in source and compiled containers.
 
 It MUST define the Worker orchestration graph, including:
 
@@ -780,7 +933,6 @@ ApplicationWorker
 WorkerControlTransport
 WorkerControlProtocol
 WorkerControlServer
-WorkerControlClient
 WorkerChildReadinessChannel
 
 WorkerChildTable
@@ -796,19 +948,11 @@ ContainerWorkerProcessDriverResolver
 
 WorkerSupervisor
 ContainerWorkerSupervisorResolver
-
-WorkerStartCommand
-WorkerStopCommand
-WorkerStatusCommand
-WorkerHealthCommand
 ```
 
 It MUST define the aliases:
 
 ```text
-WorkerControlClientInterface
-    -> WorkerControlClient
-
 WorkerProcessDriverResolverInterface
     -> ContainerWorkerProcessDriverResolver
 
@@ -833,7 +977,6 @@ WorkerTaskSourceInterface
 WorkerProcessDriverResolverInterface
 ApplicationWorker
 WorkerSupervisorInterface
-WorkerControlClientInterface
 ```
 
 `ConfigRepositoryInterface`, `ModulePlan`, `RuntimePathContext`, and `TagRegistry` MAY be supplied by the surrounding runtime graph. `WorkerTaskSourceInterface` is a lazy selected runtime dependency resolved through `WorkerTaskSourceResolver` from `worker.task_source` contributions.
@@ -848,13 +991,96 @@ The Worker contribution MUST NOT register a built-in queue, HTTP, synthetic, or 
 
 Graph compilation MUST remain possible when no external source contribution exists. Missing selected-source capability is a child runtime startup failure before readiness, not a compile-host graph failure.
 
-`WorkerProcessDriverResolverInterface` remains required because `WorkerSupervisor` performs a deferred exact lookup of the selected process driver. `WorkerSupervisorInterface` remains required because `ContainerWorkerSupervisorResolver` resolves it lazily. `WorkerControlClientInterface` remains the live control dependency for stop/status/health commands.
+`WorkerProcessDriverResolverInterface` is required because `WorkerSupervisor` performs a deferred exact lookup of the selected process driver. `WorkerSupervisorInterface` is required because `ContainerWorkerSupervisorResolver` resolves it lazily.
+
+The native Worker runtime graph owns `WorkerControlServer`, `WorkerControlTransport`, `WorkerControlProtocol`, `WorkerLifecycleLock`, and `WorkerLifecycleLocatorStore`.
+
+The command-side `WorkerControlClient` service and `WorkerControlClientInterface` alias are not native Worker runtime prerequisites.
 
 `WorkerControlCredential` MUST NOT be declared as a container service, alias, tagged service, factory output, or runtime seed. `WorkerProcProcessHostTransport` remains proc-host-executable-owned infrastructure rather than a runtime-container service.
 
 The complete Worker contribution MUST contain no closure values. Task execution callbacks are not part of Worker container wiring; real application execution is represented by `WorkerTaskInterface::execute()` after task acquisition.
 
+### Worker Console command contributions (MUST)
+
+Worker command definitions are owned by two independently admitted Console providers.
+
+`WorkerConsoleServiceProvider::define()` is the canonical owner of the fixed-target Worker startup command contribution.
+
+It is admitted through the `enabled` Console provider declaration of `platform.worker`.
+
+Its contribution contains:
+
+```text
+WorkerCommandTargetResolver
+
+WorkerCommandTargetResolverInterface
+    -> WorkerCommandTargetResolver
+
+WorkerStartCommand
+```
+
+The provider requires `RuntimePathContext` and constructs the target resolver through `WorkerServiceFactory::workerCommandTargetResolver()`.
+
+It registers exactly the `WorkerStartCommand` command tag with canonical priority `0` and the declared fixed Worker target scope.
+
+Command discovery and construction MUST NOT resolve the Worker target host, `WorkerPoolSpec`, supervisor, process driver, or selected task source.
+
+`WorkerStartCommand` MUST obtain its startup resources from the destination admitted through `WorkerCommandTargetResolver` and the canonical Kernel `bootForCommandTarget()` boundary.
+
+Worker startup MUST consume the destination Worker configuration, actual Worker `ModulePlan`, authoritative Worker `RuntimePathContext`, and Worker artifact root.
+
+The startup runtime guard MUST precede supervisor, task-source, and child-process construction where applicable.
+
 Resolving `WorkerStartCommand` MUST NOT resolve the selected task source. Source resolution/readiness occurs in the child only after `WorkerRuntimeEntrypointGuard` passes.
+
+`WorkerLifecycleConsoleServiceProvider::define()` is the canonical owner of project-wide Worker lifecycle command definitions.
+
+It is admitted through the `installed-project` Console provider declaration of `platform.worker`.
+
+Its command-side service identities are:
+
+```text
+platform.worker.console.service-factory
+platform.worker.console.control-transport
+platform.worker.console.control-protocol
+platform.worker.console.lifecycle-lock
+platform.worker.console.lifecycle-locator-store
+
+WorkerControlClient
+
+WorkerControlClientInterface
+    -> WorkerControlClient
+
+WorkerStopCommand
+WorkerStatusCommand
+WorkerHealthCommand
+```
+
+The provider MUST reuse the canonical lifecycle construction operations of `WorkerServiceFactory` through its own command-side factory identity.
+
+The Console-side transport, protocol, lifecycle-lock, and locator-store definitions MUST use distinct service identities from the native Worker runtime graph while preserving the canonical physical project lifecycle resources.
+
+`WorkerLifecycleConsoleServiceProvider` exclusively owns:
+
+- the canonical `WorkerControlClient` service definition;
+- the `WorkerControlClientInterface` alias;
+- the corresponding `WorkerControlClientInterface` required-service declaration;
+- the three lifecycle command definitions and their canonical `cli.command` tags with priority `0`.
+
+Its required external services are `RuntimePathContext`, `TracerPortInterface`, `MeterPortInterface`, `LoggerInterface`, and `Stopwatch`.
+
+All three lifecycle commands declare general project scope and consume `WorkerControlClientInterface`.
+
+Their contribution MUST remain independently composable without Worker target membership, the native Worker runtime provider, the native WorkerServiceFactory service identity, Worker runtime configuration, or a current Worker artifact generation.
+
+Lifecycle command execution consumes the canonical project-local lifecycle lock and authoritative locator without booting the Worker destination runtime container or constructing startup resources.
+
+Native Worker runtime definitions MUST NOT register the four command services, their command tags, or the command-side control-client binding.
+
+When native Worker runtime and Worker Console contribution providers participate in the same Console composition, their service identities MUST NOT replace each other. Exactly one canonical `WorkerControlClient` binding and corresponding `WorkerControlClientInterface` alias MUST exist.
+
+All command metadata and scope semantics remain governed by `docs/ssot/tags.md`.
 
 ## Definition context (MUST)
 
@@ -1255,7 +1481,7 @@ Definition lifecycle does not alter tag dedupe, tag priority, or tag discovery o
 
 ## Collision and dedupe law (MUST)
 
-The canonical operation application semantics are:
+For admitted provider contributions, the canonical operation application semantics are:
 
 ```text
 service definition collision -> later wins
@@ -1275,6 +1501,10 @@ The Foundation model MUST NOT infer provider order from provider FQCNs, manifest
 The model MUST NOT globally sort providers or operations.
 
 Consumers MUST NOT reconstruct provider order after operation application.
+
+Kernel provider-origin admission MUST consume actual provider-local registration evidence before definition merging or source definition application can conceal ownership conflicts.
+
+This admission does not alter Foundation later-binding-wins or first-wins semantics for admitted operations and does not introduce command-specific collision policy into the Foundation definition model.
 
 ## Deterministic value law (MUST)
 
@@ -1724,7 +1954,13 @@ The source operations host MUST reuse the same admission policy through:
 Coretsia\Kernel\Ops\KernelOpsSourceDefinitionProviderAdapter
 ```
 
-The source adapter MUST preserve the existing operation stream and validate only the operations contributed by the current application-owned provider.
+The source adapter MUST preserve the complete shared operation stream.
+
+During captured provider registration, immediate application contribution admission MUST receive only the current provider's declarative operations and provider-local required-service declarations, with `operationOffset = 0`.
+
+Required-service declarations made by preceding providers MUST NOT appear in the local admission input unless explicitly declared again by the current provider.
+
+Provider-local validation MUST NOT remove shared declarations, alter operation order, or execute the provider more than once.
 
 Application ownership admission MUST NOT mutate, canonicalize, normalize, or rewrite admitted descriptor values.
 
@@ -1795,9 +2031,136 @@ After all provider definition sets have been merged and normalized, `ContainerGr
 - runtime-seed override rejection;
 - compile-host leakage rejection.
 
-Module-owned provider registration and existing Kernel compile-host source-host wiring remain unchanged.
+Native module-owned provider definitions and protected Kernel compile-host source-host wiring remain subject to their respective canonical ownership boundaries.
 
 No additional protected-service registry, application-specific validator, or independent graph compilation mechanism is permitted.
+
+## Console provider registration and contribution admission (MUST)
+
+Kernel owns actual provider registration admission through the existing `ContainerGraphCompletenessValidator`.
+
+`validateProviderRegistrations()` consumes the exact ordered `ContainerProviderPlan`, corresponding provider-local registration evidence, and the selected composition's Console state.
+
+Each registration evidence record contains:
+
+```text
+definitions
+imperativeOperations
+```
+
+`definitions` is the provider-local immutable `ContainerDefinitionSet`, including that provider's required-service declarations.
+
+`imperativeOperations` contains the actual immediate registration operations captured by Foundation source registration. Production compiled definition collection supplies an empty imperative operation list.
+
+Every evidence record MUST correspond to exactly one provider-plan entry by its ordered position.
+
+### Source and compiled registration provenance
+
+Source-host composition MUST capture actual registrations through `ContainerBuilder::registerProviders()` before applying the complete shared declarative definition set.
+
+Immediate registrations and declarative operations MUST retain their actual provider association.
+
+Immediate source tag claims MUST be captured before `TagRegistry` duplicate collapse can discard their evidence.
+
+The admission policy evaluates immediate operations in provider order before the declarative operation stream, preserving canonical source application semantics.
+
+Direct mutable access to the tag registry MUST NOT bypass observed provider registration.
+
+Production graph compilation MUST obtain the equivalent registration evidence directly from each provider's actual canonical definition set before merging.
+
+For each actual `cli.command` registration, Kernel MUST derive trusted origin from the corresponding admitted provider-plan entry.
+
+Provider origin MUST NOT be supplied by command tag metadata or inferred from service-id naming conventions.
+
+Console composition MUST reject:
+
+- the same command service id claimed by different providers;
+- replacement of a claimed command binding by a different provider, including replacement without repeating the command tag;
+- command alias chains that cross conflicting provider ownership;
+- command bindings that resolve to protected runtime seeds or source-host identities;
+- invalid declarative service/alias binding collisions;
+- declarative command tags or aliases depending exclusively on imperative source-host bindings.
+
+The directly registered source-only Kernel Ops command bindings are admitted through actual native provider evidence without introducing their definitions into the compiled graph.
+
+Repeated admitted tag claims within the same provider origin retain Foundation first-wins behavior.
+
+Admission MUST preserve unrelated native and application-owned service override semantics.
+
+### Console contribution definition ownership
+
+Both `contribution` and `project-contribution` entries MUST use declarative provider definitions and pass the canonical contribution ownership restrictions.
+
+Console contributions MUST NOT:
+
+- register imperative operations;
+- define or replace Core contracts, Foundation, Kernel, or PSR service identities;
+- define or replace reserved Kernel or Foundation parameter namespaces;
+- replace service bindings or parameters owned by another provider;
+- register non-`cli.command` tags;
+- import foreign runtime configuration or unrelated runtime service graphs.
+
+Every contributed service, alias, and parameter MUST belong to the actual command dependency topology.
+
+Required-service declarations and command dependency references MUST be satisfiable by canonical declarative bindings or explicitly permitted runtime seeds.
+
+Graph-owned alias targets and service-method factory services MUST terminate in valid declarative graph bindings.
+
+Console contributions MUST NOT satisfy their dependency requirements through source-only imperative bindings.
+
+Contribution ownership admission MUST occur before definition merging or source definition application.
+
+Final compiled graph completeness validation remains mandatory and MUST NOT be replaced by registration-origin or contribution admission.
+
+Non-Console composition MUST NOT admit Console contribution entries or calculate a Console command origin projection.
+
+### Protected command availability context
+
+The read-only availability port is:
+
+```text
+Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface
+```
+
+Kernel-owned Console composition supplies:
+
+```text
+Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext
+```
+
+The context exposes effective project membership through `projectTargets()` and trusted origin through `originForService(string $serviceId)`.
+
+Its membership comes from the authoritative `ModuleResolution`; its service origins come exclusively from actual admitted registration evidence.
+
+A provider MUST NOT define, replace, alias, tag, or construct either protected availability-context service identity through its own provider definitions.
+
+Provider operations MUST NOT use either protected identity as a service-method factory service or alias target.
+
+Providers MAY consume the canonical context through permitted service argument references and required-service declarations.
+
+The following parameter identities are reserved exclusively for the canonical Kernel Console availability definition contribution:
+
+```text
+kernel.console.project_targets
+kernel.console.service_origins
+kernel.console.provider_plan
+```
+
+Provider contributions MUST NOT define or replace these parameters.
+
+Source-host composition validates the canonical target and origin records and installs the immutable context under both the concrete implementation identity and the public Contracts port.
+
+Production graph compilation validates the same constructor record representation and contributes the context service, port alias, and normalized identity parameters through the canonical definition model.
+
+The context is not an external artifact-runtime seed.
+
+Source and compiled composition MUST preserve equivalent declarative command registration, trusted origin, effective project membership, and owner-enabled target membership. The source-only Kernel Ops registrations remain separate from compiled declarative command definitions.
+
+The context does not discover commands, execute providers, or calculate CLI catalog presentation or command applicability.
+
+CLI scope validation, effective command availability, and public command descriptor semantics are owned by `docs/ssot/tags.md`.
+
+Foundation MUST NOT interpret trusted command origins, Console contribution policy, or command applicability.
 
 ## Source-runtime adapter (MUST)
 
@@ -1850,7 +2213,13 @@ For source provider registration, `ContainerBuilder::register()` and `registerPr
 
 Providers MUST execute in exact caller-supplied order.
 
-The owner of the shared collection MUST call `build()` once and `applyDefinitions()` once.
+The owner of the shared collection MUST finalize one complete definition set and apply it once through `applyDefinitions()`.
+
+Captured provider registration MAY build immutable intermediate snapshots solely to extract provider-local registration evidence for admission.
+
+Provider-local snapshots MUST NOT be applied independently.
+
+Immediate contribution admission and complete batch admission MUST preserve the shared definition builder, the complete ordered descriptor stream, and the final deduplicated required-service set.
 
 A declarative registration batch MUST NOT contain imperative-only providers.
 
@@ -2003,8 +2372,12 @@ one compile / hash / verify operation
     -> RuntimeContainerGraphCompiler::compile()
         -> ContainerProviderPlanResolver::resolve()
         -> one ordered ContainerProviderPlan
-        -> ordered provider definition collection
-        -> application contribution ownership admission
+        -> ordered native runtime provider definition collection
+        -> ordered admitted Console contribution definition collection, only for Console
+        -> ordered selected-target application provider definition collection
+        -> provider-local contribution ownership admission
+        -> actual provider registration and command origin admission
+        -> canonical Console availability definition contribution, only for Console
         -> ordered ContainerDefinitionSet merge
         -> ContainerCompiler
         -> DefinitionGraph
@@ -2019,7 +2392,11 @@ Application provider declarations are evaluated only after successful Phase-B co
 
 `ArtifactCompiler`, `CacheVerifier`, and the configuration-hashing operation MUST use the same canonical graph-production policy.
 
-Kernel source operations hosting MUST resolve the same target-local provider plan after successful Phase-B validation and MUST preserve the same module and application provider ordering.
+Kernel source operations hosting MUST resolve the same canonical provider plan after successful selected-target Phase-B validation.
+
+It MUST preserve native runtime provider order, admitted Console contribution order for Console composition, and exact selected-target application provider order.
+
+Source and compiled collection MUST reuse the same declarative provider definitions, contribution admission policy, and trusted command origin association.
 
 Neither source-host composition nor production graph compilation may introduce a second provider discovery or registration mechanism.
 
@@ -2035,17 +2412,24 @@ Production boot MUST NOT read `apps/providers.php`, execute declarative provider
 
 A resolved `ContainerProviderPlan`:
 
-- identifies and orders enabled module and selected-target application provider classes;
+- identifies and orders native runtime providers, admitted Console contribution providers, and selected-target application providers;
+- retains canonical provider origin and enabled-target membership;
 - contains no provider instances;
 - contains no definition operations;
 - does not authorize a second Composer metadata read;
-- does not become runtime state or artifact payload data.
+- does not become a runtime service or an independent artifact payload.
 
 `RuntimeContainerGraphCompiler` owns provider instantiation and definition collection after provider planning.
 
-Collection MUST consume the existing plan order and the same `ModuleResolution` snapshot.
+Collection MUST consume the exact plan entry order and the same `ModuleResolution` snapshot.
 
-Application provider declarations influence the canonical graph only through their admitted provider-produced definitions. Provider-plan metadata, provider class inventories, and declaration file paths do not become independent graph or fingerprint inputs.
+Each provider MUST be instantiated only at its ordered production definition-collection step.
+
+Provider declarations influence the canonical graph through admitted provider-produced definitions and, for Console composition, the normalized provider and trusted command-origin identity represented by the canonical availability definition contribution.
+
+Provider-plan objects, complete project module plans, independent provider inventories, and declaration file paths MUST NOT become separate fingerprint inputs.
+
+Console availability identity participates in the existing canonical graph fingerprint through deterministic definition values, not a second graph or fingerprint mechanism.
 
 ### Active Worker compilation boundary (MUST)
 
@@ -2077,7 +2461,7 @@ The active boundary is:
 - This document does not make provider execution part of artifact-only runtime boot.
 - The Foundation source adapter does not validate final required-service completeness; Kernel production graph compilation does.
 - This document does not own module-provider ordering; it consumes the order resolved under ADR-0024 when compile-time orchestration supplies one.
-- This document does not define `ModuleResolution` or `ContainerProviderPlan` construction.
+- This document does not own installed manifest discovery or `ModuleResolution` construction; it defines the canonical provider-plan consumption, entry semantics, and contribution admission boundaries.
 - This document does not instantiate providers during provider-plan resolution.
 - This document does not define config merge order.
 - This document does not define config provenance.
@@ -2167,7 +2551,7 @@ ModuleResolution + authoritative application root
     -> ContainerProviderPlan
 ```
 
-The plan contains enabled module providers followed by selected-target application providers.
+The plan contains native runtime providers, admitted Console contribution providers when composing Console, and selected-target application providers.
 
 For every planned provider entry, orchestration MUST:
 
@@ -2176,9 +2560,13 @@ For every planned provider entry, orchestration MUST:
 3. invoke the canonical `define()` contribution with the shared compiled-config context;
 4. build one immutable provider definition set;
 5. validate application-owned contribution ownership when the plan entry is application-owned;
-6. append the admitted set to the ordered provider-set list.
+6. retain the definition set as ordered provider-local registration evidence.
 
-After all planned providers contribute, orchestration merges the sets:
+After all planned providers contribute, orchestration validates the complete registration evidence through `ContainerGraphCompletenessValidator::validateProviderRegistrations()`.
+
+For Console composition, orchestration appends the canonical availability-context definition set containing normalized effective project membership, trusted command origins, and ordered admitted provider identity.
+
+Orchestration then merges the complete admitted definition sets:
 
 ```php
 $completeSet = ContainerDefinitionSet::merge(
@@ -2198,7 +2586,8 @@ complete ContainerDefinitionSet
 It MUST NOT:
 
 - sort `ContainerProviderPlan::providerClasses()`;
-- reorder module-declared providers;
+- reorder native module-declared providers;
+- reorder admitted Console contribution owner groups or their provider declarations;
 - reorder selected-target application providers;
 - reorder provider definition sets before merge;
 - apply provider sets independently;
@@ -2206,7 +2595,8 @@ It MUST NOT:
 - reread application provider declaration metadata as an independent fingerprint input;
 - re-run `ModuleResolutionOrchestrator` or pure `ModulePlanResolver`;
 - place provider objects into `ContainerDefinitionSet`;
-- bypass application contribution ownership admission;
+- bypass application or Console contribution ownership admission;
+- bypass actual provider registration and trusted command origin admission;
 - bypass final completeness validation.
 
 ### Combining already-built definition sets
@@ -2335,6 +2725,20 @@ packages/core/kernel/tests/Integration/ContainerProviderPlanIncludesApplicationP
 packages/core/kernel/tests/Integration/ApplicationProviderSourceCompiledParityTest.php
 ```
 
+Console provider planning, registration admission, composition, and source/compiled parity:
+
+```text
+packages/core/kernel/tests/Unit/ContainerProviderPlanConsoleContributionTest.php
+packages/core/kernel/tests/Contract/ConsoleProviderOriginAdmissionContractTest.php
+packages/core/kernel/tests/Integration/ConsoleContributionProviderCompositionTest.php
+packages/core/kernel/tests/Integration/ConsoleContributionSourceCompiledParityTest.php
+packages/core/kernel/tests/Integration/ConsoleContributionFingerprintTest.php
+packages/platform/http/tests/Contract/HttpConsoleServiceProviderContractTest.php
+packages/platform/routing/tests/Contract/RoutingConsoleServiceProviderContractTest.php
+packages/platform/worker/tests/Contract/WorkerConsoleServiceProviderContractTest.php
+packages/platform/worker/tests/Integration/WorkerCommandUsesWorkerTargetHostTest.php
+```
+
 Configured artifact runtime input resolution:
 
 ```text
@@ -2421,8 +2825,17 @@ Additional tests SHOULD cover:
 - Worker provider output containing no closures;
 - `WorkerSupervisorInterface` lazy-resolution ordering;
 - Worker runtime definitions containing only canonical lifecycle services and no duplicate control-server abstractions;
-- presence of `WorkerControlClientInterface` and `WorkerSupervisorInterface` aliases;
-- presence of `WorkerHealthCommand`;
+- presence of the native `WorkerSupervisorInterface` alias and native supervisor-resolution dependencies;
+- absence of command-side control-client definitions, aliases, and required-service declarations from the native Worker provider;
+- absence of Routing and Worker command registrations from their respective native runtime providers;
+- presence of the actual admitted Routing command definitions and tags through `RoutingConsoleServiceProvider`;
+- rejection of Routing command execution from non-Console and artifact-runtime hosts before destination source-host composition, while preserving lazy command construction and source/compiled definition parity;
+- presence of the actual admitted Worker startup command through `WorkerConsoleServiceProvider`;
+- presence of the actual admitted Worker lifecycle commands through `WorkerLifecycleConsoleServiceProvider`;
+- exclusive lifecycle-provider ownership of `WorkerControlClient`, `WorkerControlClientInterface`, and its required-service declaration;
+- independent lifecycle command composition without the native Worker runtime graph;
+- non-conflicting native Worker runtime and Console lifecycle service identities;
+- canonical Worker destination configuration, module participation, runtime paths, and child artifact root;
 - exact lazy selected-driver resolution without process-driver tags;
 - lazy exact-one selection of only the matching task-source service;
 - `RuntimePathContext::class` remaining visible as a required service id;
@@ -2443,9 +2856,20 @@ Additional tests SHOULD cover:
 - no autoloading of unselected-target provider classes;
 - selected-target provider class identity and instantiability validation;
 - exact selected-target application provider declaration order;
-- terminal application provider ordering after every enabled module provider;
+- exact six-key provider-plan entry shape and canonical origin kinds;
+- actual successful owner-enabled target membership;
+- canonical Console contribution owner-group ordering and provider declaration order;
+- exact contribution and application `moduleOrder` values when native modules declare no providers;
+- terminal application provider ordering after native runtime and admitted Console contribution providers;
 - contiguous application provider ordering metadata;
-- case-insensitive provider identity uniqueness across the selected module and application provider plan;
+- case-insensitive provider identity uniqueness across all selected provider tiers;
+- independent provider-local required-service capture and complete shared definition-set application;
+- cross-origin command claim and binding replacement rejection before catalog construction;
+- rejection of provider definitions or tags targeting protected availability-context identities;
+- preservation of source-only Kernel Ops registrations outside the compiled graph;
+- source/compiled equivalence of declarative command origin and availability;
+- canonical graph identity changes when normalized Console provider or origin inputs change;
+- absence of foreign target runtime or configuration imports through Console contributions;
 - provider class sharing across independent application targets;
 - no provider instances in `ContainerProviderPlan`;
 - application provider source/compiled definition parity;
@@ -2470,19 +2894,19 @@ When a declarative runtime provider contributes canonical container definitions:
 7. the shared source definition batch is applied once;
 8. Kernel compile-host services and runtime-only seeds remain outside runtime definition contributions;
 9. service, alias, and parameter collisions use later-wins behavior for admitted operations;
-10. duplicate tag pairs use first-wins behavior;
+10. admitted duplicate tag pairs use first-wins behavior;
 11. source-container factory closures created for definition application exist only inside the Foundation adapter;
 12. runtime execution callbacks remain outside canonical definition values and generated artifacts;
-13. application-owned definition contributions pass ownership admission before source definition application;
+13. canonical source-host composition captures provider-local registration evidence and admits application-owned and Console contributions before shared definition application, then installs the protected availability context for Console;
 14. production compile-time orchestration obtains one `ModuleResolution`, one validated compiled Phase-B configuration, and the authoritative application root;
 15. `ContainerProviderPlanResolver` resolves one ordered provider plan from that snapshot and root;
-16. module providers retain module topological order and declared provider order;
-17. selected-target application providers follow all enabled module providers in exact declaration order;
-18. application-owned plan entries use `moduleId = null` and contiguous terminal ordering metadata;
+16. native runtime providers retain target-local module topological order and declared provider order;
+17. admitted Console contribution providers follow native providers in canonical owner-module and declaration order; selected-target application providers form the terminal group;
+18. provider entries retain canonical origin, enabled-target membership, and ordering metadata; application-owned entries use `moduleId = null`;
 19. provider planning creates no provider instances;
-20. `RuntimeContainerGraphCompiler` instantiates providers in exact plan order and invokes the same canonical provider contributions;
-21. each application-owned contribution passes ownership admission before its definition set is merged;
-22. one immutable definition set is built per provider and all sets are merged in exact plan order;
+20. `RuntimeContainerGraphCompiler` instantiates providers in exact plan order and invokes the same canonical declarative contributions;
+21. application-owned and Console contributions pass ownership admission, and actual provider registration evidence is validated before definition merging;
+22. one immutable definition set is built per provider; the canonical availability definition set is appended for Console composition, and all sets are merged in exact order;
 23. `ContainerCompiler` produces one deterministic `DefinitionGraph`;
 24. `ContainerGraphCompletenessValidator` rejects incomplete runtime topology before artifact write or expected-artifact comparison;
 25. `ArtifactCompiler`, configuration hashing, and `CacheVerifier` consume the same canonical graph-production path;

@@ -22,9 +22,12 @@ use Coretsia\Contracts\Config\ConfigRuleset;
 use Coretsia\Kernel\Config\ConfigValidator;
 use Coretsia\Platform\Cli\Command\WorkflowListCommand;
 use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
+use Coretsia\Platform\Cli\Exception\WorkflowDefinitionInvalidException;
 use Coretsia\Platform\Cli\Exception\WorkflowNotFoundException;
 use Coretsia\Platform\Cli\Provider\CliServiceFactory;
 use Coretsia\Platform\Cli\Tests\Integration\Support\CliIntegrationTestCase;
+use Coretsia\Platform\Cli\Tests\Integration\Support\ExternalOwnerCommand;
+use Coretsia\Platform\Cli\Tests\Integration\Support\ExternalOwnerServiceProvider;
 use Coretsia\Platform\Cli\Tests\Integration\Support\RecordingOwnerCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\WorkflowIntegrationFixture;
 use Coretsia\Platform\Cli\Workflow\WorkflowSchema;
@@ -58,10 +61,31 @@ final class WorkflowDefinitionsRequireNoFilesystemScanningTest extends CliIntegr
         $previous = \getcwd();
         self::assertIsString($previous);
         $definition = self::definition();
+        $definitions = [
+            'configured' => $definition,
+            'unavailable' => [
+                'summary' => 'Workflow referencing an unregistered command.',
+                'steps' => [
+                    ['command' => ExternalOwnerCommand::NAME, 'arguments' => [], 'options' => []],
+                ],
+            ],
+        ];
         try {
             self::write($root . '/workflow.php', '<?php return ["ghost" => ["summary" => "Injected", "steps" => []]];');
             self::write($root . '/config/workflows/ghost.php', '<?php return ["ghost" => true];');
             self::write($root . '/unrelated/project/workflow.json', '{"ghost":true}');
+            self::write(
+                $root . '/config/commands/external.php',
+                '<?php return ' . \var_export([ExternalOwnerServiceProvider::class], true) . ';',
+            );
+            self::write(
+                $root . '/unrelated/project/providers.php',
+                '<?php return ' . \var_export([ExternalOwnerServiceProvider::class], true) . ';',
+            );
+            self::write(
+                $root . '/config/workflows/unavailable.php',
+                '<?php return ' . \var_export(['unavailable' => $definition], true) . ';',
+            );
             self::assertTrue(\chdir($root));
 
             $empty = new WorkflowIntegrationFixture([]);
@@ -69,8 +93,39 @@ final class WorkflowDefinitionsRequireNoFilesystemScanningTest extends CliIntegr
             self::assertSame(1, $empty->run(['workflow:run', 'ghost', '--format=json'])['exit']);
 
             RecordingOwnerCommand::reset();
-            $configured = new WorkflowIntegrationFixture(['configured' => $definition]);
+            ExternalOwnerCommand::reset();
+
+            $configured = new WorkflowIntegrationFixture($definitions);
             self::assertSame(['configured'], \array_keys($configured->workflows->definitions()));
+            self::assertNull($configured->commands->find(ExternalOwnerCommand::NAME));
+
+            $unavailable = $configured->run(['workflow:run', 'unavailable', '--format=json']);
+            self::assertSame(1, $unavailable['exit']);
+            self::assertSame('', $unavailable['stderr']);
+            self::assertSame([
+                [
+                    'code' => WorkflowDefinitionInvalidException::ERROR_CODE,
+                    'message' => WorkflowDefinitionInvalidException::REASON_COMMAND_UNKNOWN,
+                    'type' => 'error',
+                ],
+            ], WorkflowIntegrationFixture::document($unavailable)['data']['records']);
+
+            self::assertSame([WorkflowRunCommand::class], $configured->container->resolved);
+            self::assertSame(0, $configured->runtime->calls);
+            self::assertSame(0, RecordingOwnerCommand::$constructed);
+            self::assertSame(0, RecordingOwnerCommand::$executed);
+            self::assertSame(0, ExternalOwnerCommand::$constructed);
+            self::assertSame(0, ExternalOwnerCommand::$executed);
+            self::assertStringNotContainsString(ExternalOwnerCommand::NAME, $unavailable['stdout']);
+
+            $list = $configured->run(['workflow:list', '--format=json']);
+            self::assertSame(0, $list['exit']);
+            self::assertSame([
+                [
+                    'name' => 'configured',
+                    'summary' => 'Configured only.',
+                ],
+            ], WorkflowIntegrationFixture::document($list)['data']['records'][0]['payload']['workflows']);
             $result = $configured->run(['workflow:run', 'configured', '--format=json']);
             self::assertSame(0, $result['exit'], $result['stderr']);
             self::assertSame(1, RecordingOwnerCommand::$executed);
@@ -78,9 +133,18 @@ final class WorkflowDefinitionsRequireNoFilesystemScanningTest extends CliIntegr
             self::assertSame(1, $configured->run(['workflow:run', 'ghost', '--format=json'])['exit']);
 
             self::assertTrue(\chdir($previous));
-            $withoutFiles = new WorkflowIntegrationFixture(['configured' => $definition]);
+            $withoutFiles = new WorkflowIntegrationFixture($definitions);
             self::assertSame(['configured'], \array_keys($withoutFiles->workflows->definitions()));
+            self::assertNull($withoutFiles->commands->find(ExternalOwnerCommand::NAME));
+
+            $withoutFilesUnavailable = $withoutFiles->run(['workflow:run', 'unavailable', '--format=json']);
+            self::assertSame($unavailable, $withoutFilesUnavailable);
+            self::assertSame(0, $withoutFiles->runtime->calls);
+            self::assertSame([WorkflowRunCommand::class], $withoutFiles->container->resolved);
+
             self::assertSame(0, $withoutFiles->run(['workflow:run', 'configured', '--format=json'])['exit']);
+            self::assertSame(0, ExternalOwnerCommand::$constructed);
+            self::assertSame(0, ExternalOwnerCommand::$executed);
         } finally {
             \chdir($previous);
             self::removeTree($root);

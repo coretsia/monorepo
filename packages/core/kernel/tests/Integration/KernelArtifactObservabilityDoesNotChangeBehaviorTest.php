@@ -482,7 +482,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function envRepository(): EnvRepositoryInterface
     {
-        return new class() implements EnvRepositoryInterface {
+        return new class () implements EnvRepositoryInterface {
             public function has(string $name): bool
             {
                 return false;
@@ -537,7 +537,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function noopTracer(): TracerPortInterface
     {
-        return new class() implements TracerPortInterface {
+        return new class () implements TracerPortInterface {
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
                 return KernelArtifactObservabilityDoesNotChangeBehaviorTest::span($name);
@@ -566,7 +566,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function failingTracer(): TracerPortInterface
     {
-        return new class() implements TracerPortInterface {
+        return new class () implements TracerPortInterface {
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
                 throw new \RuntimeException('observability-tracer-failure');
@@ -589,7 +589,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     public static function span(string $name): SpanInterface
     {
-        return new class($name) implements SpanInterface {
+        return new class ($name) implements SpanInterface {
             public function __construct(
                 private readonly string $name,
             ) {
@@ -624,7 +624,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function noopMeter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }
@@ -637,7 +637,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function failingMeter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
                 throw new \RuntimeException('observability-meter-failure');
@@ -657,7 +657,7 @@ final class KernelArtifactObservabilityDoesNotChangeBehaviorTest extends TestCas
 
     private static function failingLogger(): LoggerInterface
     {
-        return new class() extends AbstractLogger {
+        return new class () extends AbstractLogger {
             public function log($level, string|\Stringable $message, array $context = []): void
             {
                 throw new \RuntimeException('observability-logger-failure');

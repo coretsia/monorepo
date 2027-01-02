@@ -19,49 +19,35 @@ status: accepted
 owner: core/foundation
 ```
 
-## Supersession / follow-up note
+## Reset orchestration policy
 
-This ADR preserves the historical decision context for epic `1.200.0`.
-
-At the time of this decision, enhanced reset ordering, reset metadata planning, and typed reset failure taxonomy were intentionally deferred to epic `1.250.0`.
-
-That follow-up work is now materialized by epic `1.250.0`.
-
-Canonical live policy for enhanced reset planning, execution ordering, reset tag meta semantics, deterministic reset errors, and reset-specific observability is owned by:
+Canonical policy for reset planning, execution ordering, reset tag metadata, deterministic reset errors, and reset-specific observability is owned by:
 
 ```text
 docs/ssot/reset-tags.md
 ```
 
-The enhanced reset decision is recorded by:
+The architectural decision is recorded by:
 
 ```text
 docs/adr/ADR-0019-enhanced-reset-long-running.md
 ```
 
-Historical future/deferred wording in this ADR should be read as describing the state of the `1.200.0` decision, not current live reset policy.
+## Json-like normalization and stable JSON serialization
 
-## Json-like normalization and stable JSON serialization follow-up note
-
-This ADR preserves the historical decision context for the `1.200.0` Foundation stable JSON encoder.
-
-At the time of this decision, `StableJsonEncoder` owned its local recursive json-like normalization rules.
-
-That baseline json-like value validation and recursive deterministic normalization policy is now materialized as a reusable Foundation primitive by epic `1.275.0`.
-
-Canonical live policy for baseline runtime json-like value validation, recursive deterministic normalization, safe path/reason diagnostics, reason token ownership, and stable JSON encode/decode root-shape entrypoints is owned by:
+Canonical policy for baseline runtime json-like value validation, recursive deterministic normalization, safe path/reason diagnostics, reason token ownership, and stable JSON encode/decode root-shape entrypoints is owned by:
 
 ```text
 docs/ssot/json-like-runtime-values.md
 ```
 
-The json-like runtime value decision is recorded by:
+The architectural decision is recorded by:
 
 ```text
 docs/adr/ADR-0004-foundation-json-like-runtime-values.md
 ```
 
-The canonical live implementation is:
+The canonical implementation is:
 
 ```text
 Coretsia\Foundation\Serialization\JsonLikeNormalizer
@@ -70,9 +56,9 @@ Coretsia\Foundation\Serialization\StableJsonEncoder
 Coretsia\Foundation\Serialization\StableJsonDecoder
 ```
 
-`StableJsonEncoder` remains the Foundation stable JSON encoder, but it now delegates baseline json-like normalization to `JsonLikeNormalizer`.
+`StableJsonEncoder` delegates baseline json-like validation and recursive deterministic normalization to `JsonLikeNormalizer`.
 
-`StableJsonDecoder` is the Foundation stable JSON decoder. It decodes JSON objects as `stdClass` first, decodes JSON arrays as lists, converts accepted decoded JSON shapes into baseline json-like runtime values, and delegates final baseline validation and deterministic recursive normalization to `JsonLikeNormalizer`.
+`StableJsonDecoder` decodes JSON objects as `stdClass` first, decodes JSON arrays as lists, converts accepted decoded JSON shapes into baseline json-like runtime values, and delegates final baseline validation and deterministic recursive normalization to `JsonLikeNormalizer`.
 
 The generic `encode()` / `encodeStable()` and `decode()` / `decodeStable()` paths are shape-insensitive at the root.
 
@@ -100,23 +86,19 @@ Empty root lists encoded through `encodeList()` / `encodeStableList()` are emitt
 
 Empty JSON object `{}` and empty JSON array `[]` both normalize to PHP `[]` in generic decode mode.
 
-Nested empty object/list distinction is not preserved by the baseline json-like model. Schema-specific formats must not rely on that distinction unless a shape-preserving encoder/decoder is introduced.
+Nested empty object/list distinction is not preserved by the baseline json-like model. Schema-specific formats MUST NOT rely on that distinction.
 
-Historical wording in this ADR that describes `StableJsonEncoder` as directly owning recursive json-like normalization should be read as describing the state of the `1.200.0` decision, not current live json-like normalization or stable JSON serialization ownership.
+## Container diagnostics safety
 
-## Container diagnostics safety hardening follow-up note
-
-Epic `1.277.0` hardens Foundation container diagnostics service-id handling.
-
-Canonical live container diagnostics policy is owned by:
+Canonical container diagnostics policy is owned by:
 
 ```text
 docs/ssot/di-tags-and-middleware-ordering.md
 ```
 
-`ContainerDiagnostics` remains a deterministic structural diagnostics snapshot.
+`ContainerDiagnostics` is a deterministic structural diagnostics snapshot.
 
-It still MUST NOT become a runtime discovery source.
+It MUST NOT become a runtime discovery source.
 
 Readable service ids MAY remain visible only when they are normal class-like ids or conservative safe aliases.
 
@@ -134,24 +116,18 @@ The `<len>` value is the byte length of the original service id.
 
 Suspicious or sensitive service-id detection takes precedence over readable alias allowlisting.
 
-This follow-up does not introduce or alter tag ownership, tag names, reserved tag prefixes, tag metadata schemas, discovery ordering, discovery dedupe behavior, reset discovery semantics, or middleware discovery semantics.
+Diagnostics safety policy does not alter tag ownership, tag names, reserved tag prefixes, tag metadata schemas, discovery ordering, discovery deduplication, reset discovery semantics, or middleware discovery semantics.
 
-Historical wording in this ADR that says diagnostics may include `service ids` should now be read as `safe service id diagnostics`.
+## Container definition lifecycle
 
-## Container definition lifecycle follow-up note
-
-Epic `1.340.0` extends the Foundation container runtime with explicit definition lifecycle semantics.
-
-At the time of the original `1.200.0` decision, Foundation container definitions were effectively shared because resolved definitions were cached by service id.
-
-Current live behavior distinguishes:
+Foundation container definitions distinguish:
 
 ```text
 shared = true
 shared = false
 ```
 
-The default remains `shared = true` for backwards-compatible provider and builder behavior.
+The default is `shared = true`.
 
 A shared definition is resolved once per container instance and then cached.
 
@@ -165,7 +141,7 @@ Repeated `Container::get(SomeConcrete::class)` calls for an unregistered concret
 
 Resolving an unregistered concrete class MUST NOT add that class id to the container's known service id list.
 
-Explicit class-string definitions remain governed by definition lifecycle metadata. A shared explicit class-string definition is still cached by its service id after first successful resolution.
+Explicit class-string definitions remain governed by definition lifecycle metadata. A shared explicit class-string definition is cached by its service id after first successful resolution.
 
 This lifecycle flag applies to container definitions registered through:
 
@@ -175,17 +151,17 @@ ContainerBuilder::bind(...)
 ContainerBuilder::factory(...)
 ```
 
-`ContainerBuilder::instance(...)` continues to register an already-created shared runtime instance.
+`ContainerBuilder::instance(...)` registers an already-created shared runtime instance.
 
-This follow-up does not alter provider ordering, later-binding-overrides-earlier semantics, tag discovery ordering, tag dedupe behavior, reset orchestration, middleware discovery, or diagnostics safety policy.
+Definition lifecycle semantics do not alter provider ordering, later-binding-overrides-earlier semantics, tag discovery ordering, tag deduplication, reset orchestration, middleware discovery, or diagnostics safety policy.
 
-Canonical live policy for definition lifecycle is owned by:
+Canonical definition lifecycle policy is owned by:
 
 ```text
 docs/ssot/di-tags-and-middleware-ordering.md
 ```
 
-## Canonical runtime container definitions follow-up note
+## Canonical runtime container definitions
 
 Coretsia defines a Foundation-owned canonical in-memory runtime container-definition model.
 
@@ -195,13 +171,13 @@ The architectural decision is recorded by:
 docs/adr/ADR-0030-canonical-runtime-container-definitions.md
 ```
 
-Canonical live policy is owned by:
+Canonical policy is owned by:
 
 ```text
 docs/ssot/runtime-container-definitions.md
 ```
 
-The declarative model introduces:
+The declarative model consists of:
 
 ```text
 ContainerDefinitionProviderInterface
@@ -214,7 +190,7 @@ ContainerValueReference
 ContainerDefinitionApplier
 ```
 
-The model preserves Foundation runtime semantics while making them available to both source-mode application and Kernel compilation:
+The model preserves Foundation runtime semantics for both source-mode application and Kernel compilation:
 
 - provider order remains caller-supplied and significant;
 - service-definition collisions use later-wins behavior;
@@ -224,17 +200,15 @@ The model preserves Foundation runtime semantics while making them available to 
 - definitions remain shared by default unless explicitly non-shared;
 - canonical aliases are non-shared delegation wrappers and do not alter target lifecycle.
 
-Existing imperative `ServiceProviderInterface` providers remain supported during staged migration.
+Imperative `ServiceProviderInterface` registration remains subject to the canonical source-registration contract.
 
-The declarative SPI does not replace or modify the existing imperative provider-order policy, collision policy, `ServiceProviderInterface`, reset orchestration, middleware discovery, or tag ownership.
+Foundation preserves generic provider ordering, collision semantics, reset orchestration, middleware discovery, and tag ownership independently of the Kernel-owned composition policy.
 
-This follow-up does not change the Kernel-owned `container@1` artifact schema or production artifact-only boot behavior.
-
-Historical wording in this ADR that describes only imperative provider registration should be read as the original `1.200.0` baseline, not as excluding the later Foundation declarative definition SPI.
+Kernel-owned artifact compilation consumes canonical declarative definitions. Production artifact-only runtime boot consumes the compiled container without provider execution or source fallback.
 
 ## Context
 
-Epic `1.200.0` introduces the `core/foundation` runtime package under:
+The `core/foundation` runtime package is located under:
 
 ```text
 packages/core/foundation/
@@ -307,11 +281,11 @@ The HTTP middleware catalog already owns HTTP slot taxonomy and slot contents in
 docs/ssot/http-middleware-catalog.md
 ```
 
-Epic `1.200.0` does not implement Kernel lifecycle behavior, HTTP middleware stacks, CLI command execution, platform adapters, integrations, or tooling-only behavior.
+Foundation does not own Kernel lifecycle behavior, HTTP middleware stacks, CLI command execution, platform adapters, integrations, or tooling-only behavior.
 
 ## Decision
 
-Coretsia will introduce `core/foundation` as the runtime package that owns:
+Coretsia defines `core/foundation` as the runtime package that owns:
 
 - Foundation PSR-11 container runtime;
 - Foundation service provider contract and builder;
@@ -324,7 +298,7 @@ Coretsia will introduce `core/foundation` as the runtime package that owns:
 - stable JSON encoder for deterministic diagnostics;
 - container diagnostics snapshot.
 
-Follow-up note: current live baseline json-like value validation and recursive deterministic normalization used by `StableJsonEncoder` are owned by `Coretsia\Foundation\Serialization\JsonLikeNormalizer`, as recorded in `docs/adr/ADR-0004-foundation-json-like-runtime-values.md`.
+Baseline json-like value validation and recursive deterministic normalization used by `StableJsonEncoder` are owned by `Coretsia\Foundation\Serialization\JsonLikeNormalizer`, as defined by `docs/adr/ADR-0004-foundation-json-like-runtime-values.md`.
 
 The implementation paths are:
 
@@ -355,7 +329,9 @@ The package depends on:
 
 ```text
 core/contracts
+psr/clock
 psr/container
+psr/log
 ```
 
 The package must not depend on:
@@ -842,9 +818,17 @@ The canonical code-level identifier for this Coretsia-reserved DI tag is:
 Coretsia\Foundation\Tag\ReservedTags::CLI_COMMAND
 ```
 
-Enabled command-owner packages contribute command services and tags through their own selected providers.
+Command services and tags are contributed through the canonical Console provider plan, including native runtime providers, admitted Console contribution providers, and selected application-owned providers.
 
-The CLI retains Foundation tag order and first-wins deduplication, validates the exact six-key metadata schema, and resolves a command service only when that command is dispatched.
+Kernel-owned Console composition captures actual provider registration origins before generic duplicate handling can conceal conflicting command ownership claims.
+
+Command-specific provider-origin admission MUST reject conflicting cross-origin `cli.command` registrations and conflicting command service binding replacements using the actual provider registration evidence.
+
+This admission policy does not change Foundation's generic tag deduplication, priority handling, or deterministic ordering.
+
+The CLI consumes the canonical Foundation tag discovery output, validates the exact seven-key command metadata schema defined by `docs/ssot/tags.md`, derives effective command availability through the trusted `CommandAvailabilityContextInterface`, and resolves a command service only when that command is dispatched.
+
+Provider origin and effective target applicability MUST NOT be accepted from raw command tag metadata.
 
 The reserved names `doctor`, `help`, and `list` belong only to their built-in service identities.
 
@@ -908,27 +892,21 @@ The reset orchestrator must:
 
 ## Reset ordering decision
 
-Base reset orchestration uses exact `TagRegistry` discovery order.
+Reset orchestration is mandatory runtime safety infrastructure.
 
-Base mode ordering is single-choice:
+The configuration value `foundation.reset.priority.enabled` selects reset ordering behavior without disabling reset execution.
+
+When priority planning is disabled, reset orchestration uses exact:
 
 ```text
-exact TagRegistry->all($effectiveResetTag) order
+TagRegistry->all($effectiveResetTag) order
 ```
 
-In base mode the reset executor must not:
+Base mode MUST NOT parse or validate reset metadata, apply additional sorting or deduplication, group services, or compute an enhanced reset plan.
 
-- parse reset metadata;
-- apply additional sorting;
-- apply additional dedupe;
-- group services;
-- compute a reset plan.
+When priority planning is enabled, `ResetOrchestrator` delegates deterministic reset planning and execution to `PriorityResetOrchestrator`.
 
-Enhanced reset planning is deferred to epic `1.250.0`.
-
-In enhanced mode, a future owner may compute a deterministic reset plan from supported metadata keys.
-
-The future enhanced order is expected to be:
+The enhanced ordering is:
 
 ```text
 priority DESC
@@ -936,29 +914,13 @@ group ASC using strcmp after normalization
 serviceId ASC using strcmp
 ```
 
-When enhanced mode is disabled, behavior must remain exact base mode.
-
-Epic `1.200.0` locks base behavior.
+Reset metadata validation, default priority, normalized group semantics, and enhanced execution policy are defined by `docs/ssot/reset-tags.md` and `docs/adr/ADR-0019-enhanced-reset-long-running.md`.
 
 ## Reset failure decision
 
-Reset tag misuse must hard-fail deterministically.
+Reset tag misuse MUST fail deterministically through the canonical typed reset exception boundary.
 
-In epic `1.200.0`, a tagged reset service that does not implement:
-
-```text
-Coretsia\Contracts\Runtime\ResetInterface
-```
-
-must fail with the stable machine-readable message:
-
-```text
-reset-not-resettable
-```
-
-Typed reset failure is intentionally deferred to epic `1.250.0`.
-
-The future canonical typed failure is expected to use:
+A tagged service that does not implement `Coretsia\Contracts\Runtime\ResetInterface` MUST fail with:
 
 ```text
 ResetException
@@ -966,9 +928,9 @@ CORETSIA_RESET_SERVICE_NOT_RESETTABLE
 message: reset-not-resettable
 ```
 
-Tests in epic `1.200.0` must not require the future typed exception class or future error code.
+The canonical reset failure taxonomy, including invalid metadata and service resolution or execution failures, is defined by `docs/ssot/reset-tags.md`.
 
-They must lock only deterministic hard-fail behavior and the stable message.
+Public reset failures MUST NOT expose raw service data or causal throwable messages.
 
 ## Stateful marker decision
 
@@ -1063,15 +1025,13 @@ Coretsia\Foundation\Serialization\Exception\JsonLikeNormalizationException
 
 The stable JSON encoder and decoder exist to produce and consume byte-stable JSON for diagnostics, runtime-safe artifacts, and deterministic structural outputs.
 
-The `1.200.0` decision established the original stable JSON encoder behavior.
-
 Current live baseline json-like value validation and recursive deterministic normalization used by stable JSON serialization are owned by:
 
 ```text
 Coretsia\Foundation\Serialization\JsonLikeNormalizer
 ```
 
-The follow-up decision is recorded by:
+The architectural decision is recorded by:
 
 ```text
 docs/adr/ADR-0004-foundation-json-like-runtime-values.md
@@ -1213,7 +1173,7 @@ Empty root map/list distinction is preserved only by shape-aware root entrypoint
 
 Nested empty map/list distinction is not preserved by the baseline json-like model.
 
-Schema-specific formats that require nested object/list distinction MUST use required keys, schema-level validation, or a future shape-preserving serialization model.
+Schema-specific formats MUST use required keys and schema-level validation where nested collection semantics require distinction. They MUST NOT rely on nested empty object/list distinction in the baseline json-like model.
 
 Redaction is caller responsibility.
 
@@ -1234,7 +1194,7 @@ Diagnostics are structural snapshots only.
 Diagnostics may include:
 
 - schema version;
-- service ids;
+- safe service id diagnostics;
 - tag names;
 - tag priorities.
 
@@ -1273,25 +1233,24 @@ Diagnostics must not become a runtime discovery source.
 
 ## Observability decision
 
-Epic `1.200.0` introduces no observability backend and no telemetry emission.
-
 Foundation diagnostics are structural snapshots only.
 
-They must be deterministic and redaction-safe.
+They MUST be deterministic and redaction-safe.
 
-Default noop observability or logger bindings are not introduced by this epic.
+Foundation supplies canonical noop observability and logging bindings through its runtime provider definitions without introducing an observability backend.
 
-Such bindings are deferred to later Foundation or platform observability epics.
+Reset-specific observability follows the canonical reset execution policy.
 
-Any future logs, metrics, spans, or profiling around Foundation behavior must follow:
+Logs, metrics, spans, and profiling around Foundation behavior MUST follow:
 
 ```text
 docs/ssot/observability.md
 docs/ssot/observability-and-errors.md
 docs/ssot/profiling-ports.md
+docs/ssot/reset-tags.md
 ```
 
-Metric labels must remain within the canonical allowlist.
+Metric labels MUST remain within the canonical allowlist.
 
 ## Security and redaction decision
 
@@ -1398,7 +1357,7 @@ The provider list is module-declared order.
 
 `ContainerBuilder` must preserve that order when it is supplied by the caller.
 
-The owning Kernel/module-plan epics may later integrate this metadata into the canonical module plan.
+Kernel consumes installed module metadata through the canonical manifest and target-local module resolution boundary. Foundation does not own module selection or provider-plan admission.
 
 ## DI wiring decision
 
@@ -1433,10 +1392,6 @@ It must not keep mutable runtime state:
 
 ## Config/tag/artifact registry decision
 
-Epic `1.200.0` introduces no new tag registry rows.
-
-Epic `1.200.0` introduces no new tag registry rows.
-
 Coretsia-reserved DI tag identifier strings are declared in:
 
 ```text
@@ -1463,11 +1418,9 @@ Runtime tagged-service discovery remains owned by:
 Coretsia\Foundation\Tag\TagRegistry
 ```
 
-Epic `1.200.0` introduces no new config root registry rows.
+Foundation owns the canonical `foundation` configuration root.
 
-It implements the already-reserved `foundation` config root.
-
-Epic `1.200.0` introduces no generated artifacts.
+Foundation does not own generated artifact formats or artifact publication.
 
 ## Verification decision
 
@@ -1491,10 +1444,13 @@ Required test areas include:
 - `ReservedTags::all()` returns the canonical reserved tag list without duplicates;
 - runtime package source uses `ReservedTags::*` for Coretsia-reserved DI tag identifiers;
 - runtime package source defines no additional code-level registries for Coretsia-reserved DI tag identifiers;
-- tag dedupe is first-wins;
+- generic tag deduplication is first-wins;
+- Kernel Console composition captures actual command-provider registration claims before generic tag deduplication can conceal conflicting origins;
+- conflicting command ownership claims fail closed without changing Foundation ordering or duplicate handling for unrelated tags;
+- command metadata validation remains owned by the exact seven-key CLI schema defined in `docs/ssot/tags.md`;
 - reset orchestrator invokes each resettable service exactly once per cycle;
 - reset orchestrator uses configured `foundation.reset.tag`;
-- reset orchestrator rejects tagged non-resettable services with `reset-not-resettable`;
+- reset orchestrator rejects tagged non-resettable services through `ResetException` with `CORETSIA_RESET_SERVICE_NOT_RESETTABLE` and `reset-not-resettable`;
 - Foundation config defaults return subtree-only shape;
 - Foundation config has no reserved `@*` keys;
 - `StableJsonEncoder` rejects floats and non-json-like values through the Foundation-owned baseline json-like policy;
@@ -1553,18 +1509,18 @@ Positive consequences:
 - `foundation.reset.tag` allows the reset discovery tag to be configured without making Kernel read or hardcode tag strings.
 - Diagnostics can be stable, reproducible, and safe by construction.
 - The runtime package remains independent of platform packages, integrations, and tooling-only packages.
-- Follow-up ADR-0004 centralizes the baseline json-like value validation and recursive deterministic normalization used by `StableJsonEncoder` in `JsonLikeNormalizer`.
+- ADR-0004 defines the shared baseline json-like value validation and recursive deterministic normalization used by `StableJsonEncoder` through `JsonLikeNormalizer`.
 
 Trade-offs:
 
 - Runtime packages must use `ReservedTags::*` as the only code-level identifier registry for Coretsia-reserved DI tag identifiers.
 - Provider order must be made deterministic by the upstream module/kernel planner.
-- Foundation does not support arbitrary container extension strategies in this epic.
+- Foundation does not support arbitrary container extension strategies.
 - `DeterministicOrder` is not replaceable through DI.
 - Consumers that need different ordering must use a distinct owner-approved tag or wait for an owner-approved planning layer.
-- Reset planning metadata is deferred to epic `1.250.0`.
+- Enhanced reset planning metadata is governed by `docs/ssot/reset-tags.md`.
 - Foundation diagnostics intentionally omit rich details such as constructor args, instances, and tag metadata.
-- Current live stable JSON behavior now depends on the Foundation json-like baseline defined by ADR-0004 and `docs/ssot/json-like-runtime-values.md`.
+- Stable JSON serialization uses the Foundation json-like baseline defined by ADR-0004 and `docs/ssot/json-like-runtime-values.md`.
 
 ## Rejected alternatives
 
@@ -1574,7 +1530,7 @@ Rejected.
 
 Provider order is semantically significant.
 
-Global FQCN sorting would make override behavior arbitrary and detached from the future deterministic module plan.
+Global FQCN sorting would make override behavior arbitrary and detached from the canonical deterministic provider plan.
 
 The upstream module/kernel planner owns deterministic provider-list construction.
 
@@ -1640,7 +1596,7 @@ Rejected.
 
 Registering it as a service would imply it has lifecycle, dependencies, configuration, reset behavior, or replaceable strategy semantics.
 
-The ordering law is not a strategy extension point in this epic.
+The ordering law is not a strategy extension point.
 
 ### Make reset orchestration Kernel-owned
 
@@ -1692,15 +1648,13 @@ Disabling them through config would create unsafe runtime modes and increase beh
 
 Empty reset lists are represented by empty-list semantics.
 
-### Parse reset metadata in epic 1.200.0
+### Parse reset metadata in base mode
 
 Rejected.
 
-Reset metadata planning belongs to the enhanced reset epic `1.250.0`.
+Base reset execution preserves exact `TagRegistry->all($effectiveResetTag)` order without parsing or validating reset metadata.
 
-Epic `1.200.0` locks base reset behavior only.
-
-Base behavior executes exactly in `TagRegistry->all($effectiveResetTag)` order.
+Enhanced reset planning owns metadata validation and additional ordering through `PriorityResetOrchestrator`, as defined by `docs/ssot/reset-tags.md`.
 
 ### Put PSR-7, HTTP middleware, or platform APIs into Foundation
 
@@ -1740,7 +1694,7 @@ Floats introduce precision drift, `NaN`, `INF`, `-INF`, locale issues, and JSON 
 
 Stable diagnostics accept only deterministic JSON-safe scalar/list/map values.
 
-Follow-up ADR-0004 preserves this rejection and moves the baseline float rejection policy to `JsonLikeNormalizer`.
+ADR-0004 defines baseline float rejection as a canonical `JsonLikeNormalizer` responsibility.
 
 ## Non-goals
 
@@ -1756,13 +1710,8 @@ This ADR does not implement:
 - platform adapters;
 - integrations;
 - observability backend;
-- logger bindings;
 - metrics backend;
 - tracing backend;
-- default noop observability bindings;
-- reset enhanced planning;
-- typed reset exception taxonomy;
-- reset metadata schema;
 - generated container artifacts;
 - generated middleware artifacts;
 - generated reset artifacts;
@@ -1773,8 +1722,6 @@ This ADR does not implement:
 - config validation engine;
 - Composer package scanning;
 - filesystem scanning;
-- reusable baseline json-like runtime value primitive;
-- path-aware json-like normalization exception;
 - UoW-specific json-like shape policy;
 - unsafe metadata key denylist;
 - transport/request payload semantics;
@@ -1802,4 +1749,6 @@ This ADR does not implement:
 - `docs/adr/ADR-0002-config-env-source-tracking-directives-invariants.md`
 - `docs/adr/ADR-0004-foundation-json-like-runtime-values.md`
 - `docs/adr/ADR-0006-reset-interface-uow-hooks.md`
+- `docs/adr/ADR-0019-enhanced-reset-long-running.md`
 - `docs/adr/ADR-0030-canonical-runtime-container-definitions.md`
+- `docs/adr/ADR-0034-cli-tag-first-command-catalog.md`

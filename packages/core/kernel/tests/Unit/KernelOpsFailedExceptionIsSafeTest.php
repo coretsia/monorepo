@@ -38,6 +38,8 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
                 KernelOpsFailedException::REASON_DEFINITION_INVALID,
                 KernelOpsFailedException::REASON_REFERENCE_INVALID,
                 KernelOpsFailedException::REASON_REQUIRED_SERVICE_INVALID,
+                KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE,
+                KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED,
             ] as $reason
         ) {
             $exception = new KernelOpsFailedException($reason);
@@ -73,6 +75,8 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
 
         self::assertSame(
             [
+                'command-owner-not-enabled' => true,
+                'command-target-ineligible' => true,
                 'definition-invalid' => true,
                 'host-boot-failed' => true,
                 'operation-failed' => true,
@@ -96,6 +100,9 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
         self::assertSame('definition-invalid', KernelOpsFailedException::REASON_DEFINITION_INVALID);
         self::assertSame('reference-invalid', KernelOpsFailedException::REASON_REFERENCE_INVALID);
         self::assertSame('required-service-invalid', KernelOpsFailedException::REASON_REQUIRED_SERVICE_INVALID);
+        self::assertSame('command-target-ineligible', KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE);
+        self::assertSame('command-owner-not-enabled', KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED);
+        self::assertSame('CORETSIA_KERNEL_OPS_FAILED', KernelOpsFailedException::ERROR_CODE);
 
         foreach (
             [
@@ -103,6 +110,12 @@ final class KernelOpsFailedExceptionIsSafeTest extends TestCase
                 'raw-unapproved-reason',
                 'operation-failed ',
                 'OPERATION-FAILED',
+                'command-target-ineligible ',
+                'COMMAND-TARGET-INELIGIBLE',
+                'command-owner-not-enabled ',
+                'COMMAND-OWNER-NOT-ENABLED',
+                'worker-target-invalid',
+                'routing-module-not-enabled',
                 'CORETSIA_KERNEL_OPS_FAILED: operation-failed',
                 'raw-secret-value at ' . self::absolutePathFixture(),
             ] as $reason

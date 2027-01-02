@@ -43,6 +43,20 @@ final class ComposerManifestReaderPreservesProviderOrderContractTest extends Tes
                     'platform.gamma',
                     'platform.alpha',
                 ],
+                consoleProviders: [
+                    [
+                        'providerClass' => 'Coretsia\\Tests\\Provider\\ZuluConsoleProvider',
+                        'availability' => 'enabled',
+                    ],
+                    [
+                        'providerClass' => 'Coretsia\\Tests\\Provider\\AlphaConsoleProvider',
+                        'availability' => 'installed-project',
+                    ],
+                    [
+                        'providerClass' => 'Coretsia\\Tests\\Provider\\MiddleConsoleProvider',
+                        'availability' => 'enabled',
+                    ],
+                ],
             ),
         );
 
@@ -53,6 +67,23 @@ final class ComposerManifestReaderPreservesProviderOrderContractTest extends Tes
                 'Coretsia\\Tests\\Provider\\MiddleProvider',
             ],
             $descriptor->metadata()['providers'] ?? null,
+        );
+        self::assertSame(
+            [
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\ZuluConsoleProvider',
+                ],
+                [
+                    'availability' => 'installed-project',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\AlphaConsoleProvider',
+                ],
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Tests\\Provider\\MiddleConsoleProvider',
+                ],
+            ],
+            $descriptor->metadata()['consoleProviders'] ?? null,
         );
         self::assertSame(
             [
@@ -97,6 +128,50 @@ final class ComposerManifestReaderPreservesProviderOrderContractTest extends Tes
         }
     }
 
+    public function testRejectsCaseInsensitiveDuplicateAndOverlappingConsoleProviders(): void
+    {
+        foreach (
+            [
+                [
+                    [
+                        'providerClass' => 'Coretsia\\Tests\\Provider\\ConsoleProvider',
+                        'availability' => 'enabled',
+                    ],
+                    [
+                        'providerClass' => 'coretsia\\tests\\provider\\consoleprovider',
+                        'availability' => 'installed-project',
+                    ],
+                ],
+                [
+                    [
+                        'providerClass' => 'coretsia\\tests\\provider\\primaryprovider',
+                        'availability' => 'enabled',
+                    ],
+                ],
+            ] as $consoleProviders
+        ) {
+            $reader = self::reader(
+                providers: ['Coretsia\\Tests\\Provider\\PrimaryProvider'],
+                consoleProviders: $consoleProviders,
+            );
+
+            try {
+                $reader->read();
+
+                self::fail('Expected duplicate or overlapping Console provider metadata to be rejected.');
+            } catch (ModuleManifestInvalidException $exception) {
+                self::assertSame(
+                    ModuleManifestInvalidException::REASON_PROVIDERS_INVALID,
+                    $exception->reason(),
+                );
+                self::assertSame(
+                    ['moduleId' => 'core.kernel'],
+                    $exception->context(),
+                );
+            }
+        }
+    }
+
     public function testOmitsEmptyProviderMetadataList(): void
     {
         $descriptor = self::descriptor(
@@ -127,11 +202,13 @@ final class ComposerManifestReaderPreservesProviderOrderContractTest extends Tes
      * @param list<string> $providers
      * @param list<string> $requires
      * @param list<string> $conflicts
+     * @param list<array{providerClass: string, availability: 'enabled'|'installed-project'}> $consoleProviders
      */
     private static function reader(
         array $providers,
         array $requires = [],
         array $conflicts = [],
+        array $consoleProviders = [],
     ): ComposerManifestReader {
         return new ComposerManifestReader(
             metadataProvider: new ComposerInstalledMetadataProvider(
@@ -147,6 +224,7 @@ final class ComposerManifestReaderPreservesProviderOrderContractTest extends Tes
                                         'kind' => 'runtime',
                                         'moduleId' => 'core.kernel',
                                         'providers' => $providers,
+                                        'consoleProviders' => $consoleProviders,
                                         'requires' => $requires,
                                     ],
                                 ],

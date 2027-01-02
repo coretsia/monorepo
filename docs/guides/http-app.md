@@ -26,8 +26,9 @@ This is an operational guide. Normative dispatch, argument, middleware, and resp
 
 Install the applicable runtime packages and select framework runtime modules for the intended targets. Composer installation alone does not enable application dispatch.
 
-- The command-owning `console` target needs `platform.cli` and `platform.routing` in its effective `ModulePlan` to validate and compile routes for an HTTP target.
-- The intended `web` or `api` target must explicitly select `platform.http-app` and declare its application-owned definition providers for that target through `apps/providers.php`.
+- The intended `web` or `api` target must belong to effective project membership and enable `platform.http-app` and `platform.routing` in its own effective `ModulePlan`. Declare its application-owned definition providers for that target through `apps/providers.php`.
+- Kernel requires `platform.cli` for the mandatory Console source host independently of explicit configured Console membership. `RoutingConsoleServiceProvider` contributes route commands when an applicable Web or API target successfully resolves with `platform.routing`, subject to applicable Console owner exclusion. Console does not need to enable `platform.routing` for these commands.
+- For HTTP application dispatch, HTTP runtime services, middleware, configuration, and application-owned providers belong to the selected Web or API composition. `HttpConsoleServiceProvider` contributes project-scoped maintenance commands through its installed-project declaration while `platform.http` is physically installed with valid module metadata. This contribution does not enable the HTTP runtime in Console or import HTTP runtime configuration.
 - Application-owned actions, middleware, route providers, and their definition providers are not runtime modules. Their registration does not add `ModuleId` values, alter `ModulePlan`, or participate in runtime module dependency closure.
 - HttpApp requires `core.foundation`, `platform.errors`, `platform.http`, `platform.problem-details`, and `platform.routing` through canonical module planning. All required transitive dependencies, including Kernel and Redaction where required by those modules, must be available. The canonical outer Problem Details boundary is mandatory for HttpApp.
 - The HTTP target must already have its intended runtime driver, effective compatible PSR-7/17 factory bindings, and an application-owned HTTP entrypoint. HttpApp does not select a transport or supply a concrete factory implementation.
@@ -41,16 +42,9 @@ declare(strict_types=1);
 
 return [
     'activeTargets' => [
-        'console',
         'web',
     ],
     'moduleOverrides' => [
-        'console' => [
-            'include' => [
-                'platform.cli',
-                'platform.routing',
-            ],
-        ],
         'web' => [
             'include' => [
                 'platform.errors',
@@ -64,11 +58,11 @@ return [
 ];
 ```
 
-Merge these entries into the existing bootstrap configuration. Retain unrelated active targets, presets, and overrides; do not exclude required modules or edit Kernel-owned preset resources. The example uses `web`; for `api`, apply the equivalent selection to that target and use its own configuration and artifacts.
+Merge these entries into the existing bootstrap configuration. Retain unrelated active targets, presets, and overrides; do not exclude required modules or edit Kernel-owned preset resources. The example declares Web-only application membership; effective project membership also includes the mandatory Console source host. The canonical Micro preset selects the HTTP runtime modules by default for Web and API. The explicit inclusions show how to select them for a target whose effective preset does not supply them. For `api`, apply the equivalent selection to that target and use its own configuration and artifacts.
 
 Application provider declarations remain separate from `config/app.php`. Declare application-owned definition providers exclusively through `apps/providers.php` for the intended target. Bootstrap Phase A configuration owns runtime module selection, not application provider registration.
 
-After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile catalog-managed runtime module dependencies for the intended active targets:
+After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile catalog-managed runtime module dependencies across effective project membership, including the mandatory Console source host:
 
 ```bash
 php coretsia plan
@@ -76,7 +70,7 @@ php coretsia review
 php coretsia apply
 ```
 
-`apply` is the effectful Composer operation. Run this workflow only when the effective selections of all active targets contain catalog-known runtime modules. DependencySync manages the physical package requirements for runtime module dependency closure. Application-owned providers are loaded through the root project's Composer autoload configuration and declared in `apps/providers.php`; they are not runtime modules and do not participate in DependencySync installation planning.
+`apply` is the effectful Composer operation. Run this workflow only when the effective selections of all targets in effective project membership contain catalog-known runtime modules. DependencySync manages the physical package requirements for runtime module dependency closure. Application-owned providers are loaded through the root project's Composer autoload configuration and declared in `apps/providers.php`; they are not runtime modules and do not participate in DependencySync installation planning.
 
 The following sections define the application-owned services and the application definition provider that registers them. `Example\Catalog` is an example namespace, not a built-in Coretsia namespace.
 
@@ -473,7 +467,7 @@ return [
 ];
 ```
 
-The `apps/providers.php` file declares ordered application definition providers for canonical AppTargets. Kernel admits and executes only the selected target's list, after all enabled runtime module providers. Add the `AppTarget::Api->value` entry when the same application composition is required for API. An omitted target contributes no application providers and does not disable that target.
+The `apps/providers.php` file declares ordered application definition providers for canonical AppTargets. For the selected Web or API target, Kernel admits and executes only that target's list, after its enabled runtime module providers. Add the `AppTarget::Api->value` entry when the same application composition is required for API. An omitted target contributes no application providers and does not disable that target.
 
 Application provider registration is separate from runtime module selection. It does not add a `ModuleId`, alter the target's `ModulePlan`, declare module prerequisites, or participate in installation planning. Actual service dependencies remain explicit in the existing container definition graph.
 

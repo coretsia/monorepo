@@ -18,9 +18,11 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Worker\Tests\Unit;
 
+use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Worker\Communication\WorkerChildReadinessChannel;
 use Coretsia\Platform\Worker\Communication\WorkerChildReadinessEndpoint;
 use Coretsia\Platform\Worker\Process\WorkerChildCommandBuilder;
+use Coretsia\Platform\Worker\Provider\WorkerServiceFactory;
 use Coretsia\Platform\Worker\Tests\Support\PackageTestCase;
 use Coretsia\Platform\Worker\Tests\Support\WorkerSpecFactory;
 
@@ -38,7 +40,11 @@ final class WorkerChildCommandBuilderTest extends PackageTestCase
                 'driver' => 'proc',
             ]);
 
-            $command = new WorkerChildCommandBuilder('var/cache/coretsia')->build(
+            $consolePaths = new RuntimePathContext('/project', '/project/var/console-cache/console');
+            $workerPaths = new RuntimePathContext('/project', '/project/var/worker-cache/worker');
+            $factory = new WorkerServiceFactory();
+
+            $command = $factory->workerChildCommandBuilder($workerPaths)->build(
                 baseCommand: [\PHP_BINARY, '/package/bin/coretsia-worker'],
                 spec: $spec,
                 workerIndex: 1,
@@ -54,12 +60,14 @@ final class WorkerChildCommandBuilderTest extends PackageTestCase
                     '--coretsia-worker-max-requests=17',
                     '--coretsia-worker-task-type=queue',
                     '--coretsia-worker-driver=proc',
-                    '--coretsia-worker-artifact-root=var/cache/coretsia',
+                    '--coretsia-worker-artifact-root=var/worker-cache/worker',
                     '--coretsia-worker-readiness-port=' . $endpoint->port(),
                     '--coretsia-worker-readiness-token=' . $endpoint->token(),
                 ],
                 $command,
             );
+            self::assertNotSame($consolePaths->artifactRoot(), $workerPaths->artifactRoot());
+            self::assertNotContains('--coretsia-worker-artifact-root=var/console-cache/console', $command);
         } finally {
             $endpoint->close();
         }

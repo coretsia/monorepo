@@ -25,10 +25,11 @@ use Coretsia\Platform\Http\Exception\MaintenanceStateUnavailableException;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
 
 /**
- * Reports the current application-local maintenance runtime state.
+ * Reports the current project-shared maintenance state.
  *
- * The status describes the runtime flag, not middleware participation in
- * HTTP configuration. Only the permitted state fields are exposed.
+ * The status describes the shared maintenance flag, not target membership,
+ * HTTP runtime readiness or middleware participation in HTTP configuration.
+ * Only the permitted state fields are exposed.
  */
 final readonly class MaintenanceStatusCommand implements CommandInterface
 {
@@ -38,6 +39,11 @@ final readonly class MaintenanceStatusCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     private const string ERROR_CODE_INVALID = 'CORETSIA_MAINTENANCE_COMMAND_INVALID';
 

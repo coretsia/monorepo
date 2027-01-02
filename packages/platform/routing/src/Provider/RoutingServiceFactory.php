@@ -67,12 +67,12 @@ final class RoutingServiceFactory
         ModulePlan $modulePlan,
     ): RoutesCommandTargetResolver {
         // The public source-host booter is stateless and is not a runtime graph service.
-        // Its target-local boot operation runs only when a CLI command is executed.
+        // Command-target admission and target-local boot run only during command execution.
         return new RoutesCommandTargetResolver(
-            $paths,
-            $diagnostics,
-            $modulePlan,
-            new KernelOpsHostBooter(),
+            paths: $paths,
+            diagnostics: $diagnostics,
+            modulePlan: $modulePlan,
+            hostBooter: new KernelOpsHostBooter(),
         );
     }
 

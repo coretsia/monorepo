@@ -161,6 +161,12 @@ final class ModePresetSchemaValidatorRejectsPathLeakingMetadataTest extends Test
                 'platform.cli',
             ],
             'modules' => [],
+            'targetModules' => [
+                'api' => [],
+                'console' => [],
+                'web' => [],
+                'worker' => [],
+            ],
             'featureBundles' => $featureBundles,
             'metadata' => $metadata,
         ];

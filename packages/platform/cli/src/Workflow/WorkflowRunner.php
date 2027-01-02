@@ -53,7 +53,7 @@ final readonly class WorkflowRunner
                 throw new \LogicException('cli-workflow-step-descriptor-invalid');
             }
 
-            $input = $this->validator->normalizeAndValidate(
+            $input = $this->validator->normalize(
                 $descriptor,
                 $this->inputs->create($step),
             );

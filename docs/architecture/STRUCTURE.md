@@ -100,7 +100,9 @@ Application-owned provider and service roles:
 Runtime package provider ownership remains separate:
 
 - Runtime package-owned definition providers are declared through installed Composer `extra.coretsia.providers` metadata.
-- Runtime package providers participate only through their enabled runtime modules and the canonical module provider plan.
+- Native runtime package providers participate through their enabled target-local runtime modules and the canonical container provider plan.
+- Package-owned Console command contributions are declared separately through installed Composer `extra.coretsia.consoleProviders` metadata and admitted through the applicable `enabled` or `installed-project` contribution policy.
+- Console contribution admission does not activate foreign runtime modules, import their default configuration, or extend the physical Composer dependency closure.
 - Application-owned provider classes declared in `apps/providers.php` are not package-owned runtime providers.
 - The Skeleton Composer manifest contains application PSR-4 autoload configuration but no application provider inventory or application composition declaration.
 
@@ -400,13 +402,16 @@ packages/core/contracts/src/
 - Canonical names (`micro`, `express`, `hybrid`, `enterprise`) are Kernel-owned resources under `packages/core/kernel/resources/modes/*.php`, read exclusively through `CanonicalPresetSource`.
 - Custom names belong to the consumer application under `<applicationRoot>/<kernel.modes.overrides_path>/*.php`, normally `config/modes/*.php`, and are read exclusively through `CustomPresetSource`.
 - Application files cannot override reserved canonical names; names determine source ownership, never file-existence precedence.
-- Each schema-version-1 preset declares disjoint `required` (non-excludable) and `modules` (explicitly excludable) runtime-module ids plus feature bundles. `ModuleSelectionFactory` combines this policy with selected app-target `moduleOverrides` before graph resolution.
-- Selecting a runtime preset does not itself install or update Composer packages. Physical dependency synchronization occurs only through an explicit DependencySync invocation for an explicit application target set.
+- Each schema-version-1 preset declares common `required` (non-excludable) roots, common `modules` (selectable) roots, an exact `targetModules` map for `api`, `console`, `web`, and `worker`, and feature bundles. The complete preset schema is governed by `docs/ssot/modes.md`.
+- `ModuleSelectionFactory` combines common roots, the selected target's `targetModules` roots, Kernel role-required roots, and target-local `moduleOverrides` before graph resolution.
+- `platform.cli` is a mandatory Console role-required root, not an unconditional preset root. It must not participate in a non-Console runtime module plan.
+- Selecting a runtime preset does not itself install or update Composer packages. Physical dependency synchronization occurs only through explicit DependencySync operations.
+- Configuration-driven installation uses effective project membership, including the mandatory Console source host. Explicit programmatic target selection remains available for read-only installation planning.
 
 ### 5.2. Preset packages (composer dependency convenience)
 
-- Composer preset distributions live under `packages/presets/preset-*/`.
-- Each distribution MUST represent the corresponding canonical mode's target default package composition defined in §9.
+- Composer preset distribution identities are reserved under `packages/presets/preset-*/`.
+- When implemented, each distribution MUST represent the corresponding canonical mode's supported default package composition defined in §9, without independently determining application membership or runtime module activation.
 - Optional addons MUST NOT be included as additional default dependencies.
 - Composer preset distributions MUST NOT define runtime module roots or activate installed modules.
 - Kernel-owned PHP mode presets remain the authoritative runtime selection policy.
@@ -416,8 +421,9 @@ packages/core/contracts/src/
 For DependencySync, the runtime-mode policy and the physical Composer graph remain separate:
 
 ```text
-explicit application targets
-    → per-target ModePreset + moduleOverrides
+configured effective application membership
+    → effective project membership including mandatory Console
+    → per-target ModePreset + role policy + moduleOverrides
     → per-target ModuleSelection
     → versioned installation catalog
     → per-target installation closure
@@ -427,6 +433,12 @@ explicit application targets
     → fresh installed-state verification
     → one ModulePlan per target
 ```
+
+Configured application membership is derived through `BootstrapSourceSnapshot::effectiveActiveTargets()`, with `['web']` as the fallback when `activeTargets` is absent.
+
+`BootstrapSourceSnapshot::effectiveProjectTargets()` additionally ensures mandatory Console source-host membership. A configured Web-only installation therefore includes the separate Console CLI dependency closure without enabling CLI in the Web runtime plan.
+
+Effective project membership does not imply simultaneous runtime activation, successful target-local module resolution, or command applicability.
 
 The installation catalog is the only consumer-side mapping from implemented runtime `ModuleId` values to materialized Composer package identities. Planned package names in sections 9–10 do not become DependencySync inputs until the package exists in the validated catalog source set and is emitted into the release installation catalog.
 
@@ -500,34 +512,38 @@ Conceptual layer-direction matrix:
 
 ## 9) Final mode map
 
-> Intended canonical target package composition for `micro`, `express`, `hybrid`, and `enterprise`. Sections 9.1–9.4 define the package and runtime-module composition each mode is designed to include; they are not an inventory of currently implemented or installed packages.
+> Canonical target package composition for `micro`, `express`, `hybrid`, and `enterprise`. Sections 9.1–9.4 define the complete reference composition of each mode.
 >
-> Executable PHP preset resources may select only implemented runtime modules. Their current roots and resolved dependency closures are defined in `docs/ssot/modes.md`.
+> The reference composition does not itself establish physical package installation or runtime-module selection. Executable preset schemas, actual default roots, and resolved runtime dependency closures are governed by `docs/ssot/modes.md`.
 
 ### 9.0. Composition rules
 
-- **Direct roots** — top-level `layer/slug` entries represent the intended direct runtime-module roots of each mode's target composition. They define the target package composition and MUST NOT be interpreted as asserting that every listed package is currently implemented, installed, or selected by an executable PHP preset resource.
-- **Transitive dependencies** — nested entries represent intended transitive runtime-module dependency relationships rather than direct roots. Every implemented runtime package MUST declare its applicable dependency edges in `extra.coretsia.requires`; validated module metadata remains authoritative for executable runtime graph resolution.
+- **Direct roots** — top-level module entries define direct runtime-module roots. Each entry declares the application targets for which the root is selected by default.
+- **Common required roots** — `core.foundation` and `core.kernel` belong to `required` and are non-excludable for every application target.
+- **Role-required roots** — `platform.cli` is mandatory for Console through Kernel application-role policy and does not belong to the preset's `required`, `modules`, or `targetModules` lists.
+- **Common selectable roots** — other direct roots declaring all four application targets belong to `modules`.
+- **Target-local selectable roots** — except for role-required roots, direct roots declaring a subset of application targets belong to the corresponding `targetModules` lists.
+- **Target ordering** — application target lists use canonical byte-order `strcmp` ordering: `api`, `console`, `web`, `worker`.
+- **Transitive dependencies** — nested entries represent runtime-module dependencies rather than direct roots. Their participation follows the dependency closure of the selected root. Validated `extra.coretsia.requires` metadata remains authoritative for dependency graph resolution.
 - **Composer dependencies** — libraries such as `core/contracts` contribute to the package dependency closure but are not runtime modules. Composer installation MUST NOT imply module activation.
 - **Mode composition** — canonical modes define independent default target compositions with shared runtime foundations. Modes do not inherit package roots from one another.
-- **Kernel baseline** — `core.foundation` and `core.kernel` remain explicit `required` roots in executable PHP preset resources, regardless of their dependency relationship.
 - **Runtime composition** — Composer installation is project-wide; `ModuleSelection` and `ModulePlan` are application-target-local.
-- **Dependency ownership** — validated module metadata defines the effective runtime graph of executable targets. Target dependency edges MUST be declared in `extra.coretsia.requires` for every implemented runtime module.
-- **Cross-mode addons** — packages included by default in one canonical mode MAY be explicitly selected in another mode when their runtime dependencies and conflicts permit. This MUST NOT alter either canonical default target composition.
+- **Console contributions** — admitted package-owned command providers do not add runtime roots, dependency edges, or foreign default-config sources.
+- **Cross-mode addons** — packages included by default in one canonical mode MAY be explicitly selected in another mode when their runtime dependencies, conflicts, exclusions, and application-role policy permit. This MUST NOT alter either canonical default target composition.
 
-### 9.1. Micro — production-safe HTTP minimum
+### 9.1. Micro — production-safe application minimum
 
 **Target direct roots:**
 
-- `core.foundation`
-- `core.kernel`
-- `platform.cli`
+- `core.foundation` `['api', 'console', 'web', 'worker']`
+- `core.kernel` `['api', 'console', 'web', 'worker']`
+- `platform.cli` `['console']`
   - `platform.errors`
     - `platform.redaction`
   - `platform.redaction`
-- `platform.http`
+- `platform.http` `['api', 'web']`
   - `platform.redaction`
-- `platform.http-app`
+- `platform.http-app` `['api', 'web']`
   - `platform.errors`
   - `platform.http`
     - `platform.redaction`
@@ -536,34 +552,34 @@ Conceptual layer-direction matrix:
       - `platform.redaction`
   - `platform.routing`
     - `platform.redaction`
-- `platform.logging`
+- `platform.logging` `['api', 'console', 'web', 'worker']`
   - `platform.redaction`
-- `platform.problem-details`
+- `platform.problem-details` `['api', 'web']`
   - `platform.errors`
     - `platform.redaction`
-- `platform.routing`
+- `platform.routing` `['api', 'web']`
   - `platform.redaction`
 
-**Capabilities:** HTTP runtime, routing, application dispatch, error handling, problem details, maintenance mode, CORS, and structured logging.
+**Capabilities:** Console applications, HTTP runtime, routing, application dispatch, error handling, problem details, maintenance mode, CORS, and structured logging.
 
 ### 9.2. Express — web, persistence, and I/O
 
 **Target direct roots:**
 
-- `core.foundation`
-- `core.kernel`
-- `platform.auth`
-- `platform.cli`
+- `core.foundation` `['api', 'console', 'web', 'worker']`
+- `core.kernel` `['api', 'console', 'web', 'worker']`
+- `platform.auth` `['api', 'console', 'web', 'worker']`
+- `platform.cli` `['console']`
   - `platform.errors`
     - `platform.redaction`
   - `platform.redaction`
-- `platform.database`
-- `platform.database-driver-sqlite`
-- `platform.filesystem`
-- `platform.hashing`
-- `platform.http`
+- `platform.database` `['api', 'console', 'web', 'worker']`
+- `platform.database-driver-sqlite` `['api', 'console', 'web', 'worker']`
+- `platform.filesystem` `['api', 'console', 'web', 'worker']`
+- `platform.hashing` `['api', 'console', 'web', 'worker']`
+- `platform.http` `['api', 'web']`
   - `platform.redaction`
-- `platform.http-app`
+- `platform.http-app` `['api', 'web']`
   - `platform.errors`
   - `platform.http`
     - `platform.redaction`
@@ -572,39 +588,39 @@ Conceptual layer-direction matrix:
       - `platform.redaction`
   - `platform.routing`
     - `platform.redaction`
-- `platform.logging`
+- `platform.logging` `['api', 'console', 'web', 'worker']`
   - `platform.redaction`
-- `platform.migrations`
-- `platform.problem-details`
+- `platform.migrations` `['api', 'console', 'web', 'worker']`
+- `platform.problem-details` `['api', 'web']`
   - `platform.errors`
     - `platform.redaction`
-- `platform.routing`
+- `platform.routing` `['api', 'web']`
   - `platform.redaction`
-- `platform.secrets`
-- `platform.security`
-- `platform.session`
-- `platform.validation`
-- `platform.view`
-- `integrations.filesystem-local`
+- `platform.secrets` `['api', 'console', 'web', 'worker']`
+- `platform.security` `['api', 'console', 'web', 'worker']`
+- `platform.session` `['api', 'console', 'web', 'worker']`
+- `platform.validation` `['api', 'console', 'web', 'worker']`
+- `platform.view` `['api', 'console', 'web', 'worker']`
+- `integrations.filesystem-local` `['api', 'console', 'web', 'worker']`
 
-**Capabilities:** HTTP web applications with persistence, validation, filesystem, views, sessions, authentication, password hashing, secret resolution, and web security.
+**Capabilities:** Console and HTTP web applications with persistence, validation, filesystem, views, sessions, authentication, password hashing, secret resolution, and application security.
 
 ### 9.3. Hybrid — business orchestration and worker workloads
 
 **Target direct roots:**
 
-- `core.foundation`
-- `core.kernel`
-- `platform.cli`
+- `core.foundation` `['api', 'console', 'web', 'worker']`
+- `core.kernel` `['api', 'console', 'web', 'worker']`
+- `platform.cli` `['console']`
   - `platform.errors`
     - `platform.redaction`
   - `platform.redaction`
-- `platform.database`
-- `platform.database-driver-sqlite`
-- `platform.events`
-- `platform.http`
+- `platform.database` `['api', 'console', 'web', 'worker']`
+- `platform.database-driver-sqlite` `['api', 'console', 'web', 'worker']`
+- `platform.events` `['api', 'console', 'web', 'worker']`
+- `platform.http` `['api', 'web']`
   - `platform.redaction`
-- `platform.http-app`
+- `platform.http-app` `['api', 'web']`
   - `platform.errors`
   - `platform.http`
     - `platform.redaction`
@@ -613,38 +629,38 @@ Conceptual layer-direction matrix:
       - `platform.redaction`
   - `platform.routing`
     - `platform.redaction`
-- `platform.logging`
+- `platform.logging` `['api', 'console', 'web', 'worker']`
   - `platform.redaction`
-- `platform.migrations`
-- `platform.problem-details`
+- `platform.migrations` `['api', 'console', 'web', 'worker']`
+- `platform.problem-details` `['api', 'web']`
   - `platform.errors`
     - `platform.redaction`
-- `platform.queue`
-- `platform.routing`
+- `platform.queue` `['api', 'console', 'web', 'worker']`
+- `platform.routing` `['api', 'web']`
   - `platform.redaction`
-- `platform.validation`
-- `platform.worker`
+- `platform.validation` `['api', 'console', 'web', 'worker']`
+- `platform.worker` `['worker']`
 
-**Capabilities:** HTTP/API applications with persistence, workers, events, and queue processing. Background execution requires a configured async-capable driver.
+**Capabilities:** Console, HTTP/API, and Worker applications with persistence, business orchestration, events, and queue processing. Worker execution requires a compatible task source and runtime configuration.
 
 ### 9.4. Enterprise — operations, observability and governance
 
 **Target direct roots:**
 
-- `core.foundation`
-- `core.kernel`
-- `platform.auth`
-- `platform.cli`
+- `core.foundation` `['api', 'console', 'web', 'worker']`
+- `core.kernel` `['api', 'console', 'web', 'worker']`
+- `platform.auth` `['api', 'console', 'web', 'worker']`
+- `platform.cli` `['console']`
   - `platform.errors`
     - `platform.redaction`
   - `platform.redaction`
-- `platform.database`
-- `platform.database-driver-sqlite`
-- `platform.events`
-- `platform.health`
-- `platform.http`
+- `platform.database` `['api', 'console', 'web', 'worker']`
+- `platform.database-driver-sqlite` `['api', 'console', 'web', 'worker']`
+- `platform.events` `['api', 'console', 'web', 'worker']`
+- `platform.health` `['api', 'console', 'web', 'worker']`
+- `platform.http` `['api', 'web']`
   - `platform.redaction`
-- `platform.http-app`
+- `platform.http-app` `['api', 'web']`
   - `platform.errors`
   - `platform.http`
     - `platform.redaction`
@@ -653,24 +669,24 @@ Conceptual layer-direction matrix:
       - `platform.redaction`
   - `platform.routing`
     - `platform.redaction`
-- `platform.logging`
+- `platform.logging` `['api', 'console', 'web', 'worker']`
   - `platform.redaction`
-- `platform.metrics`
-- `platform.migrations`
-- `platform.observability`
-- `platform.problem-details`
+- `platform.metrics` `['api', 'console', 'web', 'worker']`
+- `platform.migrations` `['api', 'console', 'web', 'worker']`
+- `platform.observability` `['api', 'console', 'web', 'worker']`
+- `platform.problem-details` `['api', 'web']`
   - `platform.errors`
     - `platform.redaction`
-- `platform.queue`
-- `platform.routing`
+- `platform.queue` `['api', 'console', 'web', 'worker']`
+- `platform.routing` `['api', 'web']`
   - `platform.redaction`
-- `platform.secrets`
-- `platform.tracing`
-- `platform.validation`
-- `platform.worker`
-- `enterprise.audit`
+- `platform.secrets` `['api', 'console', 'web', 'worker']`
+- `platform.tracing` `['api', 'console', 'web', 'worker']`
+- `platform.validation` `['api', 'console', 'web', 'worker']`
+- `platform.worker` `['worker']`
+- `enterprise.audit` `['api', 'console', 'web', 'worker']`
 
-**Capabilities:** HTTP/API and worker workloads with authentication, authorization, health checks, observability instrumentation, secret management, and auditing. Specialized governance and infrastructure integrations are opt-in.
+**Capabilities:** Console, HTTP/API, and Worker applications with authentication, authorization, health checks, observability instrumentation, secret management, and auditing. Specialized governance and infrastructure integrations are opt-in.
 
 ### 9.5. Opt-in packages and their mode eligibility
 
@@ -759,7 +775,8 @@ The `micro+`, `express+`, and `hybrid+` labels indicate the earliest intended co
 `custom` is an application-owned mode composition defined under `<applicationRoot>/<kernel.modes.overrides_path>/*.php`.
 
 - MUST use a safe, non-canonical preset name.
-- MUST follow the canonical schema-version-1 `required` / `modules` policy.
+- MUST follow the canonical schema-version-1 preset contract, including common `required` and `modules` roots and the exact four-target `targetModules` map.
+- MUST preserve canonical application-role policy, including mandatory Console CLI and rejection of CLI participation in non-Console runtime plans.
 - MUST select only implemented runtime modules.
 - MUST pass Kernel module dependency and conflict validation.
 - MUST NOT override the canonical `micro`, `express`, `hybrid`, or `enterprise` presets.

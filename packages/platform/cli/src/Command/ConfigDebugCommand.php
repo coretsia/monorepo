@@ -44,6 +44,16 @@ final readonly class ConfigDebugCommand implements CommandInterface
             'repeatable' => false,
         ],
     ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'console'],
+            ['app' => 'web'],
+            ['app' => 'worker'],
+        ],
+        'selector' => 'target',
+    ];
 
     public function __construct(
         private KernelOpsInterface $kernelOps,

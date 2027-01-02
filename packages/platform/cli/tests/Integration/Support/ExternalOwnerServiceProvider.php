@@ -27,7 +27,9 @@ use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 
 /** Test-only representation of an enabled independent package's provider. */
-final class ExternalOwnerServiceProvider implements ServiceProviderInterface, ContainerDefinitionProviderInterface
+final class ExternalOwnerServiceProvider implements
+    ServiceProviderInterface,
+    ContainerDefinitionProviderInterface
 {
     public function register(ContainerBuilder $builder): void
     {
@@ -51,6 +53,7 @@ final class ExternalOwnerServiceProvider implements ServiceProviderInterface, Co
                 'hidden' => ExternalOwnerCommand::HIDDEN,
                 'arguments' => ExternalOwnerCommand::ARGUMENTS,
                 'options' => ExternalOwnerCommand::OPTIONS,
+                'scope' => ExternalOwnerCommand::SCOPE,
             ]);
     }
 }

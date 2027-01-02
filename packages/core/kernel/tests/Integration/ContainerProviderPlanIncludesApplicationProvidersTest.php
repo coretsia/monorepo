@@ -64,20 +64,7 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
 
         self::assertFileDoesNotExist($declaration);
         $moduleOnly = $resolver->resolve($resolution, $this->applicationRoot);
-        $moduleEntries = [
-            [
-                'moduleId' => 'platform.beta',
-                'providerClass' => ApplicationPlanModuleBetaFixture::class,
-                'moduleOrder' => 0,
-                'providerOrder' => 0,
-            ],
-            [
-                'moduleId' => 'platform.alpha',
-                'providerClass' => ApplicationPlanModuleAlphaFixture::class,
-                'moduleOrder' => 1,
-                'providerOrder' => 0,
-            ],
-        ];
+        $moduleEntries = self::nativeEntries('web');
         self::assertSame($moduleEntries, $moduleOnly->entries());
         self::assertSame(3, \count($resolution->plan()->topologicalOrder()));
 
@@ -97,8 +84,8 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
             self::assertSame(
                 [
                     ...$moduleEntries,
-                    self::applicationEntry($providers[0], 0),
-                    self::applicationEntry($providers[1], 1),
+                    self::applicationEntry('web', $providers[0], 0),
+                    self::applicationEntry('web', $providers[1], 1),
                 ],
                 $plan->entries(),
             );
@@ -117,7 +104,10 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
         $apiManifest = $api->manifest()->toArray();
         $apiPlan = $api->plan()->toArray();
         self::assertSame(
-            [...$moduleEntries, self::applicationEntry(ApplicationPlanCompositionRootFixture::class, 0)],
+            [
+                ...self::nativeEntries('api'),
+                self::applicationEntry('api', ApplicationPlanCompositionRootFixture::class, 0),
+            ],
             $resolver->resolve($api, $this->applicationRoot)->entries(),
         );
         self::assertSame($apiManifest, $api->manifest()->toArray());
@@ -133,6 +123,103 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
         self::assertSame(0, ApplicationPlanModuleBetaFixture::$constructed);
         self::assertSame(0, ApplicationPlanCompositionRootFixture::$constructed);
         self::assertSame(0, ApplicationPlanAlphaProviderFixture::$constructed);
+    }
+
+    public function testConsoleApplicationProvidersRemainTerminalAfterImportedProviders(): void
+    {
+        $base = self::resolution('console');
+        $foreignId = ModuleId::fromString('platform.imported');
+        $manifest = new ModuleManifest([
+            ...$base->manifest()->modules(),
+            new ModuleDescriptor(
+                id: $foreignId,
+                composerName: 'coretsia/platform-imported',
+                packageKind: 'runtime',
+                moduleClass: null,
+                capabilities: [],
+                metadata: [
+                    'consoleProviders' => [
+                        [
+                            'providerClass' => ApplicationPlanAlphaProviderFixture::class,
+                            'availability' => 'enabled',
+                        ],
+                    ],
+                ],
+            ),
+        ]);
+        $webPlan = new ModulePlan(
+            app: 'web',
+            enabled: [$foreignId],
+            excluded: [],
+            topologicalOrder: [$foreignId],
+            modules: [
+                new ModulePlanEntry(
+                    moduleId: $foreignId,
+                    composerName: 'coretsia/platform-imported',
+                ),
+            ],
+        );
+        $resolution = new ModuleResolution(
+            manifest: $manifest,
+            plan: $base->plan(),
+            projectTargets: ['web', 'console'],
+            projectModulePlans: [
+                'web' => $webPlan,
+                'console' => $base->plan(),
+            ],
+        );
+
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $this->applicationRoot . '/apps/providers.php',
+            [
+                'web' => [ApplicationPlanModuleBetaFixture::class],
+                'api' => [ApplicationPlanModuleAlphaFixture::class],
+                'console' => [ApplicationPlanCompositionRootFixture::class],
+            ],
+        );
+
+        $plan = new ContainerProviderPlanResolver()->resolve(
+            $resolution,
+            $this->applicationRoot,
+        );
+
+        self::assertSame(
+            [
+                ...self::nativeEntries('console'),
+                [
+                    'moduleId' => 'platform.imported',
+                    'providerClass' => ApplicationPlanAlphaProviderFixture::class,
+                    'moduleOrder' => 3,
+                    'providerOrder' => 0,
+                    'kind' => 'contribution',
+                    'enabledTargets' => ['web'],
+                ],
+                self::applicationEntry(
+                    'console',
+                    ApplicationPlanCompositionRootFixture::class,
+                    0,
+                    4,
+                ),
+            ],
+            $plan->entries(),
+        );
+        self::assertSame(
+            [
+                ApplicationPlanModuleBetaFixture::class,
+                ApplicationPlanModuleAlphaFixture::class,
+                ApplicationPlanAlphaProviderFixture::class,
+                ApplicationPlanCompositionRootFixture::class,
+            ],
+            $plan->providerClasses(),
+        );
+        self::assertSame(3, \count($resolution->plan()->topologicalOrder()));
+        self::assertFalse($resolution->plan()->hasEnabledModule($foreignId));
+        self::assertSame(0, ApplicationPlanModuleAlphaFixture::$constructed);
+        self::assertSame(0, ApplicationPlanModuleBetaFixture::$constructed);
+        self::assertSame(0, ApplicationPlanAlphaProviderFixture::$constructed);
+        self::assertSame(0, ApplicationPlanAlphaProviderFixture::$defined);
+        self::assertSame(0, ApplicationPlanCompositionRootFixture::$constructed);
+        self::assertSame(0, ApplicationPlanCompositionRootFixture::$defined);
     }
 
     public function testRejectsDuplicateAndNonDefinitionProvidersWithinSelectedPlan(): void
@@ -172,7 +259,7 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
             ArtifactPipelineTestSupport::writePhpReturn($declaration, ['web' => $providers]);
             $plan = $resolver->resolve($resolution, $this->applicationRoot);
             self::assertSame(
-                [self::applicationEntry($providers[0], 0), self::applicationEntry($providers[1], 1)],
+                [self::applicationEntry('web', $providers[0], 0), self::applicationEntry('web', $providers[1], 1)],
                 \array_slice($plan->entries(), 2),
             );
             self::assertSame($index, ApplicationPlanCompositionRootFixture::$constructed);
@@ -221,14 +308,61 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
         }
     }
 
-    /** @return array{moduleId:null,providerClass:string,moduleOrder:int,providerOrder:int} */
-    private static function applicationEntry(string $provider, int $order): array
+    /**
+     * @return list<array{
+     *     moduleId: string,
+     *     providerClass: string,
+     *     moduleOrder: int,
+     *     providerOrder: int,
+     *     kind: 'native',
+     *     enabledTargets: list<string>
+     * }>
+     */
+    private static function nativeEntries(string $target): array
     {
+        return [
+            [
+                'moduleId' => 'platform.beta',
+                'providerClass' => ApplicationPlanModuleBetaFixture::class,
+                'moduleOrder' => 0,
+                'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => [$target],
+            ],
+            [
+                'moduleId' => 'platform.alpha',
+                'providerClass' => ApplicationPlanModuleAlphaFixture::class,
+                'moduleOrder' => 1,
+                'providerOrder' => 0,
+                'kind' => 'native',
+                'enabledTargets' => [$target],
+            ],
+        ];
+    }
+
+    /**
+     * @return array{
+     *     moduleId: null,
+     *     providerClass: string,
+     *     moduleOrder: int,
+     *     providerOrder: int,
+     *     kind: 'application',
+     *     enabledTargets: list<string>
+     * }
+     */
+    private static function applicationEntry(
+        string $target,
+        string $provider,
+        int $order,
+        int $moduleOrder = 3,
+    ): array {
         return [
             'moduleId' => null,
             'providerClass' => $provider,
-            'moduleOrder' => 3,
+            'moduleOrder' => $moduleOrder,
             'providerOrder' => $order,
+            'kind' => 'application',
+            'enabledTargets' => [$target],
         ];
     }
 
@@ -259,15 +393,19 @@ final class ContainerProviderPlanIncludesApplicationProvidersTest extends TestCa
             $entries[] = new ModulePlanEntry(moduleId: $id, composerName: $composerName);
         }
 
+        $plan = new ModulePlan(
+            app: $target,
+            enabled: \array_values($ids),
+            excluded: [],
+            topologicalOrder: [$ids['platform.beta'], $ids['platform.alpha'], $ids['platform.empty']],
+            modules: $entries,
+        );
+
         return new ModuleResolution(
             manifest: new ModuleManifest($descriptors),
-            plan: new ModulePlan(
-                app: $target,
-                enabled: \array_values($ids),
-                excluded: [],
-                topologicalOrder: [$ids['platform.beta'], $ids['platform.alpha'], $ids['platform.empty']],
-                modules: $entries,
-            ),
+            plan: $plan,
+            projectTargets: $target === 'console' ? ['console'] : [],
+            projectModulePlans: $target === 'console' ? ['console' => $plan] : [],
         );
     }
 }

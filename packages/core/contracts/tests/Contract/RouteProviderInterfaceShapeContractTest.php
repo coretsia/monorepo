@@ -95,7 +95,7 @@ final class RouteProviderInterfaceShapeContractTest extends TestCase
 
     public function testRouteProviderCanReturnDeterministicRouteDefinitionList(): void
     {
-        $provider = new class() implements RouteProviderInterface {
+        $provider = new class () implements RouteProviderInterface {
             public function id(): string
             {
                 return 'test.app';

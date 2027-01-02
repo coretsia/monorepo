@@ -20,10 +20,13 @@ namespace Coretsia\Platform\Cli\Tests\Unit;
 
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
+use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalCommandServiceProvider;
 use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalModeCommand;
 use PHPUnit\Framework\TestCase;
 
@@ -42,13 +45,34 @@ final class CommandCatalogRejectsNonClassServiceIdTest extends TestCase
                 'hidden' => ExternalModeCommand::HIDDEN,
                 'arguments' => ExternalModeCommand::ARGUMENTS,
                 'options' => ExternalModeCommand::OPTIONS,
+                'scope' => ExternalModeCommand::SCOPE,
             ],
         );
 
         self::assertSame('external.command.alias', $registry->all(ReservedTags::CLI_COMMAND)[0]->id());
 
+        $context = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => 'external.command.alias',
+                    'kind' => 'native',
+                    'moduleId' => 'test.external',
+                    'providerClass' => ExternalCommandServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+
         try {
-            new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+            new CommandCatalog(
+                $registry,
+                new CommandTagSchema(),
+                new CommandOverrides(),
+                [],
+                [],
+                new CommandAvailabilityResolver($context),
+            );
         } catch (InvalidCommandTagMetaException $exception) {
             self::assertSame(InvalidCommandTagMetaException::REASON_SERVICE_INVALID, $exception->reason());
             self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());

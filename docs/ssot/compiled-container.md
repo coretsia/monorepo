@@ -230,20 +230,33 @@ The application-root argument is mandatory and MUST NOT have a compatibility def
 For one graph compilation, `RuntimeContainerGraphCompiler` MUST:
 
 1. consume the supplied `ModuleResolution`;
-2. consume the already-validated compiled Phase-B configuration;
+2. consume the already-validated target-local compiled Phase-B configuration;
 3. consume the authoritative application root;
 4. create one `ContainerDefinitionContext` from the compiled Phase-B config;
-5. resolve one `ContainerProviderPlan` through `ContainerProviderPlanResolver`;
-6. admit selected-target application providers through the canonical application provider declaration;
-7. process enabled module providers followed by selected-target application providers in exact plan order;
-8. instantiate each provider only at its ordered collection step;
+5. resolve one canonical `ContainerProviderPlan` through `ContainerProviderPlanResolver`;
+6. admit native runtime providers, eligible Console contribution providers exclusively for Console composition, and selected-target application providers through the canonical provider-planning policy;
+7. process native runtime providers in target-local module topological and provider declaration order, admitted Console contribution providers in canonical owner-module and declaration order, and selected-target application providers in exact terminal declaration order;
+8. instantiate each provider only at its ordered definition-collection step;
 9. invoke the provider's canonical `define()` method;
 10. build one immutable `ContainerDefinitionSet` per provider;
 11. validate application-owned contribution ownership before merging its definition set;
-12. merge all sets in exact plan order;
-13. delegate the merged set to `ContainerCompiler`;
-14. validate final graph completeness;
-15. return one `DefinitionGraph`.
+12. associate actual provider-local definition operations and required-service declarations with their corresponding provider-plan entries;
+13. validate complete provider registration evidence, contribution ownership, and, for Console composition, trusted command service origins before merging or descriptor normalization;
+14. for Console composition, append the canonical availability-context definition set containing normalized project membership, trusted service origins, and ordered admitted provider identity;
+15. merge all admitted sets in exact order;
+16. delegate the merged set to `ContainerCompiler`;
+17. validate final graph completeness;
+18. return one `DefinitionGraph`.
+
+Provider planning MUST NOT instantiate providers.
+
+Non-Console composition MUST remain target-local. It MUST NOT admit Console contribution providers, import foreign target runtime definitions, or append the Console availability-context definition contribution.
+
+Console composition MUST consume the effective project membership and successful project target plan projection belonging to the supplied `ModuleResolution`.
+
+These cross-target inputs authorize command-provider admission only. They MUST NOT replace or extend the selected target's runtime `ModulePlan` or Phase-B configuration.
+
+The canonical provider-plan entry, ordering, registration provenance, and contribution admission contracts are defined by `docs/ssot/runtime-container-definitions.md`.
 
 The returned `DefinitionGraph` is immutable operation output.
 
@@ -266,20 +279,24 @@ public function compile(
 ): DefinitionGraph;
 ```
 
-`ContainerDefinitionSet::toDescriptorStream()` is a private normalization detail inside `ContainerCompiler`.
+`ContainerDefinitionSet::toDescriptorStream()` is an internal canonical descriptor representation consumed by Kernel provider registration admission and low-level `ContainerCompiler` normalization.
 
-It is not a production caller API.
+It is not a production caller API and MUST NOT become an independently supplied production graph input.
 
 Provider-plan order, definition-set order, and definition-operation order are semantically significant.
 
 `RuntimeContainerGraphCompiler` and `ContainerCompiler` MUST NOT globally re-sort providers, modules, definition sets, or definition operations before applying binding collision semantics.
 
-Compiled-container compile semantics MUST preserve the Foundation binding collision policy:
+Compiled-container compile semantics MUST preserve the Foundation binding collision policy for admitted provider operations:
 
 - later service binding overrides earlier service binding for the same service id;
 - later alias binding overrides earlier alias binding for the same alias;
 - later parameter binding overrides earlier parameter binding for the same parameter name;
 - duplicate tag registration for the same `(tag, serviceId)` is ignored after the first registration.
+
+Kernel-owned provider registration admission MUST reject conflicting Console command ownership claims and inadmissible contribution binding replacements before descriptor normalization can conceal them.
+
+Admission MUST NOT implement an alternative tag ordering, tag registry, or duplicate-collapse algorithm.
 
 `ContainerCompiler` MUST NOT:
 
@@ -296,6 +313,119 @@ Compiled-container compile semantics MUST preserve the Foundation binding collis
 - instantiate runtime services while compiling the graph;
 - emit stdout or stderr;
 - instantiate Noop observability implementations directly.
+
+## Console availability definition contribution (MUST)
+
+Compiled Console composition MUST include the admitted declarative command services, their canonical tags, and the protected command availability context through the existing `ContainerDefinitionSet` and `DefinitionGraph` schemas.
+
+The canonical Kernel implementation is:
+
+```text
+Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext
+```
+
+It is exposed through the Contracts port:
+
+```text
+Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface
+```
+
+`RuntimeContainerGraphCompiler` MUST contribute the following deterministic parameters through the canonical definition model:
+
+```text
+kernel.console.project_targets
+kernel.console.service_origins
+kernel.console.provider_plan
+```
+
+`kernel.console.project_targets` contains the canonical effective project membership.
+
+`kernel.console.service_origins` contains the trusted origin records of actual admitted declarative command registrations.
+
+Every service origin record contains exactly:
+
+```text
+array{
+    serviceId: string,
+    kind: 'native'|'contribution'|'project-contribution'|'application',
+    moduleId: string|null,
+    providerClass: string,
+    enabledTargets: list<array{app: string}>
+}
+```
+
+`kernel.console.provider_plan` contains the normalized ordered identity projection of admitted provider-plan entries:
+
+```text
+array{
+    moduleId: string|null,
+    providerClass: string,
+    moduleOrder: int,
+    providerOrder: int,
+    kind: 'native'|'contribution'|'project-contribution'|'application',
+    enabledTargets: list<array{app: string}>
+}
+```
+
+The provider projection MUST preserve exact canonical provider-plan order.
+
+Project membership and enabled-target membership use descriptor-safe ordered target records:
+
+```text
+list<array{app: string}>
+```
+
+Every target record contains exactly the `app` key and one canonical AppTarget token.
+
+The same descriptor-safe representation is used by static CLI command scope metadata.
+
+The canonical record representation does not extend the supported descriptor value vocabulary and MUST NOT weaken raw callable-array rejection.
+
+The availability context MUST be contributed as a canonical class service consuming parameter references to `kernel.console.project_targets` and `kernel.console.service_origins`.
+
+The canonical interface binding MUST be a graph-owned alias targeting that context service.
+
+`RuntimeContainerGraphCompiler` MUST validate the actual availability context constructor representation before publishing or comparing expected artifacts.
+
+Compiled-container hydration MUST construct the immutable context from the canonical graph definitions and parameter values.
+
+The context decodes target records into canonical normalized target-string lists exposed through the Contracts port.
+
+The context service is not an external runtime seed.
+
+Provider contributions MUST NOT define or replace either protected availability-context service identity or the reserved Console identity parameters. Provider tags, alias targets, and service-method factory targets MUST NOT reference the protected availability-context identities.
+
+The canonical compiled graph MUST NOT contain:
+
+- a `ContainerProviderPlan` object;
+- provider instances;
+- complete cross-target `ModulePlan` objects or exports;
+- foreign target runtime configuration;
+- application provider declaration paths;
+- raw registration evidence;
+- an independently persisted command catalog or registry.
+
+Console provider and trusted origin identity participate only through the canonical deterministic service, alias, parameter, and tag definitions.
+
+No additional command artifact, provider-plan artifact, container payload field, runtime seed, or fingerprint input is permitted.
+
+Non-Console compiled graphs MUST remain target-local and MUST NOT receive the canonical Console availability definition contribution or imported Console command providers.
+
+### Source-only Kernel Ops boundary
+
+The direct source-only Kernel Ops command registrations owned by `CliServiceProvider::register()` are not part of its canonical declarative runtime contribution.
+
+Their source-host service bindings, actual tag claims, `KernelOpsRequestResolver`, and protected Kernel Ops host dependencies MUST NOT enter the compiled runtime graph.
+
+Compiled Console composition MUST preserve the same canonical declarative command definitions, effective project membership, and trusted origin records for declaratively registered commands as source composition.
+
+Source-only Kernel Ops commands MUST retain their actual native provider origin in the source availability context. The compiled availability context MUST NOT contain origins for those commands; `originForService()` MUST return `null` for their service identities.
+
+The absence of a source-only command from the declarative graph does not authorize adding a synthetic service, tag, origin record, or independent fingerprint field for that command.
+
+The canonical source-host exception and actual registration admission rules are defined by `docs/ssot/runtime-container-definitions.md`.
+
+CLI command scope and metadata semantics are defined by `docs/ssot/tags.md`.
 
 ## `DefinitionGraph` Semantics (MUST)
 
@@ -763,6 +893,21 @@ Tag metadata MUST NOT contain service/parameter/class references, closures, call
 
 Tag metadata map keys MUST be deterministic safe map keys. Map keys are normalized recursively by byte-order `strcmp`; list order remains semantic and MUST be preserved.
 
+Descriptor-safe CLI command scope target membership uses ordered records rather than a flat target-string list:
+
+```php
+[
+    ['app' => 'api'],
+    ['app' => 'web'],
+]
+```
+
+This representation remains ordinary deterministic list/map metadata subject to the generic compiled descriptor safety rules.
+
+The corresponding runtime target-string lists are exposed only through the normalized command scope and availability contracts.
+
+The canonical `cli.command` metadata schema is owned by `docs/ssot/tags.md`. No CLI-specific exception to metadata normalization or callable rejection is permitted.
+
 The `priority` field MUST be an integer.
 
 Tag entry lists MUST preserve canonical Foundation discovery order:
@@ -778,9 +923,17 @@ Duplicate service ids inside the same tag list MUST be rejected in existing arti
 
 Compile-time tag duplicate handling MUST preserve canonical Foundation first-wins semantics per `(tag, serviceId)`.
 
+For compiled Console composition, actual command service ownership claims MUST pass Kernel provider-origin admission before the generic compiled tag normalization step.
+
+Only admitted registration operations participate in Foundation first-wins duplicate handling.
+
 Deterministic owner-defined tag metadata MUST be emitted into the compiled-container tag payload and restored into the runtime Foundation `TagRegistry`.
 
-This is a generic Kernel transport guarantee. Kernel MUST NOT interpret owner-specific metadata keys such as Worker task-source `task_type` or CLI command metadata. Ownership and semantic validation remain with the consuming package.
+This is a generic Kernel transport guarantee. Kernel MUST NOT interpret owner-specific metadata keys such as Worker task-source `task_type` or CLI command metadata.
+
+Kernel-owned Console provider registration admission validates the reserved command tag identity, associated service binding, and actual provider origin. It does not interpret CLI metadata fields or calculate command applicability.
+
+Metadata semantics and semantic validation remain with the consuming package.
 
 Because compiled tag metadata is part of canonical `DefinitionGraph::toArray()`, any semantic tag-metadata change MUST change the `containerGraph` fingerprint bucket and therefore the complete artifact generation id.
 
@@ -854,6 +1007,14 @@ Completeness validation MUST run:
 - after `ContainerCompiler` has produced one `DefinitionGraph`;
 - before `ArtifactCompiler` writes any artifact;
 - before `CacheVerifier` compares expected artifacts with existing bytes.
+
+Provider registration admission and contribution ownership validation MUST precede definition merging.
+
+Final graph completeness validation remains authoritative for the complete compiled topology, including the canonical Console availability-context service, its port alias, and referenced parameters.
+
+The Console availability context MUST satisfy the existing graph-owned service and parameter reference rules without introducing an external runtime-seed exception.
+
+Source-only imperative bindings MUST NOT satisfy required dependencies of the compiled declarative graph.
 
 External-reference contexts are:
 
@@ -1002,9 +1163,15 @@ DefinitionGraph::toArray()
 
 The fingerprint input MUST contain safe graph identity and bounded summary counts, not the raw graph payload.
 
-Provider-plan metadata, module and application provider class inventories, and application provider declaration paths MUST NOT be added as separate graph fingerprint fields.
+Provider-plan objects, independent module and application provider class inventories, complete project module plans, and application provider declaration paths MUST NOT be added as separate graph fingerprint fields.
 
-Class and factory identities already contained by canonical graph service definitions remain covered by the graph hash.
+For Console composition, normalized effective project membership, actual trusted command service origins, owner-enabled target membership, and ordered admitted provider identity participate in the existing graph hash through the canonical availability definition parameters.
+
+Static command scope participates through canonical command tag metadata.
+
+Class and factory identities contained by canonical graph service definitions remain covered by the same graph hash.
+
+Source-only registrations that are absent from the compiled declarative graph MUST NOT be artificially represented solely to influence fingerprint identity.
 
 The graph bucket MUST NOT contain:
 
@@ -1028,10 +1195,17 @@ At minimum, fingerprint coverage MUST detect changes to:
 - parameter value;
 - alias target;
 - effective tag priority;
-- deterministic owner-defined tag metadata;
+- deterministic owner-defined tag metadata, including canonical command scope;
+- effective Console project membership represented in graph definitions;
+- trusted command origin and actual owner-enabled target membership represented in graph definitions;
+- ordered admitted Console provider identity represented in graph definitions;
 - shared lifecycle flag.
 
 Repeated graph compilation that produces the same canonical exported graph MUST produce the same graph fingerprint identity.
+
+An isolated non-Console target resolution failure MUST affect Console graph identity only when it changes canonical graph inputs, including actual admitted contributions or owner-enabled target membership.
+
+A destination resolution failure that leaves canonical Console graph inputs unchanged MUST NOT independently invalidate the compiled Console generation.
 
 The exact graph used for graph fingerprint construction MUST be the graph wrapped by `CompiledContainerBuilder` into the expected or produced REAL `container@1` envelope.
 
@@ -1338,6 +1512,12 @@ public function boot(
 - execute source definition providers.
 
 Configured artifact runtime input resolution MUST NOT introduce provider-based runtime fallback. Failure to resolve the configured input or boot the selected generation MUST remain a failure of the corresponding canonical boundary.
+
+When booting a compiled Console graph, artifact-only runtime construction MUST hydrate the canonical availability context from validated graph definitions.
+
+It MUST NOT rerun Console contribution admission, reconstruct cross-target module plans, inspect installed provider metadata, execute command providers, or recreate source-only Kernel Ops host registrations.
+
+A compiled non-Console runtime MUST receive only its target-local graph and canonical runtime seeds.
 
 `CompiledContainerFactory` MUST expose:
 
@@ -1662,6 +1842,9 @@ packages/core/kernel/src/Runtime/RuntimeDiagnosticsInput.php
 packages/core/kernel/src/Config/Source/ConfigValueSourceArtifactHydrator.php
 packages/core/kernel/src/Module/ModulePlanArtifactHydrator.php
 packages/core/kernel/src/Container/Provider/ContainerProviderPlanResolver.php
+packages/core/kernel/src/Container/Provider/ContainerProviderPlan.php
+packages/core/kernel/src/Container/Provider/ConsoleCommandAvailabilityContext.php
+packages/core/contracts/src/Cli/Discovery/CommandAvailabilityContextInterface.php
 packages/core/kernel/src/Module/ModuleResolution.php
 packages/core/kernel/src/Container/CompiledContainerFactory.php
 packages/core/kernel/src/Container/Exception/ContainerArtifactInvalidException.php
@@ -1693,6 +1876,8 @@ These implementation points do not change this document's authority boundary.
 - [Observability Naming, Metrics Catalog, and Labels Allowlist](./observability.md)
 - [DI Container, Tags, and Middleware Ordering](./di-tags-and-middleware-ordering.md)
 - [Canonical Runtime Container Definitions](./runtime-container-definitions.md)
+- [Tag Registry](./tags.md)
+- [Modules and Manifests](./modules-and-manifests.md)
 - [ADR-0030: Canonical Runtime Container Definitions](../adr/ADR-0030-canonical-runtime-container-definitions.md)
 - [Reset Tags and Long-Running Runtime Reset Semantics](./reset-tags.md)
 - [DTO Policy](./dto-policy.md)

@@ -213,12 +213,6 @@ final class DebugCacheUsesBootSelectedGenerationTest extends TestCase
     {
         $config = [
             'appEnv' => $appEnv,
-            'moduleOverrides' => [
-                'console' => [
-                    'include' => [],
-                    'exclude' => ['platform.http', 'platform.http-app', 'platform.problem-details'],
-                ],
-            ],
         ];
         self::assertNotFalse(
             \file_put_contents(

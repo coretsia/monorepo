@@ -30,7 +30,9 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -158,7 +160,7 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
     {
         $policy = new CliOutputPolicy('plain', 'table', 'plain', 'never', 120);
         $ansi = new AnsiDecorator();
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public function redactValue(string $value, RedactionKind $kind, RedactionContext $context): RedactedValue
             {
                 throw new \LogicException('Unexpected direct string redaction.');
@@ -171,10 +173,21 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
         };
         $runner = new \ReflectionClass(CommandRunner::class)->newInstanceWithoutConstructor();
         $errors = self::recordingHandler();
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [],
+        );
         $application = new CliApplication(
             new ArgvInputParser(),
-            new CommandCatalog(new TagRegistry(), new CommandTagSchema(), new CommandOverrides(), [], []),
-            new CommandInputValidator(),
+            new CommandCatalog(
+                new TagRegistry(),
+                new CommandTagSchema(),
+                new CommandOverrides(),
+                [],
+                [],
+                new CommandAvailabilityResolver($availability),
+            ),
+            new CommandInputValidator($availability),
             new FormatResolver($policy),
             new ColorResolver($policy),
             $runner,
@@ -235,6 +248,7 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
                 'hidden' => HelpCommand::HIDDEN,
                 'arguments' => HelpCommand::ARGUMENTS,
                 'options' => HelpCommand::OPTIONS,
+                'scope' => HelpCommand::SCOPE,
             ],
         );
 
@@ -245,7 +259,7 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
             'never',
             120,
         );
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public function redactValue(string $value, RedactionKind $kind, RedactionContext $context): RedactedValue
             {
                 throw new \LogicException('Unexpected direct string redaction.');
@@ -260,6 +274,18 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
         $errors = self::recordingHandler();
         $renderer = new ExceptionRenderer();
         $ansi = new AnsiDecorator();
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => HelpCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'platform.cli',
+                    'providerClass' => CliServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
 
         $application = new CliApplication(
             new ArgvInputParser(),
@@ -269,8 +295,9 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
                 new CommandOverrides(),
                 [],
                 ['help' => HelpCommand::class],
+                new CommandAvailabilityResolver($availability),
             ),
-            new CommandInputValidator(),
+            new CommandInputValidator($availability),
             new FormatResolver($policy),
             new ColorResolver($policy),
             new \ReflectionClass(CommandRunner::class)->newInstanceWithoutConstructor(),
@@ -347,7 +374,7 @@ final class CliCommandOutputBufferIsInvocationLocalContractTest extends TestCase
 
     private static function recordingHandler(): ErrorHandlerInterface
     {
-        return new class() implements ErrorHandlerInterface {
+        return new class () implements ErrorHandlerInterface {
             public int $calls = 0;
 
             public function handle(\Throwable $throwable, ?ErrorHandlingContext $context = null): ErrorDescriptor

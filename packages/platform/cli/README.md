@@ -16,7 +16,7 @@
 
 `platform/cli` is the Kernel-integrated, tag-first command runtime and canonical command-line interface for the Coretsia Framework.
 
-It discovers commands from enabled package providers through the Foundation `cli.command` tag, dispatches normal commands within the Kernel UnitOfWork lifecycle, supports deterministic configuration-defined workflows through one platform-owned composite-command exception, exposes Kernel-owned operations through the contracts-level Ops port, and renders deterministic, safe output with mandatory shared redaction.
+It discovers actual available commands from admitted native runtime, Console contribution, and application-owned providers through the Foundation `cli.command` tag and trusted Console composition context, dispatches normal commands within the Kernel UnitOfWork lifecycle, supports deterministic configuration-defined workflows through one platform-owned composite-command exception, exposes Kernel-owned operations through the contracts-level Ops port, and renders deterministic, safe output with mandatory shared redaction.
 
 Scope: canonical CLI invocation, source operations-host bootstrap, tag-backed command catalog, descriptor-driven input validation, lazy command dispatch, built-in commands, configuration-defined sequential workflows, deterministic unknown-command suggestions, Kernel Ops transport, invocation-local output buffering, deterministic JSON/table/plain formatting, readable nested tables, terminal color policy, CLI execution observability, and safe failure reporting.
 
@@ -87,11 +87,21 @@ Normal CLI execution reuses the Kernel-owned source operations host and its vali
 
 ## CLI availability
 
-The packaged CLI is available only when `coretsia/platform-cli` and its required Composer dependencies are installed.
+The `coretsia/framework` metapackage provides the Kernel-only Composer baseline. It does not directly install `platform.cli` or other optional runtime modules.
 
-The `platform.cli` command catalog does not contain `plan`, `review`, or `apply` commands and does not implement dependency synchronization.
+Configured application dependency synchronization includes the mandatory Console source-host dependency closure independently of explicit configured Console membership.
 
-Target-scoped Kernel Ops commands exposed by CLI retain the explicit `--target=web|api|console|worker` option. The CLI source host remains bound to the Console target.
+The packaged CLI is available when `coretsia/platform-cli` and its required Composer dependencies are physically installed. Normal command execution additionally requires successful canonical Console source-host composition.
+
+Console exclusively requires `platform.cli` through the Kernel application-role policy. This module cannot be excluded from Console and MUST NOT participate in non-Console runtime module plans.
+
+Effective project membership includes the effective configured application targets and the mandatory Console source host. For example, a configured Web-only application retains normal CLI availability after successful configured dependency synchronization without enabling CLI in its Web runtime plan.
+
+The Skeleton project launcher owns the explicit `plan`, `review`, and `apply` operations through the Kernel-only DependencySync entrypoint. These operations do not require an installed CLI package and are not part of the normal `CommandCatalog`.
+
+The exact `doctor` invocation retains its ultra-early diagnostic path when the packaged CLI executable is available.
+
+Target-scoped Kernel Ops commands retain the explicit `--target=web|api|console|worker` option. Their destination must belong to effective project membership. The CLI source host remains bound to Console independently of the selected command destination.
 
 ## Canonical CLI invocation
 
@@ -115,6 +125,24 @@ php coretsia doctor
 php coretsia config:validate --target=web
 ```
 
+For an application with Web membership, the actual available catalog may be inspected through:
+
+```bash
+php coretsia list
+php coretsia list --target=web
+php coretsia list --format=json
+php coretsia help config:compile
+php coretsia help routes:compile
+```
+
+Routing-specific help requires an admitted Routing command contribution for an applicable Web or API target.
+
+`list --target=<target>` filters presentation by effective command applicability. It does not select an execution destination or boot the requested target.
+
+The filter must identify a member of effective project membership. Project-scoped commands expose an empty effective target list and are included only in unfiltered listings.
+
+Listing and help describe available commands, not successful destination runtime configuration, artifact readiness, or runtime health.
+
 The direct Composer binary invocation from the consumer project is:
 
 ```bash
@@ -135,7 +163,7 @@ The packaged entrypoint loads the selected Composer autoloader and invokes `src/
 
 The exact `coretsia doctor` invocation is the only pre-host command path. It uses `UltraEarlyDoctorRunner` and the same `DoctorCommand` class advertised in the normal catalog. It performs bounded, allowlisted diagnostics without constructing the Kernel host, catalog, generated-artifact runtime, UnitOfWork, or shared Redaction service. The existing five boolean diagnostic values (`cli_sapi`, `json_available`, `pcre_available`, `php_supported`, and `ready`) are projected into fixed human-readable capability lines displaying `OK` or `FAIL` and a final `READY` or `NOT READY` status. Output uses the existing `PlainFormatter` and `ConsoleOutputWriter`, with ANSI disabled. Additional arguments and options are rejected through the existing fixed error boundary.
 
-Every invocation other than the exact ultra-early `doctor` path uses the normal Console source host. Normal commands enter one Kernel CLI UnitOfWork; the sole built-in composite `workflow:run` command executes without an outer UnitOfWork and delegates every normal workflow step to its own UnitOfWork. The shared bootstrap and dispatch flow is:
+Every packaged CLI invocation other than the exact ultra-early `doctor` path uses the normal Console source host. Normal commands enter one Kernel CLI UnitOfWork; the sole built-in composite `workflow:run` command executes without an outer UnitOfWork and delegates every normal workflow step to its own UnitOfWork. The shared bootstrap and dispatch flow is:
 
 ```text
 bin/coretsia
@@ -144,7 +172,7 @@ bin/coretsia
     -> CliHostBootstrap
     -> KernelOpsHostBooter
     -> validated Console source operations container
-    -> Console ModulePlan verification
+    -> Console ModulePlan and trusted availability context
     -> CliApplication with invocation-local parent CommandOutputBuffer
     -> parse input and select CommandCatalog descriptor
     -> shared command-input validation
@@ -153,7 +181,8 @@ bin/coretsia
           -> lazy normal command service resolution and execution
        -> workflow:run: no outer Kernel CLI UnitOfWork
           -> lazy composite command service resolution
-          -> validated WorkflowCatalog and sequential normal steps
+          -> require fully admitted workflow from WorkflowCatalog
+          -> sequential normal steps
           -> for each executed step: shared input validation
              -> fresh child output buffer
              -> CommandRunner and one Kernel CLI UnitOfWork
@@ -163,7 +192,13 @@ bin/coretsia
     -> ConsoleOutputWriter
 ```
 
-The normal CLI source host MUST obtain a Console ModulePlan with `platform.cli` enabled. An unavailable or invalid CLI host fails closed through the fixed CLI bootstrap error boundary. The CLI package MUST NOT independently discover modules, resolve dependency graphs, or construct a second module-planning pipeline.
+The normal CLI source host MUST obtain a Console `ModulePlan` with `platform.cli` enabled and the trusted contracts-owned `CommandAvailabilityContextInterface` supplied by Kernel.
+
+Console composition is independent of explicit configured Console membership. Expected non-Console target-local resolution failures are isolated by Kernel during contribution discovery. They do not remove the affected targets from effective project membership or suppress unrelated available commands.
+
+Kernel Ops diagnostics remain available for effective project targets whose target-local module resolution failed during Console composition.
+
+An unavailable or invalid Console source host fails closed through the fixed CLI bootstrap error boundary. The CLI package MUST NOT independently discover modules, resolve dependency graphs, or construct a second module-planning pipeline.
 
 Built-in Kernel operation commands include:
 
@@ -195,11 +230,12 @@ string GROUP
 bool   HIDDEN
 array  ARGUMENTS
 array  OPTIONS
+array  SCOPE
 ```
 
-The internal execution kind (`normal|composite`) is derived from validated service identity and is not a seventh metadata field. The built-in composite command uses the same six-key metadata schema and validation policy as normal tagged commands.
+The internal execution kind (`normal|composite`) is derived from validated service identity and is not an additional metadata field. The built-in composite command uses the same seven-key metadata schema and validation policy as normal tagged commands.
 
-The tag metadata must have exactly these six keys, with values derived from the corresponding class constants:
+The tag metadata must have exactly these seven keys, with values derived from the corresponding class constants:
 
 ```text
 name
@@ -208,19 +244,67 @@ group
 hidden
 arguments
 options
+scope
 ```
+
+Static command scope contains exactly `kind`, `targets`, and `selector`.
+
+The supported scope kinds are:
+
+- `project` — a project-wide operation with `targets: []` and `selector: null`.
+- `console` — a Console-local operation with `targets: [['app' => 'console']]` and `selector: null`.
+- `target` — an explicitly selected or statically fixed application destination.
+
+Static `targets` is a list of exact target records containing only `app`. Target identities are canonical and unique.
+
+A target-scoped command with a null selector MUST declare exactly one fixed target. A target-scoped command with an explicit selector MUST declare the corresponding non-repeatable required-value option.
+
+An explicitly selected target remains mandatory even when the effective target set contains only one application.
+
+Static scope does not represent effective command applicability. Public catalog entries expose normalized effective target-string lists.
 
 Argument descriptors use exactly `name`, `summary`, `required`, and `variadic`; option descriptors use exactly `name`, `summary`, `value`, and `repeatable`. Option `value` is `none`, `required`, or `optional`. Invalid or unknown metadata keys, including top-level `priority` or `mode`, are rejected. The actual `TaggedService::priority()` must be `0`; any non-zero priority fails before metadata validation.
 
 `CommandTagSchema` validates exact identity, class constants, schema and constant-to-metadata equality by class reflection without resolving or instantiating command services. `CommandCatalog` retains the deterministic output of `TagRegistry::all(ReservedTags::CLI_COMMAND)`: priority descending, then service id in `strcmp` order; CLI neither re-sorts nor re-deduplicates it. TagRegistry keeps the first registration of each `(tag, serviceId)`. Distinct service ids claiming the same command name fail deterministically.
 
-The names `doctor`, `help`, and `list` are reserved for their exact built-in service identities. `list` and `help` render catalog descriptors without resolving every command service. The selected service is resolved only during dispatch; its runtime type, exact class identity, and `name()` must agree with its descriptor.
+The names `doctor`, `help`, `list`, `workflow:list`, `workflow:run`, and the six Kernel Ops command names are reserved for their exact canonical native service identities owned by `platform.cli`.
+
+Kernel captures trusted provider origin before canonical tag duplicate collapse. `CommandAvailabilityResolver` consumes `CommandAvailabilityContextInterface` and validates actual registration provenance independently of command-supplied metadata.
+
+Effective command availability follows these rules:
+
+- Protected Kernel Ops commands use complete effective project membership independently of successful destination module resolution.
+- Ordinary native module commands and enabled Console contributions use actual owner-enabled target membership.
+- Installed-project contributions expose project-scoped commands independently of owner runtime-module enablement.
+- Application-owned Console providers contribute commands whose target applicability is derived from effective project membership and static command scope.
+
+Project-scoped descriptors always expose `targets: []`. Target and Console scopes expose their effective applicable targets. Commands with no applicable target for their declared non-project scope are omitted from the final available catalog.
+
+`list`, `help`, workflow admission, unknown-command suggestions, and command dispatch consume the same final `CommandCatalog`. Public descriptor projections expose safe `scope`, `targets`, `selector`, and `owner` values without exposing provider classes, command service ids, or raw registration metadata.
+
+Hidden commands are omitted from general listing and suggestions, but remain available for explicit help or dispatch.
+
+The selected command service is resolved only during dispatch; its runtime type, exact class identity, and `name()` must agree with its descriptor.
+
+`CommandRunner` enforces canonical argument, option, and target applicability validation before resolving a command service or opening its normal CLI UnitOfWork.
+
+This CLI validation boundary does not replace owner-specific domain validation or authoritative Kernel destination admission.
 
 Unknown syntactically valid command names may receive deterministic suggestions generated by `SmartSuggestor` from the final visible `CommandCatalog` after validated presentation overrides. Hidden commands are excluded. Suggestions use bounded lowercase ASCII Levenshtein comparison, are ordered by distance and final catalog order for ties, and contain at most three visible command names. The accepted maximum distance is `2` for unknown tokens of `1..8` bytes and `3` for `9..128` bytes. Invalid or out-of-bounds tokens produce no suggestions. Suggestions do not resolve command services or search workflows, filesystem paths, options, or service ids. The original unknown-command error code and reason remain unchanged, and any suggestion record uses the existing final formatter and redactor.
 
 ## Providing commands from another package
 
-Any enabled package may register its own command through `cli.command`. The owner package registers both the command service (under its exact class FQCN) and the tag in its own provider. The service may receive constructor-injected domain dependencies from its owner package; the CLI catalog does not construct command services.
+Commands are contributed through the canonical Console provider composition.
+
+A command owner may register a command through a native Console runtime provider, an admitted package-owned Console contribution provider declared in installed `extra.coretsia.consoleProviders` metadata, or an application-owned provider selected through the `console` declaration in `apps/providers.php`.
+
+An `enabled` Console contribution requires actual owner-module enablement in a successfully resolved project target and applicable Console exclusion admission.
+
+An `installed-project` Console contribution requires a validated declaration from a physically installed module package independently of runtime-module enablement.
+
+The owner registers both the command service under its exact class FQCN and the canonical `cli.command` tag. The service may receive constructor-injected owner dependencies available in its admitted provider composition.
+
+A Console command contribution does not activate the owner's foreign runtime module or import its runtime configuration and service graph. Destination-specific runtime services are resolved through the appropriate owner and Kernel admission boundaries when execution requires them.
 
 For example, an owner package declaring `InspectCommand` registers its service through the canonical Foundation container definitions and tags the same FQCN with the class-owned metadata:
 
@@ -241,11 +325,24 @@ $definitions
             'hidden' => InspectCommand::HIDDEN,
             'arguments' => InspectCommand::ARGUMENTS,
             'options' => InspectCommand::OPTIONS,
+            'scope' => InspectCommand::SCOPE,
         ],
     );
 ```
 
 The example belongs in the command owner's declarative definition provider, with the relevant Foundation imports and its domain service binding in place. This is a registration illustration, not an additional CLI registry.
+
+For example, a Console-local business command declares:
+
+```php
+public const array SCOPE = [
+    'kind' => 'console',
+    'targets' => [['app' => 'console']],
+    'selector' => null,
+];
+```
+
+An application-owned provider that registers this command must participate in the canonical `console` application-provider declaration.
 
 Owner-package command contracts are:
 
@@ -257,7 +354,9 @@ Coretsia\Contracts\Cli\Output\OutputInterface
 
 `CommandInterface::run(InputInterface $input, OutputInterface $output): int` returns an exit code in `0..255`. The owner package defines positional arguments, options, command dependencies, and domain-specific validation; CLI performs structural validation against the selected descriptor before service resolution. Options support bare flags and valued options (`--name=value`), and repeatable required-value options preserve input order. CLI-global `--format` and `--color` are not owner-command options. Owner-domain options such as `--mode` may be declared by the owner but do not alter Kernel Bootstrap preset selection.
 
-No changes to `platform/cli` or imports of the owner package are necessary for generic command discovery. A command package is visible only when Kernel's resolved module/provider graph enables its contributing provider.
+No changes to `platform/cli` or imports of the owner package are necessary for generic command discovery.
+
+A command is available only when its actual provider contribution is admitted into Console composition, its registration and trusted origin are valid, and its static scope satisfies the canonical availability policy.
 
 ## Configuration
 
@@ -289,7 +388,7 @@ Kernel's canonical config pipeline loads, merges, and validates the global `cli.
 
 The configuration consumers are:
 
-- `CliServiceFactory::commandCatalog()` reads `cli.commands.overrides` and passes it to `CommandOverrides`. Each existing command may override only catalog-view `summary`, `hidden`, or `group`; command name, arguments, options, service id, and original tag metadata remain unchanged.
+- `CliServiceFactory::commandCatalog()` reads `cli.commands.overrides` and passes it to `CommandOverrides`. Only catalog-view `summary`, `hidden`, or `group` may be overridden. Command identity, arguments, options, static scope, effective availability, service id, and original tag metadata remain unchanged. Every override declaration is validated independently of registration. A structurally valid override remains unapplied while the referenced command is not registered. Presentation overrides cannot create commands or make unavailable commands available. Malformed declarations fail through `CORETSIA_CLI_CONFIG_INVALID: cli-command-overrides-invalid`, including when the referenced command is not registered.
 - `CliServiceFactory::workflowCatalog()` reads validated `cli.workflows.definitions`, normalizes the complete definitions map through `WorkflowSchema`, and constructs the lazy `WorkflowCatalog` using the final `CommandCatalog`. It performs no filesystem scanning or command service resolution.
 - `CliServiceFactory::cliOutputPolicy()` constructs immutable `CliOutputPolicy` from `cli.output.*`; `FormatResolver` and `ColorResolver` combine it with invocation-local CLI-global options and terminal capabilities.
 - `TableFormatter` uses `cli.output.table.max_width` (integer `40..240` display columns); table width is independent of the actual terminal width.
@@ -344,11 +443,32 @@ php coretsia workflow:run verify
 php coretsia workflow:run verify --format=json
 ```
 
-`workflow:list` displays configured workflow names and summaries. `workflow:run` requires exactly one positional workflow name and declares no command-owned options. In particular, it does not accept `--mode`, `--preset`, or a top-level inherited `--target`. Kernel operation steps carry their own explicit `target` in their validated definitions. Global `--format` and `--color` retain their existing CLI-global semantics.
+`workflow:list` displays the names and summaries of admitted available workflows. `workflow:run` requires exactly one positional workflow name and declares no command-owned options. In particular, it does not accept `--mode`, `--preset`, or a top-level inherited `--target`. Kernel operation steps carry their own explicit `target` in their validated definitions. Global `--format` and `--color` retain their existing CLI-global semantics.
 
-`WorkflowCatalog` validates all configured workflow definitions and referenced command identities before executing the first step. The catalog is resolved lazily only for workflow commands; deep-invalid but structurally Kernel-loadable definitions do not block unrelated normal command discovery or dispatch.
+The lazy workflow catalog is resolved only for workflow commands.
 
-`WorkflowRunner` executes the declared normal command steps sequentially through the existing `CommandRunner`. Each dispatched step receives exactly one independent Kernel CLI UnitOfWork, its own normalized input, and a fresh child output buffer. There is no outer workflow UnitOfWork, and nested workflows or composite steps are forbidden.
+`WorkflowSchema` normalizes and validates the complete workflow definition map. A rejected definition map fails closed through the existing workflow-definition error boundary.
+
+For successfully normalized definitions, `WorkflowCatalog` independently admits each complete workflow against the final available `CommandCatalog` and the shared `CommandInputValidator::normalizeForWorkflow()` operation.
+
+A workflow is rejected before its first step executes when it contains an unavailable command, prohibited composite command, structurally invalid step input, or unavailable execution target.
+
+Rejection of an individual normalized workflow does not suppress unrelated valid workflows or normal command discovery and dispatch. Rejected workflows are omitted from `workflow:list`.
+
+Explicit execution of a rejected workflow preserves its retained deterministic failure:
+
+- unavailable command — `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID: workflow-command-unknown`;
+- prohibited composite command — `CORETSIA_CLI_WORKFLOW_DEFINITION_INVALID: workflow-command-composite`;
+- invalid step input — `CORETSIA_CLI_INPUT_INVALID` with the corresponding existing structural input reason;
+- structurally valid but unavailable execution target — `CORETSIA_CLI_INPUT_INVALID: cli-target-invalid`.
+
+Structural input failures and prohibited composite references take precedence over command or target unavailability. Within each failure category, the first failure in declared step order is retained.
+
+Admission does not resolve command services or execute any workflow step.
+
+`WorkflowRunner` executes only a fully admitted workflow. Each normal step is normalized through `CommandInputValidator::normalize()` and dispatched sequentially through the existing `CommandRunner`, which enforces the canonical execution-validation boundary.
+
+Each dispatched step receives exactly one independent Kernel CLI UnitOfWork, its own normalized input, and a fresh child output buffer. There is no outer workflow UnitOfWork, and nested workflows or composite steps are forbidden.
 
 Execution is fail-fast. The first non-zero step exit code stops subsequent execution and is returned with the completed failing step and its records. A thrown exception or step-input validation failure produces no completed workflow result and no partial child output. Workflow execution is not transactional: side effects from previously completed steps are not rolled back.
 

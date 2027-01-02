@@ -164,7 +164,7 @@ final class SpanInterfaceShapeContractTest extends TestCase
 
     public function testSpanImplementationCanRecordAttributesEventsExceptionAndEnd(): void
     {
-        $span = new class() implements SpanInterface {
+        $span = new class () implements SpanInterface {
             /**
              * @var array<string,mixed>
              */

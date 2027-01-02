@@ -89,10 +89,11 @@ This SSoT MUST NOT be interpreted as redefining those contracts.
 
 ## Core invariants
 
-- The effectful installation application set is configuration-owned, non-empty, unique, canonical, and project-local.
-- Effective `activeTargets` is resolved through one Bootstrap Phase A source snapshot. An absent value uses the DependencySync-owned `['web']` fallback; an explicitly empty value is invalid.
-- Application directories, preset-map keys, installed packages, and runtime metadata MUST NOT infer target membership.
-- An explicit `ProjectInstallationIntent` MAY select another application set for read-only planning or review, but effectful synchronization MUST use configuration-owned membership.
+- The effectful installation application set is the canonical effective project membership derived from configuration-owned application membership and the mandatory Console source host.
+- One Bootstrap Phase A source snapshot supplies configured `activeTargets`. `BootstrapSourceSnapshot::effectiveActiveTargets()` uses `['web']` when membership is absent; an explicitly empty value is invalid.
+- `BootstrapSourceSnapshot::effectiveProjectTargets()` derives the unique, byte-order-sorted effective project target set, including `console`, without modifying configured `activeTargets`.
+- Application directories, preset-map keys, module-override keys, installed packages, and runtime metadata MUST NOT infer target membership.
+- An explicit `ProjectInstallationIntent` MAY select another application set for read-only planning or review, but effectful synchronization MUST use the configuration-derived effective project target set.
 - Temporary fixed presets MAY affect read-only planning and review only. Effectful synchronization MUST reject them before Composer effects.
 - `BootstrapSourceSnapshot` is project-wide; `BootstrapConfig` and `ModuleSelection` remain target-local.
 - Every selected target resolves its effective preset and `ModuleSelection` independently through the existing Kernel Phase A path.
@@ -104,7 +105,7 @@ This SSoT MUST NOT be interpreted as redefining those contracts.
 - Explicit non-Coretsia roots are protected project state and MUST retain their root, lock, and installed identities across synchronization.
 - DependencySync planning and Composer effects MUST NOT run during runtime boot.
 - Composer effects require explicit apply authorization; review remains non-effectful.
-- Successful effectful synchronization requires current lock/vendor state, an approved configuration-owned installation identity, and fresh installed verification for every effective active target.
+- Successful effectful synchronization requires current lock/vendor state, an approved configuration-derived installation identity, and fresh installed verification for every effective project target.
 - Effectful synchronization MUST re-resolve the configuration-owned application set and installation-relevant bootstrap state under the project lock before Composer effects.
 - A repeated unchanged synchronization from a fresh process is a stable no-op.
 - Recovery semantics MUST remain truthful: DependencySync does not promise atomic rollback of `composer.json`, `composer.lock`, and `vendor/`.
@@ -124,25 +125,28 @@ web
 worker
 ```
 
-The effective installation membership rules are:
+The configured and effective installation membership rules are:
 
 - A configured `activeTargets` MUST contain a non-empty list of unique canonical AppTarget values.
-- If `activeTargets` is absent from every permitted bootstrap source, DependencySync MUST use `['web']`.
+- If `activeTargets` is absent from every permitted bootstrap source, `BootstrapSourceSnapshot::effectiveActiveTargets()` supplies `['web']`.
 - An explicitly empty `activeTargets` MUST fail validation instead of representing an empty installation.
 - Each valid higher-priority `activeTargets` list replaces the entire lower-priority list.
 - Preset-map keys, module-override keys, application directories, installed packages, and runtime metadata MUST NOT add or remove application membership implicitly.
+- Configuration-driven installation MUST derive its application set through `BootstrapSourceSnapshot::effectiveProjectTargets()`.
+- The effective project target set MUST include `console` independently of explicit configured Console membership.
+- The mandatory Console membership MUST NOT mutate configured `activeTargets` or enable CLI in any non-Console runtime plan.
 
 Kernel-owned `ProjectApplicationSet` validates canonical application membership, uniqueness, non-emptiness, and deterministic ordering.
 
 `ProjectInstallationIntent` retains one immutable `ProjectApplicationSet` and an optional `fixedPresetByTarget` map. A fixed preset MUST refer to an application already in the selected set.
 
-`ProjectDependencySync::planConfigured()` derives the application set from the current approved snapshot and MAY accept temporary target-qualified fixed presets for read-only planning.
+`ProjectDependencySync::planConfigured()` derives the effective project application set from the current Bootstrap source snapshot and MAY accept temporary target-qualified fixed presets for read-only planning.
 
-`ProjectDependencySync::synchronizeConfigured()` derives the application set from current configuration. A non-effectful review MAY use temporary fixed presets; effectful synchronization MUST reject any non-empty fixed-preset map.
+`ProjectDependencySync::synchronizeConfigured()` derives the effective project application set from current configuration through the same canonical membership policy. A non-effectful review MAY use temporary fixed presets; effectful synchronization MUST reject any non-empty fixed-preset map.
 
 The existing programmatic `ProjectDependencySync::plan()` and non-effectful `synchronize()` MAY accept an explicit `ProjectInstallationIntent` for read-only analysis.
 
-For effectful `ProjectDependencySync::synchronize()`, the explicit application set MUST exactly equal the current configuration-owned `ProjectApplicationSet`. A mismatch MUST fail with `INSTALLATION_INTENT_INVALID` before Composer effects. Any non-empty `fixedPresetByTarget` MUST also fail, regardless of whether its values match persistent configuration.
+For effectful `ProjectDependencySync::synchronize()`, the explicit application set MUST exactly equal the `ProjectApplicationSet` derived from current effective project membership, including mandatory Console membership. A mismatch MUST fail with `INSTALLATION_INTENT_INVALID` before Composer effects. Any non-empty `fixedPresetByTarget` MUST also fail, regardless of whether its values match persistent configuration.
 
 Normal target-local preset precedence is:
 
@@ -159,7 +163,7 @@ During effectful synchronization, temporary fixed presets are forbidden; the res
 
 `moduleOverrides[target].include` and `moduleOverrides[target].exclude` remain target-local runtime selection policy. Excluding a module from one target MUST NOT remove a physical package still required by another target.
 
-The `activeTargets` project-wide membership contract MUST NOT change `BootstrapInput::appTarget()` or implicitly select the runtime target of any application entrypoint.
+Neither configured `activeTargets` nor derived effective project membership may change `BootstrapInput::appTarget()` or implicitly select the runtime target of any application entrypoint.
 
 ## Installation planning
 
@@ -173,13 +177,15 @@ The canonical pipeline is:
 consumer application root
     -> BootstrapSourceResolver
     -> one BootstrapSourceSnapshot
-    -> effective activeTargets / ProjectApplicationSet
+    -> BootstrapSourceSnapshot::effectiveProjectTargets()
+    -> ProjectApplicationSet
     -> ProjectInstallationIntent
     -> BootstrapConfigResolver per target (same snapshot)
     -> target-local namespace-bound ModePreset
     -> target-local ModuleSelection
     -> ReleaseInstallationCatalog
     -> ModuleGraphResolver::resolveEntries() per target
+    -> target-local module role validation
     -> project-wide enabled module union
     -> ProjectPackagePlan
 ```
@@ -200,15 +206,15 @@ desiredRootRequirements
 bootstrapInstallationIdentity (internal)
 ```
 
-The canonical bootstrap installation identity is derived from the approved application set, frozen appEnv, frozen environment source policy, effective presets, and effective module overrides of active targets only.
+The canonical bootstrap installation identity is derived from the approved application set, frozen appEnv, frozen environment source policy, effective presets, and effective module overrides of the selected targets. Configuration-driven installation therefore includes the effective Console preset and Console module overrides independently of explicit configured Console membership.
 
-The identity MUST NOT include inactive target-specific overrides, debug, artifactsCacheDir, arbitrary package environment values, raw dotenv JSON, source provenance, credentials, or absolute application-root paths.
+The identity MUST NOT include target-specific overrides outside the approved application set, debug, artifactsCacheDir, arbitrary package environment values, raw dotenv JSON, source provenance, credentials, or absolute application-root paths.
 
 `ProjectPackagePlan::equals()` MUST include the canonical bootstrap installation identity so that configuration-relevant drift is detected even when the physical Composer package union happens to remain unchanged.
 
 The internal identity is required for approved planning and verification but MUST NOT be added to the public Skeleton plan/review/apply JSON payload.
 
-The internal approved planning payload uses `schemaVersion=1` and requires `bootstrapInstallationIdentity`. The public plan/review/apply JSON protocols retain `schemaVersion=1`. Approved payloads that omit required fields or violate exact-key validation MUST fail closed through the canonical verification error boundary.
+The internal approved planning payload uses `schemaVersion=1` and requires `bootstrapInstallationIdentity`. The public plan/review/apply JSON protocols use `schemaVersion=1`. Approved payloads that omit required fields or violate exact-key validation MUST fail closed through the canonical verification error boundary.
 
 All deterministic sets/maps use canonical byte-order ordering.
 
@@ -254,6 +260,32 @@ Application provider classes are loaded through the consumer project's existing 
 
 No provider-driven package installation planning, application module identity, application-specific required-module declaration, root self-requirement, or secondary installation catalog is introduced.
 
+### Package-owned Console provider composition boundary
+
+Installed runtime provider declarations and `extra.coretsia.consoleProviders` describe container composition, not installation intent.
+
+The canonical provider metadata, admission, and ordering rules are owned by `docs/ssot/modules-and-manifests.md` and `docs/ssot/runtime-container-definitions.md`.
+
+Neither runtime provider declarations nor Console contribution declarations may participate in:
+
+- canonical module selection or role-required root calculation;
+- module dependency or conflict edges;
+- the release installation catalog module record;
+- target-local installation dependency closure;
+- `expectedModuleMetadataById`;
+- `bootstrapInstallationIdentity`;
+- desired managed Composer root requirements.
+
+Changes limited to valid provider declarations or their declaration order MUST NOT independently change the approved `ProjectPackagePlan` identity or require managed Composer root mutation.
+
+Fresh installed verification MUST still validate installed module metadata through the canonical manifest reader. Malformed provider declarations fail through the existing installed manifest validation boundary rather than through an independent provider approval contract.
+
+Installed-project contribution availability requires physical installation of the owning package. Such a declaration does not authorize selecting that package or retaining an otherwise removable DependencySync-managed root.
+
+Configured apply MUST NOT inspect running processes, active Worker supervisors, lifecycle locks, locators, routes, or maintenance state to determine installation membership or retain Composer packages.
+
+DependencySync MUST NOT start, stop, restart, or otherwise manage runtime lifecycle resources as a package synchronization side effect.
+
 ## Release installation catalog
 
 Pre-install planning MUST use the committed Kernel package resource:
@@ -281,15 +313,21 @@ conflicts
 
 The canonical materialized installation catalog MUST establish these identities:
 
-| ModuleId             | Composer package              | Module dependencies                                    |
-|----------------------|-------------------------------|--------------------------------------------------------|
-| `core.foundation`    | `coretsia/core-foundation`    | —                                                      |
-| `core.kernel`        | `coretsia/core-kernel`        | `core.foundation`                                      |
-| `platform.cli`       | `coretsia/platform-cli`       | `core.kernel`, `platform.errors`, `platform.redaction` |
-| `platform.errors`    | `coretsia/platform-errors`    | `core.foundation`, `platform.redaction`                |
-| `platform.logging`   | `coretsia/platform-logging`   | `core.foundation`, `core.kernel`, `platform.redaction` |
-| `platform.redaction` | `coretsia/platform-redaction` | `core.foundation`                                      |
-| `platform.worker`    | `coretsia/platform-worker`    | `core.kernel`                                          |
+| ModuleId                   | Composer package                    | Module dependencies                                                                                   |
+|----------------------------|-------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `core.foundation`          | `coretsia/core-foundation`          | —                                                                                                     |
+| `core.kernel`              | `coretsia/core-kernel`              | `core.foundation`                                                                                     |
+| `platform.cli`             | `coretsia/platform-cli`             | `core.kernel`, `platform.errors`, `platform.redaction`                                                |
+| `platform.errors`          | `coretsia/platform-errors`          | `core.foundation`, `platform.redaction`                                                               |
+| `platform.http`            | `coretsia/platform-http`            | `core.foundation`, `core.kernel`, `platform.redaction`                                                |
+| `platform.http-app`        | `coretsia/platform-http-app`        | `core.foundation`, `platform.errors`, `platform.http`, `platform.problem-details`, `platform.routing` |
+| `platform.logging`         | `coretsia/platform-logging`         | `core.foundation`, `core.kernel`, `platform.redaction`                                                |
+| `platform.metrics`         | `coretsia/platform-metrics`         | `core.foundation`                                                                                     |
+| `platform.problem-details` | `coretsia/platform-problem-details` | `core.foundation`, `platform.errors`                                                                  |
+| `platform.redaction`       | `coretsia/platform-redaction`       | `core.foundation`                                                                                     |
+| `platform.routing`         | `coretsia/platform-routing`         | `core.foundation`, `core.kernel`, `platform.redaction`                                                |
+| `platform.tracing`         | `coretsia/platform-tracing`         | `core.foundation`                                                                                     |
+| `platform.worker`          | `coretsia/platform-worker`          | `core.kernel`                                                                                         |
 
 The catalog is generated by repository-only authoring tooling:
 
@@ -342,26 +380,42 @@ These operations use the Kernel-owned DependencySync subsystem through the Skele
 
 Before the applicable mode packages have been installed, ordinary commands such as `list`, `help`, and `doctor` through `platform.cli` are not guaranteed to be available.
 
-The default Kernel preset remains `micro` through `kernel.boot.default_preset`. The `micro` preset requires `core.foundation` and `core.kernel` and selects `platform.cli` and `platform.logging` as independently excludable runtime roots.
+The default Kernel preset is `micro` through `kernel.boot.default_preset`.
+
+Canonical Micro selection requires `core.foundation` and `core.kernel`, selects `platform.logging` as a common selectable root, and adds the selected target's canonical roots and application-role requirements.
+
+`platform.cli` is mandatory for the Console role. It MUST NOT be enabled in any non-Console runtime plan.
 
 The initial Composer baseline and the default Micro runtime selection MUST NOT be treated as equivalent physical installation states.
 
-DependencySync resolves the selected targets' required packages through the release installation catalog. The canonical `micro` module closure, when its selectable roots remain enabled, includes:
+DependencySync resolves each selected target's required packages independently through the release installation catalog and derives the physical module union across effective project membership.
 
-```text
-core.foundation
-core.kernel
-platform.cli
-platform.errors
-platform.logging
-platform.redaction
-```
+The following examples assume a fresh configured installation, the stated global preset, no target-local overrides, and no independently installed additional Coretsia runtime packages.
 
-`platform.errors` is required through the selected CLI module; `platform.redaction` is required through CLI, Errors, and Logging dependency edges.
+| Configured membership                              | Preset                       | Effective project membership                           | Planned physical module union                                                                                                                                                                                                               |
+|----------------------------------------------------|------------------------------|--------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `console`                                          | `micro`                      | `console`                                              | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                                                                                                                               |
+| `web`, `api`, or omitted membership (Web fallback) | `micro`, `express`, `hybrid` | mandatory Console plus the configured effective target | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.problem-details`, `platform.redaction`, `platform.routing`                                         |
+| `web`, `api`, or both                              | `enterprise`                 | mandatory Console plus the configured targets          | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.http`, `platform.http-app`, `platform.logging`, `platform.metrics`, `platform.problem-details`, `platform.redaction`, `platform.routing`, `platform.tracing` |
+| `worker`                                           | `micro`, `express`           | `console`, `worker`                                    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`                                                                                                                               |
+| `worker`                                           | `hybrid`                     | `console`, `worker`                                    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.redaction`, `platform.worker`                                                                                                            |
+| `worker`                                           | `enterprise`                 | `console`, `worker`                                    | `core.foundation`, `core.kernel`, `platform.cli`, `platform.errors`, `platform.logging`, `platform.metrics`, `platform.redaction`, `platform.tracing`, `platform.worker`                                                                    |
 
-Selecting or resolving the `micro` preset does not install these physical packages. Only explicitly authorized DependencySync apply may reconcile the required managed Composer roots and installed vendor state.
+The exact individual target-local roots and resolved dependency closures are defined by `docs/ssot/modes.md`.
 
-An explicit `moduleOverrides.exclude` for `platform.logging` affects only the selected target's runtime selection, not an unrelated target's requirements or the project-wide physical Composer union.
+The configured Web/API-only installation includes the physical CLI package and its dependency closure because the separate Console source host requires them. `ModulePlan(web)` and `ModulePlan(api)` do not enable `platform.cli`.
+
+Selecting `hybrid` or `enterprise` for Web/API-only projects does not select `platform.worker` solely because of the preset name.
+
+Configured Hybrid and Enterprise Worker-only installation selects the mandatory Console CLI closure and the Worker runtime closure without implicitly selecting HTTP, HttpApp, Problem Details, or Routing packages.
+
+Worker membership under Micro or Express does not by itself select `platform.worker`. An explicit valid Worker-local module inclusion MAY select that module.
+
+These physical module unions describe desired managed Coretsia runtime package intent, not every package in Composer's solved vendor graph. Composer package dependencies and independently owned root requirements may retain additional packages.
+
+Selecting or resolving a preset does not install physical packages. Only explicitly authorized DependencySync apply may reconcile the required managed Composer roots and installed vendor state.
+
+An explicit target-local exclusion of `platform.logging` affects that target's selection. A package required by another selected target remains in the physical union. The project-wide union is recomputed from all selected target-local closures.
 
 If no logging provider is selected, `LoggerInterface` retains the Foundation `NoopLogger` binding. A selected but missing module, or an excluded required transitive dependency, fails through existing Kernel graph policy rather than silently selecting a fallback.
 
@@ -472,6 +526,7 @@ The canonical consumer workflow is:
 ```text
 Kernel-only Composer baseline installation
     -> configuration-owned activeTargets
+    -> effective project membership including mandatory Console
     -> target-local effective presets and module policy
     -> plan
     -> review
@@ -510,7 +565,7 @@ php bin/dependency-sync.php review
 php bin/dependency-sync.php apply
 ```
 
-The application set is derived from effective Bootstrap Phase A `activeTargets` in `config/app.php` and permitted environment sources. If no source defines `activeTargets`, the DependencySync-owned default is `['web']`.
+The application set is derived from one Bootstrap Phase A source snapshot using `BootstrapSourceSnapshot::effectiveProjectTargets()`. Configured `activeTargets` is supplied by `config/app.php` and permitted environment sources; absent membership uses the Web fallback before the mandatory Console source host is included.
 
 The adapter MUST NOT parse `config/app.php` or dotenv independently, infer application membership from directories, or construct a separate installation intent policy. `ProjectDependencySync` owns configuration-driven resolution.
 
@@ -520,11 +575,11 @@ This restriction does not change `--target` in ordinary Kernel Ops, `platform.cl
 
 ### Operations
 
-| Operation | Behavior |
-|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `plan` | Resolves the effective configured application set and returns a deterministic physical installation plan without synchronization |
-| `review` | Performs read-only reconciliation and validation using `apply=false`; it does not intentionally mutate Composer state |
-| `apply` | Uses current persistent effective bootstrap configuration, performs authorized synchronization, and verifies the resulting installed state in a fresh PHP process |
+| Operation | Behavior                                                                                                                                                           |
+|-----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `plan`    | Resolves effective project membership, including the mandatory Console source host, and returns a deterministic physical installation plan without synchronization |
+| `review`  | Performs read-only reconciliation and validation using `apply=false`; it does not intentionally mutate Composer state                                              |
+| `apply`   | Uses current persistent effective bootstrap configuration, performs authorized synchronization, and verifies the resulting installed state in a fresh PHP process  |
 
 A temporary target-qualified preset override is supported only for `plan` and `review`:
 
@@ -603,9 +658,7 @@ The adapter exits with status `1` for a `status = error` response.
 
 Individual DependencySync error codes MUST NOT introduce separate process exit statuses.
 
-The existing bounded error context, machine JSON envelope, and exact field ownership remain unchanged.
-
-The stable `DependencySyncErrorCodes` registry, bounded sanitized context, field ordering, `schemaVersion=1`, and existing exit-code contract MUST remain unchanged.
+The adapter MUST use the canonical machine JSON envelope with `schemaVersion=1`, the stable `DependencySyncErrorCodes` registry, bounded sanitized error context, canonical field ordering, exact field ownership, and the exit-code contract defined above.
 
 The public plan payload MUST NOT expose the internal `bootstrapInstallationIdentity`, raw bootstrap source snapshots, environment values, or credentials.
 
@@ -657,19 +710,19 @@ Unresolved Windows Composer executables MUST fail with `COMPOSER_EXECUTION_FAILE
 
 Effectful synchronization MUST use one approved `ProjectPackagePlan` derived from current configuration-owned application membership and one approved `BootstrapSourceSnapshot`.
 
-The existing invocation-local replan callback runs under the consumer project lock, before Composer effects. It MUST resolve a new BootstrapSourceSnapshot, rederive effective `activeTargets` and `ProjectInstallationIntent`, and construct a complete new `ProjectPackagePlan`.
+The invocation-local replan callback runs under the consumer project lock, before Composer effects. It MUST resolve a new `BootstrapSourceSnapshot`, rederive effective project membership through `effectiveProjectTargets()`, reconstruct `ProjectInstallationIntent`, and construct a complete new `ProjectPackagePlan`.
 
 The locked replan MUST NOT trust only the original explicit application set or reuse the original source snapshot.
 
 The new plan MUST be compared against the approved plan through `ProjectPackagePlan::equals()`, including the canonical bootstrap installation identity.
 
-A change in application membership, effective active-target preset, effective active-target module overrides, frozen appEnv, or environment source policy MUST fail with `PROJECT_STATE_CHANGED` before Composer effects.
+A change in the approved effective project membership, effective selected-target preset, effective selected-target module overrides, frozen appEnv, or environment source policy MUST fail with `PROJECT_STATE_CHANGED` before Composer effects.
 
 A Bootstrap source failure detected during locked replan MUST also become `PROJECT_STATE_CHANGED` when identified through the canonical bounded `BootstrapException` source error context. Independent preset, catalog, or module-graph failures MUST retain their own existing error codes.
 
 The comparison uses normalized effective installation-relevant values, not raw dotenv bytes or source provenance.
 
-Changes limited to debug, artifactsCacheDir, inactive target-specific entries, unrelated package environment values, or source provenance MUST NOT independently cause installation-plan drift.
+Changes limited to debug, artifactsCacheDir, target-specific entries outside the approved application set, unrelated package environment values, or source provenance MUST NOT independently cause installation-plan drift. Explicit configuration of the mandatory Console member does not independently change the installation identity when the effective project target set and all installation-relevant values remain identical.
 
 The project lock, Composer manifest/lock identity checks, protected-root enforcement, and recovery mechanisms remain unchanged.
 
@@ -865,7 +918,7 @@ Read-only plan, review, and fresh-process verification MUST NOT perform recovery
 
 After a successful effectful Composer operation, DependencySync MUST validate the resulting lock and manifest state and verify installed runtime policy in a fresh PHP process.
 
-Fresh verification MUST independently reconstruct the current effective application set from a newly resolved BootstrapSourceSnapshot, rather than trusting only the application list supplied in the approved verification envelope.
+Fresh verification MUST independently reconstruct the current effective project target set through `BootstrapSourceSnapshot::effectiveProjectTargets()` from a newly resolved Bootstrap source snapshot, rather than trusting only the application list supplied in the approved verification envelope.
 
 The verifier entrypoint is the Kernel package resource:
 
@@ -881,11 +934,13 @@ It MUST resolve one new canonical BootstrapSourceSnapshot from current consumer 
 
 The actual application set MUST match the approved `ProjectPackagePlan::applications()` exactly. An invalid bootstrap source, mismatched membership, or differing canonical installation identity MUST fail with `INSTALLED_PLAN_MISMATCH`.
 
-Verification MUST independently resolve one installed `ModulePlan` for every effective active target and compare it with the approved target-local enabled/excluded sets and expected module metadata.
+Verification MUST independently resolve one installed `ModulePlan` for every effective project target, including Console, and compare it with the approved target-local enabled/excluded sets and expected module metadata.
+
+The approved module metadata comparison covers canonical Composer package identity, required module ids, and conflicting module ids. Valid runtime provider or Console contribution declaration changes do not independently alter the approved dependency metadata identity.
 
 The verifier MUST NOT reuse the initial planning or locked-replan snapshot and MUST NOT apply temporary fixed presets during effectful verification.
 
-The verification envelope MUST retain the current required internal bootstrap installation identity without changing its existing schemaVersion or the public Skeleton JSON output schema.
+The verification envelope uses `schemaVersion=1`. Its approved planning payload MUST include `bootstrapInstallationIdentity`. The public Skeleton JSON output uses its independently defined `schemaVersion=1` protocol and MUST NOT expose that identity.
 
 A package that is physically installed because another target needs it, or because Composer pulled it transitively, MUST NOT become enabled in a target whose policy did not select it. In particular, `platform.logging` MUST remain disabled in any target that excludes it through `moduleOverrides.exclude`, even when the shared vendor graph contains `coretsia/platform-logging`; the target's installed `ModulePlan` MUST retain the same excluded selection and enabled required dependency closure as the approved plan.
 
@@ -903,7 +958,7 @@ A subsequent synchronization requires a fresh consumer PHP process.
 
 Re-running the same effective configuration-owned installation intent from a fresh process, with unchanged managed Composer requirements, current lock, complete vendor state, matching canonical bootstrap installation identity, and matching per-target installed plans, MUST return a stable no-op.
 
-Installation-equivalent bootstrap JSON maps MUST NOT change this result merely because object-key ordering, safe source provenance, debug, artifactsCacheDir, or inactive target-specific configuration differs.
+Installation-equivalent bootstrap JSON maps MUST NOT change this result merely because object-key ordering, safe source provenance, debug, artifactsCacheDir, or target-specific configuration outside the approved application set differs.
 
 A no-op may perform non-mutating lock-current validation and fresh verification, but it MUST NOT intentionally rewrite `composer.json`, `composer.lock`, or `vendor/`.
 
@@ -927,37 +982,58 @@ return [
 ];
 ```
 
-Effective configuration-owned application set:
+Configured effective application membership:
 
 ```text
 web
 worker
 ```
 
-Current canonical policy resolves the following target-local module closures:
+Effective project installation membership:
 
 ```text
-web    -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
-worker -> enterprise -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
+console
+web
+worker
+```
+
+Canonical policy resolves the following target-local module closures:
+
+```text
+console -> micro      -> core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction
+web     -> micro      -> core.foundation, core.kernel, platform.errors, platform.http, platform.http-app, platform.logging, platform.problem-details, platform.redaction, platform.routing
+worker  -> enterprise -> core.foundation, core.kernel, platform.logging, platform.metrics, platform.redaction, platform.tracing, platform.worker
 
 project union (physical installation intent):
-core.foundation, core.kernel, platform.cli, platform.errors, platform.logging, platform.redaction, platform.worker
+core.foundation, core.kernel, platform.cli, platform.errors, platform.http, platform.http-app, platform.logging, platform.metrics, platform.problem-details, platform.redaction, platform.routing, platform.tracing, platform.worker
 
 desired Composer package identities:
 coretsia/core-foundation
 coretsia/core-kernel
 coretsia/platform-cli
 coretsia/platform-errors
+coretsia/platform-http
+coretsia/platform-http-app
 coretsia/platform-logging
+coretsia/platform-metrics
+coretsia/platform-problem-details
 coretsia/platform-redaction
+coretsia/platform-routing
+coretsia/platform-tracing
 coretsia/platform-worker
 ```
 
 The `coretsia/framework` requirement remains project-owned baseline state; the desired Composer package identities are derived from the catalog, and only an explicit DependencySync `apply` may reconcile tracked managed root requirements.
 
-Composer resolves one project graph, but physical installation is not runtime module enablement: `ModulePlan(web)` enables `platform.cli`, `platform.errors`, `platform.logging`, and `platform.redaction`, not `platform.worker`, even though the worker target requires that package in the project-wide union. Excluding `platform.logging` for `web` removes it only from the web runtime plan; the package can remain installed, and CLI's `platform.redaction` dependency remains enabled.
+Composer resolves one project graph, but physical installation is not runtime module enablement.
 
-The `worker` target participates because it is present in effective `activeTargets`; the presence of `presets.worker` alone would not add it to the installation set. Removing an active target requires a persistent configuration change followed by recomputation of the complete physical package union.
+`ModulePlan(console)` enables the mandatory CLI closure without enabling the Web HTTP runtime or Worker runtime. `ModulePlan(web)` enables its own HTTP runtime closure without CLI or Worker. `ModulePlan(worker)` enables its Enterprise Worker and observability closure without CLI or HTTP runtime modules.
+
+Excluding `platform.logging` for Web removes it only from the Web runtime plan. The package remains in the physical union while Console or Worker still requires it.
+
+Worker participates because it is present in configured effective application membership. The presence of `presets.worker` alone would not add it to the installation set.
+
+Removing Worker from configured membership requires a persistent configuration change followed by recomputation of the complete physical package union. Installed-project lifecycle contributions do not independently retain its managed Composer package.
 
 ## Error and failure policy
 
@@ -1068,6 +1144,7 @@ tools/tests/Unit/DependencySyncConsumerManifestBoundaryTest.php
 tools/tests/Integration/DependencySyncConsumerProjectTest.php
 tools/tests/Integration/DependencySyncFailureRecoveryTest.php
 tools/tests/Integration/DependencySyncFreshProcessVerificationTest.php
+tools/tests/Integration/DependencySyncConsoleTargetCompositionTest.php
 ```
 
 Repository validation MUST keep the generated installation catalog rerun-no-diff and run the normal architecture, quality, standard-test, and slow-test rails.

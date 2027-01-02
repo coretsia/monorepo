@@ -21,7 +21,9 @@ owner: core/kernel
 
 ## Context
 
-Kernel module compilation must separate preset policy, effective module selection, installed-module discovery, and the resolved executable graph. Bootstrap Phase A returns the selected preset name and immutable app-target-specific module overrides; the compile-host orchestration then resolves one installed manifest snapshot and one module plan. No runtime boot operation reloads presets or re-discovers Composer packages.
+Kernel module compilation must separate preset policy, effective target-local module selection, installed-module discovery, the resolved executable graph, and compile-host Console contribution admission. Bootstrap Phase A supplies the selected preset name, immutable app-target-specific module overrides, and canonical project membership through its source snapshot.
+
+Module resolution produces one requested-target `ModulePlan` against one installed manifest snapshot. Console container composition additionally projects successfully resolved project target plans from the same source and manifest without merging their runtime graphs. No artifact-runtime boot operation reloads presets or re-discovers Composer packages.
 
 Application dependency synchronization introduces an earlier installation-planning stage for an explicit set of application targets. Before optional Coretsia packages are materialized in `vendor/`, DependencySync reuses Phase A target-local selection and resolves that selection against the versioned release installation catalog. After Composer effects, installed verification returns to the existing installed `ModuleManifest` + `ModuleGraphResolver` path in a fresh PHP process.
 
@@ -39,7 +41,7 @@ ReleaseInstallationCatalog = versioned consumer-safe pre-install module/package 
 ProjectPackagePlan = immutable explicit multi-target physical installation plan
 ModuleManifest = installed-module discovery snapshot (contracts)
 ModulePlan = resolved executable runtime graph for one target
-ModuleResolution = one ModuleManifest + ModulePlan snapshot
+ModuleResolution = one installed ModuleManifest + requested-target ModulePlan + Console composition membership and successful project plans where applicable
 ```
 
 `ModePreset != ModuleSelection != ProjectPackagePlan != ModulePlan`. `ModuleSelection` remains Kernel-internal compile-host state; it is not a public contracts export, Composer package list, runtime seed, or artifact payload.
@@ -48,34 +50,62 @@ The contracts `ModuleManifest` snapshot is **not** the generated `module-manifes
 
 ## Phase A: bootstrap and namespace-bound preset policy
 
-`BootstrapConfigResolver` resolves preset-name precedence: explicit `BootstrapInput::preset()`, `config/app.php` `presets[appTarget]`, global `preset`, then `kernel.boot.default_preset`. It validates the selected app-target `moduleOverrides` into `ResolvedModuleOverrides` with unique sorted `include`/`exclude` `ModuleId` lists; absent overrides are empty. Malformed external input fails with `BootstrapException::REASON_OVERRIDES_INVALID`, before module-resolution observability begins.
+`BootstrapConfigResolver` resolves preset-name precedence from the explicit `BootstrapInput` and the approved `BootstrapSourceSnapshot`: explicit `BootstrapInput::preset()`, merged `presets[appTarget]`, merged global `preset`, then `kernel.boot.default_preset`. It validates the selected app-target `moduleOverrides` into `ResolvedModuleOverrides` with unique sorted `include`/`exclude` `ModuleId` lists; absent overrides are empty. Malformed external input fails with `BootstrapException::REASON_OVERRIDES_INVALID`, before module-resolution observability begins.
 
 `PresetNamespaceResolver` classifies by name only. Kernel-owned `micro`, `express`, `hybrid`, and `enterprise` are bound to `CanonicalPresetSource`, which reads `<kernelPackageRoot>/<kernel.modes.defaults_path>/<name>.php`. All other safe names are bound to application-owned `CustomPresetSource`, which reads `<applicationRoot>/<kernel.modes.overrides_path>/<name>.php`. Neither source searches the other or derives ownership from file presence. A canonical filename in the application source is forbidden for every selected preset and fails with `CanonicalPresetOverrideException` even if represented by a dangling symlink.
 
-`ModePresetLoaderFactory::createFor(BootstrapConfig, PresetNamespace)` binds exactly one source to `FilesystemModePresetLoader`. The loader validates schema `1` against precisely `schemaVersion`, `name`, `description`, `required`, `modules`, `featureBundles`, and `metadata`; no other top-level fields are valid. Files must stay within their configured namespace and owning-root boundaries. An existing unreadable or escaping file is invalid rather than missing. An actually absent selected file fails `ModePresetNotFoundException` without a cross-namespace fallback.
+`ModePresetLoaderFactory::createFor(BootstrapConfig, PresetNamespace)` binds exactly one source to `FilesystemModePresetLoader`. Through `ModePresetSchemaValidator`, the loader validates schema `1` against precisely `schemaVersion`, `name`, `description`, `required`, `modules`, `targetModules`, `featureBundles`, and `metadata`; all eight fields are mandatory and no other top-level fields are valid. Files must stay within their configured namespace and owning-root boundaries. An existing unreadable or escaping file is invalid rather than missing. An actually absent selected file fails `ModePresetNotFoundException` without a cross-namespace fallback.
 
 `ModePreset` is an immutable Kernel-owned representation of validated preset policy. Direct construction MUST enforce the same stored-value safety requirements as construction through `ModePresetSchemaValidator` and the namespace-bound loader. It MUST NOT provide a weaker path for creating preset state.
 
 Preset names MUST satisfy the canonical safe-name grammar and the 64-byte limit. Descriptions, `featureBundles`, and `metadata` MUST satisfy their respective length, depth, collection-shape, and path-safety restrictions. Preset state MUST NOT contain filesystem paths, application roots, service instances, closures, resources, or loader state.
 
-`required` and `modules` MUST each be a list of valid `ModuleId` values. Duplicate ids within either source list and intersections between the two lists are invalid. Valid collections are exported in deterministic byte-order `strcmp` order. The `featureBundles` value remains an `array<string,mixed>` JSON-like map, not a module-id list.
+`required` and `modules` MUST each be a list of valid `ModuleId` values representing common mandatory roots and common selectable roots respectively.
+
+`targetModules` MUST be a map containing exactly `api`, `console`, `web`, and `worker`, each associated with a selectable list of valid module ids. Empty lists are valid.
+
+Duplicate ids within any individual source list are invalid. The common collections MUST be disjoint, and each target-local collection MUST be disjoint from both common collections. Different target-local collections MAY contain the same module id.
+
+Valid module-id collections and target map keys are exported in deterministic byte-order `strcmp` order. The `featureBundles` value remains an `array<string,mixed>` JSON-like map, not a module-id list.
 
 Preset validation does not inspect the installed `ModuleManifest`, resolve dependencies, or determine the effective runtime graph. Those responsibilities belong to subsequent selection and graph-resolution stages.
 
 `ModePresetLoaderFactory::sourceCandidateFor()` describes one namespace-owned source independently of whether its file exists; ConfigSourceLocationBuilder supplies only this candidate to the fingerprint pipeline. Canonical `sourceId` begins `core/kernel:` with precedence `10`; custom `sourceId` begins `application:` with precedence `20`. The candidate has `path`, `filesystemPath`, `sourceId`, `precedence`; candidate inspection does not execute PHP. Canonical shadowing and existing invalid paths fail before fingerprinting.
 
-`ModuleSelectionFactory` combines loaded policy and resolved overrides:
+`ModuleSelectionFactory` combines loaded preset policy, the explicitly selected `AppTarget`, and resolved target-local overrides:
 
 ```text
-BaseRoots = preset.required ∪ preset.modules
-required ∩ exclude -> InvalidModuleSelectionException
-roots = (BaseRoots ∪ include) − exclude
+RequiredRoots = preset.required ∪ roleRequired(appTarget)
+SelectableRoots = preset.modules ∪ preset.targetModules[appTarget]
+RequiredRoots ∩ exclude -> InvalidModuleSelectionException
+roots = (RequiredRoots ∪ SelectableRoots ∪ include) − exclude
 excluded = exclude
 ```
 
-Both outputs are immutable unique `strcmp`-sorted `ModuleId` lists. `ModuleSelectionFactory` has no `ModuleManifest` dependency and does not resolve graph dependencies. Required-module exclusion fails before manifest reading; the selected app target determines overrides but does not alter graph traversal semantics.
+The canonical application-role policy defines:
 
-For DependencySync, the application set is explicit caller input. The planner invokes this same Phase A path independently for every selected target and MUST NOT infer target membership from `apps/**`, preset-map keys, installed packages, or filesystem layout.
+```text
+roleRequired(console) = [platform.cli]
+roleRequired(api) = []
+roleRequired(web) = []
+roleRequired(worker) = []
+```
+
+`platform.cli` MUST be required for Console and MUST NOT participate in any non-Console runtime plan. Excluding a required root fails with `module-selection-required-excluded`.
+
+`ModuleSelectionFactory::assertTargetModuleRole()` MUST reject role-incompatible selected roots before installed-manifest reading and role-incompatible modules introduced by the resolved transitive closure. Role-incompatible participation fails with `module-selection-roots-invalid`.
+
+HTTP and Worker default module selection belongs to canonical target-local preset data. Standard Web/API presets select their HTTP roots, while Worker presets select `platform.worker` under Hybrid and Enterprise. Console has no preset-owned target-local HTTP defaults.
+
+These preset policies MUST NOT become additional Kernel application-role prohibitions. Explicit target-local inclusion or exclusion remains governed by canonical selection and dependency rules.
+
+Both selection outputs are immutable unique `strcmp`-sorted `ModuleId` lists. `ModuleSelectionFactory` has no `ModuleManifest` dependency and does not resolve graph dependencies.
+
+The selected application target determines target-local preset roots, mandatory role policy, and applicable overrides. Dependency-graph traversal remains target-agnostic.
+
+For configuration-driven DependencySync, the application set is derived from `BootstrapSourceSnapshot::effectiveProjectTargets()`. Explicit application sets remain supported for read-only planning intent.
+
+The planner invokes the same Phase A and target-local selection path independently for every planned target. It MUST NOT infer target membership from application directories, preset-map keys, installed packages, or filesystem layout.
 
 An explicitly declared installation-only fixed preset for one selected target uses the existing `BootstrapInput::preset()` seam. It does not create another persistent preset source and does not mutate application configuration.
 
@@ -87,13 +117,19 @@ The catalog is distributed with `coretsia/core-kernel` and contains consumer-saf
 
 `ModuleGraphResolver` remains the single Kernel owner of dependency, exclusion, conflict, cycle, failure-precedence, and deterministic topological-order semantics. Its validated-entry resolution path applies the same graph-policy law to installation-catalog entries without pretending that the packages are already installed.
 
+Pre-install planning MUST apply the canonical application-role admission policy to the resolved target-local dependency closure through `ModuleSelectionFactory::assertTargetModuleRole()`. Composer installation planning MUST NOT admit a non-Console runtime plan containing `platform.cli`.
+
 Each selected target retains its own enabled/excluded installation closure. Only the enabled module ids are unioned to derive one project-wide physical package plan.
 
 `ProjectPackagePlan` records the approved planning expectations and desired Coretsia root requirements for the explicit target set. It represents intended physical installation state, not installed runtime state, and it MUST NOT be used as a runtime `ModulePlan`.
 
 ## Phase B: installed discovery and pure graph coordination
 
-`ModuleResolutionOrchestrator::resolve(BootstrapConfig)` is the compile-host orchestration entrypoint. It first validates the configured discovery source (only the configured allowed Composer source), resolves and loads the namespace-owned preset, creates `ModuleSelection`, reads `ManifestReaderInterface::read()` **exactly once** into `ModuleManifest`, and invokes:
+`ModuleResolutionOrchestrator::resolve(BootstrapConfig $bootstrapConfig, ?ModuleManifest $manifest = null)` is the canonical target-local compile-host resolution entrypoint.
+
+It first validates the configured discovery source (only the configured allowed Composer source), resolves and loads the namespace-owned preset, and creates the target-local `ModuleSelection`. When no manifest is supplied, it reads `ManifestReaderInterface::read()` exactly once into `ModuleManifest`; an explicitly supplied manifest MUST be reused without another installed-metadata discovery run.
+
+It then invokes:
 
 ```php
 $plan = $modulePlanResolver->resolve(
@@ -103,9 +139,57 @@ $plan = $modulePlanResolver->resolve(
 );
 ```
 
-The result is one `ModuleResolution(manifest: $manifest, plan: $plan)` snapshot. The pure `ModulePlanResolver` only coordinates already supplied `app`, `ModuleManifest`, and `ModuleSelection` with `ModuleGraphResolver`; it does not load presets, discover packages, or own observability. Only metadata under installed Composer `extra.coretsia` supplies installed module descriptors; package-index tooling, the release installation catalog, Composer package `require`/`conflict` edges and application `config/modules.php` do not select the runtime graph.
+The resolved dependency closure MUST pass canonical target-role admission before the result is returned.
+
+Ordinary target-local resolution returns:
+
+```php
+new ModuleResolution(
+    manifest: $manifest,
+    plan: $plan,
+    projectTargets: [],
+    projectModulePlans: [],
+);
+```
+
+The pure `ModulePlanResolver` only coordinates already supplied `app`, `ModuleManifest`, and `ModuleSelection` with `ModuleGraphResolver`; it does not load presets, discover packages, or own observability.
+
+Only metadata under installed Composer `extra.coretsia` supplies installed module descriptors; package-index tooling, the release installation catalog, Composer package `require`/`conflict` edges and application `config/modules.php` do not select the runtime graph.
 
 The installation catalog may be used before Composer for installation planning, but it MUST NOT replace the installed `ModuleManifest` during Phase B or runtime verification.
+
+### Console container-composition resolution
+
+`ModuleResolutionOrchestrator` provides the canonical composition operation:
+
+```php
+public function resolveForContainerComposition(
+    BootstrapConfig $bootstrapConfig,
+    BootstrapSourceSnapshot $snapshot,
+    BootstrapConfigResolver $bootstrapConfigResolver,
+    array $kernelConfig,
+): ModuleResolution
+```
+
+For non-Console composition, this operation delegates to ordinary target-local `resolve()` and supplies empty project membership and project plan collections.
+
+For Console composition, it MUST:
+
+1. Validate the supplied snapshot against the selected application root, frozen appEnv, and environment source policy.
+2. Invoke ordinary `resolve()` exactly once for the requested Console target.
+3. Reuse the resulting installed `ModuleManifest` and Console `ModulePlan`.
+4. Obtain complete effective project membership through `BootstrapSourceSnapshot::effectiveProjectTargets()`.
+5. Resolve independent target-local bootstrap configurations for the remaining project targets from the same snapshot.
+6. Resolve their module selections and dependency closures against the same installed manifest without initiating another installed-metadata discovery run.
+7. Retain the requested Console plan and only successfully resolved additional target plans in the resulting `ModuleResolution`.
+
+An expected invalid non-Console target-local bootstrap override selection or a target-local preset-not-found, preset-invalid, module-selection-invalid, module-conflict, required-module-missing, or module-cycle failure MUST omit the affected target plan without removing its membership from effective project targets.
+
+Unrelated bootstrap failures, unexpected throwables, and requested Console resolution failures MUST remain fail-closed.
+
+Additional target plans MUST NOT be merged into the Console `ModulePlan`, supply foreign configuration defaults, instantiate foreign runtime providers, or determine another runtime target.
+
+The successful-plan projection is compile-host input for Kernel-owned Console contribution admission. CLI does not own or reproduce module selection, dependency traversal, project target plan resolution, or provider admission.
 
 ### Installed module discovery
 
@@ -120,6 +204,18 @@ Runtime dependency and conflict edges are read exclusively from `extra.coretsia.
 Compile-time container provider declarations are read from `extra.coretsia.providers`. A missing declaration represents an empty list. A present declaration MUST be a list of safe, non-empty provider FQCN strings without a leading backslash, each no longer than 512 bytes. Duplicate provider classes within one declaration are rejected using case-insensitive ASCII class-name identity.
 
 Provider declaration order is semantic and MUST be preserved in `ModuleDescriptor::metadata()['providers']`. Provider FQCNs MUST NOT be alphabetically sorted or normalized as an unordered set. Provider metadata is available to compile-time provider planning through the installed manifest; it is not exported as part of `ModulePlan`.
+
+Console contribution declarations are independently read from optional installed Composer metadata:
+
+```text
+extra.coretsia.consoleProviders
+```
+
+Each declaration MUST contain exactly `providerClass` and `availability`, with availability equal to `enabled` or `installed-project`.
+
+Declaration order MUST be preserved in `ModuleDescriptor::metadata()['consoleProviders']`. Missing declarations represent an empty list. Invalid declaration shapes, unsupported availability values, invalid provider class names, duplicate classes, and collisions with the same module's runtime provider declarations MUST fail through the canonical manifest provider-validation boundary.
+
+Console provider metadata MUST NOT affect module identity, runtime-module roots, dependency closure, conflict detection, physical installation retention, or the exported `ModulePlan`.
 
 `ModuleGraphResolver` validates all installed descriptors, including unselected descriptors, **before** graph-policy failure selection. It rejects missing selected roots, expands the transitive dependency closure, rejects excluded dependencies including excluded modules absent from the installed manifest, detects conflicts among enabled modules, and detects cycles. Failure precedence and deterministic candidate ordering are specified in ADR-0025. Topological order puts dependencies first and deterministically breaks ties; it is not a final alphabetical sort.
 
@@ -143,17 +239,24 @@ The parent process that executed or initiated a Composer update MUST NOT reuse p
 
 ## Compile-time operation snapshot and consumer boundary
 
-`KernelArtifactOperation` owns the canonical module-resolution invocation for one artifact compile or verify operation. After resolving `BootstrapConfig` and the environment input, it MUST invoke `ModuleResolutionOrchestrator::resolve(BootstrapConfig)` exactly once and retain the resulting `ModuleResolution` for that operation.
+`KernelArtifactOperation` owns the canonical module-resolution invocation for one artifact compile or verify operation. After resolving the Bootstrap source snapshot, target-local `BootstrapConfig`, and environment input, it MUST invoke `ModuleResolutionOrchestrator::resolveForContainerComposition()` for Console or `ModuleResolutionOrchestrator::resolve()` for a non-Console target.
+
+Each artifact operation MUST perform exactly one requested-target resolution and retain the resulting `ModuleResolution`. Additional Console project target resolution MUST reuse the same installed manifest and requested Console plan.
 
 The same snapshot MUST be passed to `ConfigSourceLocationBuilder` and then to `ArtifactCompiler` or `CacheVerifier` together with the resulting `ConfigSourceSet`:
 
 ```text
 one compile / verify operation
-    -> one ModuleResolutionOrchestrator::resolve()
-    -> one ModuleResolution(manifest, plan)
+    -> one BootstrapSourceSnapshot
+    -> one target-local BootstrapConfig
+    -> Console: resolveForContainerComposition()
+    -> non-Console: resolve()
+    -> one ModuleResolution
     -> ConfigSourceLocationBuilder
     -> ArtifactCompiler / CacheVerifier
 ```
+
+Configuration hashing MUST use the same canonical composition policy when deriving the provider graph fingerprint for the selected target.
 
 `ArtifactCompiler`, `CacheVerifier`, `ConfigFingerprintInputBuilder`, and `ConfigKernel` MUST consume their supplied operation inputs. They MUST NOT independently invoke module-resolution orchestration, read the installed manifest again, reconstruct `ModuleResolution`, or rediscover module providers or configuration-source locations.
 
@@ -199,15 +302,26 @@ The `modules` map is keyed by module id and exported in byte-order `strcmp` orde
 
 `ModuleResolution` remains compile-host context.
 
-`ContainerProviderPlanResolver` combines installed descriptor provider metadata from the same manifest snapshot with the resolved plan's topological order, then appends the selected target's application-owned providers from `<applicationRoot>/apps/providers.php`.
+`ContainerProviderPlanResolver` combines the requested target's native runtime providers, admitted Console contributions where applicable, and selected-target application-owned providers from `<applicationRoot>/apps/providers.php`.
 
-Neither descriptor provider lists, application provider declarations, nor the `ModuleManifest` snapshot are runtime seeds or fields of `ModulePlan`.
+Neither descriptor provider declarations, application provider declarations, effective project membership, additional project plans, nor the installed `ModuleManifest` snapshot are runtime seeds or fields of `ModulePlan`.
 
-`ModuleResolution` is an immutable compile-time value containing exactly one installed `ModuleManifest` and its corresponding resolved `ModulePlan`. Its canonical accessors are `manifest(): ModuleManifest` and `plan(): ModulePlan`.
+`ModuleResolution` is an immutable compile-host value exposing the canonical accessors:
 
-The contained manifest MUST be the same snapshot supplied to `ModuleGraphResolver` when producing the contained plan. `ModuleResolution` MUST NOT introduce a second discovery run, be serialized into an artifact, become part of `ModulePlan`, be retained by runtime services, or enter the compiled runtime container-definition graph.
+- `manifest(): ModuleManifest` — the authoritative installed manifest snapshot;
+- `plan(): ModulePlan` — the requested target's resolved runtime graph;
+- `projectTargets(): array` — the complete effective project target membership as a canonical sorted list of AppTarget tokens;
+- `projectModulePlans(): array` — the successfully resolved `ModulePlan` values keyed by canonical project target token.
 
-Only the validated, artifact-hydrated `ModulePlan` crosses the module-resolution boundary into runtime boot. The installed `ModuleManifest` and compile-time provider metadata remain compile-host state.
+The project membership and project plan collections MUST both be empty for ordinary target-local resolution and non-Console composition.
+
+For Console composition, project membership MUST include Console, and the project plan map MUST contain the same Console `ModulePlan` instance returned by `plan()`. Additional project plans MUST belong to declared project targets and identify their corresponding target. Expected failed targets remain in membership without a corresponding plan entry.
+
+Both project collections MUST retain deterministic target ordering.
+
+The installed manifest MUST be the same snapshot supplied to `ModuleGraphResolver` for the requested plan and all additional project plans. `ModuleResolution` MUST NOT introduce a second discovery run, be serialized into an artifact, become part of `ModulePlan`, be retained by runtime services, or enter the compiled runtime container-definition graph.
+
+Only the validated, artifact-hydrated `ModulePlan` crosses the module-resolution boundary into artifact-runtime boot. Canonical source-host composition uses the requested target's freshly resolved `ModulePlan`. The installed `ModuleManifest` and compile-time provider metadata remain composition-time state.
 
 `ProjectPackagePlan` remains an installation-planning value and MUST NOT cross into runtime boot, replace `ModulePlan`, or be serialized as the runtime module-plan artifact.
 
@@ -226,13 +340,23 @@ The application-root argument is mandatory and MUST be supplied explicitly by th
 
 The resolver MUST preserve the single `ModuleResolution` snapshot. It MUST NOT initiate preset loading, module selection, installed-manifest discovery, or graph resolution.
 
-Module-owned providers are processed in the exact order supplied by `ModulePlan::topologicalOrder()`.
+Native runtime providers MUST be selected exclusively from the requested target's `ModulePlan`, processed in its exact `topologicalOrder()`, and retain declaration order within each enabled module.
 
-For every enabled module, the resolver retrieves its `ModuleDescriptor` from the manifest belonging to the same `ModuleResolution` snapshot and reads `ModuleDescriptor::metadata()['providers']`.
+For each enabled module, the resolver retrieves its `ModuleDescriptor` from the same installed manifest snapshot and reads `ModuleDescriptor::metadata()['providers']`.
 
-The resolver MUST preserve the declared provider order within each module.
+For Console composition only, the resolver additionally processes `ModuleDescriptor::metadata()['consoleProviders']` in canonical installed owner ModuleId order using byte-order `strcmp`.
 
-For every module-owned provider declaration, it MUST:
+An `enabled` declaration MUST be admitted only when its owner module participates in at least one successfully resolved project target plan and is not explicitly excluded from the Console runtime plan.
+
+An `installed-project` declaration MUST be admitted through its validated installed metadata independently of runtime-module enablement and Console runtime-module exclusion.
+
+Both declaration kinds belong to one Console contribution tier. Admitted declarations MUST retain their original relative order within each owner module, including mixed enabled and installed-project declarations. Owners with no admitted declarations produce no contribution group.
+
+Non-Console composition MUST NOT admit Console contribution providers.
+
+Contribution admission MUST NOT add foreign runtime-module roots, dependency edges, configuration defaults, foreign application providers, or installation requirements.
+
+For every admitted provider class, the resolver MUST:
 
 - validate the safe provider FQCN;
 - require the class to exist;
@@ -241,7 +365,7 @@ For every module-owned provider declaration, it MUST:
 - require implementation of `ContainerDefinitionProviderInterface`;
 - reject a constructor requiring arguments.
 
-A provider class declared more than once across the enabled module plan MUST be rejected using case-insensitive ASCII class-name identity.
+Provider class admission MUST NOT instantiate providers or resolve runtime services.
 
 Application-owned provider declarations are read exclusively from:
 
@@ -264,46 +388,76 @@ The declaration contract is:
 - omission of a target MUST NOT disable that application target;
 - an existing invalid or unreadable declaration file MUST fail closed;
 - every declared target key and provider-list shape MUST be validated;
-- provider classes belonging exclusively to unselected targets MUST NOT be autoloaded or semantically admitted.
+- application-owned provider classes declared exclusively for unselected targets MUST NOT be autoloaded or semantically admitted through the application provider declaration.
 
 The selected application target is obtained exclusively from `ModulePlan::app()` belonging to the supplied `ModuleResolution`.
 
-Only the selected target's provider classes participate in class admission and provider-plan construction.
+Only the selected target's application-owned provider declarations participate in application provider class admission and the terminal application provider group.
 
 Selected application provider classes MUST satisfy the same canonical provider class requirements as module-owned providers, including class existence, exact reflected class identity, instantiability, and `ContainerDefinitionProviderInterface` implementation.
 
-Application-owned providers form one terminal ordering group after all enabled module providers.
+Application-owned providers form one terminal ordering group after native runtime providers and admitted Console contribution providers.
 
-The resulting provider order is:
+The resulting canonical provider order is:
 
-```
-module topological order
+```text
+target-local native runtime providers
+    -> ModulePlan::topologicalOrder()
     -> declared provider order within each enabled module
-    -> selected-target application provider declaration order
+
+Console contribution providers, only for Console composition
+    -> owner ModuleId ascending by byte-order strcmp
+    -> admitted declaration order within each owner module
+
+selected-target application providers
+    -> exact selected-target application provider declaration order
 ```
 
-Application-owned provider entries use:
+`ContainerProviderPlan` contains an immutable ordered list of entries with exactly these fields in canonical order:
 
-- `moduleId = null`;
-- `moduleOrder = count(ModulePlan::topologicalOrder())`;
-- `providerOrder = zero-based index in the selected target's declared provider list`.
-
-Application `providerOrder` values MUST be contiguous, beginning at zero.
-
-`moduleId = null` is reserved exclusively for application-owned provider entries. Module-owned provider entries retain their canonical module identity and existing module ordering.
-
-A provider class declared more than once across the complete selected module and application provider plan MUST be rejected using case-insensitive ASCII class-name identity.
-
-`ContainerProviderPlan` contains an immutable ordered list of entries with exactly these fields:
-
-```
-moduleId
-providerClass
-moduleOrder
-providerOrder
+```php
+array{
+    moduleId: non-empty-string|null,
+    providerClass: non-empty-string,
+    moduleOrder: int,
+    providerOrder: int,
+    kind: 'native'|'contribution'|'project-contribution'|'application',
+    enabledTargets: list<string>
+}
 ```
 
-`moduleId` is the canonical runtime module id for module-owned entries and `null` exclusively for application-owned entries.
+The origin kinds identify:
+
+- `native`: a provider declared by an enabled target-local runtime module;
+- `contribution`: an admitted `enabled` Console provider declaration;
+- `project-contribution`: an admitted `installed-project` Console provider declaration;
+- `application`: a provider declared by the selected application's provider list.
+
+`moduleId` is the canonical owner ModuleId for module-owned entries. `null` is reserved exclusively for application-owned entries.
+
+`enabledTargets` MUST contain canonical, duplicate-free AppTarget tokens sorted by byte-order `strcmp`.
+
+For Console composition, module-owned entries MUST retain actual owner-enabled target membership derived from successfully resolved project target plans. Entries belonging to the same owner module MUST retain identical enabled-target membership.
+
+Native and ordinary contribution entries require non-empty enabled-target membership. Installed-project contribution entries MAY retain empty enabled-target membership.
+
+For non-Console native entries and application-owned entries, `enabledTargets` contains exactly the selected application target. For application-owned entries, this denotes actual provider composition, not runtime-module enablement.
+
+The ordering invariants are:
+
+- `moduleOrder` and `providerOrder` MUST be non-negative integers;
+- native `moduleOrder` is the owning module's zero-based position in the complete `ModulePlan::topologicalOrder()`;
+- native modules declaring no providers retain their topological positions without producing provider entries;
+- native `providerOrder` is the zero-based index in the owning module's declared provider list;
+- the first admitted Console contribution owner group starts at `count(ModulePlan::topologicalOrder())`;
+- each subsequent admitted contribution owner group increments `moduleOrder` by one;
+- contribution `providerOrder` is contiguous and zero-based across all admitted declarations within the owner group, independently of contribution kind;
+- application `moduleOrder` equals `count(ModulePlan::topologicalOrder())` plus the number of admitted Console contribution owner groups;
+- application `providerOrder` is the contiguous zero-based index in the selected target's declared provider list.
+
+Provider classes MUST be rejected on case-insensitive ASCII duplicate identity across the complete selected provider plan, including collisions between native runtime, Console contribution, and application-owned providers.
+
+`ContainerProviderPlan::providerClasses()` MUST preserve the exact canonical entry order.
 
 The resolver MUST NOT:
 
@@ -333,7 +487,7 @@ Provider instances and `ContainerProviderPlan` are not artifact payloads or runt
 
 ## Observability and failure precedence
 
-`ModuleResolutionOrchestrator`, not `ModulePlanResolver`, owns the single `kernel.modules_resolve` span, `kernel.modules_resolve_total` counter, `kernel.modules_resolve_duration_ms` observation and safe failure logging. Only `operation=resolve` and one bounded `outcome` token are allowed as span/metric attributes. Allowed outcomes: `success`, `preset_not_found`, `preset_invalid`, `selection_invalid`, `manifest_invalid`, `discovery_source_unsupported`, `conflict`, `required_missing`, `cycle`, `unexpected_failure`. Canonical shadowing is `preset_invalid`; selection policy failure is `selection_invalid`. No filesystem paths, raw payloads, module ids or preset names enter span/metric labels; safe ids in logs are validated and sorted. Span finalization occurs exactly once after a successful start, even if attribute updating or stopwatch access fails; observability failure never replaces the primary exception.
+For each requested-target `resolve()` operation, `ModuleResolutionOrchestrator`, not `ModulePlanResolver`, owns the single `kernel.modules_resolve` span, `kernel.modules_resolve_total` counter, `kernel.modules_resolve_duration_ms` observation and safe failure logging. Only `operation=resolve` and one bounded `outcome` token are allowed as span/metric attributes. Allowed outcomes: `success`, `preset_not_found`, `preset_invalid`, `selection_invalid`, `manifest_invalid`, `discovery_source_unsupported`, `conflict`, `required_missing`, `cycle`, `unexpected_failure`. Canonical shadowing is `preset_invalid`; selection policy failure is `selection_invalid`. No filesystem paths, raw payloads, module ids or preset names enter span/metric labels; safe ids in logs are validated and sorted. Span finalization occurs exactly once after a successful start, even if attribute updating or stopwatch access fails; observability failure never replaces the primary exception.
 
 The `kernel.modules_resolve` span lifecycle is:
 
@@ -353,6 +507,22 @@ If span start succeeds, the initial attributes contain only `operation = resolve
 
 Known `ModuleResolutionException` failures emit their mapped deterministic outcome. Unexpected throwables emit `unexpected_failure` and MUST be rethrown unchanged; they MUST NOT enter the deterministic module-resolution failure logger.
 
+These span, metric, and outcome requirements apply exclusively to the requested-target `resolve()` operation.
+
+`resolveForContainerComposition()` MUST delegate requested Console target resolution to `resolve()` exactly once. Additional project target plan resolution MUST reuse the shared target-local resolution mechanisms without invoking another observed `resolve()` operation.
+
+An expected non-Console target-local `ModuleResolutionException` isolated during Console composition MUST emit only the canonical safe module-resolution warning:
+
+```text
+coretsia.kernel.modules.resolve_failed
+```
+
+The warning MUST preserve the canonical safe failure context and filtering policy.
+
+An isolated target-local bootstrap override selection failure does not constitute a `ModuleResolutionException` warning.
+
+Additional target resolution MUST NOT emit another module-resolution span, counter increment, duration observation, or outcome token. Isolated target failures MUST NOT replace or modify the requested Console resolution outcome. Failure to emit an isolated target warning MUST NOT prevent valid Console composition.
+
 Tracer, meter, logger, and stopwatch failures MUST NOT change the module-resolution result or replace its primary exception. When duration measurement is unavailable, the duration metric uses `0` or is omitted according to the observability policy.
 
 Module-resolution exceptions retain the safe message format:
@@ -365,7 +535,7 @@ Exception messages MUST NOT include context values or previous-throwable message
 
 Logs, span attributes, and metric labels MUST NOT expose filesystem paths, raw Composer metadata, raw preset or configuration payloads, graph dumps, exception messages, stack traces, secrets, PII, or environment-specific values. Module ids, preset names, and app targets MUST NOT appear in span attributes or metric labels.
 
-Discovery-source validation precedes preset loading and manifest read. Installed descriptor validation precedes graph-policy failures. Within graph policy ADR-0025 defines excluded dependency, enabled conflict, selected-root missing, dependency missing, and cycle precedence. Failed operations never return a partially resolved plan.
+Discovery-source validation precedes preset loading and manifest read. Installed descriptor validation precedes graph-policy failures. Within graph policy ADR-0025 defines excluded dependency, enabled conflict, selected-root missing, dependency missing, and cycle precedence. A failed requested-target resolution MUST NOT return a partially resolved `ModulePlan`. An isolated additional project target failure MUST contribute no partial plan; only completely and successfully resolved target-local plans participate in the Console composition projection.
 
 ## Provider and factory wiring
 
@@ -385,7 +555,7 @@ Those operations belong to its explicit `resolve(ModuleResolution $resolution, s
 
 ## Compile-host/runtime boundary
 
-`ModuleResolutionOrchestrator`, `ModulePlanResolver`, `ModuleGraphResolver`, `ModuleSelectionFactory`, `PresetNamespaceResolver`, `ResolvedModuleOverrides`, `ModuleSelection`, preset sources, the preset loader, and Composer metadata discovery remain compile-host-only. They are not runtime graph definitions or runtime seeds. Only an immutable, artifact-hydrated `ModulePlan` (along with the approved runtime config and path seeds) crosses into runtime boot. Worker runtime consumers read that plan without re-running Phase A selection, preset loading or installed discovery.
+`ModuleResolutionOrchestrator`, `ModulePlanResolver`, `ModuleGraphResolver`, `ModuleSelectionFactory`, `PresetNamespaceResolver`, `ResolvedModuleOverrides`, `ModuleSelection`, preset sources, the preset loader, and Composer metadata discovery remain compile-host-only. They are not runtime graph definitions or runtime seeds. Only an immutable, artifact-hydrated `ModulePlan` (along with the approved runtime config and path seeds) crosses into artifact-runtime boot. Worker runtime consumers read that plan without re-running Phase A selection, preset loading or installed discovery.
 
 DependencySync planning, installation-catalog loading, Composer reconciliation/execution, and post-install verification are explicit consumer tooling operations. They MUST NOT execute as part of HTTP, CLI application, worker, or other runtime boot, and runtime boot MUST NOT consume `ProjectPackagePlan` or the release installation catalog.
 

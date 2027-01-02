@@ -171,13 +171,30 @@ The Worker-owned runtime entrypoint boundary is:
 Coretsia\Platform\Worker\Runtime\WorkerRuntimeEntrypointGuard
 ```
 
-It owns the `platform.worker` participation precondition.
+It owns the Worker application-target and `platform.worker` participation preconditions.
 
-If that precondition fails, Worker surfaces:
+`WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed()` receives the authoritative `ModulePlan` and validates the preconditions in this exact order:
+
+1. `ModulePlan::app()` must equal `AppTarget::Worker->value`.
+2. The resolved `ModulePlan` must enable `platform.worker`.
+
+An invalid application target produces:
+
+```text
+CORETSIA_WORKER_START_FAILED: worker-target-invalid
+```
+
+Missing Worker module participation produces:
 
 ```text
 CORETSIA_WORKER_START_FAILED: worker-module-not-enabled
 ```
+
+When both preconditions are invalid, the target-identity failure takes precedence.
+
+Worker startup and child entrypoints must invoke `assertWorkerTargetAllowed()` before constructing or resolving `WorkerPoolSpec`. A non-Worker target must not pass admission merely because its module plan enables `platform.worker`.
+
+Target and module admission is distinct from runtime-driver compatibility validation, which requires an already-materialized `WorkerPoolSpec`.
 
 The Worker-owned mapping is:
 
@@ -192,7 +209,13 @@ through the package-internal:
 Coretsia\Platform\Worker\Internal\WorkerRuntimeDriverContributions
 ```
 
-After the Worker precondition passes, `WorkerRuntimeEntrypointGuard` delegates only the canonical matrix operation to `RuntimeDriverResolver`.
+After target and module admission succeeds, the Worker entrypoint constructs or resolves `WorkerPoolSpec` from the authoritative Worker configuration.
+
+`WorkerRuntimeEntrypointGuard::assertEntrypointAllowed()` receives the effective configuration, authoritative Worker `ModulePlan`, and materialized `WorkerPoolSpec`. It revalidates the Worker target and module preconditions, constructs the explicit contribution through `WorkerRuntimeDriverContributions::fromSpec()`, and delegates only the canonical matrix operation to `RuntimeDriverResolver`.
+
+Supervisor, selected process-driver, and task-source resolution must not precede successful completion of the applicable entrypoint checks.
+
+Kernel runtime-driver resolution receives configuration and explicit contributions, not `ModulePlan`. Worker target identity, module participation, task-type mapping, and executable readiness remain Worker-owned policies.
 
 `http.worker` does not imply `platform.http` inside Kernel.
 
@@ -341,7 +364,11 @@ Tests must preserve at minimum:
 - no owner-config inspection by Kernel;
 - no package/module/container/filesystem probing in `RuntimeDriverResolver`;
 - `http.worker` without `platform.http` as a valid Kernel matrix composition;
-- Worker-owned `platform.worker` precondition before Kernel resolution;
+- Worker-owned `AppTarget::Worker` identity validation before `platform.worker` participation validation;
+- distinct `worker-target-invalid` and `worker-module-not-enabled` failures with deterministic target-first precedence;
+- Worker target and module admission before `WorkerPoolSpec` construction or resolution in startup and child entrypoints;
+- Worker-owned contribution mapping and canonical Kernel matrix validation after `WorkerPoolSpec` materialization;
+- no supervisor, selected process-driver, or task-source construction before successful completion of the applicable runtime-entrypoint checks;
 - Worker-owned task-type validation;
 - owner and Kernel failure taxonomies remaining distinct.
 

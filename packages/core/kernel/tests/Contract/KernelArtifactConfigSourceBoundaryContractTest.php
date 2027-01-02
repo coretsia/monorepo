@@ -243,9 +243,70 @@ final class KernelArtifactConfigSourceBoundaryContractTest extends TestCase
         $source = self::sourceWithoutComments('src/Artifacts/Operation/KernelArtifactOperation.php');
 
         self::assertStringNotContainsString('ConfigSourceSet::empty(', $source);
+        self::assertStringNotContainsString('new ConfigSourceSet(', $source);
+        self::assertStringContainsString('moduleResolutionOrchestrator->resolveForContainerComposition(', $source);
         self::assertStringContainsString('moduleResolutionOrchestrator->resolve(', $source);
-        self::assertStringContainsString('configSourceLocationBuilder->build(', $source);
+        self::assertSame(1, \substr_count($source, 'configSourceLocationBuilder->build('));
         self::assertStringContainsString("'configSources' => \$configSources", $source);
+
+        self::assertMatchesRegularExpression(
+            '/\$configSources\s*=\s*\$this->configSourceLocationBuilder->build\(' .
+            '\s*\$bootstrapConfig,\s*\$moduleResolution,\s*\);/s',
+            $source,
+        );
+
+        self::assertSame(
+            2,
+            \substr_count($source, "configSources: \$prepared['configSources']"),
+        );
+    }
+
+    public function testConsoleArtifactCompositionReusesCanonicalProjectProjectionAndSourceSnapshot(): void
+    {
+        $source = self::sourceWithoutComments('src/Artifacts/Operation/KernelArtifactOperation.php');
+
+        self::assertSame(1, \substr_count($source, '$this->bootstrapSourceResolver->resolve('));
+        self::assertSame(1, \substr_count($source, '$this->bootstrapConfigResolver->resolve('));
+        self::assertSame(
+            1,
+            \substr_count($source, '$this->moduleResolutionOrchestrator->resolveForContainerComposition('),
+        );
+        self::assertSame(1, \substr_count($source, '$this->moduleResolutionOrchestrator->resolve('));
+
+        self::assertMatchesRegularExpression(
+            '/\$snapshot\s*=\s*\$this->bootstrapSourceResolver->resolve\(' .
+            '\s*\$input,\s*\$this->kernelConfig\);/s',
+            $source,
+        );
+
+        self::assertMatchesRegularExpression(
+            '/\$bootstrapConfig\s*=\s*\$this->bootstrapConfigResolver->resolve\(' .
+            '\s*\$input,\s*\$this->kernelConfig,\s*\$snapshot,\s*\);/s',
+            $source,
+        );
+
+        self::assertMatchesRegularExpression(
+            '/\$moduleResolution\s*=\s*\$bootstrapConfig->appTarget\(\)\s*===\s*AppTarget::Console' .
+            '\s*\?\s*\$this->moduleResolutionOrchestrator->resolveForContainerComposition\(' .
+            '\s*bootstrapConfig:\s*\$bootstrapConfig,' .
+            '\s*snapshot:\s*\$snapshot,' .
+            '\s*bootstrapConfigResolver:\s*\$this->bootstrapConfigResolver,' .
+            '\s*kernelConfig:\s*\$this->kernelConfig,\s*\)' .
+            '\s*:\s*\$this->moduleResolutionOrchestrator->resolve\(\$bootstrapConfig\);/s',
+            $source,
+        );
+
+        self::assertSame(2, \substr_count($source, '$this->prepare($input)'));
+        self::assertSame(1, \substr_count($source, '->compile('));
+        self::assertSame(1, \substr_count($source, '->verify('));
+        self::assertStringNotContainsString('ConfigKernel', $source);
+
+        $orchestrator = self::sourceWithoutComments('src/Module/ModuleResolutionOrchestrator.php');
+
+        self::assertStringContainsString('$projectTargets = $snapshot->effectiveProjectTargets();', $orchestrator);
+        self::assertStringContainsString('snapshot: $snapshot,', $orchestrator);
+        self::assertStringNotContainsString('bootstrapSourceResolver->resolve(', $orchestrator);
+        self::assertStringNotContainsString('ConfigKernel', $orchestrator);
     }
 
     private static function sourceWithoutComments(string $relativePath): string

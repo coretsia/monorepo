@@ -52,6 +52,10 @@ use Coretsia\Platform\Errors\Provider\ErrorsServiceProvider;
 use Coretsia\Platform\Logging\Provider\LoggingServiceProvider;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use Coretsia\Platform\Routing\Provider\RoutingServiceProvider;
+use Coretsia\Platform\Worker\Module\WorkerModule;
+use Coretsia\Platform\Worker\Provider\WorkerConsoleServiceProvider;
+use Coretsia\Platform\Worker\Provider\WorkerLifecycleConsoleServiceProvider;
+use Coretsia\Platform\Worker\Provider\WorkerServiceProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\NullLogger;
@@ -72,6 +76,7 @@ final class AppBuilder
     private const string MODULE_PLATFORM_PROBLEM_DETAILS = 'platform.problem-details';
     private const string MODULE_PLATFORM_REDACTION = 'platform.redaction';
     private const string MODULE_PLATFORM_ROUTING = 'platform.routing';
+    private const string MODULE_PLATFORM_WORKER = 'platform.worker';
 
     private function __construct()
     {
@@ -79,7 +84,10 @@ final class AppBuilder
 
     public static function bootMicro(TestCase $testCase): AppBuilderBootResult
     {
-        $applicationRoot = self::temporaryApplicationRoot('boot-micro');
+        $applicationRoot = self::temporaryApplicationRoot(
+            'boot-micro',
+            ['api', 'console', 'web', 'worker'],
+        );
 
         self::assertCanonicalApplicationModeOverrideAbsent($applicationRoot, self::PRESET_MICRO);
         self::assertKernelDefaultPresetFileExists(self::PRESET_MICRO);
@@ -87,6 +95,7 @@ final class AppBuilder
         $bootstrapConfig = self::bootstrapConfig(
             applicationRoot: $applicationRoot,
             preset: self::PRESET_MICRO,
+            appTarget: AppTarget::Web,
         );
 
         $modePresetLoaderFactory = self::modePresetLoaderFactory();
@@ -125,7 +134,10 @@ final class AppBuilder
 
     public static function bootExpress(TestCase $testCase): AppBuilderBootResult
     {
-        $applicationRoot = self::temporaryApplicationRoot('boot-express');
+        $applicationRoot = self::temporaryApplicationRoot(
+            'boot-express',
+            ['api', 'console', 'web', 'worker'],
+        );
 
         self::assertCanonicalApplicationModeOverrideAbsent($applicationRoot, self::PRESET_EXPRESS);
         self::assertKernelDefaultPresetFileExists(self::PRESET_EXPRESS);
@@ -133,6 +145,7 @@ final class AppBuilder
         $bootstrapConfig = self::bootstrapConfig(
             applicationRoot: $applicationRoot,
             preset: self::PRESET_EXPRESS,
+            appTarget: AppTarget::Web,
         );
 
         $modePresetLoaderFactory = self::modePresetLoaderFactory();
@@ -173,7 +186,10 @@ final class AppBuilder
         TestCase $_testCase,
         string $presetName = self::PRESET_WORKER_ONLY,
     ): AppBuilderModulePlanResult {
-        $applicationRoot = self::temporaryApplicationRoot('application-only-preset');
+        $applicationRoot = self::temporaryApplicationRoot(
+            'application-only-preset',
+            ['worker'],
+        );
 
         if (\is_file(self::kernelModeFile($presetName))) {
             throw new \LogicException('app-builder-kernel-custom-preset-unexpectedly-present');
@@ -188,9 +204,16 @@ final class AppBuilder
                 'required' => [
                     self::MODULE_CORE_FOUNDATION,
                     self::MODULE_CORE_KERNEL,
-                    self::MODULE_PLATFORM_CLI,
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => [
+                        self::MODULE_PLATFORM_WORKER,
+                    ],
+                ],
                 'featureBundles' => [
                     'observability' => 'minimal',
                 ],
@@ -198,20 +221,30 @@ final class AppBuilder
             ],
         );
 
-        $bootstrapConfig = self::bootstrapConfig(
-            applicationRoot: $applicationRoot,
-            preset: $presetName,
-        );
-
-        $moduleResolution = self::moduleResolutionOrchestrator(
-            manifest: self::microFixtureManifest(),
-        )->resolve($bootstrapConfig);
-        $modulePlan = $moduleResolution->plan();
-
         return new AppBuilderModulePlanResult(
             applicationRoot: $applicationRoot,
-            modulePlan: $modulePlan,
+            modulePlan: self::resolvePresetPlan(
+                applicationRoot: $applicationRoot,
+                preset: $presetName,
+                appTarget: AppTarget::Worker,
+            ),
         );
+    }
+
+    public static function resolvePresetPlan(
+        string $applicationRoot,
+        string $preset,
+        AppTarget $appTarget,
+    ): ModulePlan {
+        return self::moduleResolutionOrchestrator(
+            manifest: self::microFixtureManifest(),
+        )->resolve(
+            self::bootstrapConfig(
+                applicationRoot: $applicationRoot,
+                preset: $preset,
+                appTarget: $appTarget,
+            ),
+        )->plan();
     }
 
     public static function removeTree(string $path): void
@@ -227,14 +260,25 @@ final class AppBuilder
         return ArtifactPipelineTestSupport::currentArtifactPaths($applicationRoot);
     }
 
-    private static function temporaryApplicationRoot(string $name): string
+    /**
+     * @param non-empty-list<string> $activeTargets
+     */
+    private static function temporaryApplicationRoot(string $name, array $activeTargets): string
     {
-        return ArtifactPipelineTestSupport::temporaryRoot($name);
+        $applicationRoot = ArtifactPipelineTestSupport::temporaryRoot($name);
+
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $applicationRoot . '/config/app.php',
+            ['activeTargets' => $activeTargets],
+        );
+
+        return $applicationRoot;
     }
 
     private static function bootstrapConfig(
         string $applicationRoot,
         string $preset,
+        AppTarget $appTarget,
     ): BootstrapConfig {
         return new BootstrapConfig(
             appEnv: 'prod',
@@ -242,7 +286,7 @@ final class AppBuilder
             debug: false,
             artifactsCacheDir: 'var/cache',
             envSourcePolicy: BootstrapEnvSourcePolicy::StrictDotenv,
-            appTarget: AppTarget::Web,
+            appTarget: $appTarget,
             applicationRoot: $applicationRoot,
             moduleOverrides: new ResolvedModuleOverrides([], []),
         );
@@ -419,6 +463,7 @@ final class AppBuilder
                 self::MODULE_PLATFORM_PROBLEM_DETAILS,
                 self::MODULE_PLATFORM_REDACTION,
                 self::MODULE_PLATFORM_ROUTING,
+                self::MODULE_PLATFORM_WORKER,
             ],
         );
     }
@@ -450,11 +495,24 @@ final class AppBuilder
             $metadata['defaultsConfigPath'] = $defaultsConfigPath;
         }
 
+        if ($moduleId === self::MODULE_PLATFORM_WORKER) {
+            $metadata['consoleProviders'] = [
+                [
+                    'providerClass' => WorkerConsoleServiceProvider::class,
+                    'availability' => 'enabled',
+                ],
+                [
+                    'providerClass' => WorkerLifecycleConsoleServiceProvider::class,
+                    'availability' => 'installed-project',
+                ],
+            ];
+        }
+
         return new ModuleDescriptor(
             id: ModuleId::fromString($moduleId),
             composerName: self::composerName($moduleId),
             packageKind: 'runtime',
-            moduleClass: null,
+            moduleClass: $moduleId === self::MODULE_PLATFORM_WORKER ? WorkerModule::class : null,
             capabilities: [],
             metadata: $metadata,
         );
@@ -473,6 +531,7 @@ final class AppBuilder
             self::MODULE_PLATFORM_PROBLEM_DETAILS => 'config/problem_details.php',
             self::MODULE_PLATFORM_REDACTION => null,
             self::MODULE_PLATFORM_ROUTING => 'config/routing.php',
+            self::MODULE_PLATFORM_WORKER => 'config/worker.php',
             default => throw new \LogicException('app-builder-fixture-module-unknown'),
         };
     }
@@ -490,6 +549,7 @@ final class AppBuilder
             self::MODULE_PLATFORM_PROBLEM_DETAILS => 'coretsia/platform-problem-details',
             self::MODULE_PLATFORM_REDACTION => 'coretsia/platform-redaction',
             self::MODULE_PLATFORM_ROUTING => 'coretsia/platform-routing',
+            self::MODULE_PLATFORM_WORKER => 'coretsia/platform-worker',
             default => throw new \LogicException('app-builder-fixture-module-unknown'),
         };
     }
@@ -520,6 +580,9 @@ final class AppBuilder
             ],
             self::MODULE_PLATFORM_ROUTING => [
                 RoutingServiceProvider::class,
+            ],
+            self::MODULE_PLATFORM_WORKER => [
+                WorkerServiceProvider::class,
             ],
             self::MODULE_PLATFORM_HTTP,
             self::MODULE_PLATFORM_HTTP_APP,
@@ -576,13 +639,16 @@ final class AppBuilder
                 self::MODULE_CORE_KERNEL,
                 self::MODULE_PLATFORM_REDACTION,
             ],
+            self::MODULE_PLATFORM_WORKER => [
+                self::MODULE_CORE_KERNEL,
+            ],
             default => throw new \LogicException('app-builder-fixture-module-unknown'),
         };
     }
 
     private static function manifestReader(ModuleManifest $manifest): ManifestReaderInterface
     {
-        return new class($manifest) implements ManifestReaderInterface {
+        return new class ($manifest) implements ManifestReaderInterface {
             public function __construct(
                 private readonly ModuleManifest $manifest,
             ) {
@@ -597,7 +663,7 @@ final class AppBuilder
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }

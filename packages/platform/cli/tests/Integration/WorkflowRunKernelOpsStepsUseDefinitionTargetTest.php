@@ -56,10 +56,11 @@ final class WorkflowRunKernelOpsStepsUseDefinitionTargetTest extends KernelOpsIn
             ['method' => 'validateConfig', 'appTarget' => 'web'],
             ['method' => 'verifyCache', 'appTarget' => 'api'],
         ], $fixture->ops->calls);
-        self::assertSame(
-            [ConfigValidateCommand::class, CacheVerifyCommand::class],
-            \array_slice($fixture->container->resolved, 1)
-        );
+        self::assertSame([
+            WorkflowRunCommand::class,
+            ConfigValidateCommand::class,
+            CacheVerifyCommand::class,
+        ], $fixture->container->resolved);
         self::assertSame(2, $fixture->runtime->calls);
         self::assertSame(['cli', 'cli'], \array_column($fixture->runtime->invocations, 'type'));
         $payload = WorkflowIntegrationFixture::document($result)['data']['records'][0]['payload'];
@@ -73,22 +74,10 @@ final class WorkflowRunKernelOpsStepsUseDefinitionTargetTest extends KernelOpsIn
         ]);
     }
 
-    public function testMissingRequiredTargetFailsThroughExistingKernelOpsResolver(): void
+    public function testMissingRequiredTargetIsRejectedByWorkflowCatalogBeforeKernelOpsResolution(): void
     {
-        $fixture = self::fixture(null, 'api');
-        $result = $fixture->run(['workflow:run', 'verify', '--format=json']);
-        self::assertSame(1, $result['exit']);
-        self::assertSame('', $result['stderr']);
-        self::assertSame([
-            [
-                'code' => CliInputInvalidException::ERROR_CODE,
-                'message' => CliInputInvalidException::REASON_TARGET_INVALID,
-                'type' => 'error',
-            ],
-        ], WorkflowIntegrationFixture::document($result)['data']['records']);
-        self::assertSame([], $fixture->ops->calls);
-        self::assertSame([ConfigValidateCommand::class], \array_slice($fixture->container->resolved, 1));
-        self::assertSame(1, $fixture->runtime->calls);
+        self::assertRejectedTargetWorkflow(self::fixture(null, 'api'));
+        self::assertRejectedTargetWorkflow(self::fixture(null, 'console', ['console']));
     }
 
     public function testNonStringTargetFailsStructuralValidationBeforeKernelOpsServiceResolution(): void
@@ -125,21 +114,22 @@ final class WorkflowRunKernelOpsStepsUseDefinitionTargetTest extends KernelOpsIn
         self::assertSame(0, $fixture->runtime->calls);
     }
 
-    public function testInvalidDomainTargetUsesExistingKernelOpsResolver(): void
+    public function testInvalidDomainTargetIsRejectedByWorkflowCatalogBeforeKernelOpsResolution(): void
     {
-        $fixture = self::fixture('invalid.target', 'api');
-        $result = $fixture->run(['workflow:run', 'verify', '--format=json']);
-        self::assertSame(1, $result['exit']);
-        self::assertSame([
-            [
-                'code' => CliInputInvalidException::ERROR_CODE,
-                'message' => CliInputInvalidException::REASON_TARGET_INVALID,
-                'type' => 'error',
-            ],
-        ], WorkflowIntegrationFixture::document($result)['data']['records']);
-        self::assertSame([], $fixture->ops->calls);
-        self::assertSame([ConfigValidateCommand::class], \array_slice($fixture->container->resolved, 1));
-        self::assertSame(1, $fixture->runtime->calls);
+        self::assertRejectedTargetWorkflow(self::fixture('invalid.target', 'api'));
+    }
+
+    public function testTargetOutsideEffectiveAvailabilityRejectsEntireWorkflow(): void
+    {
+        $fixture = self::fixture('web', 'worker');
+
+        self::assertSame(
+            ['api', 'console', 'web'],
+            $fixture->commands->require(CacheVerifyCommand::NAME)->effectiveTargets(),
+        );
+
+        self::assertRejectedTargetWorkflow($fixture);
+        self::assertRejectedTargetWorkflow(self::fixture('worker', 'console', ['console']));
     }
 
     public function testWorkflowInfrastructureKeepsKernelOpsAndBootstrapPresetOwnershipOutsideTheRunner(): void
@@ -199,8 +189,47 @@ final class WorkflowRunKernelOpsStepsUseDefinitionTargetTest extends KernelOpsIn
         }
     }
 
-    private static function fixture(?string $first, string $second): WorkflowIntegrationFixture
+    private static function assertRejectedTargetWorkflow(WorkflowIntegrationFixture $fixture): void
     {
+        self::assertSame([], $fixture->workflows->definitions());
+
+        try {
+            $fixture->workflows->require('verify');
+            self::fail('An invalid workflow target must be rejected before step execution.');
+        } catch (CliInputInvalidException $exception) {
+            self::assertSame(CliInputInvalidException::ERROR_CODE, $exception->errorCode());
+            self::assertSame(CliInputInvalidException::REASON_TARGET_INVALID, $exception->reason());
+        }
+
+        self::assertSame([], $fixture->container->resolved);
+        self::assertSame([], $fixture->ops->calls);
+        self::assertSame(0, $fixture->runtime->calls);
+
+        $result = $fixture->run(['workflow:run', 'verify', '--format=json']);
+
+        self::assertSame(1, $result['exit']);
+        self::assertSame('', $result['stderr']);
+        self::assertSame([
+            [
+                'code' => CliInputInvalidException::ERROR_CODE,
+                'message' => CliInputInvalidException::REASON_TARGET_INVALID,
+                'type' => 'error',
+            ],
+        ], WorkflowIntegrationFixture::document($result)['data']['records']);
+
+        self::assertSame([WorkflowRunCommand::class], $fixture->container->resolved);
+        self::assertSame([], $fixture->ops->calls);
+        self::assertSame(0, $fixture->runtime->calls);
+        self::assertSame([], $fixture->runtime->invocations);
+        self::assertSame([], $fixture->runtime->events);
+    }
+
+    /** @param non-empty-list<string> $projectTargets */
+    private static function fixture(
+        ?string $first,
+        string $second,
+        array $projectTargets = ['api', 'console', 'web'],
+    ): WorkflowIntegrationFixture {
         return new WorkflowIntegrationFixture([
             'verify' => [
                 'summary' => 'Operate distinct targets.',
@@ -213,7 +242,7 @@ final class WorkflowRunKernelOpsStepsUseDefinitionTargetTest extends KernelOpsIn
                     ['command' => CacheVerifyCommand::NAME, 'arguments' => [], 'options' => ['target' => $second]],
                 ],
             ],
-        ]);
+        ], projectTargets: $projectTargets);
     }
 
     /** @return array<string,mixed> */

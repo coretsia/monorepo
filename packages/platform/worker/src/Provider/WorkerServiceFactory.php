@@ -26,6 +26,7 @@ use Coretsia\Contracts\Worker\WorkerTaskSourceInterface;
 use Coretsia\Contracts\Worker\WorkerTaskType;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Runtime\Driver\RuntimeDriverResolver;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Worker\Communication\WorkerChildReadinessChannel;
@@ -33,6 +34,7 @@ use Coretsia\Platform\Worker\Communication\WorkerControlClient;
 use Coretsia\Platform\Worker\Communication\WorkerControlProtocol;
 use Coretsia\Platform\Worker\Communication\WorkerControlServer;
 use Coretsia\Platform\Worker\Communication\WorkerControlTransport;
+use Coretsia\Platform\Worker\Console\WorkerCommandTargetResolver;
 use Coretsia\Platform\Worker\Exception\WorkerLifecycleFailedException;
 use Coretsia\Platform\Worker\Internal\WorkerProcessCapabilities;
 use Coretsia\Platform\Worker\Internal\WorkerProcessDriverResolverInterface;
@@ -88,6 +90,15 @@ use Psr\Log\LoggerInterface;
  */
 final class WorkerServiceFactory
 {
+    public static function workerCommandTargetResolver(
+        RuntimePathContext $runtimePaths,
+    ): WorkerCommandTargetResolver {
+        return new WorkerCommandTargetResolver(
+            paths: $runtimePaths,
+            hostBooter: new KernelOpsHostBooter(),
+        );
+    }
+
     /**
      * Builds WorkerPoolSpec from the complete merged worker config after the
      * config validation pipeline.
@@ -372,10 +383,12 @@ final class WorkerServiceFactory
         }
         $normalized = [];
         foreach ($command as $part) {
-            if (!\is_string($part) || $part === '' || \trim($part) !== $part || \preg_match(
-                '/[\x00-\x1F\x7F]/',
-                $part
-            ) === 1) {
+            if (
+                !\is_string($part)
+                || $part === ''
+                || \trim($part) !== $part
+                || \preg_match('/[\x00-\x1F\x7F]/', $part) === 1
+            ) {
                 throw WorkerLifecycleFailedException::invalidState();
             }
             $normalized[] = $part === '@php' ? self::phpBinary() : $part;
@@ -401,10 +414,11 @@ final class WorkerServiceFactory
         if (\str_starts_with($artifactRoot, $prefix)) {
             return \substr($artifactRoot, \strlen($prefix));
         }
-        if (\str_starts_with($artifactRoot, '/') || \preg_match(
-            '/\A[A-Za-z]:\//',
-            $artifactRoot
-        ) === 1 || $artifactRoot === '') {
+        if (
+            \str_starts_with($artifactRoot, '/')
+            || \preg_match('/\A[A-Za-z]:\//', $artifactRoot) === 1
+            || $artifactRoot === ''
+        ) {
             throw WorkerLifecycleFailedException::invalidState();
         }
         return $artifactRoot;
@@ -412,10 +426,10 @@ final class WorkerServiceFactory
 
     private static function phpBinary(): string
     {
-        if (\trim(\PHP_BINARY) !== \PHP_BINARY || \preg_match(
-            '/[\x00-\x1F\x7F]/',
-            \PHP_BINARY
-        ) === 1) {
+        if (
+            \trim(\PHP_BINARY) !== \PHP_BINARY
+            || \preg_match('/[\x00-\x1F\x7F]/', \PHP_BINARY) === 1
+        ) {
             throw WorkerLifecycleFailedException::invalidState();
         }
         return \PHP_BINARY;

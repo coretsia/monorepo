@@ -37,11 +37,15 @@ final class KernelOpsFailedException extends \RuntimeException
     public const string REASON_DEFINITION_INVALID = 'definition-invalid';
     public const string REASON_REFERENCE_INVALID = 'reference-invalid';
     public const string REASON_REQUIRED_SERVICE_INVALID = 'required-service-invalid';
+    public const string REASON_COMMAND_TARGET_INELIGIBLE = 'command-target-ineligible';
+    public const string REASON_COMMAND_OWNER_NOT_ENABLED = 'command-owner-not-enabled';
 
     /**
      * @var array<string, true>
      */
     private const array REASONS = [
+        self::REASON_COMMAND_OWNER_NOT_ENABLED => true,
+        self::REASON_COMMAND_TARGET_INELIGIBLE => true,
         self::REASON_DEFINITION_INVALID => true,
         self::REASON_HOST_BOOT_FAILED => true,
         self::REASON_OPERATION_FAILED => true,
@@ -72,7 +76,7 @@ final class KernelOpsFailedException extends \RuntimeException
     }
 
     /**
-     * @return 'operation-failed'|'host-boot-failed'|'provider-invalid'|'definition-invalid'|'reference-invalid'|'required-service-invalid'
+     * @return 'operation-failed'|'host-boot-failed'|'provider-invalid'|'definition-invalid'|'reference-invalid'|'required-service-invalid'|'command-target-ineligible'|'command-owner-not-enabled'
      */
     public function reason(): string
     {

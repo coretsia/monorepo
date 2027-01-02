@@ -83,7 +83,7 @@ final class CliRedactionCannotBeDisabledContractTest extends TestCase
         self::assertSame(SensitiveDataRedactorInterface::class, $parameters[0]->getType()?->getName());
         self::assertSame('redactor', $parameters[0]->getName());
         $formatter = new OutputFormatter(
-            new class() implements SensitiveDataRedactorInterface {
+            new class () implements SensitiveDataRedactorInterface {
                 public function redactValue(
                     string $value,
                     RedactionKind $kind,

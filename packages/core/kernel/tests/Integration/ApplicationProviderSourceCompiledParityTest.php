@@ -18,6 +18,10 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Contracts\Cli\Command\CommandInterface;
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
+use Coretsia\Contracts\Cli\Input\InputInterface;
+use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Env\EnvRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
@@ -25,6 +29,7 @@ use Coretsia\Contracts\Kernel\Ops\KernelOpsInterface;
 use Coretsia\Contracts\Kernel\Ops\KernelOpsRequest;
 use Coretsia\Contracts\Module\ManifestReaderInterface;
 use Coretsia\Contracts\Routing\RouteProviderInterface;
+use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
@@ -86,6 +91,8 @@ use Coretsia\Kernel\Container\ContainerCompiler;
 use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
 use Coretsia\Kernel\Container\Definition\DefinitionGraph;
 use Coretsia\Kernel\Container\Exception\ContainerCompileFailedException;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Kernel\Container\Provider\ContainerProviderPlan;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Container\RuntimeContainerGraphCompiler;
 use Coretsia\Kernel\Container\RuntimeContainerSeedIds;
@@ -123,6 +130,7 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         ParityApplicationOperationFixture::$operation = null;
         ParityApplicationOperationFixture::$calls = 0;
         ParityApplicationLaterFixture::$calls = 0;
+        ParityApplicationFailingLaterFixture::$calls = 0;
         ParityApplicationConstructorFixture::$classified = false;
         ParityApplicationModuleFixture::$calls = 0;
         ParityApplicationModuleFixture::$builderId = null;
@@ -135,7 +143,7 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
             'platform.routing',
         ];
         $overrides = [];
-        foreach (['web', 'api', 'console', 'worker'] as $target) {
+        foreach (['web', 'api', 'worker'] as $target) {
             $overrides[$target] = ['include' => [], 'exclude' => $excluded];
         }
         ArtifactPipelineTestSupport::writePhpReturn($this->root . '/config/app.php', [
@@ -143,7 +151,11 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
             'moduleOverrides' => $overrides,
         ]);
         ArtifactPipelineTestSupport::writeRootConfig($this->root, ['fixture' => ['value' => 'base']]);
-        foreach (['web', 'api'] as $target) {
+        ArtifactPipelineTestSupport::writePhpReturn(
+            $this->root . '/apps/console/config/logging.php',
+            ['driver' => 'null'],
+        );
+        foreach (['web', 'api', 'console'] as $target) {
             ArtifactPipelineTestSupport::writePhpReturn($this->root . '/apps/' . $target . '/config/roots.php', [
                 'fixture' => ['value' => $target],
             ]);
@@ -164,7 +176,7 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         self::assertIsString($manifest);
         $this->declare(
             [ParityApplicationRootFixture::class, ParityApplicationDualFixture::class],
-            [ParityApplicationRootFixture::class]
+            [ParityApplicationRootFixture::class],
         );
         $web = $this->boot(AppTarget::Web);
         self::assertSame(['root:web', 'dual:web'], ParityApplicationRootFixture::$calls);
@@ -180,7 +192,7 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         $graph = $this->graph($web, $resolution);
         self::assertSame(
             ['root:web', 'dual:web', 'root:api', 'root:web', 'dual:web'],
-            ParityApplicationRootFixture::$calls
+            ParityApplicationRootFixture::$calls,
         );
         $identity = ArtifactPipelineTestSupport::fingerprintForContainerGraph($this, $graph);
         $payload = $graph->toArray();
@@ -247,7 +259,7 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         self::assertSame(['root:api'], \array_slice(ParityApplicationRootFixture::$calls, $before));
         $this->declare(
             [ParityApplicationRootFixture::class, ParityApplicationDualFixture::class],
-            [ParityApplicationDualFixture::class]
+            [ParityApplicationDualFixture::class],
         );
         self::assertSame($originalPlan, $resolver->resolve($resolution, $this->root)->entries());
         $equivalent = $this->graph($web, $resolution);
@@ -337,6 +349,84 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         } finally {
             unset($GLOBALS['parityUnexpectedDeclarationReads']);
         }
+    }
+
+    public function testConsoleApplicationCommandDefinitionsAndOriginsMatchSourceAndCompiledComposition(): void
+    {
+        $this->declare(
+            [ParityApplicationRootFixture::class],
+            [],
+            [ParityApplicationCommandProviderFixture::class],
+        );
+
+        $source = $this->boot(AppTarget::Console);
+        $ops = $source->get(KernelOpsInterface::class);
+        $compile = $ops->compileConfig(new KernelOpsRequest('console'));
+
+        self::assertSame('success', $compile->outcome(), (string) $compile->reason());
+
+        $input = new ArtifactRuntimeInputResolver()->resolve(
+            new BootstrapInput($this->root, AppTarget::Console),
+        );
+        $compiled = new ArtifactRuntimeBooter()->boot($input);
+
+        $expectedOrigin = [
+            'kind' => 'application',
+            'moduleId' => null,
+            'providerClass' => ParityApplicationCommandProviderFixture::class,
+            'enabledTargets' => ['console'],
+        ];
+
+        foreach ([$source, $compiled] as $container) {
+            $availability = $container->get(CommandAvailabilityContextInterface::class);
+
+            self::assertInstanceOf(ConsoleCommandAvailabilityContext::class, $availability);
+            self::assertSame(
+                $availability,
+                $container->get(ConsoleCommandAvailabilityContext::class),
+            );
+            self::assertSame(['console', 'web'], $availability->projectTargets());
+            self::assertSame(
+                $expectedOrigin,
+                $availability->originForService(ParityApplicationCommandFixture::class),
+            );
+
+            $command = $container->get(ParityApplicationCommandFixture::class);
+
+            self::assertInstanceOf(ParityApplicationCommandFixture::class, $command);
+            self::assertSame('console', $command->value);
+            self::assertSame(ParityApplicationCommandFixture::NAME, $command->name());
+
+            $tags = \array_values(
+                \array_filter(
+                    $container->get(TagRegistry::class)->all(ReservedTags::CLI_COMMAND),
+                    static fn ($tag): bool => $tag->id() === ParityApplicationCommandFixture::class,
+                ),
+            );
+
+            self::assertCount(1, $tags);
+            self::assertSame(0, $tags[0]->priority());
+            self::assertEquals(
+                ParityApplicationCommandProviderFixture::commandMeta(),
+                $tags[0]->meta(),
+            );
+        }
+
+        self::assertSame(
+            $source->get(ConfigRepositoryInterface::class)->all(),
+            $compiled->get(ConfigRepositoryInterface::class)->all(),
+        );
+        self::assertSame(
+            $source->get(ModulePlan::class)->toArray(),
+            $compiled->get(ModulePlan::class)->toArray(),
+        );
+
+        $web = $this->boot(AppTarget::Web);
+
+        self::assertInstanceOf(Container::class, $web);
+        self::assertNotContains(ParityApplicationCommandFixture::class, $web->serviceIds());
+        self::assertSame([], $web->get(TagRegistry::class)->all(ReservedTags::CLI_COMMAND));
+        self::assertFalse($web->has(CommandAvailabilityContextInterface::class));
     }
 
     public function testProtectedBindingIdsAndImplementationClassesAreRejectedBeforeMerging(): void
@@ -577,6 +667,294 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         $this->assertHostFailure('host-boot-failed');
     }
 
+    public function testRejectedApplicationContributionPreventsLaterProviderExecution(): void
+    {
+        $cases = [
+            [
+                'provider-invalid',
+                static function (): void {
+                    throw new \RuntimeException('private-definition-failure');
+                },
+            ],
+            [
+                'definition-invalid',
+                static fn (ContainerDefinitionBuilder $d) => $d->classService(
+                    ArtifactRuntimeInputResolver::class,
+                    ParityApplicationValueFixture::class,
+                    ['invalid'],
+                ),
+            ],
+            [
+                'reference-invalid',
+                static fn (ContainerDefinitionBuilder $d) => $d->tag(
+                    'fixture.parity.tag',
+                    ArtifactRuntimeInputResolver::class,
+                ),
+            ],
+            [
+                'required-service-invalid',
+                static fn (ContainerDefinitionBuilder $d) => $d->requireService(
+                    ArtifactRuntimeInputResolver::class,
+                ),
+            ],
+        ];
+
+        foreach ([AppTarget::Web, AppTarget::Console] as $target) {
+            $providers = [
+                ParityApplicationOperationFixture::class,
+                ParityApplicationFailingLaterFixture::class,
+            ];
+
+            $this->declare(
+                $target === AppTarget::Web ? $providers : [],
+                [],
+                $target === AppTarget::Console ? $providers : [],
+            );
+
+            foreach ($cases as [$reason, $operation]) {
+                ParityApplicationOperationFixture::$operation = $operation;
+                $calls = ParityApplicationOperationFixture::$calls;
+
+                $this->assertPublicAndCompiledFailure($reason, $target);
+
+                self::assertSame($calls + 2, ParityApplicationOperationFixture::$calls);
+                self::assertSame(0, ParityApplicationFailingLaterFixture::$calls);
+            }
+
+            // The later provider must independently produce a different failure.
+            $this->declare(
+                $target === AppTarget::Web ? [ParityApplicationFailingLaterFixture::class] : [],
+                [],
+                $target === AppTarget::Console ? [ParityApplicationFailingLaterFixture::class] : [],
+            );
+
+            $this->assertPublicAndCompiledFailure('provider-invalid', $target);
+            self::assertSame(2, ParityApplicationFailingLaterFixture::$calls);
+
+            ParityApplicationFailingLaterFixture::$calls = 0;
+        }
+    }
+
+    public function testProtectedAvailabilityInputsCannotBeOverwrittenByApplicationProviders(): void
+    {
+        $this->declare(
+            [],
+            [],
+            [
+                ParityApplicationOperationFixture::class,
+                ParityApplicationFailingLaterFixture::class,
+            ],
+        );
+
+        foreach (
+            [
+                CommandAvailabilityContextInterface::class,
+                ConsoleCommandAvailabilityContext::class,
+            ] as $id
+        ) {
+            foreach (
+                [
+                    [
+                        'definition-invalid',
+                        static fn (ContainerDefinitionBuilder $d) => $d->classService(
+                            $id,
+                            ParityApplicationValueFixture::class,
+                            ['invalid'],
+                        ),
+                    ],
+                    [
+                        'definition-invalid',
+                        static fn (ContainerDefinitionBuilder $d) => $d->alias(
+                            $id,
+                            'fixture.parity.safe',
+                        ),
+                    ],
+                    [
+                        'reference-invalid',
+                        static fn (ContainerDefinitionBuilder $d) => $d->alias(
+                            'fixture.parity.availability',
+                            $id,
+                        ),
+                    ],
+                    [
+                        'reference-invalid',
+                        static fn (ContainerDefinitionBuilder $d) => $d->tag(
+                            'fixture.parity.tag',
+                            $id,
+                        ),
+                    ],
+                ] as [$reason, $operation]
+            ) {
+                ParityApplicationOperationFixture::$operation = $operation;
+
+                $this->assertPublicAndCompiledFailure($reason, AppTarget::Console);
+                self::assertSame(0, ParityApplicationFailingLaterFixture::$calls);
+            }
+        }
+
+        foreach (
+            [
+                ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROJECT_TARGETS,
+                ContainerGraphCompletenessValidator::PARAM_CONSOLE_SERVICE_ORIGINS,
+                ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROVIDER_PLAN,
+            ] as $parameter
+        ) {
+            ParityApplicationOperationFixture::$operation = static fn (ContainerDefinitionBuilder $d) => $d->parameter(
+                $parameter,
+                [],
+            );
+
+            $this->assertPublicAndCompiledFailure('definition-invalid', AppTarget::Console);
+            self::assertSame(0, ParityApplicationFailingLaterFixture::$calls);
+        }
+    }
+
+    public function testCapturedApplicationAdmissionUsesOnlyProviderLocalRequiredServices(): void
+    {
+        foreach ([AppTarget::Web, AppTarget::Console] as $target) {
+            $resolution = self::fixtureResolution(
+                $target,
+                [ParityApplicationRequiredServiceModuleFixture::class],
+            );
+
+            $providers = [
+                ParityApplicationOperationFixture::class,
+                ParityApplicationLaterFixture::class,
+            ];
+            $this->declare(
+                $target === AppTarget::Web ? $providers : [],
+                [],
+                $target === AppTarget::Console ? $providers : [],
+            );
+
+            ParityApplicationOperationFixture::$operation = static fn (
+                ContainerDefinitionBuilder $d,
+            ) => $d->requireService(
+                'fixture.parity.alternative',
+            );
+
+            $builder = new ContainerBuilder();
+            $nativeService = new ArtifactRuntimeInputResolver();
+            $builder->instance(ArtifactRuntimeInputResolver::class, $nativeService);
+
+            $calls = ParityApplicationLaterFixture::$calls;
+
+            self::assertSame(
+                [
+                    [ArtifactRuntimeInputResolver::class],
+                    ['fixture.parity.alternative'],
+                    [],
+                ],
+                $this->registerCapturedProviders($builder, $resolution),
+            );
+
+            self::assertSame($calls + 1, ParityApplicationLaterFixture::$calls);
+
+            $container = $builder->build();
+
+            self::assertSame($nativeService, $container->get(ArtifactRuntimeInputResolver::class));
+            self::assertSame('replacement', $container->get('fixture.parity.safe')->value);
+            self::assertSame('allowed', $container->get('fixture.parity.alternative')->value);
+
+            // The preceding native requirement is source-only. Application
+            // admission must succeed before final compiled graph validation.
+            self::assertRejected(
+                fn () => ArtifactPipelineTestSupport::runtimeContainerGraphCompiler($this)->compile(
+                    $resolution,
+                    [],
+                    $this->root,
+                ),
+                'required-service-invalid',
+            );
+            self::assertSame($calls + 2, ParityApplicationLaterFixture::$calls);
+
+            $providers = [
+                ParityApplicationOperationFixture::class,
+                ParityApplicationFailingLaterFixture::class,
+            ];
+            $this->declare(
+                $target === AppTarget::Web ? $providers : [],
+                [],
+                $target === AppTarget::Console ? $providers : [],
+            );
+
+            // Repeating an existing native required-service identity must
+            // remain visible in the current application's local evidence.
+            ParityApplicationOperationFixture::$operation = static fn (
+                ContainerDefinitionBuilder $d,
+            ) => $d->requireService(
+                ArtifactRuntimeInputResolver::class,
+            );
+
+            $builder = new ContainerBuilder();
+            $original = new ParityApplicationValueFixture('original');
+            $builder->instance('fixture.parity.safe', $original);
+            $builder->instance(ArtifactRuntimeInputResolver::class, $nativeService);
+
+            $before = $builder->serviceIds();
+            $tags = $builder->tagRegistry()->tagNames();
+            $calls = ParityApplicationOperationFixture::$calls;
+
+            self::assertRejected(
+                fn () => $this->registerCapturedProviders($builder, $resolution),
+                'required-service-invalid',
+            );
+
+            self::assertSame($before, $builder->serviceIds());
+            self::assertSame($tags, $builder->tagRegistry()->tagNames());
+            self::assertSame($original, $builder->build()->get('fixture.parity.safe'));
+            self::assertSame($calls + 1, ParityApplicationOperationFixture::$calls);
+            self::assertSame(0, ParityApplicationFailingLaterFixture::$calls);
+
+            self::assertRejected(
+                fn () => ArtifactPipelineTestSupport::runtimeContainerGraphCompiler($this)->compile(
+                    $resolution,
+                    [],
+                    $this->root,
+                ),
+                'required-service-invalid',
+            );
+
+            self::assertSame($calls + 2, ParityApplicationOperationFixture::$calls);
+            self::assertSame(0, ParityApplicationFailingLaterFixture::$calls);
+        }
+    }
+
+    public function testFinalCommandOwnershipAdmissionRemainsIndependentOfImmediateAdmission(): void
+    {
+        $this->declare(
+            [],
+            [],
+            [
+                ParityApplicationCommandProviderFixture::class,
+                ParityApplicationOperationFixture::class,
+            ],
+        );
+
+        ParityApplicationOperationFixture::$operation = static fn (ContainerDefinitionBuilder $d) => $d->classService(
+            ParityApplicationCommandFixture::class,
+            ParityApplicationCommandFixture::class,
+            ['replacement'],
+        );
+
+        $calls = ParityApplicationOperationFixture::$calls;
+
+        $this->assertHostFailure('definition-invalid', AppTarget::Console);
+
+        self::assertSame($calls + 1, ParityApplicationOperationFixture::$calls);
+
+        self::assertRejected(
+            fn () => ArtifactPipelineTestSupport::runtimeContainerGraphCompiler($this)->compile(
+                self::fixtureResolution(AppTarget::Console),
+                ['fixture' => ['value' => 'console']],
+                $this->root,
+            ),
+            'definition-invalid',
+        );
+
+        self::assertSame($calls + 2, ParityApplicationOperationFixture::$calls);
+    }
+
     public function testGraphCompletenessRemainsIndependentOfContributionAdmission(): void
     {
         $this->declare([ParityApplicationOperationFixture::class], []);
@@ -699,19 +1077,22 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
     /**
      * @param list<string> $web
      * @param list<string> $api
+     * @param list<string> $console
      */
-    private function declare(array $web, array $api): void
+    private function declare(array $web, array $api, array $console = []): void
     {
         ArtifactPipelineTestSupport::writePhpReturn(
             $this->root . '/apps/providers.php',
-            ['web' => $web, 'api' => $api],
+            ['web' => $web, 'api' => $api, 'console' => $console],
         );
     }
 
     /** @return list<ServiceProviderInterface> */
-    private function sourceProviders(ModuleResolution $resolution): array
-    {
-        $plan = new ContainerProviderPlanResolver()->resolve($resolution, $this->root);
+    private function sourceProviders(
+        ModuleResolution $resolution,
+        ?ContainerProviderPlan $plan = null,
+    ): array {
+        $plan ??= new ContainerProviderPlanResolver()->resolve($resolution, $this->root);
         $providers = new \ReflectionMethod(KernelOpsHostBooter::class, 'sourceProviders')->invoke(
             null,
             $plan,
@@ -721,6 +1102,70 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
             self::assertInstanceOf(KernelOpsSourceDefinitionProviderAdapter::class, $provider);
         }
         return $providers;
+    }
+
+    /**
+     * @param list<string> $nativeProviders
+     */
+    private static function fixtureResolution(
+        AppTarget $target,
+        array $nativeProviders = [],
+    ): ModuleResolution {
+        $resolution = ArtifactPipelineTestSupport::moduleResolution($nativeProviders);
+
+        if ($target === AppTarget::Web) {
+            return $resolution;
+        }
+
+        $localPlan = $resolution->plan();
+        $consolePlan = new ModulePlan(
+            app: AppTarget::Console->value,
+            enabled: $localPlan->enabled(),
+            excluded: $localPlan->excluded(),
+            topologicalOrder: $localPlan->topologicalOrder(),
+            modules: \array_values($localPlan->modules()),
+        );
+
+        return new ModuleResolution(
+            manifest: $resolution->manifest(),
+            plan: $consolePlan,
+            projectTargets: ['console'],
+            projectModulePlans: ['console' => $consolePlan],
+        );
+    }
+
+    /**
+     * @return list<list<string>>
+     */
+    private function registerCapturedProviders(
+        ContainerBuilder $builder,
+        ModuleResolution $resolution,
+    ): array {
+        $plan = new ContainerProviderPlanResolver()->resolve($resolution, $this->root);
+        $validator = new ContainerGraphCompletenessValidator();
+        $requiredServiceIds = [];
+
+        $builder->registerProviders(
+            providers: $this->sourceProviders($resolution, $plan),
+            admitRegistrations: static function (array $registrations) use (
+                $plan,
+                $validator,
+                $resolution,
+                &$requiredServiceIds,
+            ): void {
+                $validator->validateProviderRegistrations(
+                    providerPlan: $plan,
+                    registrations: $registrations,
+                    console: $resolution->plan()->app() === AppTarget::Console->value,
+                );
+
+                foreach ($registrations as $registration) {
+                    $requiredServiceIds[] = $registration['definitions']->requiredServiceIds();
+                }
+            },
+        );
+
+        return $requiredServiceIds;
     }
 
     private function assertContributionRejected(\Closure $operation, string $reason): void
@@ -756,12 +1201,14 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         self::assertSame($calls + 2, ParityApplicationOperationFixture::$calls);
     }
 
-    private function assertPublicAndCompiledFailure(string $reason): void
-    {
-        $this->assertHostFailure($reason);
+    private function assertPublicAndCompiledFailure(
+        string $reason,
+        AppTarget $target = AppTarget::Web,
+    ): void {
+        $this->assertHostFailure($reason, $target);
         self::assertRejected(
             fn () => ArtifactPipelineTestSupport::runtimeContainerGraphCompiler($this)->compile(
-                ArtifactPipelineTestSupport::moduleResolution([]),
+                self::fixtureResolution($target),
                 [],
                 $this->root,
             ),
@@ -769,10 +1216,12 @@ final class ApplicationProviderSourceCompiledParityTest extends TestCase
         );
     }
 
-    private function assertHostFailure(string $reason): void
-    {
+    private function assertHostFailure(
+        string $reason,
+        AppTarget $target = AppTarget::Web,
+    ): void {
         try {
-            $this->boot(AppTarget::Web);
+            $this->boot($target);
             self::fail('Expected classified source-host rejection.');
         } catch (KernelOpsFailedException $exception) {
             self::assertSame($reason, $exception->reason());
@@ -967,6 +1416,90 @@ final class ParityApplicationModuleFixture implements ContainerDefinitionProvide
         ++self::$calls;
         self::$builderId = \spl_object_id($definitions);
         $definitions->classService(ArtifactRuntimeInputResolver::class, ArtifactRuntimeInputResolver::class);
+    }
+}
+
+final class ParityApplicationFailingLaterFixture implements ContainerDefinitionProviderInterface
+{
+    public static int $calls = 0;
+
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        ++self::$calls;
+
+        throw new \RuntimeException('private-later-provider-failure');
+    }
+}
+
+final class ParityApplicationRequiredServiceModuleFixture implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        $definitions->requireService(ArtifactRuntimeInputResolver::class);
+    }
+}
+
+final class ParityApplicationCommandProviderFixture implements ContainerDefinitionProviderInterface
+{
+    public function define(ContainerDefinitionBuilder $definitions, ContainerDefinitionContext $context): void
+    {
+        $definitions
+            ->classService(
+                ParityApplicationCommandFixture::class,
+                ParityApplicationCommandFixture::class,
+                [$context->configRoot('fixture')['value']],
+            )
+            ->tag(
+                ReservedTags::CLI_COMMAND,
+                ParityApplicationCommandFixture::class,
+                priority: 0,
+                meta: self::commandMeta(),
+            );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function commandMeta(): array
+    {
+        return [
+            'name' => ParityApplicationCommandFixture::NAME,
+            'summary' => ParityApplicationCommandFixture::SUMMARY,
+            'group' => ParityApplicationCommandFixture::GROUP,
+            'hidden' => ParityApplicationCommandFixture::HIDDEN,
+            'arguments' => ParityApplicationCommandFixture::ARGUMENTS,
+            'options' => ParityApplicationCommandFixture::OPTIONS,
+            'scope' => ParityApplicationCommandFixture::SCOPE,
+        ];
+    }
+}
+
+final readonly class ParityApplicationCommandFixture implements CommandInterface
+{
+    public const string NAME = 'fixture:parity';
+    public const string SUMMARY = 'Execute the application parity fixture command.';
+    public const string GROUP = 'fixture';
+    public const bool HIDDEN = false;
+    public const array ARGUMENTS = [];
+    public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
+
+    public function __construct(public string $value)
+    {
+    }
+
+    public function name(): string
+    {
+        return self::NAME;
+    }
+
+    public function run(InputInterface $input, OutputInterface $output): int
+    {
+        return 0;
     }
 }
 

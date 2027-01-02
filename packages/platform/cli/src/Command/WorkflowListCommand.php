@@ -36,6 +36,11 @@ final readonly class WorkflowListCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     public function __construct(private WorkflowCatalog $catalog)
     {

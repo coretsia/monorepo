@@ -43,6 +43,11 @@ final readonly class HelpCommand implements CommandInterface
         ],
     ];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     public function __construct(private CommandCatalog $catalog)
     {
@@ -65,6 +70,10 @@ final readonly class HelpCommand implements CommandInterface
                 'name' => $descriptor->name(),
                 'options' => $descriptor->options(),
                 'summary' => $descriptor->summary(),
+                'scope' => $descriptor->scope()->kind(),
+                'targets' => $descriptor->effectiveTargets(),
+                'selector' => $descriptor->scope()->selector(),
+                'owner' => $descriptor->owner(),
             ];
 
             if ($descriptor->name() === ConfigHashCommand::NAME) {
@@ -86,6 +95,10 @@ final readonly class HelpCommand implements CommandInterface
                 'group' => $descriptor->group(),
                 'name' => $descriptor->name(),
                 'summary' => $descriptor->summary(),
+                'scope' => $descriptor->scope()->kind(),
+                'targets' => $descriptor->effectiveTargets(),
+                'selector' => $descriptor->scope()->selector(),
+                'owner' => $descriptor->owner(),
             ];
         }
 

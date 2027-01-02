@@ -29,9 +29,13 @@ use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Kernel\Runtime\UnitOfWorkType;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
+use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Exception\CliOutputFormatException;
 use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
@@ -40,6 +44,7 @@ use Coretsia\Platform\Cli\Workflow\WorkflowDefinition;
 use Coretsia\Platform\Cli\Workflow\WorkflowRunner;
 use Coretsia\Platform\Cli\Workflow\WorkflowStep;
 use Coretsia\Platform\Cli\Workflow\WorkflowStepInputFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\NullLogger;
@@ -51,23 +56,25 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
         FirstNonZeroProbeCommand::$resolutions = [];
         FirstNonZeroProbeCommand::$executions = [];
         FirstNonZeroProbeCommand::$buffers = [];
+        FirstNonZeroProbeCommand::$uowTypes = [];
     }
 
     public function testStopsOnFirstNonZeroAndPreservesCompletedChildRecords(): void
     {
         $workflow = new WorkflowDefinition('verify', 'Fail fast at first non-zero step.', [
-            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['first'], []),
-            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['failure'], []),
-            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['unexecuted'], []),
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['first'], ['target' => 'web']),
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['failure'], ['target' => 'web']),
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['unexecuted'], ['target' => 'web']),
         ]);
         $result = self::runner()->run($workflow, 'json');
 
         self::assertSame(47, $result->exitCode());
         self::assertSame('failure', $result->outcome());
         self::assertSame(['first', 'failure'], FirstNonZeroProbeCommand::$executions);
+        self::assertSame([UnitOfWorkType::CLI, UnitOfWorkType::CLI], FirstNonZeroProbeCommand::$uowTypes);
         self::assertSame(
             [FirstNonZeroProbeCommand::class, FirstNonZeroProbeCommand::class],
-            FirstNonZeroProbeCommand::$resolutions
+            FirstNonZeroProbeCommand::$resolutions,
         );
         self::assertCount(2, FirstNonZeroProbeCommand::$buffers);
         self::assertNotSame(FirstNonZeroProbeCommand::$buffers[0], FirstNonZeroProbeCommand::$buffers[1]);
@@ -95,6 +102,52 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
         self::assertCount(2, $result->toArray()['steps']);
     }
 
+    #[DataProvider('invalidTargets')]
+    public function testRejectedTargetStopsBeforeItsServiceOrUowAndSubsequentSteps(
+        array $options,
+        string $reason,
+    ): void {
+        $workflow = new WorkflowDefinition('verify', 'Reject a target before dispatch.', [
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['first'], ['target' => 'web']),
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['rejected'], $options),
+            new WorkflowStep(FirstNonZeroProbeCommand::NAME, ['unexecuted'], ['target' => 'web']),
+        ]);
+        $result = null;
+
+        try {
+            $result = self::runner()->run($workflow, 'json');
+            self::fail('Rejected targets must stop workflow dispatch.');
+        } catch (CliInputInvalidException $exception) {
+            self::assertSame(CliInputInvalidException::ERROR_CODE, $exception->errorCode());
+            self::assertSame($reason, $exception->reason());
+            self::assertSame(CliInputInvalidException::ERROR_CODE . ': ' . $reason, $exception->getMessage());
+        }
+
+        self::assertNull($result);
+        self::assertSame(['first'], FirstNonZeroProbeCommand::$executions);
+        self::assertSame([FirstNonZeroProbeCommand::class], FirstNonZeroProbeCommand::$resolutions);
+        self::assertSame([UnitOfWorkType::CLI], FirstNonZeroProbeCommand::$uowTypes);
+        self::assertCount(1, FirstNonZeroProbeCommand::$buffers);
+
+        try {
+            FirstNonZeroProbeCommand::$buffers[0]->finalize();
+            self::fail('The preceding successful step must already be finalized.');
+        } catch (CliOutputFormatException) {
+            // The rejected step must not disturb the previously completed child.
+        }
+    }
+
+    /** @return iterable<string, array{array<string, string|true|list<string>>, string}> */
+    public static function invalidTargets(): iterable
+    {
+        yield 'missing' => [[], CliInputInvalidException::REASON_TARGET_INVALID];
+        yield 'unknown' => [['target' => 'PRIVATE_TARGET'], CliInputInvalidException::REASON_TARGET_INVALID];
+        yield 'inactive' => [['target' => 'api'], CliInputInvalidException::REASON_TARGET_INVALID];
+        yield 'not-applicable' => [['target' => 'worker'], CliInputInvalidException::REASON_TARGET_INVALID];
+        yield 'repeated' => [['target' => ['web', 'api']], CliInputInvalidException::REASON_OPTION_REPEATED];
+        yield 'valueless' => [['target' => true], CliInputInvalidException::REASON_OPTION_INVALID];
+    }
+
     private static function runner(): WorkflowRunner
     {
         $class = FirstNonZeroProbeCommand::class;
@@ -106,11 +159,37 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
             'hidden' => $class::HIDDEN,
             'arguments' => $class::ARGUMENTS,
             'options' => $class::OPTIONS,
+            'scope' => $class::SCOPE,
         ]);
-        $catalog = new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
-        $runtime = new class() implements KernelRuntimeInterface {
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+                ['app' => 'worker'],
+            ],
+            serviceOrigins: [
+                [
+                    'serviceId' => $class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.workflow',
+                    'providerClass' => self::class,
+                    'enabledTargets' => [['app' => 'console'], ['app' => 'web']],
+                ],
+            ],
+        );
+        $catalog = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver($availability),
+        );
+        $validator = new CommandInputValidator($availability);
+        $runtime = new class () implements KernelRuntimeInterface {
             public function runUnitOfWork(string $type, callable $body, array $attributes = []): mixed
             {
+                FirstNonZeroProbeCommand::$uowTypes[] = $type;
                 return $body();
             }
 
@@ -128,7 +207,7 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
                 throw new \LogicException('Unexpected Kernel UoW completion.');
             }
         };
-        $context = new class() implements ContextAccessorInterface {
+        $context = new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -139,7 +218,7 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
                 return null;
             }
         };
-        $container = new class() implements ContainerInterface {
+        $container = new class () implements ContainerInterface {
             public function has(string $id): bool
             {
                 throw new \LogicException('Command enumeration is forbidden.');
@@ -156,7 +235,7 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
         };
         return new WorkflowRunner(
             $catalog,
-            new CommandInputValidator(),
+            $validator,
             new CommandRunner(
                 $runtime,
                 $context,
@@ -165,6 +244,7 @@ final class WorkflowRunnerStopsOnFirstNonZeroExitCodeTest extends TestCase
                 new NullLogger(),
                 $container,
                 new Stopwatch(),
+                $validator,
             ),
             new WorkflowStepInputFactory(),
         );
@@ -180,10 +260,22 @@ final class FirstNonZeroProbeCommand implements CommandInterface
     public const array ARGUMENTS = [
         ['name' => 'step', 'summary' => 'Step marker.', 'required' => true, 'variadic' => false],
     ];
-    public const array OPTIONS = [];
+    public const array OPTIONS = [
+        ['name' => 'target', 'summary' => 'Application target.', 'value' => 'required', 'repeatable' => false],
+    ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'target',
+    ];
 
     /** @var list<string> */
     public static array $resolutions = [];
+    /** @var list<string> */
+    public static array $uowTypes = [];
     /** @var list<string> */
     public static array $executions = [];
     /** @var list<CommandOutputBuffer> */

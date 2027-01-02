@@ -65,7 +65,7 @@ This package provides the canonical public boundaries shared across Coretsia pac
 
 Contract areas include:
 
-- CLI command, input, and output boundaries;
+- CLI command, authoritative command availability input, input-token, and output boundaries;
 - transport-neutral Kernel operations boundary;
 - module identity, descriptors, manifests, and mode preset access;
 - config, environment, source-tracking, and validation result shapes;
@@ -174,6 +174,51 @@ A command contract:
 
 Command discovery, command catalog construction, argument parsing, output rendering, and binary dispatch remain implementation-owned.
 
+### `Cli\Discovery\CommandAvailabilityContextInterface`
+
+The read-only command availability context exposes authoritative composition data through:
+
+```text
+projectTargets(): array
+originForService(string $serviceId): ?array
+```
+
+`projectTargets()` returns a non-empty list of unique canonical application target tokens in byte order, including the mandatory Console source host.
+
+Effective project membership does not imply successful target-local module resolution, runtime configuration validity, runtime readiness, or owner-module enablement.
+
+`originForService()` returns the trusted service registration origin or `null` when no origin exists.
+
+A trusted origin contains exactly:
+
+| Field            | Contract                                                             |
+|------------------|----------------------------------------------------------------------|
+| `kind`           | `native`, `contribution`, `project-contribution`, or `application`   |
+| `moduleId`       | Canonical owner module ID; `null` only for application-owned origins |
+| `providerClass`  | Actual canonical provider class name                                 |
+| `enabledTargets` | Unique canonical owner-enabled target tokens sorted in byte order    |
+
+Origin kinds distinguish:
+
+- `native` — a local runtime module provider;
+- `contribution` — an admitted enabled Console provider declaration;
+- `project-contribution` — an admitted installed-project Console provider declaration;
+- `application` — an application-owned provider.
+
+For module origins, `enabledTargets` represents actual owner-module enablement in successfully resolved target-local module plans. It does not represent static command scope or calculated command applicability.
+
+A `project-contribution` origin retains its owner module ID even when `enabledTargets` is empty.
+
+An application origin has exactly `['console']` as its `enabledTargets`, identifying its composition target rather than destination applicability.
+
+Command registration without a trusted origin MUST fail validation. An absent origin MUST NOT imply unrestricted command availability.
+
+Provider class names are internal provenance data and MUST NOT appear in public command output.
+
+This port does not discover commands, resolve modules, calculate command availability, or determine runtime readiness. It MUST NOT expose provider instances, containers, configuration repositories, source snapshots, complete module plans, or implementation-specific types.
+
+Implementations MUST NOT perform output, environment reads, filesystem scanning, mutable registration, or implicit fallback resolution.
+
 ## Kernel operations contracts
 
 The transport-neutral Kernel operations boundary is owned by:
@@ -197,7 +242,27 @@ Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException
 
 `OpsResult` is the deterministic transport-neutral result boundary for safely classified Kernel operation results.
 
-`KernelOpsFailedException` is the deterministic public failure boundary for unexpected Kernel operation or source-host boot failures.
+`KernelOpsFailedException` is the deterministic public failure boundary for unexpected Kernel operation failures, source-host construction failures, and command-target admission failures.
+
+Its stable error code is `CORETSIA_KERNEL_OPS_FAILED`.
+
+The admitted reasons distinguish:
+
+- unexpected unclassified Kernel operation execution failures:
+  - `operation-failed`;
+- ordinary source-host construction failures:
+  - `host-boot-failed`;
+  - `provider-invalid`;
+  - `definition-invalid`;
+  - `reference-invalid`;
+  - `required-service-invalid`;
+- command-target admission failures:
+  - `command-target-ineligible` — the requested destination is outside effective project membership or the required enabled owner is explicitly excluded from Console contribution admission;
+  - `command-owner-not-enabled` — the destination module plan does not enable the required owner module.
+
+Command-target admission failures are distinct from source-host construction failures and unexpected operation execution failures.
+
+The public exception message contains only the stable error code and one allowlisted reason token. The exception MUST NOT retain a previous throwable or expose raw implementation diagnostics.
 
 `core/contracts` owns only these cross-package operation contracts and result/failure vocabulary.
 
@@ -377,6 +442,39 @@ Module-related contracts provide cross-package vocabulary for:
 - mode preset access.
 
 The contracts package defines public shapes only.
+
+### `Module\ModePresetInterface`
+
+The mode preset contract is format-neutral and exposes common and target-local module root collections through:
+
+```text
+required(): array
+modules(): array
+targetModules(): array
+```
+
+- `required()` returns common mandatory roots as `list<ModuleId>`.
+- `modules()` returns common selectable roots as `list<ModuleId>`.
+- `targetModules()` returns target-local selectable roots as `array<string, list<ModuleId>>`.
+
+The target-local map contains exactly the canonical target keys `api`, `console`, `web`, and `worker`. Every key is mandatory; each target list MAY be empty.
+
+The exact version-1 scalar export returned by `toArray()` contains:
+
+```text
+schemaVersion
+name
+description
+required
+modules
+targetModules
+featureBundles
+metadata
+```
+
+Exported module identities are canonical module ID strings.
+
+Application-role requirements, effective root selection, preset validation, dependency closure, and target-local module resolution remain implementation-owned.
 
 Module discovery, manifest loading, dependency resolution, mode resolution, graph policy, provider discovery, and generated module artifacts remain implementation-owned.
 

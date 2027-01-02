@@ -90,7 +90,7 @@ final class HealthCheckInterfaceShapeContractTest extends TestCase
 
     public function testHealthCheckImplementationsCanReturnHealthResult(): void
     {
-        $check = new class() implements HealthCheckInterface {
+        $check = new class () implements HealthCheckInterface {
             public function id(): string
             {
                 return 'core.health';

@@ -20,6 +20,13 @@ namespace Coretsia\Platform\Cli\Tests\Integration\Support;
 
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Boot\ArrayEnvRepository;
+use Coretsia\Kernel\Boot\BootstrapEnvSourcePolicy;
+use Coretsia\Kernel\Boot\BootstrapOverridesLoader;
+use Coretsia\Kernel\Boot\BootstrapSourceSnapshot;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Kernel\Module\ModePresetSchemaValidator;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -31,6 +38,7 @@ use Coretsia\Platform\Cli\Command\ConfigValidateCommand;
 use Coretsia\Platform\Cli\Command\DebugModulesCommand;
 use Coretsia\Platform\Cli\Kernel\KernelOpsRequestResolver;
 use Coretsia\Platform\Cli\Output\TerminalCapabilities;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
 use Coretsia\Platform\Redaction\Redaction\DefaultSensitiveDataRedactor;
 use Coretsia\Platform\Redaction\Redaction\SensitiveKeyClassifier;
 use Coretsia\Platform\Redaction\Redaction\SensitiveValueClassifier;
@@ -54,12 +62,40 @@ final class KernelOpsCommandFixture
     public readonly RecordingKernelOpsCommandContainer $container;
     private readonly CliApplicationFixtureHarness $application;
 
-    public function __construct()
+    /** @param non-empty-list<string>|null $activeTargets */
+    public function __construct(?array $activeTargets = ['api', 'web', 'worker'])
     {
+        $preset = new ModePresetSchemaValidator()->validate(
+            'micro',
+            require \dirname(__DIR__, 5) . '/core/kernel/resources/modes/micro.php',
+        );
+
+        $overrides = [
+            'appEnv' => 'local',
+            'preset' => $preset->name(),
+        ];
+
+        if ($activeTargets !== null) {
+            $overrides['activeTargets'] = $activeTargets;
+        }
+
+        $snapshot = new BootstrapSourceSnapshot(
+            applicationRoot: \dirname(__DIR__, 6),
+            appEnv: 'local',
+            envSourcePolicy: BootstrapEnvSourcePolicy::StrictDotenv,
+            overrides: BootstrapOverridesLoader::completeModuleOverrides(
+                BootstrapOverridesLoader::normalizePartialOverrides($overrides),
+            ),
+            sourceProvenance: [],
+            envRepository: new ArrayEnvRepository([]),
+        );
+
         $this->ops = new RecordingKernelOpsPort();
         $this->runtime = new BoundaryScenarioRuntime();
         $this->container = new RecordingKernelOpsCommandContainer($this->ops, $this->runtime);
         $registry = new TagRegistry();
+        $origins = [];
+
         foreach (self::COMMANDS as $command) {
             $registry->add(ReservedTags::CLI_COMMAND, $command, meta: [
                 'name' => $command::NAME,
@@ -68,8 +104,25 @@ final class KernelOpsCommandFixture
                 'hidden' => $command::HIDDEN,
                 'arguments' => $command::ARGUMENTS,
                 'options' => $command::OPTIONS,
+                'scope' => $command::SCOPE,
             ]);
+
+            $origins[] = [
+                'serviceId' => $command,
+                'kind' => 'native',
+                'moduleId' => 'platform.cli',
+                'providerClass' => CliServiceProvider::class,
+                'enabledTargets' => [['app' => 'console']],
+            ];
         }
+
+        $availabilityContext = new ConsoleCommandAvailabilityContext(
+            projectTargets: \array_map(
+                static fn (string $app): array => ['app' => $app],
+                $snapshot->effectiveProjectTargets(),
+            ),
+            serviceOrigins: $origins,
+        );
         $redactor = new DefaultSensitiveDataRedactor(
             new SensitiveKeyClassifier(),
             new SensitiveValueClassifier(),
@@ -77,20 +130,28 @@ final class KernelOpsCommandFixture
         );
 
         $this->application = new CliApplicationFixtureHarness(
-            new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []),
+            new CommandCatalog(
+                $registry,
+                new CommandTagSchema(),
+                new CommandOverrides(),
+                [],
+                CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+                new CommandAvailabilityResolver($availabilityContext),
+            ),
             $this->runtime,
             $this->container,
             $redactor,
+            $availabilityContext,
         );
     }
 
     /** @return array{exit:int,stdout:string,stderr:string} */
-    public function run(string $command, string $target = 'api', string $format = 'json'): array
+    public function run(string $command, ?string $target = 'api', string $format = 'json'): array
     {
         return $this->application->run(
             [
                 $command,
-                '--target=' . $target,
+                ...($target === null ? [] : ['--target=' . $target]),
                 '--format=' . $format,
                 '--color=' . ($format === 'table' ? 'never' : 'always'),
             ],

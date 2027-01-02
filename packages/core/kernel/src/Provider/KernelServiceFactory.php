@@ -556,9 +556,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-config-dependency-invalid');
         }
 
-        return new DirectiveProcessor(
-            namespaceGuard: $namespaceGuard,
-        );
+        return new DirectiveProcessor($namespaceGuard);
     }
 
     /**
@@ -575,9 +573,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-config-dependency-invalid');
         }
 
-        return new ConfigMerger(
-            directiveProcessor: $directiveProcessor,
-        );
+        return new ConfigMerger($directiveProcessor);
     }
 
     /**
@@ -628,9 +624,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-config-dependency-invalid');
         }
 
-        return new PackageDefaultsConfigLoader(
-            directiveProcessor: $directiveProcessor,
-        );
+        return new PackageDefaultsConfigLoader($directiveProcessor);
     }
 
     /**
@@ -648,9 +642,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-config-dependency-invalid');
         }
 
-        return new ApplicationConfigLoader(
-            directiveProcessor: $directiveProcessor,
-        );
+        return new ApplicationConfigLoader($directiveProcessor);
     }
 
     /**
@@ -760,9 +752,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new StablePhpArrayDumper(
-            payloadNormalizer: $payloadNormalizer,
-        );
+        return new StablePhpArrayDumper($payloadNormalizer);
     }
 
     /**
@@ -779,9 +769,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new ArtifactEnvelopeFactory(
-            payloadNormalizer: $payloadNormalizer,
-        );
+        return new ArtifactEnvelopeFactory($payloadNormalizer);
     }
 
     /**
@@ -940,9 +928,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new ModuleManifestBuilder(
-            envelopeFactory: $envelopeFactory,
-        );
+        return new ModuleManifestBuilder($envelopeFactory);
     }
 
     /**
@@ -959,9 +945,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new CompiledConfigBuilder(
-            envelopeFactory: $envelopeFactory,
-        );
+        return new CompiledConfigBuilder($envelopeFactory);
     }
 
     /**
@@ -980,9 +964,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new CompiledContainerBuilder(
-            envelopeFactory: $envelopeFactory,
-        );
+        return new CompiledContainerBuilder($envelopeFactory);
     }
 
     /**
@@ -1022,9 +1004,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new ArtifactGenerationManifestBuilder(
-            envelopeFactory: $envelopeFactory,
-        );
+        return new ArtifactGenerationManifestBuilder($envelopeFactory);
     }
 
     /**
@@ -1042,9 +1022,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new ArtifactGenerationManifestValidator(
-            schemaValidator: $schemaValidator,
-        );
+        return new ArtifactGenerationManifestValidator($schemaValidator);
     }
 
     /**
@@ -1207,9 +1185,7 @@ final class KernelServiceFactory
             throw new ContainerException('kernel-artifacts-dependency-invalid');
         }
 
-        return new CompiledContainerFactory(
-            schemaValidator: $schemaValidator,
-        );
+        return new CompiledContainerFactory($schemaValidator);
     }
 
     /**
@@ -1473,6 +1449,7 @@ final class KernelServiceFactory
      */
     public static function kernelArtifactOperation(
         ContainerInterface $container,
+        bool $requireProjectTarget,
     ): KernelArtifactOperation {
         $bootstrapConfigResolver = self::bootService(
             $container,
@@ -1510,6 +1487,7 @@ final class KernelServiceFactory
             cacheVerifier: $cacheVerifier,
             kernelConfig: self::kernelConfig($container),
             bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+            requireProjectTarget: $requireProjectTarget,
         );
     }
 
@@ -1533,6 +1511,7 @@ final class KernelServiceFactory
         TracerPortInterface $tracer,
         MeterPortInterface $meter,
         Stopwatch $stopwatch,
+        bool $requireProjectTarget,
     ): KernelOpsExecutionServices {
         /** @var list<ServiceProviderInterface> $providers */
         $providers = [];
@@ -1552,6 +1531,16 @@ final class KernelServiceFactory
 
         $builder = new ContainerBuilder(config: $baselineConfig);
         $builder->registerProviders($providers);
+
+        $builder->factory(
+            KernelArtifactOperation::class,
+            static fn (
+                FoundationContainer $container,
+            ): KernelArtifactOperation => self::kernelArtifactOperation(
+                container: $container,
+                requireProjectTarget: $requireProjectTarget,
+            ),
+        );
 
         $builder
             ->instance(LoggerInterface::class, $logger)
@@ -1622,6 +1611,7 @@ final class KernelServiceFactory
             configSourceLocationBuilder: $configSourceLocationBuilder,
             kernelArtifactOperation: $kernelArtifactOperation,
             bootstrapSourceResolver: $bootstrapConfigResolver->sourceResolver(),
+            requireProjectTarget: $requireProjectTarget,
         );
     }
 
@@ -1675,6 +1665,7 @@ final class KernelServiceFactory
             logger: self::logger($container),
             stopwatch: self::stopwatch($container),
             bootstrapSourceResolver: $executionServices->bootstrapSourceResolver(),
+            requireProjectTarget: $executionServices->requiresProjectTarget(),
         );
     }
 
@@ -1700,10 +1691,7 @@ final class KernelServiceFactory
         ContainerInterface $container,
         TagRegistry $tagRegistry,
     ): HookInvoker {
-        return new HookInvoker(
-            container: $container,
-            tags: $tagRegistry,
-        );
+        return new HookInvoker($container, $tagRegistry);
     }
 
     /**
@@ -1825,9 +1813,7 @@ final class KernelServiceFactory
 
     private static function createEnvRepositoryBuilder(DotenvLoader $dotenvLoader): EnvRepositoryBuilder
     {
-        return new EnvRepositoryBuilder(
-            dotenvLoader: $dotenvLoader,
-        );
+        return new EnvRepositoryBuilder($dotenvLoader);
     }
 
     private static function contextWriter(

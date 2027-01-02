@@ -187,16 +187,16 @@ Bootstrap Phase A is owned by `core/kernel`. It resolves bootstrap-only inputs b
 
 The reserved `CORETSIA_BOOT_*` namespace accepts exactly these eight keys:
 
-| Environment key | Required value format | Bootstrap field |
+| Environment key                          | Required value format                                  | Bootstrap field                   |
 |------------------------------------------|--------------------------------------------------------|-----------------------------------|
-| `CORETSIA_BOOT_APP_ENV` | Non-empty safe single-line string | `appEnv` |
-| `CORETSIA_BOOT_ACTIVE_TARGETS` | JSON array of unique canonical AppTarget strings | `activeTargets` |
-| `CORETSIA_BOOT_PRESET` | Non-empty safe single-line string | Global `preset` |
-| `CORETSIA_BOOT_PRESETS` | JSON object mapping AppTarget to preset string | `presets` |
+| `CORETSIA_BOOT_APP_ENV`                  | Non-empty safe single-line string                      | `appEnv`                          |
+| `CORETSIA_BOOT_ACTIVE_TARGETS`           | JSON array of unique canonical AppTarget strings       | `activeTargets`                   |
+| `CORETSIA_BOOT_PRESET`                   | Non-empty safe single-line string                      | Global `preset`                   |
+| `CORETSIA_BOOT_PRESETS`                  | JSON object mapping AppTarget to preset string         | `presets`                         |
 | `CORETSIA_BOOT_MODULE_OVERRIDES_INCLUDE` | JSON object mapping AppTarget to ModuleId string array | `moduleOverrides[target].include` |
 | `CORETSIA_BOOT_MODULE_OVERRIDES_EXCLUDE` | JSON object mapping AppTarget to ModuleId string array | `moduleOverrides[target].exclude` |
-| `CORETSIA_BOOT_DEBUG` | Exactly `true`, `false`, `1`, or `0` | `debug` |
-| `CORETSIA_BOOT_ARTIFACTS_CACHE_DIR` | Portable application-root-relative artifact directory | `artifactsCacheDir` |
+| `CORETSIA_BOOT_DEBUG`                    | Exactly `true`, `false`, `1`, or `0`                   | `debug`                           |
+| `CORETSIA_BOOT_ARTIFACTS_CACHE_DIR`      | Portable application-root-relative artifact directory  | `artifactsCacheDir`               |
 
 For example, a dotenv source may contain:
 
@@ -213,7 +213,9 @@ CORETSIA_BOOT_ARTIFACTS_CACHE_DIR=var/cache
 
 The canonical AppTarget values are `api`, `console`, `web`, and `worker`.
 
-`CORETSIA_BOOT_ACTIVE_TARGETS` MUST be a non-empty JSON list with unique valid targets. Its values are normalized into canonical sorted order. An absent list does not select an application; DependencySync alone applies the installation-membership fallback `['web']`. An explicit empty list is invalid.
+`CORETSIA_BOOT_ACTIVE_TARGETS` MUST be a non-empty JSON list with unique valid targets. Its values are normalized into canonical byte order. An absent value contributes no membership override and retains any lower-priority configured value. An explicit empty list is invalid.
+
+Effective configured application membership and effective project membership are derived through the canonical `BootstrapSourceSnapshot` accessors after bootstrap source merging.
 
 `CORETSIA_BOOT_PRESETS` MUST be a JSON object with canonical AppTarget keys and non-empty safe string values. `{}` is a no-op. JSON arrays, assignment-string lists, null values, nested objects, and duplicate object keys are invalid.
 
@@ -249,7 +251,29 @@ Otherwise, initial selection uses `.env.local`, `.env`, `config/app.php`, and `k
 
 The default source policy is `allow_system` for `prod` and `production`, and `strict_dotenv` for all other environments, including `staging`. Selecting the production default policy MUST NOT initiate a second appEnv selection from process environment.
 
-`activeTargets` is project-wide installation membership metadata. It does not change `BootstrapInput::appTarget()`, select runtime application targets, or appear in target-local `BootstrapConfig`.
+`activeTargets` is configuration-owned application membership resolved through the canonical Bootstrap Phase A source precedence.
+
+A higher-priority `activeTargets` list replaces the entire lower-priority list. Absence retains lower-priority membership; an explicitly empty list is invalid.
+
+`BootstrapSourceSnapshot` exposes three distinct membership views:
+
+- `activeTargets(): ?array` returns the merged, normalized configured application membership, or `null` when `activeTargets` is absent from every permitted bootstrap source.
+- `effectiveActiveTargets(): array` returns the configured application membership, using `['web']` only when configured membership is absent.
+- `effectiveProjectTargets(): array` returns the effective configured application membership plus the mandatory `console` source host, unique and sorted in canonical byte order.
+
+Deriving effective membership MUST NOT modify configured `activeTargets`, normalized bootstrap source values, or source provenance.
+
+Preset-map keys, module-override keys, application directories, installed packages, and runtime metadata MUST NOT implicitly add or remove application membership.
+
+Configuration-driven DependencySync installation and Console container composition use effective project membership. Effective project membership does not imply runtime multi-target activation, successful target-local module resolution, or runtime readiness.
+
+Runtime composition remains explicitly target-local. Membership does not change `BootstrapInput::appTarget()`, select a runtime AppTarget, or appear as a field of target-local `BootstrapConfig`.
+
+A configured Web-only installation includes the mandatory Console CLI dependency closure without enabling `platform.cli` in the Web ModulePlan.
+
+Physical package installation, configured membership, or the selected preset alone does not establish CLI command availability. Command applicability is derived from actual admitted Console provider registrations, validated static command scope, trusted origin, and effective target membership according to the canonical command availability policy.
+
+Application membership and target-local module selection are defined by [Modes SSoT](./modes.md). Command applicability is defined by [Tags SSoT](./tags.md).
 
 `BootstrapConfigResolver` applies target-local explicit `BootstrapInput` values to the approved snapshot. Preset selection follows:
 
@@ -259,6 +283,8 @@ merged presets[appTarget]
 merged global preset
 kernel.boot.default_preset
 ```
+
+Module overrides are resolved exclusively from the merged `moduleOverrides[appTarget]` entry for the explicitly selected `BootstrapInput::appTarget()`. Include and exclude lists belonging to other targets MUST NOT participate in the selected target's module resolution.
 
 The same snapshot and immutable `EnvRepositoryInterface` can be reused for different explicit AppTargets of one application root. A snapshot from another application root, or with conflicting explicit appEnv or envSourcePolicy, MUST be rejected without re-reading sources.
 
@@ -270,7 +296,11 @@ Phase B environment overlays are generated only for known scalar config paths th
 
 Such `KERNEL_BOOT_DEFAULT_*` environment keys MUST NOT retroactively select Phase A appEnv, preset, debug, or artifact location. Phase B consumes the already constructed immutable environment repository; it does not independently re-read the process environment.
 
-`BootstrapSourceSnapshot` retains normalized bootstrap values, frozen appEnv and source policy, safe source provenance, and the immutable environment repository. It does not create a separate project-wide installation identity or infer application membership. Installation verification uses only approved normalized installation-relevant values for the selected application set, never raw dotenv JSON, secrets, arbitrary environment keys, source provenance, or absolute application-root paths.
+`BootstrapSourceSnapshot` retains normalized bootstrap values, frozen appEnv and source policy, safe source provenance, and the immutable environment repository. Its canonical membership accessors derive effective configured application membership and effective project membership without modifying the retained source values or provenance.
+
+The snapshot does not select a runtime AppTarget or construct a separate project-wide installation identity.
+
+Installation verification uses only approved normalized installation-relevant values for the selected application set, never raw dotenv JSON, secrets, arbitrary environment keys, source provenance, or absolute application-root paths.
 
 ## Config repository port
 

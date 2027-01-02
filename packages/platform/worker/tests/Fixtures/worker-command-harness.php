@@ -36,8 +36,6 @@ use Coretsia\Platform\Worker\Exception\WorkerStartFailedException;
 use Coretsia\Platform\Worker\Internal\WorkerProcessCapabilities;
 use Coretsia\Platform\Worker\Internal\WorkerProcessDriverInterface;
 use Coretsia\Platform\Worker\Internal\WorkerProcessDriverResolverInterface;
-use Coretsia\Platform\Worker\Internal\WorkerSupervisorInterface;
-use Coretsia\Platform\Worker\Internal\WorkerSupervisorResolverInterface;
 use Coretsia\Platform\Worker\Process\Bootstrap\WorkerProcessBootstrapLauncher;
 use Coretsia\Platform\Worker\Process\Bootstrap\WorkerProcessBootstrapProtocol;
 use Coretsia\Platform\Worker\Process\Driver\PcntlWorkerProcessDriver;
@@ -55,8 +53,10 @@ use Coretsia\Platform\Worker\Runtime\WorkerStopSignal;
 use Coretsia\Platform\Worker\Supervisor\WorkerChildTable;
 use Coretsia\Platform\Worker\Supervisor\WorkerSignalController;
 use Coretsia\Platform\Worker\Supervisor\WorkerSupervisor;
+use Coretsia\Platform\Worker\Tests\Support\RecordingCommandTargetResolver;
 use Coretsia\Platform\Worker\Tests\Support\RecordingLogger;
 use Coretsia\Platform\Worker\Tests\Support\RecordingMeter;
+use Coretsia\Platform\Worker\Tests\Support\RecordingSupervisorResolver;
 use Coretsia\Platform\Worker\Tests\Support\RecordingTracer;
 use Coretsia\Platform\Worker\Tests\Support\TestInput;
 
@@ -236,26 +236,18 @@ if ($operation === 'start') {
         stopwatch: $stopwatch,
     );
 
-    $resolver = new class($supervisor) implements WorkerSupervisorResolverInterface {
-        public function __construct(
-            private readonly WorkerSupervisorInterface $supervisor,
-        ) {
-        }
-
-        public function resolve(): WorkerSupervisorInterface
-        {
-            return $this->supervisor;
-        }
-    };
+    $resolver = new RecordingSupervisorResolver($supervisor);
 
     $command = new WorkerStartCommand(
-        config: $repository,
-        modulePlan: coretsia_worker_test_module_plan(),
-        runtimeEntrypointGuard: new WorkerRuntimeEntrypointGuard(
-            new RuntimeDriverResolver(),
+        targetResolver: new RecordingCommandTargetResolver(
+            config: $repository,
+            modulePlan: coretsia_worker_test_module_plan(),
+            runtimeEntrypointGuard: new WorkerRuntimeEntrypointGuard(
+                new RuntimeDriverResolver(),
+            ),
+            factory: $factory,
+            supervisorResolver: $resolver,
         ),
-        factory: $factory,
-        supervisorResolver: $resolver,
     );
 
     coretsia_worker_test_exit(

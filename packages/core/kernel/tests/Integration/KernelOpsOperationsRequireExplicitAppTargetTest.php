@@ -107,7 +107,7 @@ final class KernelOpsOperationsRequireExplicitAppTargetTest extends TestCase
             configSourceLocationBuilder: self::u(ConfigSourceLocationBuilder::class),
             kernelArtifactOperation: self::u(KernelArtifactOperation::class),
             kernelConfig: [],
-            contextAccessor: new class() implements ContextAccessorInterface {
+            contextAccessor: new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -118,7 +118,7 @@ final class KernelOpsOperationsRequireExplicitAppTargetTest extends TestCase
                     return null;
                 }
             },
-            correlationIdProvider: new class() implements CorrelationIdProviderInterface {
+            correlationIdProvider: new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -129,6 +129,7 @@ final class KernelOpsOperationsRequireExplicitAppTargetTest extends TestCase
             logger: $logger,
             stopwatch: new Stopwatch(),
             bootstrapSourceResolver: ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+            requireProjectTarget: false,
         );
     }
 

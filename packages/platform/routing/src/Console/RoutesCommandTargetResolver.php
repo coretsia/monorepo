@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace Coretsia\Platform\Routing\Console;
 
 use Coretsia\Contracts\Cli\Input\InputInterface;
+use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\ModulePlan;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
@@ -26,6 +27,7 @@ use Coretsia\Kernel\Ops\KernelOpsHostInput;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Routing\Exception\RoutesCommandTargetInvalidException;
+use Coretsia\Platform\Routing\Module\RoutingModule;
 use Psr\Container\ContainerInterface;
 
 /**
@@ -92,8 +94,27 @@ final readonly class RoutesCommandTargetResolver
             );
         }
 
-        // Preserve Kernel's existing safe host-boot failure boundary unchanged.
-        $container = $this->hostBooter->bootForTarget($hostInput, $target);
+        try {
+            $container = $this->hostBooter->bootForCommandTarget(
+                input: $hostInput,
+                target: $target,
+                ownerModuleId: RoutingModule::MODULE_ID,
+            );
+        } catch (KernelOpsFailedException $exception) {
+            if ($exception->reason() === KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED) {
+                throw RoutesCommandTargetInvalidException::withReason(
+                    RoutesCommandTargetInvalidException::REASON_MODULE_NOT_ENABLED,
+                );
+            }
+
+            if ($exception->reason() === KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE) {
+                throw RoutesCommandTargetInvalidException::withReason(
+                    RoutesCommandTargetInvalidException::REASON_TARGET_INVALID,
+                );
+            }
+
+            throw $exception;
+        }
 
         try {
             $targetPlan = $container->get(ModulePlan::class);
@@ -112,12 +133,6 @@ final readonly class RoutesCommandTargetResolver
         ) {
             throw RoutesCommandTargetInvalidException::withReason(
                 RoutesCommandTargetInvalidException::REASON_HOST_INVALID,
-            );
-        }
-
-        if (!$targetPlan->hasEnabledModule('platform.routing')) {
-            throw RoutesCommandTargetInvalidException::withReason(
-                RoutesCommandTargetInvalidException::REASON_MODULE_NOT_ENABLED,
             );
         }
 

@@ -57,6 +57,8 @@ final class BootstrapSourceSnapshotTest extends TestCase
 
         self::assertTrue(new \ReflectionClass(BootstrapSourceSnapshot::class)->isReadOnly());
         self::assertSame(['web', 'worker'], $snapshot->activeTargets());
+        self::assertSame(['web', 'worker'], $snapshot->effectiveActiveTargets());
+        self::assertSame(['console', 'web', 'worker'], $snapshot->effectiveProjectTargets());
         self::assertSame('local', $snapshot->appEnv());
         self::assertSame(BootstrapEnvSourcePolicy::StrictDotenv, $snapshot->envSourcePolicy());
         self::assertSame($repository, $snapshot->envRepository());
@@ -106,6 +108,25 @@ final class BootstrapSourceSnapshotTest extends TestCase
             ['/project', 'local', $valid, ['invalid' => 'raw-secret'], BootstrapException::REASON_OVERRIDES_INVALID],
         ];
 
+        foreach (
+            [
+                null,
+                [],
+                ['unknown'],
+                ['console', 'unknown'],
+                ['console', 'console'],
+                ['console', 1],
+            ] as $activeTargets
+        ) {
+            $cases[] = [
+                '/project',
+                'local',
+                ['appEnv' => 'local', 'activeTargets' => $activeTargets],
+                [],
+                BootstrapException::REASON_OVERRIDES_INVALID,
+            ];
+        }
+
         foreach ($cases as [$root, $appEnv, $overrides, $sources, $reason]) {
             try {
                 new BootstrapSourceSnapshot(
@@ -141,6 +162,8 @@ final class BootstrapSourceSnapshotTest extends TestCase
         ]);
 
         self::assertNull($snapshot->activeTargets());
+        self::assertSame(['web'], $snapshot->effectiveActiveTargets());
+        self::assertSame(['console', 'web'], $snapshot->effectiveProjectTargets());
         self::assertSame(
             [
                 'appEnv' => 'local',
@@ -168,6 +191,77 @@ final class BootstrapSourceSnapshotTest extends TestCase
             } catch (BootstrapException $exception) {
                 self::assertSame(BootstrapException::REASON_INVALID_APP_TARGET, $exception->reason());
             }
+        }
+    }
+
+    public function testEffectiveProjectTargetsPreserveConfiguredApplicationMembership(): void
+    {
+        $cases = [
+            [
+                [],
+                null,
+                ['web'],
+                ['console', 'web'],
+            ],
+            [
+                ['activeTargets' => ['web']],
+                ['web'],
+                ['web'],
+                ['console', 'web'],
+            ],
+            [
+                ['activeTargets' => ['console']],
+                ['console'],
+                ['console'],
+                ['console'],
+            ],
+            [
+                ['activeTargets' => ['api']],
+                ['api'],
+                ['api'],
+                ['api', 'console'],
+            ],
+            [
+                ['activeTargets' => ['worker']],
+                ['worker'],
+                ['worker'],
+                ['console', 'worker'],
+            ],
+            [
+                ['activeTargets' => ['web', 'console']],
+                ['console', 'web'],
+                ['console', 'web'],
+                ['console', 'web'],
+            ],
+            [
+                ['activeTargets' => ['worker', 'api']],
+                ['api', 'worker'],
+                ['api', 'worker'],
+                ['api', 'console', 'worker'],
+            ],
+            [
+                ['activeTargets' => ['worker', 'console', 'web', 'api']],
+                ['api', 'console', 'web', 'worker'],
+                ['api', 'console', 'web', 'worker'],
+                ['api', 'console', 'web', 'worker'],
+            ],
+        ];
+
+        foreach ($cases as [$membership, $configured, $effective, $project]) {
+            $overrides = BootstrapOverridesLoader::normalizePartialOverrides([
+                'appEnv' => 'local',
+                ...$membership,
+            ]);
+
+            $snapshot = self::snapshot(overrides: $overrides);
+
+            self::assertSame($configured, $snapshot->activeTargets());
+            self::assertSame($effective, $snapshot->effectiveActiveTargets());
+            self::assertSame($project, $snapshot->effectiveProjectTargets());
+
+            self::assertSame($configured, $snapshot->activeTargets());
+            self::assertSame($effective, $snapshot->effectiveActiveTargets());
+            self::assertSame($overrides, $snapshot->overrides());
         }
     }
 

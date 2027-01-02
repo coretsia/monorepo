@@ -27,11 +27,14 @@ use Coretsia\Contracts\Security\RedactionKind;
 use Coretsia\Contracts\Security\SensitiveDataRedactorInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Application\CliApplication;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
+use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Tests\Fixture\ExternalCommand\ExternalModeCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\TaggedCommandApplicationFixture;
 use Coretsia\Platform\Cli\UX\SmartSuggestor;
@@ -50,6 +53,16 @@ final class UnknownCommandSuggestionsUseFinalCatalogTest extends TestCase
         $descriptors = $catalog->descriptors();
         self::assertSame('utilities', $descriptors[SuggestionAlpcaCommand::NAME]->group());
         self::assertTrue($descriptors[SuggestionAlpbaCommand::NAME]->hidden());
+        self::assertArrayNotHasKey(SuggestionAlpfbCommand::NAME, $descriptors);
+        self::assertNull($catalog->find(SuggestionAlpfbCommand::NAME));
+        self::assertSame(
+            ['console'],
+            $descriptors[SuggestionAlpcaCommand::NAME]->effectiveTargets(),
+        );
+        self::assertSame(
+            'test.suggestions',
+            $descriptors[SuggestionAlpcaCommand::NAME]->owner(),
+        );
         self::assertSame([
             SuggestionAlpcaCommand::NAME,
             SuggestionAlpdaCommand::NAME,
@@ -165,34 +178,131 @@ final class UnknownCommandSuggestionsUseFinalCatalogTest extends TestCase
         }
     }
 
+    public function testUntrustedCommandOriginCannotEnterSuggestionCatalog(): void
+    {
+        foreach (
+            [
+                [
+                    self::metadata(SuggestionAlphaCommand::class),
+                    [],
+                ],
+                [
+                    [
+                        ...self::metadata(SuggestionAlphaCommand::class),
+                        'owner' => 'platform.cli',
+                    ],
+                    [
+                        [
+                            'serviceId' => SuggestionAlphaCommand::class,
+                            'kind' => 'native',
+                            'moduleId' => 'test.suggestions',
+                            'providerClass' => self::class,
+                            'enabledTargets' => [['app' => 'console']],
+                        ],
+                    ],
+                ],
+            ] as [$metadata, $origins]
+        ) {
+            $registry = new TagRegistry();
+            $registry->add(
+                ReservedTags::CLI_COMMAND,
+                SuggestionAlphaCommand::class,
+                meta: $metadata,
+            );
+
+            $availability = new ConsoleCommandAvailabilityContext(
+                projectTargets: [['app' => 'console']],
+                serviceOrigins: $origins,
+            );
+
+            try {
+                new CommandCatalog(
+                    $registry,
+                    new CommandTagSchema(),
+                    new CommandOverrides(),
+                    [],
+                    CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+                    new CommandAvailabilityResolver($availability),
+                );
+            } catch (InvalidCommandTagMetaException $exception) {
+                self::assertSame(InvalidCommandTagMetaException::ERROR_CODE, $exception->errorCode());
+                self::assertSame(
+                    InvalidCommandTagMetaException::REASON_SCHEMA_INVALID,
+                    $exception->reason(),
+                );
+
+                continue;
+            }
+
+            self::fail('An untrusted command registration must not produce a suggestion catalog.');
+        }
+    }
+
+    /**
+     * @param class-string $command
+     * @return array<string, mixed>
+     */
+    private static function metadata(string $command): array
+    {
+        return [
+            'name' => $command::NAME,
+            'summary' => $command::SUMMARY,
+            'group' => $command::GROUP,
+            'hidden' => $command::HIDDEN,
+            'arguments' => $command::ARGUMENTS,
+            'options' => $command::OPTIONS,
+            'scope' => $command::SCOPE,
+        ];
+    }
+
     /** @return array{TaggedCommandApplicationFixture, CommandCatalog, \Closure(): array, \Closure(): array} */
     private static function fixture(): array
     {
         $registry = new TagRegistry();
+        $origins = [];
+
         foreach (
             [
                 SuggestionAlphaCommand::class,
                 SuggestionAlpbaCommand::class,
                 SuggestionAlpcaCommand::class,
                 SuggestionAlpdaCommand::class,
+                SuggestionAlpfbCommand::class,
                 SuggestionAlpzaCommand::class,
                 ExternalModeCommand::class,
             ] as $class
         ) {
-            $registry->add(ReservedTags::CLI_COMMAND, $class, meta: [
-                'name' => $class::NAME,
-                'summary' => $class::SUMMARY,
-                'group' => $class::GROUP,
-                'hidden' => $class::HIDDEN,
-                'arguments' => $class::ARGUMENTS,
-                'options' => $class::OPTIONS,
-            ]);
+            $registry->add(ReservedTags::CLI_COMMAND, $class, meta: self::metadata($class));
+
+            $origins[] = [
+                'serviceId' => $class,
+                'kind' => 'native',
+                'moduleId' => 'test.suggestions',
+                'providerClass' => self::class,
+                'enabledTargets' => [['app' => 'console']],
+            ];
         }
-        $catalog = new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [
-            SuggestionAlpbaCommand::NAME => ['hidden' => true],
-            SuggestionAlpcaCommand::NAME => ['group' => 'utilities'],
-        ], []);
-        $container = new class() implements ContainerInterface {
+
+        $availability = new ConsoleCommandAvailabilityContext(
+            projectTargets: [
+                ['app' => 'console'],
+                ['app' => 'web'],
+            ],
+            serviceOrigins: $origins,
+        );
+
+        $catalog = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [
+                SuggestionAlpbaCommand::NAME => ['hidden' => true],
+                SuggestionAlpcaCommand::NAME => ['group' => 'utilities'],
+            ],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availability),
+        );
+        $container = new class () implements ContainerInterface {
             /** @var list<string> */
             public array $resolved = [];
 
@@ -212,7 +322,7 @@ final class UnknownCommandSuggestionsUseFinalCatalogTest extends TestCase
             new SensitiveValueClassifier(),
             new StableRedactionHasher(),
         );
-        $redactor = new class($delegate) implements SensitiveDataRedactorInterface {
+        $redactor = new class ($delegate) implements SensitiveDataRedactorInterface {
             /** @var list<mixed> */
             public array $observed = [];
 
@@ -232,7 +342,12 @@ final class UnknownCommandSuggestionsUseFinalCatalogTest extends TestCase
             }
         };
         return [
-            new TaggedCommandApplicationFixture($catalog, $container, $redactor),
+            new TaggedCommandApplicationFixture(
+                $catalog,
+                $container,
+                $redactor,
+                $availability,
+            ),
             $catalog,
             static fn (): array => $container->resolved,
             static fn (): array => $redactor->observed,
@@ -249,6 +364,11 @@ abstract class SuggestionCandidateCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public function name(): string
     {
@@ -279,6 +399,16 @@ final class SuggestionAlpcaCommand extends SuggestionCandidateCommand
 final class SuggestionAlpdaCommand extends SuggestionCandidateCommand
 {
     public const string NAME = 'tool:alpda';
+}
+
+final class SuggestionAlpfbCommand extends SuggestionCandidateCommand
+{
+    public const string NAME = 'tool:alpfb';
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
 }
 
 final class SuggestionAlpzaCommand extends SuggestionCandidateCommand

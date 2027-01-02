@@ -2095,6 +2095,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
                 $consoleTags = $console->get(\Coretsia\Foundation\Tag\TagRegistry::class);
 
                 $consoleState = [
+                    'module_plan' => $console->get(\Coretsia\Kernel\Module\ModulePlan::class)->toArray(),
                     'provider_autoloaded' => $consoleProviderAutoloaded,
                     'service_ids' => array_values(array_intersect(
                         $console->serviceIds(),
@@ -2277,6 +2278,16 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         self::assertSame([], $console['service_ids'] ?? null);
         self::assertSame([], $console['action_tags'] ?? null);
         self::assertSame([], $console['route_provider_tags'] ?? null);
+        self::assertSame('console', $console['module_plan']['app'] ?? null);
+        self::assertSame([], $console['module_plan']['excluded'] ?? null);
+
+        $consoleModules = $console['module_plan']['enabled'] ?? null;
+        self::assertIsArray($consoleModules);
+        self::assertContains('platform.cli', $consoleModules);
+        self::assertNotContains('platform.http', $consoleModules);
+        self::assertNotContains('platform.http-app', $consoleModules);
+        self::assertNotContains('platform.problem-details', $consoleModules);
+        self::assertNotContains('platform.routing', $consoleModules);
 
         $routeProviderId = 'App\\Home\\Routing\\HomeRouteProvider';
 
@@ -2321,6 +2332,14 @@ final class SkeletonHttpTransportE2ETest extends TestCase
             self::assertSame($target === 'web' ? 'string' : 'array', $state['action_result_type'] ?? null);
             self::assertSame($target, $state['module_plan']['app'] ?? null);
             self::assertSame($state['module_plan'] ?? null, $state['runtime_module_plan'] ?? null);
+
+            $runtimeModules = $state['runtime_module_plan']['enabled'] ?? null;
+            self::assertIsArray($runtimeModules);
+            self::assertNotContains('platform.cli', $runtimeModules);
+            self::assertContains('platform.http', $runtimeModules);
+            self::assertContains('platform.http-app', $runtimeModules);
+            self::assertContains('platform.problem-details', $runtimeModules);
+            self::assertContains('platform.routing', $runtimeModules);
 
             $moduleState = json_encode(
                 [
@@ -2427,12 +2446,10 @@ final class SkeletonHttpTransportE2ETest extends TestCase
         $application = require $root . '/config/app.php';
         self::assertSame(['api', 'console', 'web'], $application['activeTargets']);
 
-        self::assertSame(
-            ['platform.http-app', 'platform.problem-details'],
-            $application['moduleOverrides']['console']['exclude'],
-        );
-
-        self::assertNotContains('platform.http', $application['moduleOverrides']['console']['exclude']);
+        $consoleOverrides = $application['moduleOverrides']['console'] ?? [];
+        self::assertIsArray($consoleOverrides);
+        self::assertSame([], $consoleOverrides['include'] ?? []);
+        self::assertSame([], $consoleOverrides['exclude'] ?? []);
 
         $moduleOverrides = json_encode($application['moduleOverrides'] ?? [], JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('App\\Home\\', $moduleOverrides);
@@ -2969,6 +2986,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
                         ],
                     ];
                     public const array OPTIONS = [];
+                    public const array SCOPE = ['kind' => 'console', 'targets' => [['app' => 'console']], 'selector' => null];
 
                     public function define(
                         ContainerDefinitionBuilder $definitions,
@@ -2987,6 +3005,7 @@ final class SkeletonHttpTransportE2ETest extends TestCase
                                     'hidden' => self::HIDDEN,
                                     'arguments' => self::ARGUMENTS,
                                     'options' => self::OPTIONS,
+                                    'scope' => self::SCOPE,
                                 ],
                             );
                     }

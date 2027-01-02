@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
@@ -26,6 +27,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterfac
 use Coretsia\Foundation\Container\ServiceProviderInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Ops\KernelOpsFacade;
 use Coretsia\Kernel\Ops\KernelOpsHostBooter;
 use Coretsia\Kernel\Runtime\RuntimeDiagnosticsInput;
@@ -47,11 +49,14 @@ final class KernelOpsHostRejectsTagsForHostOwnedWiringTest extends TestCase
                 KernelOpsFacade::class,
                 RuntimePathContext::class,
                 RuntimeDiagnosticsInput::class,
+                CommandAvailabilityContextInterface::class,
+                ConsoleCommandAvailabilityContext::class,
             ] as $forbiddenId
         ) {
             foreach (
                 [
                     'fixture.command',
+                    ReservedTags::CLI_COMMAND,
                     ReservedTags::KERNEL_STATEFUL,
                     ReservedTags::KERNEL_RESET,
                     ReservedTags::KERNEL_HOOK_BEFORE_UOW,
@@ -111,7 +116,12 @@ final class KernelOpsHostRejectsTagsForHostOwnedWiringTest extends TestCase
 
         self::assertMatchesRegularExpression(
             '/\$finalBuilder = new ContainerBuilder\(config: \$completeConfig\);.*?' .
-            '\$finalBuilder->registerProviders\(\$sourceProviders\);.*?' .
+            '\$finalBuilder->registerProviders\(\s*providers:\s*\$sourceProviders,\s*' .
+            'admitRegistrations:\s*static function \(array \$registrations\).*?' .
+            '\$completenessValidator->validateProviderRegistrations\(\s*' .
+            'providerPlan:\s*\$providerPlan,\s*' .
+            'registrations:\s*\$registrations,\s*' .
+            'console:\s*\$target === AppTarget::Console,\s*\);\s*},\s*\);.*?' .
             'self::assertNoHostOwnedTagTargets\(\$finalBuilder\);.*?' .
             'self::installHostOwnedFactories\(.*?' .
             '\$container = \$finalBuilder->build\(\);/s',

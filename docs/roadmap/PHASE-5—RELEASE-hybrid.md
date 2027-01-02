@@ -51,8 +51,8 @@ ssot_refs:
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - `4.150.0` — `RbacAuthorization` exists + base auth wiring exists.
-  - `4.130.0` — `Coretsia\Contracts\Auth\AuthorizationInterface` exists.
+  - `4.160.0` — `RbacAuthorization` exists + base auth wiring exists.
+  - `4.40.0` — `Coretsia\Contracts\Auth\AuthorizationInterface` exists.
 
 - Required deliverables (exact paths):
   - `packages/platform/auth/src/Auth/RbacAuthorization.php` — baseline engine (switchable with REBAC).
@@ -852,7 +852,7 @@ ssot_refs:
 #### Preconditions (MUST)
 
 - Epic prerequisites:
-  - 4.100.0 — Queue contracts exist in `core/contracts` and define the canonical job, serialization, driver, retry/backoff, failed-job repository, and worker runtime ports
+  - 4.180.0 — Queue contracts exist in `core/contracts` and define the canonical job, serialization, driver, retry/backoff, failed-job repository, and worker runtime ports
   - core/kernel UoW runtime exists — worker wraps each job in UoW (begin/after)
 
 - Required deliverables (exact paths):
@@ -863,7 +863,7 @@ ssot_refs:
 
 - Required tags:
   - `kernel.reset` — used to reset worker runtime state (if stateful) via `packages/core/foundation/src/Tag/ReservedTags.php` (owner)
-  - `cli.command` — referenced for commands (commands are in 5.80.0; discovered by `platform/cli`) via `packages/core/foundation/src/Tag/ReservedTags.php` (owner)
+  - `cli.command` — referenced for commands (commands are in 5.70.0; discovered by `platform/cli`) via `packages/core/foundation/src/Tag/ReservedTags.php` (owner)
 
 - Required contracts / ports:
   - `Coretsia\Contracts\Queue\JobInterface`
@@ -914,7 +914,7 @@ Forbidden:
 ### Entry points / integration points (MUST)
 
 - CLI:
-  - N/A (commands are defined in 5.80.0 and discovered via `cli.command` by `platform/cli`)
+  - N/A (commands are defined in 5.70.0 and discovered via `cli.command` by `platform/cli`)
 - HTTP:
   - N/A
 - Kernel hooks/tags:
@@ -1101,7 +1101,7 @@ N/A
   - [ ] `platform/logging|tracing|metrics` provide implementations/noop-safe
   - [ ] `platform/errors` provides `ErrorHandlerInterface` implementation (via preset)
 - [ ] Discovery / wiring is via tags:
-  - [ ] `cli.command` (commands are in 2.190.0, discovered by platform/cli)
+  - [ ] `cli.command` (commands are in 5.70.0, discovered by platform/cli)
   - [ ] `kernel.reset` (worker runtime state, if any)
 - [ ] Коли `platform.queue` увімкнено, `QueueInterface->dispatch()` працює (sync), а worker loop коректно виконує jobs як UoW без протікання контексту.
 - [ ] When a job handler throws, then `ErrorHandlerInterface` maps it deterministically and worker decides retry/fail without leaking payload.
@@ -1156,7 +1156,7 @@ ssot_refs: []
   - `queue.failed.store` — must exist (extended to allow "db")
 
 - Required tags:
-  - `cli.command` — referenced for queue CLI (5.80.0)
+  - `cli.command` — referenced for queue CLI (5.70.0)
   - migrations discovery via `platform/migrations` (reverse dependency via paths, not `platform/migrations` depending on queue)
 
 - Required contracts / ports:
@@ -1202,7 +1202,7 @@ Forbidden:
 ### Entry points / integration points (MUST)
 
 - CLI:
-  - N/A (queue CLI in 5.80.0)
+  - N/A (queue CLI in 5.70.0)
 - HTTP:
   - N/A
 - Kernel hooks/tags:
@@ -1251,7 +1251,7 @@ Forbidden:
 #### Test harness / fixtures (when integration is needed)
 
 - [ ] SQLite CI coverage via integration tests (see below)
-- [ ] Fixture/preset enables `platform.database` + `integrations.database-sqlite` when needed
+- [ ] Fixture/preset enables `platform.database` + `platform.database-driver-sqlite` when needed
 
 ### Tests (MUST)
 
@@ -1283,9 +1283,9 @@ Forbidden:
   - [ ] Redis driver (Phase 6+ integration)
   - [ ] High-cardinality labels / raw SQL logs (заборонено)
 - [ ] Usually present when enabled in presets/bundles:
-  - [ ] `platform.database` + `integrations.database-sqlite` enabled in fixtures/presets
+  - [ ] `platform.database` + `platform.database-driver-sqlite` enabled in fixtures/presets
 - [ ] Discovery / wiring is via tags:
-  - [ ] `cli.command` (queue CLI in 2.190.0)
+  - [ ] `cli.command` (queue CLI in 5.70.0)
   - [ ] migrations discovered by `platform/migrations` (reverse dependency via paths, not `platform/migrations` depending on queue)
 - [ ] Коли `queue.default='db'`, driver забезпечує `push/reserve/ack/release/fail` детерміновано та працює у CI на SQLite.
 - [ ] When multiple jobs are available, then `reserve()` picks the next job deterministically by `available_at ASC, id ASC`.
@@ -1696,8 +1696,8 @@ N/A
   - [ ] Зацементувати contracts для Scheduler (schedule definition/registry/runner/report) без знання cron/lock/queue реалізацій
   - [ ] Визначити, що lock reuse йде через `LockFactoryInterface` (не вводимо окремий schedule lock port)
 - [ ] Non-goals / out of scope
-  - [ ] Реалізація cqrs/scheduler (це 2.210.0–2.220.0)
-  - [ ] Реалізація lock (це 2.110.0)
+  - [ ] Реалізація cqrs/scheduler (це 5.90.0–5.100.0)
+  - [ ] Реалізація lock (це 4.300.0)
   - [ ] Будь-які PSR-7/HTTP залежності (заборонено в contracts)
 - [ ] Usually present when enabled in presets/bundles:
   - [ ] `platform/cqrs` implements CommandBus
@@ -2517,7 +2517,7 @@ N/A (fixture uses existing module wiring + SSoT middleware catalog + module enab
     - [ ] `platform.http`, `platform.problem-details`, `platform.errors`, `platform.logging`, `platform.tracing`, `platform.metrics`
     - [ ] `platform.routing`, `platform.http-app`
     - [ ] `platform.filesystem`, `integrations.filesystem-local` (if side-effect uses FS)
-    - [ ] `platform.database`, `integrations.database-sqlite`, `platform.migrations`
+    - [ ] `platform.database`, `platform.database-driver-sqlite`, `platform.migrations`
     - [ ] `platform.session`, `platform.auth`, `platform.security`
     - [ ] `platform.cqrs`, `platform.events`, `platform.queue`
 - [ ] Discovery / wiring is via tags:

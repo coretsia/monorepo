@@ -87,11 +87,13 @@ final readonly class CliApplication
                         // Suggestions are best-effort; the unknown-command error remains canonical.
                     }
 
-                    throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_COMMAND_UNKNOWN);
+                    throw CliInputInvalidException::withReason(
+                        CliInputInvalidException::REASON_COMMAND_UNKNOWN,
+                    );
                 }
 
                 $commandName = $descriptor->name();
-                $normalized = $this->validator->normalizeAndValidate($descriptor, $input);
+                $normalized = $this->validator->normalize($descriptor, $input);
                 $exitCode = $this->runner->run($descriptor, $normalized, $buffer, $format);
             } catch (\Throwable $exception) {
                 $exitCode = 1;
@@ -116,7 +118,9 @@ final readonly class CliApplication
         } catch (\Throwable) {
             // Formatter/redactor/diagnostics failures never retry the unsafe batch.
             try {
-                $writer->write(new FormattedOutput('', 'CORETSIA_CLI_RENDER_FAILURE: render-failure'));
+                $writer->write(
+                    new FormattedOutput('', 'CORETSIA_CLI_RENDER_FAILURE: render-failure'),
+                );
             } catch (\Throwable) {
                 // The final sink is unavailable; no unsafe alternate sink is allowed.
             }

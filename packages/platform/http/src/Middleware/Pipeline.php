@@ -126,7 +126,7 @@ final readonly class Pipeline implements RequestHandlerInterface
         $next = $this->terminal;
 
         for ($index = \count($this->middleware) - 1; $index >= 0; --$index) {
-            $next = new readonly class($this->middleware[$index], $next, $this->guardedContinuation, $this->protectedRequestAttributes, $this->protectRoutingInputs, ) implements RequestHandlerInterface {
+            $next = new readonly class ($this->middleware[$index], $next, $this->guardedContinuation, $this->protectedRequestAttributes, $this->protectRoutingInputs, ) implements RequestHandlerInterface {
                 /** @param list<non-empty-string> $protectedRequestAttributes */
                 public function __construct(
                     private MiddlewareInterface $middleware,
@@ -159,7 +159,7 @@ final readonly class Pipeline implements RequestHandlerInterface
                         $routingInputs = [$request->getMethod(), $uri->getPath(), $uri->getHost()];
                     }
 
-                    $continuation = new class($this->next, $protectedValues, $routingInputs) implements RequestHandlerInterface {
+                    $continuation = new class ($this->next, $protectedValues, $routingInputs) implements RequestHandlerInterface {
                         private bool $entered = false;
                         private ?RequestHandlerInterface $next;
 

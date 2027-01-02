@@ -18,13 +18,17 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Integration;
 
+use Coretsia\Platform\Cli\Command\ConfigValidateCommand;
 use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
 use Coretsia\Platform\Cli\Exception\CliCommandFailedException;
+use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
+use Coretsia\Platform\Cli\Runner\CommandRunner;
 use Coretsia\Platform\Cli\Tests\Integration\Support\WorkflowExecutionProbeCommand;
 use Coretsia\Platform\Cli\Tests\Integration\Support\WorkflowIntegrationFixture;
 use Coretsia\Platform\Cli\Workflow\WorkflowRunner;
+use Coretsia\Platform\Cli\Workflow\WorkflowSchema;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -43,6 +47,9 @@ final class WorkflowRunExecutesEveryStepThroughCommandRunnerTest extends TestCas
         $descriptor = $fixture->commands->require(WorkflowExecutionProbeCommand::NAME);
         self::assertSame('normal', $descriptor->executionKind());
         self::assertSame(WorkflowExecutionProbeCommand::class, $descriptor->serviceId());
+        self::assertSame('console', $descriptor->scope()->kind());
+        self::assertSame(['console'], $descriptor->effectiveTargets());
+        self::assertSame('test.owner', $descriptor->owner());
         $result = $fixture->run(['workflow:run', 'verify', '--format=plain', '--color=never']);
 
         self::assertSame(0, $result['exit'], $result['stderr']);
@@ -104,7 +111,7 @@ final class WorkflowRunExecutesEveryStepThroughCommandRunnerTest extends TestCas
                 \array_column(
                     \array_column($fixture->runtime->invocations, 'attributes'),
                     'output_format',
-                )
+                ),
             );
             self::assertSame(
                 ['first', 'second'],
@@ -152,7 +159,7 @@ final class WorkflowRunExecutesEveryStepThroughCommandRunnerTest extends TestCas
 
     public function testNormalCommandRunnerOwnsStepLifecycleObservability(): void
     {
-        $logger = new class() extends NullLogger {
+        $logger = new class () extends NullLogger {
             /** @var list<array{message:string,context:array<string,mixed>}> */
             public array $entries = [];
 
@@ -183,20 +190,88 @@ final class WorkflowRunExecutesEveryStepThroughCommandRunnerTest extends TestCas
         }
     }
 
+    public function testSharedCommandRunnerRejectsInvalidWorkflowStepBeforeServiceResolutionAndUow(): void
+    {
+        $fixture = new WorkflowIntegrationFixture(
+            [],
+            withProbe: true,
+            projectTargets: ['console', 'web'],
+        );
+
+        $cases = [
+            [
+                'step' => [
+                    'command' => ConfigValidateCommand::NAME,
+                    'arguments' => [],
+                    'options' => ['target' => 'worker'],
+                ],
+                'reason' => CliInputInvalidException::REASON_TARGET_INVALID,
+            ],
+            [
+                'step' => [
+                    'command' => WorkflowExecutionProbeCommand::NAME,
+                    'arguments' => ['probe'],
+                    'options' => ['unexpected' => true],
+                ],
+                'reason' => CliInputInvalidException::REASON_OPTION_UNKNOWN,
+            ],
+        ];
+
+        foreach ($cases as $case) {
+            $definitions = new WorkflowSchema()->normalize([
+                'verify' => [
+                    'summary' => 'Exercise the shared execution validation boundary.',
+                    'steps' => [$case['step']],
+                ],
+            ]);
+
+            try {
+                $fixture->workflowRunner->run($definitions['verify'], 'json');
+                self::fail('The shared CommandRunner must reject invalid step input.');
+            } catch (CliInputInvalidException $exception) {
+                self::assertSame(CliInputInvalidException::ERROR_CODE, $exception->errorCode());
+                self::assertSame($case['reason'], $exception->reason());
+            }
+
+            self::assertSame([], $fixture->container->resolved);
+            self::assertSame([], $fixture->ops->calls);
+            self::assertSame(0, $fixture->runtime->calls);
+            self::assertSame([], $fixture->runtime->invocations);
+            self::assertSame([], $fixture->runtime->events);
+            self::assertSame(0, WorkflowExecutionProbeCommand::$constructed);
+            self::assertSame([], WorkflowExecutionProbeCommand::$calls);
+        }
+    }
+
     public function testWorkflowOrchestratorDoesNotOwnCommandExecutionOrKernelObservability(): void
     {
         $path = new \ReflectionClass(WorkflowRunner::class)->getFileName();
         self::assertIsString($path);
         $source = \file_get_contents($path);
         self::assertIsString($source);
-        self::assertStringContainsString('$this->validator->normalizeAndValidate(', $source);
+        self::assertStringContainsString('$this->validator->normalize(', $source);
         self::assertStringContainsString('$this->runner->run(', $source);
+        self::assertSame(1, \substr_count($source, '$this->validator->'));
+        self::assertSame(1, \substr_count($source, '->run('));
+
+        $normalization = \strpos($source, '$this->validator->normalize(');
+        $buffer = \strpos($source, 'new CommandOutputBuffer()');
+        $dispatch = \strpos($source, '$this->runner->run(');
+
+        self::assertNotFalse($normalization);
+        self::assertNotFalse($buffer);
+        self::assertNotFalse($dispatch);
+        self::assertLessThan($buffer, $normalization);
+        self::assertLessThan($dispatch, $buffer);
         foreach (
             [
                 '->runUnitOfWork(',
                 '->beginUnitOfWork(',
                 '->afterUnitOfWork(',
                 '->get(',
+                '->validate(',
+                '->normalizeForWorkflow(',
+                '->normalizeAndValidate(',
                 '->startSpan(',
                 '->increment(',
                 '->observe(',
@@ -205,6 +280,23 @@ final class WorkflowRunExecutesEveryStepThroughCommandRunnerTest extends TestCas
         ) {
             self::assertStringNotContainsString($forbidden, $source);
         }
+        $runnerPath = new \ReflectionClass(CommandRunner::class)->getFileName();
+        self::assertIsString($runnerPath);
+
+        $runnerSource = \file_get_contents($runnerPath);
+        self::assertIsString($runnerSource);
+
+        $validationCall = '$this->validator->validate($descriptor, $input);';
+        $validation = \strpos($runnerSource, $validationCall);
+        $serviceResolution = \strpos($runnerSource, '$this->container->get(');
+        $uow = \strpos($runnerSource, '$this->runtime->runUnitOfWork(');
+
+        self::assertSame(1, \substr_count($runnerSource, $validationCall));
+        self::assertNotFalse($validation);
+        self::assertNotFalse($serviceResolution);
+        self::assertNotFalse($uow);
+        self::assertLessThan($serviceResolution, $validation);
+        self::assertLessThan($uow, $validation);
     }
 
     /** @param list<string> $subjects */

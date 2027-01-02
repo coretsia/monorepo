@@ -26,8 +26,8 @@ This is an operational guide. Normative route admission, grouping, artifact, and
 
 Install the applicable runtime packages and select runtime modules through the effective target-local bootstrap configuration. Composer installation alone does not enable a module.
 
-- The command-owning `console` target needs `platform.cli` and `platform.routing` in its effective `ModulePlan`.
-- Each `web` or `api` target whose routes are to be compiled needs `platform.routing` and any intended route-contributing runtime modules in its own effective `ModulePlan`.
+- Kernel requires `platform.cli` for the mandatory Console source host independently of explicit configured Console membership. `RoutingConsoleServiceProvider` supplies route commands through its enabled Console contribution declaration; the Console `ModulePlan` does not need `platform.routing`.
+- Each `web` or `api` target whose routes are to be validated or compiled must belong to effective project membership and successfully resolve its own `ModulePlan` with `platform.routing` and any intended route-contributing runtime modules, subject to applicable Console owner exclusion.
 - Application-owned route providers are declared separately through the selected-target `apps/providers.php` application provider declaration. They are not runtime modules and do not participate in `ModulePlan` dependency closure.
 - For an HTTP runtime, select `platform.http` independently and provide the intended HTTP runtime driver and compatible PSR-7/17 factory bindings. Routing does not supply these bindings or select HTTP.
 - Routing requires `core.foundation`, `core.kernel`, and `platform.redaction` through the module dependency graph.
@@ -42,17 +42,10 @@ declare(strict_types=1);
 
 return [
     'activeTargets' => [
-        'console',
         'web',
         'api',
     ],
     'moduleOverrides' => [
-        'console' => [
-            'include' => [
-                'platform.cli',
-                'platform.routing',
-            ],
-        ],
         'web' => [
             'include' => [
                 'platform.http',
@@ -69,9 +62,9 @@ return [
 ];
 ```
 
-Merge these entries into the application's existing configuration, retaining unrelated active targets, presets, and overrides. This example selects both HTTP targets; omit a target from the example when the application does not use it. Keep include and exclude selections consistent. Do not edit Kernel-owned canonical preset resources to activate Routing.
+Merge these entries into the application's existing configuration, retaining unrelated active targets, presets, and overrides. This example selects both HTTP targets without requiring explicit Console membership; omit a target from the example when the application does not use it. The canonical Micro preset selects HTTP and Routing by default for Web and API. Explicit target-local inclusions support compositions whose effective preset does not select them. Keep include and exclude selections consistent. Do not edit Kernel-owned canonical preset resources to activate Routing.
 
-After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile catalog-managed runtime module dependencies for the intended active targets. Run these operations only when the effective selections of all active targets contain catalog-known modules:
+After the Skeleton's Kernel-only Composer bootstrap is installed, reconcile catalog-managed runtime module dependencies across effective project membership, including the mandatory Console source host. Run these operations only when the effective selections of all targets in effective project membership contain catalog-known modules:
 
 ```bash
 php coretsia plan
@@ -81,15 +74,17 @@ php coretsia apply
 
 `apply` is the effectful Composer operation. DependencySync rejects an effective runtime module selection containing a module absent from the release installation catalog. Application-owned provider classes are loaded through the root project's Composer autoload configuration and declared separately in `apps/providers.php`; they are not `ModuleId` values and do not participate in DependencySync installation planning. Install any application-owned code dependencies through the root project's Composer composition before compiling routes.
 
-Verify the effective module selections:
+Verify the available command catalog and the effective module selections for the intended Routing targets:
 
 ```bash
-php coretsia debug:modules --target=console
+php coretsia list
 php coretsia debug:modules --target=web
 php coretsia debug:modules --target=api
 ```
 
-The Console plan owns command availability, not the declarations compiled for `web` or `api`. The commands boot the explicitly selected target's source host using its effective configuration, enabled modules, and authoritative environment. Source compilation itself does not require an existing HTTP runtime or a loaded Kernel artifact generation.
+Run the target-specific diagnostics only for targets in effective project membership.
+
+The available command catalog reflects admitted Console contributions and their effective target applicability. During execution, the commands boot the explicitly selected target's source host through the canonical Kernel command-target admission boundary, using that target's effective configuration, enabled modules, providers, and authoritative environment. Source compilation itself does not require HTTP runtime-module enablement, an existing HTTP runtime, or a loaded Kernel artifact generation.
 
 ---
 
@@ -420,7 +415,7 @@ return [
 ];
 ```
 
-The declaration contains an ordered list of application definition-provider classes for each canonical target. Kernel admits only the selected target's list and executes application providers after all enabled runtime module providers, preserving the exact declared order. An omitted target contributes no application providers and does not disable that target. Application provider registration does not add a `ModuleId`, alter `ModulePlan`, or participate in runtime module dependency closure or DependencySync installation planning.
+The declaration contains an ordered list of application definition-provider classes for each canonical target. For the selected Web or API target, Kernel admits only that target's list and executes application providers after its enabled runtime module providers, preserving the exact declared order. An omitted target contributes no application providers and does not disable that target. Application provider registration does not add a `ModuleId`, alter `ModulePlan`, or participate in runtime module dependency closure or DependencySync installation planning.
 
 Runtime modules MAY also contribute route providers through their own canonical container definition providers. Application-owned route providers use `apps/providers.php`; they do not need a runtime module identity or Composer package provider metadata.
 
@@ -434,14 +429,14 @@ The route provider identities returned by `CatalogRouteProvider::id()` and `ApiR
 
 ## 5) Validate source declarations without publishing
 
-Run from the Skeleton application root:
+Run from the Skeleton application root for each intended Web or API target that satisfies the prerequisites in section 1:
 
 ```bash
 php coretsia routes:validate --app=web
 php coretsia routes:validate --app=api
 ```
 
-Both commands require an explicit `--app` value of `web` or `api`. `--target` is not a Routing command option. The commands run on a Console source host and select the requested target's source configuration and providers independently of the Console provider set.
+Both commands require an explicit `--app` value of `web` or `api`, even when only one destination is applicable. `--target` is not a Routing command option. `RoutesCommandTargetResolver` uses `KernelOpsHostBooter::bootForCommandTarget()` to admit the actual destination and resolve its target-local source services. Each normal Routing command runs within the existing CLI UnitOfWork; destination source composition, validation, and publication do not open an additional UnitOfWork.
 
 Validation performs the same complete source compilation and admission checks as publication, including the canonical serialized-byte limit. It does not read, create, modify, or delete `routes.php`, create artifact directories, or acquire a route publication lock. It does not verify the deployed route artifact or a Kernel generation. Provider code must remain deterministic and free of effects.
 
@@ -473,7 +468,7 @@ The complete template `/health/{item}` intersects the reserved prefix. Source ad
 
 ## 6) Compile and publish routes
 
-After source validation succeeds, publish the target-local artifacts:
+After source validation succeeds for each eligible Web or API target, publish its target-local artifact:
 
 ```bash
 php coretsia routes:compile --app=web
@@ -524,7 +519,7 @@ php coretsia routes:compile --app=api
 php coretsia cache:verify --target=api
 ```
 
-Run only the sequence for targets being deployed and stop if any command fails. `cache:verify` verifies the Kernel generation, not `routes@1`. Deployment must coordinate both artifacts and must not start a runtime requiring Routing until its target-local route artifact has been successfully published for the intended environment. The fingerprint checks canonical payload, target, environment, and reserved registry; it is not a signature or a freshness comparison against live providers.
+Run only the sequence for an eligible Web or API target being deployed and stop if any command fails. `cache:verify` verifies the Kernel generation, not `routes@1`. Deployment must coordinate both artifacts and must not start a runtime requiring Routing until its target-local route artifact has been successfully published for the intended environment. The fingerprint checks canonical payload, target, environment, and reserved registry; it is not a signature or a freshness comparison against live providers.
 
 The HTTP entrypoint checks `RoutingArtifactReadinessInterface` only when `platform.routing` is enabled in the effective runtime `ModulePlan`. Readiness consumes the same shared immutable route table as the router. Missing or invalid required artifacts or readiness bindings prevent HTTP startup. If Routing is not selected, HTTP does not require its artifact. This guide assumes an application-owned HTTP entrypoint and compatible driver/factory setup; it does not introduce a Skeleton front controller or HTTP dispatch implementation.
 
@@ -590,7 +585,7 @@ Routing does not construct application 404/405 responses or HTTP Allow headers. 
 
 ### 8.1 Routing commands are unavailable or the target is rejected
 
-Verify installed dependencies and the effective Console plan, then check the explicitly selected `web` or `api` plan. Routing must be enabled on both the command-owning Console and the selected target. Do not use `--target` or omit `--app` for Routing commands.
+Verify the installed dependencies and available command catalog. Check that the selected `web` or `api` target belongs to effective project membership, that its successfully resolved `ModulePlan` enables `platform.routing`, and that applicable Console owner exclusion does not block the contribution. Do not enable Routing in Console solely to obtain its commands. Use the explicit `--app` selector; Routing commands do not accept `--target`.
 
 ### 8.2 Missing routes or unexpected precedence
 

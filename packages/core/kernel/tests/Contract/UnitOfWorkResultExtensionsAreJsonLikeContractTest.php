@@ -164,7 +164,7 @@ final class UnitOfWorkResultExtensionsAreJsonLikeContractTest extends TestCase
 
     public function testExtensionsRejectObjectsWithoutLeakingObjectDetails(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-object-secret-value';
         };
 

@@ -36,7 +36,6 @@ use Coretsia\Foundation\Filesystem\AtomicFileWriter;
 use Coretsia\Foundation\Filesystem\ScopedFileLock;
 use Coretsia\Foundation\Serialization\StablePhpArrayDumper;
 use Coretsia\Foundation\Serialization\StablePhpArrayParser;
-use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Module\ModulePlan;
@@ -49,9 +48,6 @@ use Coretsia\Platform\Routing\Artifacts\RoutesArtifactWriter;
 use Coretsia\Platform\Routing\Compile\ReservedRoutesGuard;
 use Coretsia\Platform\Routing\Compile\RouteProviderRegistry;
 use Coretsia\Platform\Routing\Compile\RoutesCompiler;
-use Coretsia\Platform\Routing\Console\RoutesCommandTargetResolver;
-use Coretsia\Platform\Routing\Console\RoutesCompileCommand;
-use Coretsia\Platform\Routing\Console\RoutesValidateCommand;
 use Coretsia\Platform\Routing\Observability\RoutingMatchObserver;
 use Coretsia\Platform\Routing\Runtime\CompiledRouter;
 use Coretsia\Platform\Routing\Runtime\CompiledRouteTable;
@@ -202,84 +198,7 @@ final class RoutingServiceProvider implements
                 [self::ref(CompiledRouteTable::class)],
             )
             ->alias(RouterInterface::class, CompiledRouter::class)
-            ->alias(RoutingArtifactReadinessInterface::class, RoutingArtifactReadiness::class)
-            ->classMethodFactory(
-                RoutesCommandTargetResolver::class,
-                RoutingServiceFactory::class,
-                'commandTargetResolver',
-                [
-                    self::ref(RuntimePathContext::class),
-                    self::ref(RuntimeDiagnosticsInput::class),
-                    self::ref(ModulePlan::class),
-                ],
-            )
-            ->classMethodFactory(
-                RoutesCompileCommand::class,
-                RoutingServiceFactory::class,
-                'compileCommand',
-                [self::ref(RoutesCommandTargetResolver::class)],
-            )
-            ->classMethodFactory(
-                RoutesValidateCommand::class,
-                RoutingServiceFactory::class,
-                'validateCommand',
-                [self::ref(RoutesCommandTargetResolver::class)],
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                RoutesCompileCommand::class,
-                meta: self::commandMeta(
-                    RoutesCompileCommand::NAME,
-                    RoutesCompileCommand::SUMMARY,
-                    RoutesCompileCommand::GROUP,
-                    RoutesCompileCommand::HIDDEN,
-                    RoutesCompileCommand::ARGUMENTS,
-                    RoutesCompileCommand::OPTIONS,
-                ),
-            )
-            ->tag(
-                ReservedTags::CLI_COMMAND,
-                RoutesValidateCommand::class,
-                meta: self::commandMeta(
-                    RoutesValidateCommand::NAME,
-                    RoutesValidateCommand::SUMMARY,
-                    RoutesValidateCommand::GROUP,
-                    RoutesValidateCommand::HIDDEN,
-                    RoutesValidateCommand::ARGUMENTS,
-                    RoutesValidateCommand::OPTIONS,
-                ),
-            );
-    }
-
-    /**
-     * @param list<array<string, mixed>> $arguments
-     * @param list<array<string, mixed>> $options
-     *
-     * @return array{
-     *     name: string,
-     *     summary: string,
-     *     group: string,
-     *     hidden: bool,
-     *     arguments: list<array<string, mixed>>,
-     *     options: list<array<string, mixed>>
-     * }
-     */
-    private static function commandMeta(
-        string $name,
-        string $summary,
-        string $group,
-        bool $hidden,
-        array $arguments,
-        array $options,
-    ): array {
-        return compact(
-            'name',
-            'summary',
-            'group',
-            'hidden',
-            'arguments',
-            'options',
-        );
+            ->alias(RoutingArtifactReadinessInterface::class, RoutingArtifactReadiness::class);
     }
 
     private static function ref(string $serviceId): ContainerValueReference

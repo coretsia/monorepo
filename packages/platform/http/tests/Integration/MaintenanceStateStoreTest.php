@@ -18,10 +18,13 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Http\Tests\Integration;
 
+use Coretsia\Contracts\Cli\Input\InputInterface;
+use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Filesystem\Exception\ScopedFileLockException;
 use Coretsia\Foundation\Filesystem\ScopedFileLock;
 use Coretsia\Foundation\Serialization\StableJsonEncoder;
 use Coretsia\Kernel\Runtime\RuntimePathContext;
+use Coretsia\Platform\Http\Console\MaintenanceEnableCommand;
 use Coretsia\Platform\Http\Exception\MaintenanceStateUnavailableException;
 use Coretsia\Platform\Http\Maintenance\MaintenanceMessage;
 use Coretsia\Platform\Http\Maintenance\MaintenanceStateStore;
@@ -125,6 +128,59 @@ final class MaintenanceStateStoreTest extends TestCase
         } finally {
             self::assertTrue(\chdir($cwd));
         }
+    }
+
+    public function testConsoleAndHttpRuntimeStoresShareOneProjectStateAcrossArtifactRoots(): void
+    {
+        $stores = [];
+        foreach (['console', 'web', 'api'] as $target) {
+            $stores[$target] = new MaintenanceStateStore(
+                new RuntimePathContext($this->root, $this->root . '/var/cache/' . $target),
+                new ScopedFileLock(),
+            );
+            $this->assertInactive($stores[$target]);
+        }
+
+        $options = ['message' => 'Scheduled notice', 'retry-after' => '60'];
+        $input = $this->createStub(InputInterface::class);
+        $input->method('commandName')->willReturn(MaintenanceEnableCommand::NAME);
+        $input->method('arguments')->willReturn([]);
+        $input->method('options')->willReturn($options);
+        $input->method('hasOption')->willReturnCallback(
+            static fn (string $name): bool => \array_key_exists($name, $options),
+        );
+        $input->method('option')->willReturnCallback(
+            static fn (string $name): ?string => $options[$name] ?? null,
+        );
+        $output = $this->createMock(OutputInterface::class);
+        $output->expects(self::never())->method('error');
+        $output->expects(self::once())->method('json')->with(self::identicalTo(['enabled' => true]));
+
+        self::assertSame(0, new MaintenanceEnableCommand($stores['console'])->run($input, $output));
+
+        $directory = $this->directory();
+        $message = new MaintenanceMessage(1, 'Scheduled notice', 60);
+        $bytes = StableJsonEncoder::encodeStableMap($message->toArray());
+        self::assertSame('', \file_get_contents($directory . '/enabled'));
+        self::assertSame($bytes, \file_get_contents($directory . '/message.json'));
+        self::assertFileExists($directory . '/maintenance.lock');
+        $lock = self::identity($directory . '/maintenance.lock');
+
+        foreach ($stores as $store) {
+            $this->assertActive($store, 'valid', $message);
+        }
+        $this->assertEntries(['enabled', 'maintenance.lock', 'message.json']);
+
+        $stores['console']->disable();
+
+        foreach ($stores as $store) {
+            $this->assertInactive($store);
+        }
+        self::assertSame($bytes, \file_get_contents($directory . '/message.json'));
+        self::assertSame($lock, self::identity($directory . '/maintenance.lock'));
+        $this->assertEntries(['maintenance.lock', 'message.json']);
+        self::assertDirectoryDoesNotExist($this->root . '/var/cache');
+        self::assertSame(['.', '..', 'maintenance'], \scandir($this->root . '/var'));
     }
 
     public function testMissingAndRelativeRootsNeverCreateState(): void

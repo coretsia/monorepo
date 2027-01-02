@@ -33,6 +33,7 @@ use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Filesystem\ScopedFileLock;
 use Coretsia\Foundation\Serialization\StablePhpArrayParser;
+use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Boot\AppTarget;
@@ -53,9 +54,11 @@ use Coretsia\Kernel\Runtime\RuntimePathContext;
 use Coretsia\Platform\Routing\Artifacts\RoutesArtifactWriter;
 use Coretsia\Platform\Routing\Compile\RouteProviderRegistry;
 use Coretsia\Platform\Routing\Compile\RoutesCompiler;
+use Coretsia\Platform\Routing\Console\RoutesCommandTargetResolver;
 use Coretsia\Platform\Routing\Console\RoutesCompileCommand;
 use Coretsia\Platform\Routing\Console\RoutesValidateCommand;
 use Coretsia\Platform\Routing\Exception\RoutesCommandTargetInvalidException;
+use Coretsia\Platform\Routing\Provider\RoutingServiceFactory;
 use Coretsia\Platform\Routing\Provider\RoutingServiceProvider;
 use Coretsia\Platform\Routing\Runtime\CompiledRouter;
 use Coretsia\Platform\Routing\Runtime\CompiledRouteTable;
@@ -109,6 +112,17 @@ final class RoutingSourceCompiledContainerParityTest extends TestCase
         $artifactRoot = $root . '/var/routing-cache/web';
         $generation = RoutingIntegrationFixture::generationBytes($artifactRoot);
         $graph = new StablePhpArrayParser()->parse($generation['container.php'])['payload'];
+        $commandServices = [
+            RoutesCommandTargetResolver::class,
+            RoutesCompileCommand::class,
+            RoutesValidateCommand::class,
+        ];
+        foreach ($commandServices as $id) {
+            self::assertArrayNotHasKey($id, $graph['services']);
+            self::assertArrayNotHasKey($id, $graph['aliases']);
+        }
+        self::assertArrayNotHasKey(ReservedTags::CLI_COMMAND, $graph['tags']);
+
         self::assertSame(CompiledRouter::class, $graph['aliases'][RouterInterface::class]);
         self::assertSame(RoutingArtifactReadiness::class, $graph['aliases'][RoutingArtifactReadinessInterface::class]);
         self::assertSame([
@@ -178,6 +192,12 @@ final class RoutingSourceCompiledContainerParityTest extends TestCase
         }
         $compiled = new ArtifactRuntimeBooter()->boot(new ArtifactRuntimeInput($root, $artifactRoot));
         foreach ([$source, $compiled] as $container) {
+            self::assertInstanceOf(Container::class, $container);
+            self::assertFalse($container->get(ModulePlan::class)->hasEnabledModule('platform.cli'));
+            foreach ($commandServices as $id) {
+                self::assertNotContains($id, $container->serviceIds());
+            }
+            self::assertSame([], $container->get(TagRegistry::class)->all(ReservedTags::CLI_COMMAND));
             self::assertSame($container->get(CompiledRouter::class), $container->get(RouterInterface::class));
             $ready = $container->get(RoutingArtifactReadinessInterface::class);
             self::assertSame($container->get(RoutingArtifactReadiness::class), $ready);
@@ -217,6 +237,8 @@ final class RoutingSourceCompiledContainerParityTest extends TestCase
                 self::assertSame('z.web', $b?->name());
             }
         }
+        $consoleSource = RoutingIntegrationFixture::source($root, AppTarget::Console);
+
         // Source bootstrap must not be entered by command construction or by an artifact-runtime command.
         $marker = $root . '/source-booted';
         RoutingIntegrationFixture::write(
@@ -229,27 +251,58 @@ final class RoutingSourceCompiledContainerParityTest extends TestCase
         $console = new ArtifactRuntimeBooter()->boot(
             new ArtifactRuntimeInput($root, $root . '/var/routing-cache/console'),
         );
-        foreach ([$source, $compiled, $console] as $container) {
+        foreach ([$consoleSource, $console] as $container) {
+            self::assertInstanceOf(Container::class, $container);
+            $plan = $container->get(ModulePlan::class);
+            self::assertSame('console', $plan->app());
+            self::assertTrue($plan->hasEnabledModule('platform.cli'));
+            self::assertFalse($plan->hasEnabledModule('platform.routing'));
+            self::assertFalse($container->get(ConfigRepositoryInterface::class)->has('routing'));
+            foreach ($commandServices as $id) {
+                self::assertContains($id, $container->serviceIds());
+            }
+            foreach (
+                [
+                    RoutesCompiler::class,
+                    RoutesArtifactWriter::class,
+                    RouteProviderRegistry::class,
+                    CompiledRouter::class,
+                ] as $id
+            ) {
+                self::assertNotContains($id, $container->serviceIds());
+            }
             self::assertInstanceOf(RoutesCompileCommand::class, $container->get(RoutesCompileCommand::class));
             self::assertInstanceOf(RoutesValidateCommand::class, $container->get(RoutesValidateCommand::class));
             self::assertFileDoesNotExist($marker);
         }
         self::assertTrue($console->get(RuntimeDiagnosticsInput::class)->artifactGenerationLoaded());
         self::assertSame('console', $console->get(ModulePlan::class)->app());
-        foreach ([$compiled, $console] as $container) {
-            $output = new RoutingCompileOutput();
-            self::assertSame(1, $container->get(RoutesCompileCommand::class)->run(new RoutingCompileInput(), $output));
-            self::assertSame(
-                [
-                    [
-                        RoutesCommandTargetInvalidException::ERROR_CODE,
-                        RoutesCommandTargetInvalidException::REASON_HOST_INVALID,
-                    ],
-                ],
-                $output->errors,
-            );
-            self::assertFileDoesNotExist($marker);
+        $resolver = RoutingServiceFactory::commandTargetResolver(
+            $source->get(RuntimePathContext::class),
+            $source->get(RuntimeDiagnosticsInput::class),
+            $source->get(ModulePlan::class),
+        );
+        try {
+            $resolver->resolve(new RoutingCompileInput(), RoutesCompileCommand::NAME);
+            self::fail('Non-Console host accepted as a Routing command source.');
+        } catch (RoutesCommandTargetInvalidException $exception) {
+            self::assertSame(RoutesCommandTargetInvalidException::ERROR_CODE, $exception->errorCode());
+            self::assertSame(RoutesCommandTargetInvalidException::REASON_HOST_INVALID, $exception->reason());
         }
+        self::assertFileDoesNotExist($marker);
+
+        $output = new RoutingCompileOutput();
+        self::assertSame(1, $console->get(RoutesCompileCommand::class)->run(new RoutingCompileInput(), $output));
+        self::assertSame(
+            [
+                [
+                    RoutesCommandTargetInvalidException::ERROR_CODE,
+                    RoutesCommandTargetInvalidException::REASON_HOST_INVALID,
+                ],
+            ],
+            $output->errors,
+        );
+        self::assertFileDoesNotExist($marker);
         self::assertSame($generation, RoutingIntegrationFixture::generationBytes($artifactRoot));
     }
 }

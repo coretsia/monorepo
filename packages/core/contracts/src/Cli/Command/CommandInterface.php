@@ -43,6 +43,8 @@ use Coretsia\Contracts\Cli\Output\OutputInterface;
  *   - public const bool HIDDEN;
  *   - public const array ARGUMENTS;
  *   - public const array OPTIONS;
+ *   - public const array SCOPE;
+ * - SCOPE MUST conform to the canonical cli.command owner schema;
  * - name() MUST return self::NAME;
  * - provider tag metadata `name` MUST match CommandInterface::name();
  * - provider tag metadata MUST reference command class constants instead of
@@ -57,6 +59,11 @@ use Coretsia\Contracts\Cli\Output\OutputInterface;
  *     public const bool HIDDEN = false;
  *     public const array ARGUMENTS = [];
  *     public const array OPTIONS = [];
+ *     public const array SCOPE = [
+ *         'kind' => 'target',
+ *         'targets' => [['app' => 'worker']],
+ *         'selector' => null,
+ *     ];
  *
  *     public function name(): string
  *     {
@@ -93,5 +100,8 @@ interface CommandInterface
      *
      * @return int Process exit code in the range 0..255. Zero means success; non-zero means failure.
      */
-    public function run(InputInterface $input, OutputInterface $output): int;
+    public function run(
+        InputInterface $input,
+        OutputInterface $output,
+    ): int;
 }

@@ -18,12 +18,26 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Tests\Integration;
 
+use Coretsia\Contracts\Module\ManifestReaderInterface;
+use Coretsia\Contracts\Module\ModuleManifest;
+use Coretsia\Foundation\Container\ContainerBuilder;
+use Coretsia\Foundation\Provider\FoundationServiceProvider;
+use Coretsia\Kernel\Artifacts\Generation\ArtifactGeneration;
+use Coretsia\Kernel\Artifacts\Generation\ArtifactGenerationLocator;
+use Coretsia\Kernel\Boot\AppTarget;
+use Coretsia\Kernel\Boot\BootstrapInput;
+use Coretsia\Kernel\Provider\KernelServiceFactory;
+use Coretsia\Kernel\Provider\KernelServiceProvider;
 use Coretsia\Kernel\Tests\Fixtures\ContainerDefinitionProviderFixture;
 use PHPUnit\Framework\TestCase;
 
 final class KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest extends TestCase
 {
     public static int $declarationReads = 0;
+    public static int $bootstrapReads = 0;
+
+    /** @var list<string> */
+    public static array $projectTargets = ['web'];
 
     public function testVerifyUsesExactlyOnePreparedModuleResolutionSnapshot(): void
     {
@@ -38,12 +52,48 @@ final class KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest extends T
         $verifyOperation = self::between($operation, 'public function verify', 'private function prepare');
         $prepare = self::between($operation, 'private function prepare', "\n}");
 
+        self::assertSame(
+            1,
+            \preg_match_all('/\$this->kernelArtifactOperation->verify\s*\(/', $verifyFacade),
+        );
         self::assertStringContainsString('$this->kernelArtifactOperation->verify($input)', $verifyFacade);
         self::assertStringNotContainsString('moduleResolutionOrchestrator->resolve', $verifyFacade);
 
         self::assertSame(1, \substr_count($verifyOperation, '$this->prepare($input)'));
-        self::assertSame(1, \substr_count($prepare, '$this->moduleResolutionOrchestrator->resolve('));
-        self::assertSame(1, \substr_count($prepare, '$this->bootstrapConfigResolver->resolve('));
+        self::assertSame(1, \preg_match_all('/\$this->bootstrapSourceResolver->resolve\s*\(/', $prepare));
+        self::assertSame(1, \preg_match_all('/\$this->bootstrapConfigResolver->resolve\s*\(/', $prepare));
+        self::assertSame(1, \preg_match_all('/\$this->moduleResolutionOrchestrator->resolve\s*\(/', $prepare));
+        self::assertSame(
+            1,
+            \preg_match_all('/\$this->moduleResolutionOrchestrator->resolveForContainerComposition\s*\(/', $prepare),
+        );
+        self::assertSame(1, \preg_match_all('/\$this->configSourceLocationBuilder->build\s*\(/', $prepare));
+
+        self::assertMatchesRegularExpression(
+            '/\$snapshot\s*=\s*\$this->bootstrapSourceResolver->resolve\(\s*'
+            . '\$input\s*,\s*\$this->kernelConfig\s*,?\s*\)\s*;/s',
+            $prepare,
+        );
+        self::assertMatchesRegularExpression(
+            '/\$bootstrapConfig\s*=\s*\$this->bootstrapConfigResolver->resolve\(\s*'
+            . '\$input\s*,\s*\$this->kernelConfig\s*,\s*\$snapshot\s*,?\s*\)\s*;/s',
+            $prepare,
+        );
+        self::assertMatchesRegularExpression(
+            '/\$moduleResolution\s*=\s*\$bootstrapConfig->appTarget\(\)\s*===\s*AppTarget::Console\s*'
+            . '\?\s*\$this->moduleResolutionOrchestrator->resolveForContainerComposition\(\s*'
+            . 'bootstrapConfig:\s*\$bootstrapConfig\s*,\s*'
+            . 'snapshot:\s*\$snapshot\s*,\s*'
+            . 'bootstrapConfigResolver:\s*\$this->bootstrapConfigResolver\s*,\s*'
+            . 'kernelConfig:\s*\$this->kernelConfig\s*,?\s*\)\s*'
+            . ':\s*\$this->moduleResolutionOrchestrator->resolve\(\s*\$bootstrapConfig\s*,?\s*\)\s*;/s',
+            $prepare,
+        );
+        self::assertMatchesRegularExpression(
+            '/\$configSources\s*=\s*\$this->configSourceLocationBuilder->build\(\s*'
+            . '\$bootstrapConfig\s*,\s*\$moduleResolution\s*,?\s*\)\s*;/s',
+            $prepare,
+        );
 
         self::assertStringContainsString(
             "bootstrapConfig: \$prepared['bootstrapConfig']",
@@ -121,7 +171,7 @@ final class KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest extends T
 
         self::assertSame(
             1,
-            \substr_count($orchestrator, '$this->manifestReader->read()'),
+            \preg_match_all('/\$this->manifestReader->read\s*\(/', $orchestrator),
         );
         self::assertStringNotContainsString('ManifestReaderInterface', $graphCompiler);
         self::assertStringNotContainsString('providerPlanResolver', $verifier);
@@ -135,6 +185,159 @@ final class KernelOpsCacheVerifyUsesSingleModuleResolutionSnapshotTest extends T
         );
         self::assertStringNotContainsString('ArtifactCompiler', $verifier);
         self::assertStringNotContainsString('ArtifactGenerationPublisher', $verifier);
+    }
+
+    public function testConsoleVerifyUsesOneSnapshotAndDetectsContributionProjectionDrift(): void
+    {
+        $root = ArtifactPipelineTestSupport::temporaryRoot('verify-console-composition-snapshot');
+        self::$bootstrapReads = 0;
+        self::$declarationReads = 0;
+        self::$projectTargets = ['web'];
+
+        try {
+            ArtifactPipelineTestSupport::writePhpReturn(
+                $root . '/config/logging.php',
+                ['driver' => 'null'],
+            );
+
+            $configPath = $root . '/config/app.php';
+
+            self::assertIsInt(
+                \file_put_contents(
+                    $configPath,
+                    '<?php ++\\' . self::class . '::$bootstrapReads; return ['
+                    . '"preset" => "micro", '
+                    . '"activeTargets" => \\' . self::class . '::$projectTargets];',
+                ),
+            );
+
+            self::assertTrue(\mkdir($root . '/apps', 0777, true));
+            self::assertIsInt(
+                \file_put_contents(
+                    $root . '/apps/providers.php',
+                    '<?php ++\\' . self::class . '::$declarationReads; return ["console" => []];',
+                ),
+            );
+
+            $metadataReads = 0;
+            $reader = $this->createMock(ManifestReaderInterface::class);
+            $reader
+                ->expects($this->exactly(3))
+                ->method('read')
+                ->willReturnCallback(
+                    static function () use (&$metadataReads): ModuleManifest {
+                        ++$metadataReads;
+
+                        return KernelServiceFactory::composerManifestReader()->read();
+                    },
+                );
+
+            $builder = new ContainerBuilder(config: [
+                'foundation' => require \dirname(__DIR__, 3) . '/foundation/config/foundation.php',
+                'kernel' => require \dirname(__DIR__, 2) . '/config/kernel.php',
+            ]);
+            $builder->registerProviders([
+                new FoundationServiceProvider(),
+                new KernelServiceProvider(),
+            ]);
+            $builder->instance(ManifestReaderInterface::class, $reader);
+
+            $container = $builder->build();
+            $operation = KernelServiceFactory::kernelArtifactOperation(
+                container: $container,
+                requireProjectTarget: true,
+            );
+
+            $input = new BootstrapInput($root, AppTarget::Console);
+            $artifactRoot = $root . '/var/cache/console';
+
+            $compiled = $operation->compile($input);
+
+            self::assertSame(1, self::$bootstrapReads);
+            self::assertSame(1, self::$declarationReads);
+            self::assertSame(1, $metadataReads);
+            self::assertSame('micro', $compiled['effectivePreset']);
+
+            $locator = $container->get(ArtifactGenerationLocator::class);
+
+            self::assertInstanceOf(ArtifactGenerationLocator::class, $locator);
+
+            $generation = $locator->locate($artifactRoot);
+
+            self::assertInstanceOf(ArtifactGeneration::class, $generation);
+            self::assertSame($compiled['generationId'], $generation->generationId()->value());
+
+            $paths = [
+                $artifactRoot . '/current',
+                $generation->moduleManifestPath(),
+                $generation->configPath(),
+                $generation->containerPath(),
+                $generation->generationManifestPath(),
+            ];
+
+            $bytes = \array_map(\file_get_contents(...), $paths);
+
+            foreach ($bytes as $content) {
+                self::assertIsString($content);
+            }
+
+            $source = \file_get_contents($configPath);
+
+            self::assertIsString($source);
+
+            $clean = $operation->verify($input);
+
+            self::assertSame(2, self::$bootstrapReads);
+            self::assertSame(2, self::$declarationReads);
+            self::assertSame(2, $metadataReads);
+            self::assertSame('clean', $clean['outcome']);
+            self::assertTrue($clean['clean']);
+            self::assertFalse($clean['dirty']);
+            self::assertFalse($clean['invalid']);
+            self::assertSame($compiled['generationId'], $clean['expectedGenerationId']);
+            self::assertSame($compiled['generationId'], $clean['currentGenerationId']);
+            self::assertSame($bytes, \array_map(\file_get_contents(...), $paths));
+
+            // Change effective foreign owner participation without changing source bytes.
+            self::$projectTargets = ['api'];
+
+            self::assertSame($source, \file_get_contents($configPath));
+
+            $dirty = $operation->verify($input);
+
+            self::assertSame(3, self::$bootstrapReads);
+            self::assertSame(3, self::$declarationReads);
+            self::assertSame(3, $metadataReads);
+            self::assertSame('micro', $dirty['effectivePreset']);
+            self::assertSame('dirty', $dirty['outcome']);
+            self::assertFalse($dirty['clean']);
+            self::assertTrue($dirty['dirty']);
+            self::assertFalse($dirty['invalid']);
+            self::assertNotSame($compiled['generationId'], $dirty['expectedGenerationId']);
+            self::assertSame($compiled['generationId'], $dirty['currentGenerationId']);
+            self::assertCount(4, $dirty['artifacts']);
+
+            foreach ($dirty['artifacts'] as $artifact) {
+                self::assertSame('dirty', $artifact['status']);
+                self::assertSame('fingerprint_mismatch', $artifact['reason']);
+            }
+
+            $current = $locator->locate($artifactRoot);
+
+            self::assertInstanceOf(ArtifactGeneration::class, $current);
+            self::assertSame($compiled['generationId'], $current->generationId()->value());
+            self::assertSame($bytes, \array_map(\file_get_contents(...), $paths));
+            self::assertDirectoryDoesNotExist(
+                $artifactRoot . '/generations/' . $dirty['expectedGenerationId'],
+            );
+            self::assertDirectoryDoesNotExist($root . '/var/cache/api');
+            self::assertDirectoryDoesNotExist($root . '/var/cache/web');
+        } finally {
+            self::$bootstrapReads = 0;
+            self::$declarationReads = 0;
+            self::$projectTargets = ['web'];
+            ArtifactPipelineTestSupport::removeTree($root);
+        }
     }
 
     public function testVerifyReadsSelectedApplicationDeclarationOnceAndDoesNotPublish(): void

@@ -25,12 +25,23 @@ return [
         'core.kernel',
     ],
     'modules' => [
-        'platform.cli',
-        'platform.http',
-        'platform.http-app',
         'platform.logging',
-        'platform.problem-details',
-        'platform.routing',
+    ],
+    'targetModules' => [
+        'api' => [
+            'platform.http',
+            'platform.http-app',
+            'platform.problem-details',
+            'platform.routing',
+        ],
+        'console' => [],
+        'web' => [
+            'platform.http',
+            'platform.http-app',
+            'platform.problem-details',
+            'platform.routing',
+        ],
+        'worker' => [],
     ],
     'featureBundles' => [
         'observability' => 'minimal',

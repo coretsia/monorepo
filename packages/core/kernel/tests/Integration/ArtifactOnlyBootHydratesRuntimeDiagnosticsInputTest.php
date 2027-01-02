@@ -177,12 +177,6 @@ final class ArtifactOnlyBootHydratesRuntimeDiagnosticsInputTest extends TestCase
             $root . '/config/app.php',
             [
                 'appEnv' => $appEnv,
-                'moduleOverrides' => [
-                    'console' => [
-                        'include' => [],
-                        'exclude' => ['platform.http', 'platform.http-app', 'platform.problem-details'],
-                    ],
-                ],
             ],
         );
         ArtifactPipelineTestSupport::writePhpReturn($root . '/config/logging.php', ['driver' => 'null']);

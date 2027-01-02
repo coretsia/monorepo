@@ -109,7 +109,7 @@ final class RouteProviderRegistryTest extends TestCase
             'b' => self::provider('same', []),
         ]), RouteDefinitionInvalidException::REASON_PROVIDER_IDENTITY_DUPLICATE);
         self::assertRejected(self::registry([
-            'provider' => new class() implements RouteProviderInterface {
+            'provider' => new class () implements RouteProviderInterface {
                 public function id(): string
                 {
                     return 'valid';
@@ -122,7 +122,7 @@ final class RouteProviderRegistryTest extends TestCase
             },
         ]), RouteDefinitionInvalidException::REASON_PROVIDER_OUTPUT_INVALID);
         self::assertRejected(self::registry([
-            'provider' => new class() implements RouteProviderInterface {
+            'provider' => new class () implements RouteProviderInterface {
                 public function id(): string
                 {
                     throw new \RuntimeException('private identity failure');
@@ -184,7 +184,7 @@ final class RouteProviderRegistryTest extends TestCase
     /** @param array<mixed> $routes */
     private static function provider(string $id, array $routes): RouteProviderInterface
     {
-        return new class($id, $routes) implements RouteProviderInterface {
+        return new class ($id, $routes) implements RouteProviderInterface {
             public function __construct(private readonly string $identity, private readonly array $output)
             {
             }

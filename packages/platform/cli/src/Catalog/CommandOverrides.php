@@ -23,8 +23,10 @@ use Coretsia\Platform\Cli\Exception\CliConfigInvalidException;
 /**
  * Stateless validated catalog-view overlay for CLI command descriptors.
  *
- * Only summary, hidden, and group can be replaced. Base descriptors, command
- * identity, arguments, options, and original tag metadata remain unchanged.
+ * Only summary, hidden, and group can be replaced. Every override is validated
+ * independently of registration; valid overrides for unregistered commands
+ * remain unapplied. Base descriptors, command identity, static scope,
+ * availability, arguments, options, and original tag metadata remain unchanged.
  *
  * @internal
  */
@@ -47,7 +49,6 @@ final class CommandOverrides
             if (
                 !\is_string($name)
                 || !CommandTagSchema::isValidName($name)
-                || !isset($descriptors[$name])
                 || !\is_array($fields)
                 || ($fields !== [] && \array_is_list($fields))
             ) {
@@ -66,6 +67,10 @@ final class CommandOverrides
                 ) {
                     throw self::invalid();
                 }
+            }
+
+            if (!isset($descriptors[$name])) {
+                continue;
             }
 
             $base = $descriptors[$name];

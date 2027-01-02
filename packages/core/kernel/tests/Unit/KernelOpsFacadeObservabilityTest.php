@@ -200,7 +200,7 @@ final class KernelOpsFacadeObservabilityTest extends TestCase
             configSourceLocationBuilder: self::uninitialized(ConfigSourceLocationBuilder::class),
             kernelArtifactOperation: self::uninitialized(KernelArtifactOperation::class),
             kernelConfig: [],
-            contextAccessor: new class() implements ContextAccessorInterface {
+            contextAccessor: new class () implements ContextAccessorInterface {
                 public function has(string $key): bool
                 {
                     return false;
@@ -211,7 +211,7 @@ final class KernelOpsFacadeObservabilityTest extends TestCase
                     throw new \LogicException('context-value-not-present');
                 }
             },
-            correlationIdProvider: new class() implements CorrelationIdProviderInterface {
+            correlationIdProvider: new class () implements CorrelationIdProviderInterface {
                 public function correlationId(): ?string
                 {
                     return null;
@@ -222,6 +222,7 @@ final class KernelOpsFacadeObservabilityTest extends TestCase
             logger: $logger,
             stopwatch: new Stopwatch(),
             bootstrapSourceResolver: ModeInfrastructureTestSupport::bootstrapSourceResolver(),
+            requireProjectTarget: false,
         );
     }
 

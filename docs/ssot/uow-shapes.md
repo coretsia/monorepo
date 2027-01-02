@@ -215,7 +215,7 @@ The values MUST be compared byte-for-byte.
 
 The values MUST NOT be translated, localized, title-cased, or transport-object-derived.
 
-No other UnitOfWork type value is canonical in this epic.
+No other UnitOfWork type value is canonical.
 
 Adding a new type requires direct update of this SSoT and the corresponding contract tests.
 
@@ -261,7 +261,7 @@ attributes
 
 `startedAtToken` is an internal Kernel lifecycle field. It MUST NOT be exported in context arrays.
 
-No additional canonical context fields exist in this epic.
+No additional canonical context fields are defined.
 
 Runtime adapters MAY derive adapter-specific safe attributes inside `attributes`.
 
@@ -472,7 +472,7 @@ extensions
 
 `error` is optional.
 
-No additional canonical result fields exist in this epic.
+No additional canonical result fields are defined.
 
 Runtime adapters MAY derive adapter-specific safe metadata inside `extensions`.
 
@@ -1258,7 +1258,7 @@ Limit checks MUST be deterministic.
 
 Limit diagnostics MUST be safe and MUST NOT dump raw values.
 
-This epic does not introduce separate config limits for `UnitOfWorkResult.extensions`.
+No separate config limits are defined for `UnitOfWorkResult.extensions`.
 
 `extensions` still MUST be json-like, normalized, and safe.
 

@@ -213,14 +213,34 @@ final class KernelOpsContractsShapeContractTest extends TestCase
             ['__construct', 'errorCode', 'reason'],
             $declaredPublicMethods,
         );
+        $constructor = $reflection->getConstructor();
+
+        self::assertNotNull($constructor);
+        self::assertSame(1, $constructor->getNumberOfParameters());
+        self::assertSame(1, $constructor->getNumberOfRequiredParameters());
+        self::assertSame('reason', $constructor->getParameters()[0]->getName());
+        self::assertNamedType($constructor->getParameters()[0]->getType(), 'string', false);
+
+        foreach (['errorCode', 'reason'] as $accessor) {
+            $method = $reflection->getMethod($accessor);
+
+            self::assertFalse($method->isStatic());
+            self::assertSame(0, $method->getNumberOfParameters());
+            self::assertNamedType($method->getReturnType(), 'string', false);
+        }
+
         self::assertSame('CORETSIA_KERNEL_OPS_FAILED', KernelOpsFailedException::ERROR_CODE);
         self::assertSame('operation-failed', KernelOpsFailedException::REASON_OPERATION_FAILED);
         self::assertSame('host-boot-failed', KernelOpsFailedException::REASON_HOST_BOOT_FAILED);
+        self::assertSame('command-target-ineligible', KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE);
+        self::assertSame('command-owner-not-enabled', KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED);
 
         foreach (
             [
                 KernelOpsFailedException::REASON_OPERATION_FAILED,
                 KernelOpsFailedException::REASON_HOST_BOOT_FAILED,
+                KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE,
+                KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED,
             ] as $reason
         ) {
             $exception = new KernelOpsFailedException($reason);
@@ -231,9 +251,24 @@ final class KernelOpsContractsShapeContractTest extends TestCase
             self::assertNull($exception->getPrevious());
         }
 
-        $this->expectException(\InvalidArgumentException::class);
+        foreach (
+            [
+                'unknown-reason',
+                'worker-target-invalid',
+                'worker-module-not-enabled',
+                'routing-command-target-invalid',
+                'routing-module-not-enabled',
+            ] as $reason
+        ) {
+            try {
+                new KernelOpsFailedException($reason);
 
-        new KernelOpsFailedException('unknown-reason');
+                self::fail('Expected an unsupported Kernel Ops failure reason to be rejected.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('kernel-ops-failed-reason-invalid', $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
+        }
     }
 
     public function testContractsOwnedKernelOpsPortHasNoImplementationDependencies(): void

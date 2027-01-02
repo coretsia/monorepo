@@ -38,6 +38,11 @@ final readonly class MaintenanceDisableCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
+    ];
 
     private const string ERROR_CODE_INVALID = 'CORETSIA_MAINTENANCE_COMMAND_INVALID';
 

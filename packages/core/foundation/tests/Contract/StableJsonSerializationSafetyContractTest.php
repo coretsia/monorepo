@@ -98,7 +98,7 @@ final class StableJsonSerializationSafetyContractTest extends TestCase
 
     public function testEncoderDiagnosticsDoNotExposeRawValuesPayloadsPathsSecretsOrClassNames(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-encoder-secret-token-/tmp/coretsia-secret';
         };
 
@@ -153,7 +153,7 @@ final class StableJsonSerializationSafetyContractTest extends TestCase
 
     public function testNormalizerDiagnosticsDoNotExposeRawValuesPathsSecretsHeadersOrTokens(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-normalizer-secret-token-/tmp/coretsia-secret';
         };
 

@@ -149,7 +149,7 @@ final class ReservedEndpointsRemainOwnedByHttpTest extends TestCase
             $builder->factory('app.action', static function () use ($events): object {
                 $events->append('resolve-action');
 
-                return new class($events) {
+                return new class ($events) {
                     public function __construct(private readonly \ArrayObject $events)
                     {
                     }
@@ -169,7 +169,7 @@ final class ReservedEndpointsRemainOwnedByHttpTest extends TestCase
             $handoffs = new \ArrayObject();
             $builder->instance(
                 'handoff.probe',
-                new class($handoffs) implements MiddlewareInterface {
+                new class ($handoffs) implements MiddlewareInterface {
                     public function __construct(private readonly \ArrayObject $handoffs)
                     {
                     }

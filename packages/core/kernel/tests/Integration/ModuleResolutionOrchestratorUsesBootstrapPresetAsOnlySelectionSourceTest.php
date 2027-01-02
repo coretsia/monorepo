@@ -26,8 +26,8 @@ use Coretsia\Contracts\Observability\Metrics\MeterPortInterface;
 use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Time\Stopwatch;
 use Coretsia\Kernel\Boot\AppTarget;
-use Coretsia\Kernel\Boot\BootstrapConfig;
 use Coretsia\Kernel\Boot\BootstrapEnvSourcePolicy;
+use Coretsia\Kernel\Boot\BootstrapInput;
 use Coretsia\Kernel\Module\ModePresetLoaderFactory;
 use Coretsia\Kernel\Module\ModePresetSchemaValidator;
 use Coretsia\Kernel\Module\ModuleGraphResolver;
@@ -36,8 +36,8 @@ use Coretsia\Kernel\Module\ModulePlanResolver;
 use Coretsia\Kernel\Module\ModuleResolutionOrchestrator;
 use Coretsia\Kernel\Module\ModuleSelectionFactory;
 use Coretsia\Kernel\Module\Preset\PresetNamespaceResolver;
-use Coretsia\Kernel\Module\ResolvedModuleOverrides;
 use Coretsia\Kernel\Module\TopologicalSorter;
+use Coretsia\Kernel\Tests\Support\ModeInfrastructureTestSupport;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -73,6 +73,12 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                     'core.foundation',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => ['platform.metrics'],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
             ],
@@ -88,8 +94,12 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                 'required' => [
                     'core.kernel',
                 ],
-                'modules' => [
-                    'platform.http',
+                'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => ['platform.metrics'],
+                    'worker' => ['platform.http', 'platform.routing'],
                 ],
                 'featureBundles' => [],
                 'metadata' => [],
@@ -105,6 +115,34 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
             "<?php\nthrow new \\RuntimeException('app-local-modules-php-must-not-be-read');\n",
         );
 
+        self::writeFile(
+            $applicationRoot . '/apps/web/config/modules.php',
+            "<?php\nthrow new \\RuntimeException('unselected-app-modules-php-must-not-be-read');\n",
+        );
+
+        self::writeFile(
+            $applicationRoot . '/config/app.php',
+            "<?php\n\ndeclare(strict_types=1);\n\nreturn " . \var_export([
+                'appEnv' => 'local',
+                'activeTargets' => ['web', 'worker'],
+                'preset' => 'micro',
+                'presets' => [
+                    'web' => 'micro',
+                    'worker' => 'express',
+                ],
+                'moduleOverrides' => [
+                    'web' => [
+                        'include' => ['platform.metrics'],
+                        'exclude' => ['platform.http'],
+                    ],
+                    'worker' => [
+                        'include' => ['platform.worker'],
+                        'exclude' => ['platform.routing'],
+                    ],
+                ],
+            ], true) . ";\n",
+        );
+
         $manifest = self::manifest([
             self::descriptor('core.foundation'),
             self::descriptor(
@@ -114,6 +152,9 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                 ],
             ),
             self::descriptor('platform.http'),
+            self::descriptor('platform.metrics'),
+            self::descriptor('platform.routing'),
+            self::descriptor('platform.worker', requires: ['core.kernel']),
         ]);
         $manifestReader = self::manifestReader($manifest);
 
@@ -125,13 +166,63 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
             meter: $meter,
         );
 
-        $resolution = $resolver->resolve(
-            self::bootstrapConfig(
-                applicationRoot: $applicationRoot,
-                preset: 'express',
-                appTarget: 'worker',
-            ),
+        $bootstrapConfigResolver = ModeInfrastructureTestSupport::bootstrapConfigResolver();
+        $kernelConfig = require \dirname(__DIR__, 2) . '/config/kernel.php';
+        $input = new BootstrapInput(
+            applicationRoot: $applicationRoot,
+            appTarget: AppTarget::Worker,
+            appEnv: 'local',
+            envSourcePolicy: BootstrapEnvSourcePolicy::StrictDotenv,
         );
+
+        $snapshot = $bootstrapConfigResolver->sourceResolver()->resolve(
+            $input,
+            $kernelConfig,
+        );
+
+        self::writeFile(
+            $applicationRoot . '/config/app.php',
+            "<?php\nthrow new \\RuntimeException('bootstrap-source-must-not-be-read-again');\n",
+        );
+
+        $bootstrapConfig = $bootstrapConfigResolver->resolve(
+            input: $input,
+            kernelConfig: $kernelConfig,
+            snapshot: $snapshot,
+        );
+
+        self::assertSame(AppTarget::Worker, $bootstrapConfig->appTarget());
+        self::assertSame('express', $bootstrapConfig->preset());
+        self::assertSame(
+            ['platform.worker'],
+            self::moduleIdValues($bootstrapConfig->moduleOverrides()->include()),
+        );
+        self::assertSame(
+            ['platform.routing'],
+            self::moduleIdValues($bootstrapConfig->moduleOverrides()->exclude()),
+        );
+
+        $webConfig = $bootstrapConfigResolver->resolve(
+            input: new BootstrapInput(
+                applicationRoot: $applicationRoot,
+                appTarget: AppTarget::Web,
+            ),
+            kernelConfig: $kernelConfig,
+            snapshot: $snapshot,
+        );
+
+        self::assertSame(AppTarget::Web, $webConfig->appTarget());
+        self::assertSame('micro', $webConfig->preset());
+        self::assertSame(
+            ['platform.metrics'],
+            self::moduleIdValues($webConfig->moduleOverrides()->include()),
+        );
+        self::assertSame(
+            ['platform.http'],
+            self::moduleIdValues($webConfig->moduleOverrides()->exclude()),
+        );
+
+        $resolution = $resolver->resolve($bootstrapConfig);
         $plan = $resolution->plan();
 
         self::assertSame(
@@ -145,6 +236,7 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                 'core.foundation',
                 'core.kernel',
                 'platform.http',
+                'platform.worker',
             ],
             self::moduleIdValues($plan->enabled()),
         );
@@ -154,6 +246,7 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                 'core.foundation',
                 'core.kernel',
                 'platform.http',
+                'platform.worker',
             ],
             self::moduleIdValues($plan->topologicalOrder()),
         );
@@ -163,10 +256,17 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
                 'core.foundation',
                 'core.kernel',
                 'platform.http',
+                'platform.worker',
             ],
             \array_keys($plan->modules()),
         );
 
+        self::assertSame(
+            ['platform.routing'],
+            self::moduleIdValues($plan->excluded()),
+        );
+        self::assertSame([], $resolution->projectTargets());
+        self::assertSame([], $resolution->projectModulePlans());
         self::assertSame(1, $manifestReader->reads);
         self::assertMetricOutcomes($meter, ['success']);
     }
@@ -206,23 +306,6 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
         );
     }
 
-    private static function bootstrapConfig(
-        string $applicationRoot,
-        string $preset,
-        string $appTarget = 'api',
-    ): BootstrapConfig {
-        return new BootstrapConfig(
-            appEnv: 'local',
-            preset: $preset,
-            debug: false,
-            artifactsCacheDir: 'var/cache',
-            envSourcePolicy: BootstrapEnvSourcePolicy::from('strict_dotenv'),
-            appTarget: AppTarget::from($appTarget),
-            applicationRoot: $applicationRoot,
-            moduleOverrides: new ResolvedModuleOverrides([], []),
-        );
-    }
-
     /**
      * @param list<ModuleDescriptor> $modules
      */
@@ -255,7 +338,7 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
 
     private static function manifestReader(ModuleManifest|\Throwable $result): ManifestReaderInterface
     {
-        return new class($result) implements ManifestReaderInterface {
+        return new class ($result) implements ManifestReaderInterface {
             public int $reads = 0;
 
             public function __construct(
@@ -278,7 +361,7 @@ final class ModuleResolutionOrchestratorUsesBootstrapPresetAsOnlySelectionSource
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             /**
              * @var list<array{name: string, delta: int, labels: array<string, string|int|bool>}>
              */

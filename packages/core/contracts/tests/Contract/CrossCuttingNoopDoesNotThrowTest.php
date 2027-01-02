@@ -130,7 +130,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopContextAccessor(): ContextAccessorInterface
     {
-        return new class() implements ContextAccessorInterface {
+        return new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -145,7 +145,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopCorrelationIdProvider(): CorrelationIdProviderInterface
     {
-        return new class() implements CorrelationIdProviderInterface {
+        return new class () implements CorrelationIdProviderInterface {
             public function correlationId(): ?string
             {
                 return null;
@@ -155,7 +155,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopContextPropagation(): ContextPropagationInterface
     {
-        return new class() implements ContextPropagationInterface {
+        return new class () implements ContextPropagationInterface {
             /**
              * @param array<string,string|list<string>> $carrier
              * @param array<string,mixed> $context
@@ -181,10 +181,10 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopTracer(): TracerPortInterface
     {
-        return new class() implements TracerPortInterface {
+        return new class () implements TracerPortInterface {
             public function startSpan(string $name, array $attributes = []): SpanInterface
             {
-                return new class($name) implements SpanInterface {
+                return new class ($name) implements SpanInterface {
                     /**
                      * @param non-empty-string $name
                      */
@@ -243,7 +243,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopSpan(): SpanInterface
     {
-        return new class() implements SpanInterface {
+        return new class () implements SpanInterface {
             public function name(): string
             {
                 return 'noop.span';
@@ -273,7 +273,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopMeter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             public function increment(string $name, int $delta = 1, array $labels = []): void
             {
             }
@@ -286,7 +286,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopReset(): ResetInterface
     {
-        return new class() implements ResetInterface {
+        return new class () implements ResetInterface {
             public function reset(): void
             {
             }
@@ -295,7 +295,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopBeforeUowHook(): BeforeUowHookInterface
     {
-        return new class() implements BeforeUowHookInterface {
+        return new class () implements BeforeUowHookInterface {
             public function beforeUow(array $context): void
             {
                 unset($context);
@@ -305,7 +305,7 @@ final class CrossCuttingNoopDoesNotThrowTest extends TestCase
 
     private static function noopAfterUowHook(): AfterUowHookInterface
     {
-        return new class() implements AfterUowHookInterface {
+        return new class () implements AfterUowHookInterface {
             public function afterUow(array $context, array $result): void
             {
                 unset($context, $result);

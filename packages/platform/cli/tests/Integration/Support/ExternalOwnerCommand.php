@@ -31,7 +31,19 @@ final class ExternalOwnerCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [
-        ['name' => 'mode', 'summary' => 'Owner domain mode.', 'value' => 'required', 'repeatable' => false],
+        [
+            'name' => 'mode',
+            'summary' => 'Owner domain mode.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [
+            ['app' => 'console'],
+        ],
+        'selector' => null,
     ];
 
     public static int $constructed = 0;
@@ -40,8 +52,9 @@ final class ExternalOwnerCommand implements CommandInterface
     /** @var array<string,mixed> */
     public static array $receivedOptions = [];
 
-    public function __construct(private ExternalOwnerService $ownerService)
-    {
+    public function __construct(
+        private ExternalOwnerService $ownerService,
+    ) {
         ++self::$constructed;
     }
 

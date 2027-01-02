@@ -29,9 +29,12 @@ use Coretsia\Contracts\Observability\Tracing\TracerPortInterface;
 use Coretsia\Contracts\Runtime\KernelRuntimeInterface;
 use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Runtime\UnitOfWorkType;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
+use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use PHPUnit\Framework\TestCase;
@@ -44,10 +47,10 @@ final class CommandRunnerObservabilityTest extends TestCase
     {
         [$runner, $events, $tracer, $meter, $logger, $runtime, $command] = self::fixture(0);
         $input = new ArgvInput(
-            ['owner:observe', '--secret=RAW_ARG'],
+            ['owner:observe', '--target=web', '--probe-value=RAW_ARG'],
             'owner:observe',
             [],
-            ['secret' => 'RAW_ARG'],
+            ['target' => 'web', 'probe-value' => 'RAW_ARG'],
         );
         $output = new CommandOutputBuffer();
         $output->text('OUTPUT_SECRET');
@@ -120,7 +123,11 @@ final class CommandRunnerObservabilityTest extends TestCase
         foreach (
             [
                 'RAW_ARG',
-                '--secret',
+                '--probe-value',
+                '--target',
+                'app_target',
+                'service_name',
+                'web',
                 'OUTPUT_SECRET',
                 'password',
                 '/private/',
@@ -133,6 +140,106 @@ final class CommandRunnerObservabilityTest extends TestCase
         }
     }
 
+    public function testRejectedInputDoesNotStartTelemetryOrUow(): void
+    {
+        [$runner, $events, $tracer, $meter, $logger, $runtime, $command] = self::fixture(0);
+        $descriptor = self::descriptor();
+        self::assertSame(['api', 'web'], $descriptor->scope()->targets());
+        self::assertSame(['web'], $descriptor->effectiveTargets());
+
+        foreach (
+            [
+                [[], [], CliInputInvalidException::REASON_TARGET_INVALID],
+                [['--target=api'], ['target' => 'api'], CliInputInvalidException::REASON_TARGET_INVALID],
+                [['--target'], ['target' => true], CliInputInvalidException::REASON_OPTION_INVALID],
+                [
+                    ['--target=web', '--undeclared=RAW_ARG'],
+                    ['target' => 'web', 'undeclared' => 'RAW_ARG'],
+                    CliInputInvalidException::REASON_OPTION_UNKNOWN,
+                ],
+                [
+                    ['--target=web', '--probe-value'],
+                    ['target' => 'web', 'probe-value' => true],
+                    CliInputInvalidException::REASON_OPTION_INVALID,
+                ],
+            ] as [$tokens, $options, $reason]
+        ) {
+            $input = new ArgvInput(
+                [ObservabilityCommand::NAME, ...$tokens],
+                ObservabilityCommand::NAME,
+                [],
+                $options,
+            );
+            $output = new CommandOutputBuffer();
+
+            try {
+                $runner->run($descriptor, $input, $output, 'table');
+                self::fail('Rejected input must not start command observability.');
+            } catch (CliInputInvalidException $exception) {
+                self::assertSame(CliInputInvalidException::ERROR_CODE, $exception->errorCode());
+                self::assertSame($reason, $exception->reason());
+                self::assertSame(CliInputInvalidException::ERROR_CODE . ': ' . $reason, $exception->getMessage());
+            }
+
+            self::assertSame([], $events->items);
+            self::assertSame([], $tracer->started);
+            self::assertSame([], $tracer->span->updates);
+            self::assertSame(0, $tracer->span->ends);
+            self::assertSame([], $meter->increments);
+            self::assertSame([], $meter->observations);
+            self::assertSame([], $logger->entries);
+            self::assertSame(0, $runtime->calls);
+            self::assertSame([], $runtime->contextKeysSeen);
+            self::assertFalse($runtime->inside);
+            self::assertSame(0, $command->calls);
+            self::assertSame([], $output->finalize()->records());
+        }
+
+        self::assertSame(0, $runner->run($descriptor, self::input(), new CommandOutputBuffer(), 'table'));
+        self::assertSame(1, $command->calls);
+        self::assertSame(1, $runtime->calls);
+        self::assertSame([
+            'span.start',
+            'uow.enter',
+            'command.run',
+            'uow.cleanup',
+            'span.attributes',
+            'span.end',
+            'meter.increment',
+            'meter.observe',
+            'log',
+        ], $events->items);
+        self::assertSame(1, $tracer->span->ends);
+        self::assertCount(1, $meter->increments);
+        self::assertCount(1, $meter->observations);
+        self::assertCount(1, $logger->entries);
+    }
+
+    public function testSharedValidationPrecedesStopwatchStart(): void
+    {
+        $method = new \ReflectionMethod(CommandRunner::class, 'run');
+        $path = $method->getFileName();
+        self::assertIsString($path);
+        $lines = \file($path);
+        self::assertIsArray($lines);
+        $source = \implode(
+            '',
+            \array_slice(
+                $lines,
+                $method->getStartLine() - 1,
+                $method->getEndLine() - $method->getStartLine() + 1,
+            ),
+        );
+
+        $validation = \strpos($source, '$this->validator->validate($descriptor, $input);');
+        $start = \strpos($source, '$this->stopwatch->start()');
+
+        self::assertIsInt($validation);
+        self::assertIsInt($start);
+        self::assertSame(1, \substr_count($source, '$this->stopwatch->start()'));
+        self::assertLessThan($start, $validation);
+    }
+
     public function testNonzeroReturnPreservesExactExitCodeAndFailureOutcome(): void
     {
         foreach ([1, 2, 3, 255] as $expected) {
@@ -141,7 +248,7 @@ final class CommandRunnerObservabilityTest extends TestCase
                 $expected,
                 $runner->run(
                     self::descriptor(),
-                    new ArgvInput(['owner:observe'], 'owner:observe', [], []),
+                    self::input(),
                     new CommandOutputBuffer(),
                     'json',
                 ),
@@ -164,7 +271,7 @@ final class CommandRunnerObservabilityTest extends TestCase
         try {
             $runner->run(
                 self::descriptor(),
-                new ArgvInput(['owner:observe'], 'owner:observe', [], []),
+                self::input(),
                 new CommandOutputBuffer(),
                 'plain',
             );
@@ -228,7 +335,7 @@ final class CommandRunnerObservabilityTest extends TestCase
         $meter = new ObservabilityMeter($events);
         $logger = new ObservabilityLogger($events);
         $command = new ObservabilityCommand($events, $exit);
-        $container = new class($command) implements ContainerInterface {
+        $container = new class ($command) implements ContainerInterface {
             public function __construct(private ObservabilityCommand $command)
             {
             }
@@ -246,7 +353,7 @@ final class CommandRunnerObservabilityTest extends TestCase
                 throw new \LogicException('unexpected enumeration');
             }
         };
-        $context = new class($runtime) implements ContextAccessorInterface {
+        $context = new class ($runtime) implements ContextAccessorInterface {
             public function __construct(private ObservabilityRuntime $runtime)
             {
             }
@@ -277,6 +384,12 @@ final class CommandRunnerObservabilityTest extends TestCase
                 $logger,
                 $container,
                 new Stopwatch(),
+                new CommandInputValidator(
+                    new ConsoleCommandAvailabilityContext(
+                        projectTargets: [['app' => 'console'], ['app' => 'web']],
+                        serviceOrigins: [],
+                    ),
+                ),
             ),
             $events,
             $tracer,
@@ -285,6 +398,16 @@ final class CommandRunnerObservabilityTest extends TestCase
             $runtime,
             $command,
         ];
+    }
+
+    private static function input(): ArgvInput
+    {
+        return new ArgvInput(
+            [ObservabilityCommand::NAME, '--target=web'],
+            ObservabilityCommand::NAME,
+            [],
+            ['target' => 'web'],
+        );
     }
 
     private static function descriptor(): CommandDescriptor
@@ -296,7 +419,8 @@ final class CommandRunnerObservabilityTest extends TestCase
             'hidden' => ObservabilityCommand::HIDDEN,
             'arguments' => ObservabilityCommand::ARGUMENTS,
             'options' => ObservabilityCommand::OPTIONS,
-        ]);
+            'scope' => ObservabilityCommand::SCOPE,
+        ])->withAvailability('test.observability', ['web']);
     }
 }
 
@@ -313,7 +437,28 @@ final class ObservabilityCommand implements CommandInterface
     public const string GROUP = 'owner';
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
-    public const array OPTIONS = [];
+    public const array OPTIONS = [
+        [
+            'name' => 'target',
+            'summary' => 'Application target.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+        [
+            'name' => 'probe-value',
+            'summary' => 'Diagnostic probe value.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [
+            ['app' => 'api'],
+            ['app' => 'web'],
+        ],
+        'selector' => 'target',
+    ];
     public int $calls = 0;
     public ?InputInterface $input = null;
     public ?OutputInterface $output = null;

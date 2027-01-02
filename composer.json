@@ -64,7 +64,8 @@
     "symplify/easy-coding-standard": "^13.0"
   },
   "suggest": {
-    "ext-imagick": "Suggested for optional icon/image asset generation scripts such as build:icons."
+    "ext-imagick": "Suggested for optional icon/image asset generation scripts such as build:icons.",
+    "ext-posix": "Required for POSIX process-group cleanup in HTTP development command integration tests."
   },
   "autoload-dev": {
     "psr-4": {

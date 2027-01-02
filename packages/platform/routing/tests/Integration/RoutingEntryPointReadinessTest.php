@@ -287,7 +287,7 @@ final class RoutingEntryPointReadinessTest extends TestCase
 
             self::assertSame($reads, $probe->reads);
         }
-        $readiness = new class() implements RoutingArtifactReadinessInterface {
+        $readiness = new class () implements RoutingArtifactReadinessInterface {
             public int $calls = 0;
 
             public function assertReady(): void
@@ -305,7 +305,7 @@ final class RoutingEntryPointReadinessTest extends TestCase
         self::assertSame($factoryReads, $probe->reads);
 
         $failure = new \RuntimeException('routing-readiness-failed');
-        $throwing = new class($failure) implements RoutingArtifactReadinessInterface {
+        $throwing = new class ($failure) implements RoutingArtifactReadinessInterface {
             public function __construct(private readonly \RuntimeException $failure)
             {
             }

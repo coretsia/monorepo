@@ -742,6 +742,7 @@ final class KernelServiceProvider implements
                 Container $container,
             ): KernelArtifactOperation => KernelServiceFactory::kernelArtifactOperation(
                 container: $container,
+                requireProjectTarget: false,
             ),
         );
 

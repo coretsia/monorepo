@@ -80,6 +80,13 @@ final class ContainerBuilder
     private ?bool $providerRegistrationDeclarativeMode = null;
 
     /**
+     * Immediate operations of the active captured provider registration.
+     *
+     * @var list<array<string, mixed>>|null
+     */
+    private ?array $registrationOperations = null;
+
+    /**
      * @param array<string, mixed> $config
      */
     public function __construct(
@@ -100,10 +107,26 @@ final class ContainerBuilder
      * declarative application cannot preserve operation order relative to
      * immediate imperative mutations.
      *
+     * When provided, admission receives registration-local evidence in provider
+     * order before the shared definition set is applied.
+     *
      * @param iterable<ServiceProviderInterface> $providers
+     * @param (callable(list<array{
+     *     definitions: ContainerDefinitionSet,
+     *     imperativeOperations: list<array<string, mixed>>
+     * }>): void)|null $admitRegistrations
      */
-    public function registerProviders(iterable $providers): self
-    {
+    public function registerProviders(
+        iterable $providers,
+        ?callable $admitRegistrations = null,
+    ): self {
+        if (
+            $this->registrationOperations !== null
+            || ($admitRegistrations !== null && $this->providerRegistrationDeclarativeMode !== null)
+        ) {
+            throw new \LogicException('container-provider-registration-capture-nested');
+        }
+
         /** @var list<ServiceProviderInterface> $providerList */
         $providerList = [];
         $declarativeMode = null;
@@ -115,10 +138,7 @@ final class ContainerBuilder
 
             $providerIsDeclarative = $provider instanceof ContainerDefinitionProviderInterface;
 
-            if (
-                $declarativeMode !== null
-                && $declarativeMode !== $providerIsDeclarative
-            ) {
+            if ($declarativeMode !== null && $declarativeMode !== $providerIsDeclarative) {
                 throw new ContainerException('container-provider-registration-mode-mixed');
             }
 
@@ -127,6 +147,10 @@ final class ContainerBuilder
         }
 
         if ($providerList === []) {
+            if ($admitRegistrations !== null) {
+                $admitRegistrations([]);
+            }
+
             return $this;
         }
 
@@ -140,11 +164,7 @@ final class ContainerBuilder
 
         $ownsRegistrationMode = $this->providerRegistrationDeclarativeMode === null;
 
-        if (
-            !$ownsRegistrationMode
-            && $this->providerRegistrationDeclarativeMode
-            !== $declarativeMode
-        ) {
+        if (!$ownsRegistrationMode && $this->providerRegistrationDeclarativeMode !== $declarativeMode) {
             throw new ContainerException('container-provider-registration-mode-mixed');
         }
 
@@ -152,10 +172,24 @@ final class ContainerBuilder
             $this->providerRegistrationDeclarativeMode = $declarativeMode;
         }
 
+        $registrationEvidence = [];
+        $operationOffset = 0;
+
         try {
             if ($declarativeMode === false) {
                 foreach ($providerList as $provider) {
-                    $provider->register($this);
+                    if ($admitRegistrations === null) {
+                        $provider->register($this);
+                    } else {
+                        $registrationEvidence[] = $this->captureProviderRegistration(
+                            $provider,
+                            $operationOffset,
+                        );
+                    }
+                }
+
+                if ($admitRegistrations !== null) {
+                    $admitRegistrations($registrationEvidence);
                 }
             } else {
                 $ownsDefinitionCollection = $this->definitionProviderBuilder === null;
@@ -169,16 +203,20 @@ final class ContainerBuilder
 
                 try {
                     foreach ($providerList as $provider) {
-                        $provider->register($this);
+                        if ($admitRegistrations === null) {
+                            $provider->register($this);
+                        } else {
+                            $registrationEvidence[] = $this->captureProviderRegistration(
+                                $provider,
+                                $operationOffset,
+                            );
+                        }
                     }
 
                     if ($ownsDefinitionCollection) {
                         $definitionProviderBuilder = $this->definitionProviderBuilder;
 
-                        if (
-                            !$definitionProviderBuilder
-                                instanceof ContainerDefinitionBuilder
-                        ) {
+                        if (!$definitionProviderBuilder instanceof ContainerDefinitionBuilder) {
                             throw new \LogicException('container-definition-provider-builder-missing');
                         }
 
@@ -191,15 +229,12 @@ final class ContainerBuilder
                     }
                 }
 
-                if (
-                    $definitionSet !== null
-                    && !$definitionSet->isEmpty()
-                ) {
-                    $this->instance(
-                        TagRegistry::class,
-                        $this->tagRegistry,
-                    );
+                if ($admitRegistrations !== null) {
+                    $admitRegistrations($registrationEvidence);
+                }
 
+                if ($definitionSet !== null && !$definitionSet->isEmpty()) {
+                    $this->instance(TagRegistry::class, $this->tagRegistry);
                     $this->applyDefinitions($definitionSet);
                 }
             }
@@ -229,10 +264,7 @@ final class ContainerBuilder
      */
     public function assertDefinitionProviderRegistrationAllowed(): void
     {
-        if (
-            $this->definitionProviderBuilder === null
-            && $this->declarativeDefinitionsApplied
-        ) {
+        if ($this->definitionProviderBuilder === null && $this->declarativeDefinitionsApplied) {
             throw new ContainerException('container-definition-set-already-applied');
         }
     }
@@ -251,9 +283,17 @@ final class ContainerBuilder
      *
      * TagRegistry is a builder-owned source-runtime seed. It is not a provider
      * definition and does not enter canonical descriptor streams.
+     *
+     * An optional contribution admission callback runs immediately after define().
+     * During capture it receives the provider-local definition set with offset
+     * zero; otherwise it receives the shared set and the provider's operation
+     * offset. Batch admission remains responsible for cross-provider evidence.
+     *
+     * @param (callable(ContainerDefinitionSet, int): void)|null $admitContribution
      */
     public function registerDefinitionProvider(
         ContainerDefinitionProviderInterface $provider,
+        ?callable $admitContribution = null,
     ): self {
         if ($this->providerRegistrationDeclarativeMode === false) {
             throw new ContainerException('container-provider-registration-mode-mixed');
@@ -268,10 +308,22 @@ final class ContainerBuilder
                 throw new \LogicException('container-definition-provider-context-missing');
             }
 
-            $provider->define(
-                $this->definitionProviderBuilder,
-                $context,
-            );
+            $operationOffset = $admitContribution !== null
+                ? \count($this->definitionProviderBuilder->build()->toDescriptorStream())
+                : null;
+
+            $provider->define($this->definitionProviderBuilder, $context);
+
+            if ($operationOffset !== null && $admitContribution !== null) {
+                if ($this->registrationOperations !== null) {
+                    $admitContribution(
+                        $this->definitionProviderBuilder->buildCapturedContribution($operationOffset),
+                        0,
+                    );
+                } else {
+                    $admitContribution($this->definitionProviderBuilder->build(), $operationOffset);
+                }
+            }
 
             return $this;
         }
@@ -280,21 +332,20 @@ final class ContainerBuilder
 
         $provider->define(
             $definitions,
-            new ContainerDefinitionContext(
-                $this->config,
-            ),
+            new ContainerDefinitionContext($this->config),
         );
 
         $definitionSet = $definitions->build();
+
+        if ($admitContribution !== null) {
+            $admitContribution($definitionSet, 0);
+        }
 
         if ($definitionSet->isEmpty()) {
             return $this;
         }
 
-        $this->instance(
-            TagRegistry::class,
-            $this->tagRegistry,
-        );
+        $this->instance(TagRegistry::class, $this->tagRegistry);
 
         return $this->applyDefinitions($definitionSet);
     }
@@ -311,6 +362,13 @@ final class ContainerBuilder
         bool $shared = true,
     ): self {
         ContainerServiceIdPolicy::assertValid($id);
+
+        if ($this->registrationOperations !== null) {
+            $this->registrationOperations[] = [
+                'kind' => 'binding',
+                'id' => $id,
+            ];
+        }
 
         $this->definitions[$id] = $definition;
         $this->definitionShared[$id] = $shared;
@@ -341,6 +399,13 @@ final class ContainerBuilder
         mixed $instance,
     ): self {
         ContainerServiceIdPolicy::assertValid($id);
+
+        if ($this->registrationOperations !== null) {
+            $this->registrationOperations[] = [
+                'kind' => 'binding',
+                'id' => $id,
+            ];
+        }
 
         unset($this->definitions[$id], $this->definitionShared[$id]);
         $this->instances[$id] = $instance;
@@ -392,7 +457,23 @@ final class ContainerBuilder
         int $priority = 0,
         array $meta = [],
     ): self {
-        $this->tagRegistry->add($tag, $serviceId, $priority, $meta);
+        if ($this->registrationOperations !== null) {
+            $this->registrationOperations[] = [
+                'kind' => 'tag',
+                'tag' => $tag,
+                'serviceId' => $serviceId,
+            ];
+        }
+
+        try {
+            $this->tagRegistry->add($tag, $serviceId, $priority, $meta);
+        } catch (\Throwable $exception) {
+            if ($this->registrationOperations !== null) {
+                \array_pop($this->registrationOperations);
+            }
+
+            throw $exception;
+        }
 
         return $this;
     }
@@ -408,6 +489,10 @@ final class ContainerBuilder
     public function applyDefinitions(
         ContainerDefinitionSet $definitions,
     ): self {
+        if ($this->registrationOperations !== null) {
+            throw new ContainerException('container-provider-registration-capture-active');
+        }
+
         if ($this->declarativeDefinitionsApplied) {
             throw new ContainerException('container-definition-set-already-applied');
         }
@@ -424,6 +509,10 @@ final class ContainerBuilder
 
     public function build(): Container
     {
+        if ($this->registrationOperations !== null) {
+            throw new ContainerException('container-provider-registration-capture-active');
+        }
+
         return new Container(
             definitions: $this->definitions,
             instances: $this->instances,
@@ -434,7 +523,18 @@ final class ContainerBuilder
 
     public function tagRegistry(): TagRegistry
     {
+        if ($this->registrationOperations !== null) {
+            throw new ContainerException('container-provider-registration-capture-active');
+        }
+
         return $this->tagRegistry;
+    }
+
+    public function __clone(): void
+    {
+        if ($this->registrationOperations !== null) {
+            throw new ContainerException('container-provider-registration-capture-active');
+        }
     }
 
     /**
@@ -495,5 +595,55 @@ final class ContainerBuilder
 
         /** @var array<string, mixed> $value */
         return $value;
+    }
+
+    /**
+     * Captures only the current provider's declarations and immediate mutations.
+     *
+     * Required-service declarations are captured independently of the shared
+     * builder's deduplicated required-service set.
+     *
+     * @return array{
+     *     definitions: ContainerDefinitionSet,
+     *     imperativeOperations: list<array<string, mixed>>
+     * }
+     */
+    private function captureProviderRegistration(
+        ServiceProviderInterface $provider,
+        int &$operationOffset,
+    ): array {
+        $this->registrationOperations = [];
+
+        try {
+            $requiredServiceIds = [];
+            $definitionBuilder = $this->definitionProviderBuilder;
+
+            if ($definitionBuilder === null) {
+                $provider->register($this);
+            } else {
+                $requiredServiceIds = $definitionBuilder->captureRequiredServiceIds(
+                    function () use ($provider): void {
+                        $provider->register($this);
+                    },
+                );
+            }
+
+            $definitions = $definitionBuilder?->build() ?? ContainerDefinitionSet::empty();
+            $operations = $definitions->toDescriptorStream();
+
+            $localDefinitions = ContainerDefinitionSet::fromValidatedState(
+                operations: \array_slice($operations, $operationOffset),
+                requiredServiceIds: $requiredServiceIds,
+            );
+
+            $operationOffset = \count($operations);
+
+            return [
+                'definitions' => $localDefinitions,
+                'imperativeOperations' => $this->registrationOperations,
+            ];
+        } finally {
+            $this->registrationOperations = null;
+        }
     }
 }

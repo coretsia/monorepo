@@ -29,6 +29,7 @@ final class WorkerExceptionTaxonomyContractTest extends PackageTestCase
     {
         $startupReasons = [
             WorkerStartFailedException::startFailed()->reason(),
+            WorkerStartFailedException::targetInvalid()->reason(),
             WorkerStartFailedException::moduleNotEnabled()->reason(),
             WorkerStartFailedException::taskSourceMissing()->reason(),
             WorkerStartFailedException::taskSourceAmbiguous()->reason(),
@@ -68,6 +69,17 @@ final class WorkerExceptionTaxonomyContractTest extends PackageTestCase
             \count($lifecycleReasons),
             \count(\array_unique($lifecycleReasons)),
         );
+    }
+
+    public function testTargetInvalidIsWorkerStartupTaxonomy(): void
+    {
+        $exception = WorkerStartFailedException::targetInvalid();
+
+        self::assertSame('worker-target-invalid', WorkerStartFailedException::REASON_TARGET_INVALID);
+        self::assertSame('CORETSIA_WORKER_START_FAILED', $exception->errorCode());
+        self::assertSame('worker-target-invalid', $exception->reason());
+        self::assertSame('CORETSIA_WORKER_START_FAILED: worker-target-invalid', $exception->getMessage());
+        self::assertNull($exception->getPrevious());
     }
 
     public function testModuleNotEnabledIsWorkerStartupTaxonomy(): void

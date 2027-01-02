@@ -24,24 +24,17 @@ use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 
 /**
- * Frozen catalog built once from canonical CLI tag discovery output.
+ * Frozen available catalog built once from canonical CLI tag discovery output.
  *
- * TagRegistry owns ordering and first-wins registration semantics. This class
- * never resolves command services or sorts/re-deduplicates tagged services.
+ * All actual registrations are validated and receive presentation overlays
+ * before unavailable commands are discarded. TagRegistry owns ordering and
+ * first-wins registration semantics. This class never resolves command
+ * services or sorts/re-deduplicates tagged services.
  *
  * @internal
  */
 final readonly class CommandCatalog
 {
-    /**
-     * @var array<string, string>
-     */
-    private const array BUILT_IN_SERVICE_IDS = [
-        'doctor' => 'Coretsia\\Platform\\Cli\\Command\\DoctorCommand',
-        'help' => 'Coretsia\\Platform\\Cli\\Command\\HelpCommand',
-        'list' => 'Coretsia\\Platform\\Cli\\Command\\ListCommand',
-    ];
-
     /**
      * @var array<string, CommandDescriptor>
      */
@@ -57,16 +50,17 @@ final readonly class CommandCatalog
         CommandOverrides $overlay,
         array $overrides,
         array $reservedBuiltInServiceIds,
+        CommandAvailabilityResolver $availabilityResolver,
     ) {
+        $canonicalReserved = CommandAvailabilityResolver::reservedBuiltInServiceIds();
         $reserved = [];
 
         foreach ($reservedBuiltInServiceIds as $name => $serviceId) {
             if (
                 !\is_string($name)
-                || !\in_array($name, ['doctor', 'help', 'list'], true)
                 || !\is_string($serviceId)
                 || $serviceId === ''
-                || self::BUILT_IN_SERVICE_IDS[$name] !== $serviceId
+                || ($canonicalReserved[$name] ?? null) !== $serviceId
             ) {
                 throw InvalidCommandTagMetaException::withReason(
                     InvalidCommandTagMetaException::REASON_RESERVED_NAME,
@@ -96,7 +90,7 @@ final readonly class CommandCatalog
             }
 
             if (
-                \in_array($name, ['doctor', 'help', 'list'], true)
+                isset($canonicalReserved[$name])
                 && ($reserved[$name] ?? null) !== $descriptor->serviceId()
             ) {
                 throw InvalidCommandTagMetaException::withReason(
@@ -107,7 +101,16 @@ final readonly class CommandCatalog
             $base[$name] = $descriptor;
         }
 
-        $this->descriptors = $overlay->apply($base, $overrides);
+        foreach ($base as $name => $descriptor) {
+            // Keep unavailable registrations as their validated static
+            // descriptors until every presentation override has been applied.
+            $base[$name] = $availabilityResolver->resolve($descriptor) ?? $descriptor;
+        }
+
+        $this->descriptors = \array_filter(
+            $overlay->apply($base, $overrides),
+            static fn (CommandDescriptor $descriptor): bool => $descriptor->owner() !== null,
+        );
     }
 
     /**

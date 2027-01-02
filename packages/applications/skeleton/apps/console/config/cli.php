@@ -26,8 +26,13 @@ declare(strict_types=1);
  * Steps execute through the existing CLI workflow and command lifecycle in
  * the declared order. Dependency synchronization remains a separate explicit
  * operation, and no workflow is executed during HTTP runtime bootstrap.
- * Application owners may update or remove these definitions when changing
- * the available command-owning runtime modules.
+ *
+ * WorkflowCatalog determines actual workflow availability from the final
+ * command catalog and each step's effective target applicability.
+ * An unavailable command or target excludes the entire workflow from the
+ * available definitions without changing its declaration or step options.
+ * Console-only applications and projects excluding platform.routing do not
+ * need to remove these preparation workflow declarations.
  */
 return [
     'workflows' => [

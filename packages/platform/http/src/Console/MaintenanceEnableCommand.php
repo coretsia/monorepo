@@ -40,8 +40,23 @@ final readonly class MaintenanceEnableCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [
-        ['name' => 'message', 'summary' => 'Public maintenance message.', 'value' => 'required', 'repeatable' => false],
-        ['name' => 'retry-after', 'summary' => 'Retry delay in seconds.', 'value' => 'required', 'repeatable' => false],
+        [
+            'name' => 'message',
+            'summary' => 'Public maintenance message.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+        [
+            'name' => 'retry-after',
+            'summary' => 'Retry delay in seconds.',
+            'value' => 'required',
+            'repeatable' => false,
+        ],
+    ];
+    public const array SCOPE = [
+        'kind' => 'project',
+        'targets' => [],
+        'selector' => null,
     ];
 
     private const string ERROR_CODE_INVALID = 'CORETSIA_MAINTENANCE_COMMAND_INVALID';

@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Integration;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Contracts\Config\ConfigRepositoryInterface;
 use Coretsia\Contracts\Kernel\Ops\Exception\KernelOpsFailedException;
 use Coretsia\Contracts\Module\ModuleDescriptor;
@@ -36,6 +37,7 @@ use Coretsia\Foundation\Container\Container;
 use Coretsia\Foundation\Container\ContainerBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
+use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Logging\NoopLogger;
 use Coretsia\Foundation\Observability\Errors\NoopErrorReporter;
 use Coretsia\Foundation\Observability\Metrics\NoopMeter;
@@ -49,6 +51,8 @@ use Coretsia\Kernel\Artifacts\Verifier\ArtifactSchemaValidator;
 use Coretsia\Kernel\Config\ArrayConfigRepository;
 use Coretsia\Kernel\Container\CompiledContainerFactory;
 use Coretsia\Kernel\Container\ContainerCompiler;
+use Coretsia\Kernel\Container\ContainerGraphCompletenessValidator;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Container\RuntimeContainerSeedSet;
 use Coretsia\Kernel\Module\Exception\ModuleConflictException;
 use Coretsia\Kernel\Module\Exception\ModuleRequiredMissingException;
@@ -81,7 +85,9 @@ use Coretsia\Platform\Cli\Tests\Integration\Support\CliApplicationFixtureHarness
 use Coretsia\Platform\Cli\Tests\Integration\Support\CliIntegrationTestCase;
 use Coretsia\Platform\Errors\ErrorHandler;
 use Coretsia\Platform\Errors\Provider\ErrorsServiceProvider;
+use Coretsia\Platform\Http\Console\MaintenanceStatusCommand;
 use Coretsia\Platform\Http\Error\HttpExceptionMapper;
+use Coretsia\Platform\Http\Provider\HttpConsoleServiceProvider;
 use Coretsia\Platform\HttpApp\Error\HttpAppProblemMapper;
 use Coretsia\Platform\Redaction\Provider\RedactionServiceProvider;
 use Coretsia\Platform\Redaction\Redaction\DefaultSensitiveDataRedactor;
@@ -106,6 +112,8 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             ) {
                 self::assertTrue($plan->hasEnabledModule($id), $id);
             }
+            self::assertFalse($plan->hasEnabledModule('platform.http'));
+            self::assertFalse($plan->hasEnabledModule('platform.http-app'));
             $order = \array_map(static fn (ModuleId $id): string => $id->value(), $plan->topologicalOrder());
             self::assertLessThan(
                 \array_search('platform.cli', $order, true),
@@ -141,17 +149,29 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             );
             self::assertInstanceOf(CliApplication::class, $container->get(CliApplication::class));
 
+            $availability = $container->get(CommandAvailabilityContextInterface::class);
+            self::assertSame(['console', 'web'], $availability->projectTargets());
+            self::assertSame([
+                'kind' => 'project-contribution',
+                'moduleId' => 'platform.http',
+                'providerClass' => HttpConsoleServiceProvider::class,
+                'enabledTargets' => ['web'],
+            ], $availability->originForService(MaintenanceStatusCommand::class));
+
+            $maintenance = $container->get(CommandCatalog::class)->require(MaintenanceStatusCommand::NAME);
+            self::assertSame(MaintenanceStatusCommand::class, $maintenance->serviceId());
+            self::assertSame('platform.http', $maintenance->owner());
+            self::assertSame('project', $maintenance->scope()->kind());
+            self::assertSame([], $maintenance->effectiveTargets());
+
             $registered = $container->get(TagRegistry::class)->all(ReservedTags::ERROR_MAPPER);
-            self::assertSame(
-                [HttpAppProblemMapper::class, CliExceptionMapper::class, HttpExceptionMapper::class],
-                \array_map(static fn ($tagged): string => $tagged->id(), $registered),
-            );
-            self::assertSame(800, $registered[0]->priority());
+            $mapperIds = \array_map(static fn ($tagged): string => $tagged->id(), $registered);
+            self::assertSame([CliExceptionMapper::class], $mapperIds);
+            self::assertNotContains(HttpAppProblemMapper::class, $mapperIds);
+            self::assertNotContains(HttpExceptionMapper::class, $mapperIds);
+            self::assertSame(100, $registered[0]->priority());
             self::assertSame([], $registered[0]->meta());
-            self::assertInstanceOf(HttpAppProblemMapper::class, $container->get($registered[0]->id()));
-            self::assertSame(100, $registered[1]->priority());
-            self::assertSame([], $registered[1]->meta());
-            self::assertInstanceOf(CliExceptionMapper::class, $container->get($registered[1]->id()));
+            self::assertInstanceOf(CliExceptionMapper::class, $container->get($registered[0]->id()));
 
             $definitions = new ContainerDefinitionBuilder();
             new CliServiceProvider()->define($definitions, new ContainerDefinitionContext(self::config()));
@@ -386,6 +406,38 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             $provider->define($definitions, $context);
         }
         $definitions->classService(KernelRuntimeInterface::class, BoundaryScenarioRuntime::class);
+        $commandServiceIds = [];
+        foreach ($definitions->build()->toDescriptorStream() as $operation) {
+            if ($operation['kind'] === 'tag' && $operation['tag'] === ReservedTags::CLI_COMMAND) {
+                $commandServiceIds[] = $operation['serviceId'];
+            }
+        }
+
+        $definitions
+            ->parameter(
+                ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROJECT_TARGETS,
+                [['app' => 'console']],
+            )
+            ->parameter(
+                ContainerGraphCompletenessValidator::PARAM_CONSOLE_SERVICE_ORIGINS,
+                self::nativeCommandOrigins($commandServiceIds),
+            )
+            ->classService(
+                ConsoleCommandAvailabilityContext::class,
+                ConsoleCommandAvailabilityContext::class,
+                [
+                    ContainerValueReference::parameter(
+                        ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROJECT_TARGETS,
+                    ),
+                    ContainerValueReference::parameter(
+                        ContainerGraphCompletenessValidator::PARAM_CONSOLE_SERVICE_ORIGINS,
+                    ),
+                ],
+            )
+            ->alias(
+                CommandAvailabilityContextInterface::class,
+                ConsoleCommandAvailabilityContext::class,
+            );
         $graph = new ContainerCompiler(
             new NoopTracer(),
             new NoopMeter(),
@@ -419,6 +471,38 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             self::assertSame($source->get($id)::class, $compiled->get($id)::class);
         }
         self::assertSame($compiled->get(ErrorHandlerInterface::class), $compiled->get(ErrorHandler::class));
+        self::assertSame(
+            $compiled->get(SensitiveDataRedactorInterface::class),
+            $compiled->get(DefaultSensitiveDataRedactor::class),
+        );
+
+        $sourceAvailability = $source->get(CommandAvailabilityContextInterface::class);
+        $compiledAvailability = $compiled->get(CommandAvailabilityContextInterface::class);
+
+        self::assertSame(
+            $compiledAvailability,
+            $compiled->get(ConsoleCommandAvailabilityContext::class),
+        );
+        self::assertSame(['console'], $sourceAvailability->projectTargets());
+        self::assertSame($sourceAvailability->projectTargets(), $compiledAvailability->projectTargets());
+
+        $sourceCatalog = $source->get(CommandCatalog::class);
+        $compiledCatalog = $compiled->get(CommandCatalog::class);
+
+        foreach ($compiled->get(TagRegistry::class)->all(ReservedTags::CLI_COMMAND) as $tagged) {
+            self::assertSame(
+                $sourceAvailability->originForService($tagged->id()),
+                $compiledAvailability->originForService($tagged->id()),
+            );
+
+            $name = $tagged->meta()['name'];
+            $sourceDescriptor = $sourceCatalog->require($name);
+            $compiledDescriptor = $compiledCatalog->require($name);
+
+            self::assertSame($tagged->id(), $compiledDescriptor->serviceId());
+            self::assertSame($sourceDescriptor->owner(), $compiledDescriptor->owner());
+            self::assertSame($sourceDescriptor->effectiveTargets(), $compiledDescriptor->effectiveTargets());
+        }
         $sourceTags = $source->get(TagRegistry::class)->all(ReservedTags::ERROR_MAPPER);
         $compiledTags = $compiled->get(TagRegistry::class)->all(ReservedTags::ERROR_MAPPER);
         self::assertSame(
@@ -435,6 +519,8 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             [
                 CliInputInvalidException::withReason(CliInputInvalidException::REASON_COMMAND_UNKNOWN),
                 new KernelOpsFailedException(KernelOpsFailedException::REASON_OPERATION_FAILED),
+                new KernelOpsFailedException(KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE),
+                new KernelOpsFailedException(KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED),
                 new \RuntimeException('PRIVATE_UNHANDLED'),
             ] as $failure
         ) {
@@ -554,6 +640,16 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
                 'CORETSIA_KERNEL_OPS_FAILED',
                 'operation-failed',
             ],
+            [
+                new KernelOpsFailedException(KernelOpsFailedException::REASON_COMMAND_TARGET_INELIGIBLE),
+                'CORETSIA_KERNEL_OPS_FAILED',
+                'command-target-ineligible',
+            ],
+            [
+                new KernelOpsFailedException(KernelOpsFailedException::REASON_COMMAND_OWNER_NOT_ENABLED),
+                'CORETSIA_KERNEL_OPS_FAILED',
+                'command-owner-not-enabled',
+            ],
         ];
     }
 
@@ -578,6 +674,30 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
         ];
     }
 
+    /**
+     * @param list<string> $serviceIds
+     * @return list<array{
+     *     serviceId: string,
+     *     kind: 'native',
+     *     moduleId: string,
+     *     providerClass: string,
+     *     enabledTargets: list<array{app: string}>
+     * }>
+     */
+    private static function nativeCommandOrigins(array $serviceIds): array
+    {
+        return \array_map(
+            static fn (string $id): array => [
+                'serviceId' => $id,
+                'kind' => 'native',
+                'moduleId' => 'platform.cli',
+                'providerClass' => CliServiceProvider::class,
+                'enabledTargets' => [['app' => 'console']],
+            ],
+            $serviceIds,
+        );
+    }
+
     private static function sourceBuilder(): ContainerBuilder
     {
         $config = self::config();
@@ -585,6 +705,20 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
         $builder->instance(ConfigRepositoryInterface::class, new ArrayConfigRepository($config, []));
         $builder->instance(KernelRuntimeInterface::class, new BoundaryScenarioRuntime());
         $builder->registerProviders(self::providers());
+
+        $commandServiceIds = \array_map(
+            static fn ($tagged): string => $tagged->id(),
+            $builder->tagRegistry()->all(ReservedTags::CLI_COMMAND),
+        );
+
+        $builder->instance(
+            CommandAvailabilityContextInterface::class,
+            new ConsoleCommandAvailabilityContext(
+                projectTargets: [['app' => 'console']],
+                serviceOrigins: self::nativeCommandOrigins($commandServiceIds),
+            ),
+        );
+
         return $builder;
     }
 
@@ -602,6 +736,7 @@ final class CliCanonicalErrorHandlerIntegrationTest extends CliIntegrationTestCa
             $runtime ?? new BoundaryScenarioRuntime(),
             $container,
             $container->get(SensitiveDataRedactorInterface::class),
+            $container->get(CommandAvailabilityContextInterface::class),
             errors: $container->get(ErrorHandlerInterface::class),
         );
     }

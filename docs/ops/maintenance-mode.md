@@ -16,7 +16,9 @@
 
 Goal: enable, inspect, and disable application-local HTTP maintenance mode without rebuilding configuration artifacts or restarting application processes.
 
-Scope: Consumer applications based on `coretsia/skeleton` with `platform.cli` and `platform.http` selected for the Console target. Commands in this guide run from the **Skeleton application root**, not the Coretsia monorepo root.
+Scope: Consumer applications based on `coretsia/skeleton` with a successfully composed Console source host and a physically installed `platform.http` module with valid installed metadata. Commands in this guide run from the **Skeleton application root**, not the Coretsia monorepo root.
+
+Maintenance commands are project-wide operations contributed by `HttpConsoleServiceProvider` through the canonical `installed-project` declaration. They do not require HTTP runtime participation in Console or another application target.
 
 This is an operational guide. Canonical HTTP pipeline and completion behavior belongs to `docs/ssot/http-middleware-wiring.md`; Kernel artifact and fingerprint policy belongs to `docs/ssot/artifacts-and-fingerprint.md`.
 
@@ -24,8 +26,9 @@ This is an operational guide. Canonical HTTP pipeline and completion behavior be
 
 ## 1) Static participation versus runtime activation
 
-Maintenance mode has two independent boundaries:
+Maintenance mode has three independent boundaries:
 
+- **Command availability:** the installed-project Console contribution makes project-wide maintenance operations available while the owning HTTP package is physically installed with valid module metadata.
 - **Static participation:** the effective target-local `http.maintenance.enabled` configuration controls whether maintenance middleware can act on HTTP requests.
 - **Runtime activation:** the application-root-local maintenance flag controls whether participating middleware serves maintenance responses.
 
@@ -44,13 +47,19 @@ An application can override these values in `config/http.php` or through an appl
 
 All participating HTTP targets within the same application root consume the same runtime activation. A target with `http.maintenance.enabled = false` continues its normal HTTP execution even when the shared flag exists, including when maintenance middleware is manually appended.
 
-Selecting `platform.http` for Console makes its maintenance commands available independently of HTTP middleware participation. The runtime flag does NOT suspend CLI commands or Worker execution.
+Maintenance commands remain available independently of configured Web/API membership, HTTP runtime-module enablement, invalid non-Console target-local module plans, explicit Console HTTP runtime-module exclusion, and the target-local maintenance feature toggle.
+
+They do not require HTTP runtime services, PSR-17 factories, or successful HTTP runtime readiness.
+
+The shared maintenance flag controls only participating HTTP middleware. Its activation does not enable HTTP runtime modules, make an HTTP target ready, or suspend CLI commands or Worker execution.
 
 ---
 
 ## 2) Enable, inspect, and disable maintenance mode
 
 Use the canonical CLI launcher from the application root. The commands also work through the Composer-installed `php vendor/bin/coretsia` entrypoint.
+
+All three maintenance commands have general project scope with empty effective target applicability. They address one shared application-root-local maintenance state and do not select an execution target.
 
 Discover the commands without changing runtime maintenance state:
 
@@ -155,6 +164,12 @@ Maintenance uses fixed application-root-relative paths, independent of the curre
 - `message.json`: optional version-1 public message file, containing `schemaVersion`, `message`, and an optional `retryAfterSeconds`.
 - `maintenance.lock`: persistent Foundation `ScopedFileLock` anchor shared by cooperating maintenance-state operations.
 
+`HttpServiceProvider` owns the shared native HTTP runtime `MaintenanceStateStore` binding consumed by maintenance middleware.
+
+`HttpConsoleServiceProvider` owns the separate package-internal command-side binding `platform.http.console.maintenance-state-store` for the maintenance commands.
+
+Both service identities use the same `MaintenanceStateStore` implementation, authoritative application root, canonical physical state paths, and Foundation `ScopedFileLock` boundary. They do not establish separate maintenance state, lock anchors, or target-specific activation flags.
+
 State-changing commands may create missing runtime directories and the lock anchor beneath an existing application root. They use operation-owned same-directory temporary files for publication.
 
 The application root MUST exist and be accessible. The `var` and `var/maintenance` components MUST be real directories, not symlinks. Flag, message (when consumed or changed), and lock-anchor entries MUST be regular files, not symlinks or other special filesystem entries.
@@ -234,7 +249,7 @@ Maintenance state is not compiled configuration and is not a generated artifact.
 
 Static HTTP configuration changes, including changing the feature toggle or default retry delay, follow normal configuration compilation and fingerprint semantics. They are not runtime maintenance commands.
 
-For an application with existing compiled artifacts, verify them through the normal Kernel operation if needed:
+For an eligible application target with existing compiled artifacts, verify them through the normal Kernel operation if needed. For example, for a configured Web target:
 
 ```bash
 php coretsia cache:verify --target=web
@@ -267,7 +282,15 @@ After any unsuccessful state-changing maintenance command, the operator MUST run
 
 ### 7.1 Maintenance commands not found
 
-Confirm that `platform.cli` and `platform.http` are installed and selected for Console. Use the normal `list` and `help` commands to inspect the available command catalog. The runtime flag is not a command-discovery toggle.
+Confirm that the normal Console source host can be composed with its mandatory CLI module and that the owning `platform.http` package is physically installed with valid module metadata.
+
+Use the normal unfiltered `list` and `help` commands to inspect the available command catalog. Maintenance commands have project scope and are excluded from target-filtered command lists.
+
+Do not enable the HTTP runtime module in Console solely to obtain maintenance commands. Their installed-project contribution is independent of HTTP runtime-module selection and explicit Console HTTP runtime exclusions.
+
+If the owning HTTP package is physically removed, its maintenance command contribution is no longer available. Installed-project command declarations do not retain otherwise removable Composer packages.
+
+The runtime maintenance flag is not a command-discovery toggle.
 
 ### 7.2 Invalid command input or public message
 
@@ -293,6 +316,8 @@ Check the effective `http.maintenance.enabled` configuration and middleware part
 
 - `docs/ssot/http-middleware-wiring.md` — canonical HTTP pipeline and final-response execution.
 - `docs/adr/ADR-0041-platform-http-runtime-pipeline-wiring.md` — HTTP runtime composition and ownership boundaries.
+- `docs/ssot/modules-and-manifests.md` — installed-project Console contribution admission.
+- `docs/ssot/tags.md` — canonical project command scope and effective target applicability.
 - `docs/ssot/config-merge-order.md` — target-local configuration source precedence.
 - `docs/ssot/artifacts-and-fingerprint.md` — Kernel artifact production, fingerprint exclusion, and cache verification.
 - `docs/ssot/artifact-generations.md` — immutable artifact generation ownership and selection.

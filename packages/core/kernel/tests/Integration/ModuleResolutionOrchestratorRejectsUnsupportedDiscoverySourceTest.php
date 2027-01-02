@@ -45,7 +45,7 @@ final class ModuleResolutionOrchestratorRejectsUnsupportedDiscoverySourceTest ex
 {
     public function testUnsupportedDiscoverySourceFailsBeforePresetLoadingAndComposerMetadataReading(): void
     {
-        $manifestReader = new class() implements ManifestReaderInterface {
+        $manifestReader = new class () implements ManifestReaderInterface {
             public int $reads = 0;
 
             public function read(): ModuleManifest
@@ -137,7 +137,7 @@ final class ModuleResolutionOrchestratorRejectsUnsupportedDiscoverySourceTest ex
 
     private static function meter(): MeterPortInterface
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             /**
              * @var list<array{name: string, delta: int, labels: array<string, string|int|bool>}>
              */

@@ -24,6 +24,8 @@ use Coretsia\Contracts\Security\RedactionKind;
 use Coretsia\Contracts\Security\SensitiveDataRedactorInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -47,8 +49,21 @@ final class BoundaryScenarioFixture
             'hidden' => BoundaryScenarioCommand::HIDDEN,
             'arguments' => BoundaryScenarioCommand::ARGUMENTS,
             'options' => BoundaryScenarioCommand::OPTIONS,
+            'scope' => BoundaryScenarioCommand::SCOPE,
         ]);
-        $redactor = new class() implements SensitiveDataRedactorInterface {
+        $availabilityContext = new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => BoundaryScenarioCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.boundary',
+                    'providerClass' => self::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
+        $redactor = new class () implements SensitiveDataRedactorInterface {
             public function redactValue(string $value, RedactionKind $kind, RedactionContext $context): RedactedValue
             {
                 throw new \LogicException('Only the JSON-like redaction port is used.');
@@ -59,11 +74,20 @@ final class BoundaryScenarioFixture
                 return $value;
             }
         };
+        $catalog = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availabilityContext),
+        );
         $this->application = new CliApplicationFixtureHarness(
-            new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []),
+            $catalog,
             $this->runtime,
             new BoundaryScenarioContainer($this->runtime),
             $redactor,
+            $availabilityContext,
         );
     }
 

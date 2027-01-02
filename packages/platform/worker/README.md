@@ -144,13 +144,18 @@ This package is runtime-safe and process-oriented.
 This package provides the Worker runtime layer:
 
 - worker module metadata through `Coretsia\Platform\Worker\Module\WorkerModule`;
-- worker service provider registration through `Coretsia\Platform\Worker\Provider\WorkerServiceProvider`;
+- native Worker runtime service registration through `Coretsia\Platform\Worker\Provider\WorkerServiceProvider`;
+- enabled Console startup contribution through `Coretsia\Platform\Worker\Provider\WorkerConsoleServiceProvider`;
+- installed-project Console lifecycle contribution through `Coretsia\Platform\Worker\Provider\WorkerLifecycleConsoleServiceProvider`;
 - stateless worker factory/wiring helpers through `Coretsia\Platform\Worker\Provider\WorkerServiceFactory`;
-- worker command classes:
+- Worker command classes contributed through their respective Console providers:
   - `Coretsia\Platform\Worker\Console\WorkerStartCommand`;
   - `Coretsia\Platform\Worker\Console\WorkerStopCommand`;
   - `Coretsia\Platform\Worker\Console\WorkerStatusCommand`;
   - `Coretsia\Platform\Worker\Console\WorkerHealthCommand`;
+- package-internal Worker startup target-host resolution through:
+  - `Coretsia\Platform\Worker\Internal\WorkerCommandTargetResolverInterface`;
+  - `Coretsia\Platform\Worker\Console\WorkerCommandTargetResolver`;
 - foreground pool lifecycle orchestration through `Coretsia\Platform\Worker\Supervisor\WorkerSupervisor`;
 - lazy supervisor resolution through:
   - `Coretsia\Platform\Worker\Internal\WorkerSupervisorResolverInterface`;
@@ -187,12 +192,13 @@ This package provides the Worker runtime layer:
 - typed child ownership through `Coretsia\Platform\Worker\Supervisor\WorkerChildTable`;
 - synchronous shutdown-intent handling through `Coretsia\Platform\Worker\Supervisor\WorkerSignalController`;
 - child readiness through `Coretsia\Platform\Worker\Communication\WorkerChildReadinessChannel`;
-- live control behavior through:
+- native supervisor-side control behavior through:
   - `Coretsia\Platform\Worker\Communication\WorkerControlTransport`;
   - `Coretsia\Platform\Worker\Communication\WorkerControlProtocol`;
   - `Coretsia\Platform\Worker\Communication\WorkerControlServer`;
+- Console lifecycle control contributed exclusively through `WorkerLifecycleConsoleServiceProvider`:
   - `Coretsia\Platform\Worker\Communication\WorkerControlClient`;
-- package-internal live control boundary through `Coretsia\Platform\Worker\Internal\WorkerControlClientInterface`;
+  - `Coretsia\Platform\Worker\Internal\WorkerControlClientInterface`;
 - normalized worker pool config through `Coretsia\Platform\Worker\Runtime\WorkerPoolSpec`;
 - immutable safe pool state through `Coretsia\Platform\Worker\Runtime\WorkerPoolState`;
 - immutable live health projection through `Coretsia\Platform\Worker\Runtime\WorkerHealthState`;
@@ -232,11 +238,19 @@ The canonical startup path is:
 
 ```text
 WorkerStartCommand
+  -> WorkerCommandTargetResolverInterface::resolve()
+       -> KernelOpsHostBooter::bootForCommandTarget(...)
+       -> admitted Worker source host
+  -> resolve Worker ModulePlan and WorkerRuntimeEntrypointGuard
+  -> WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed(...)
+  -> resolve Worker config and WorkerServiceFactory
   -> WorkerServiceFactory::workerPoolSpec(...)
   -> WorkerPoolSpec
-  -> WorkerRuntimeEntrypointGuard
+  -> WorkerRuntimeEntrypointGuard::assertEntrypointAllowed(...)
+       -> revalidate Worker target and module participation
        -> WorkerRuntimeDriverContributions::fromSpec(...) [internal]
        -> RuntimeDriverResolver
+  -> resolve WorkerSupervisorResolverInterface from the Worker host
   -> WorkerSupervisorResolverInterface::resolve()
   -> WorkerSupervisorInterface::run(...)
        -> WorkerProcessDriverResolverInterface::resolve(WorkerPoolSpec)
@@ -253,6 +267,14 @@ WorkerStartCommand
        -> publish running state
        -> enter persistent event loop
 ```
+
+The foreground supervisor uses the admitted Worker source host's effective configuration, `ModulePlan`, and `RuntimePathContext`.
+
+Worker is the sole canonical startup application target. Enabling `platform.worker` in Web, API, or Console does not establish another executable Worker startup destination.
+
+The supervisor's child-process drivers receive the actual Worker artifact root from the admitted Worker host. Child processes boot the validated Worker generation through the existing artifact-only Kernel entrypoint.
+
+The canonical lifecycle fence and private locator remain application-root-local. The Worker application target does not introduce separate target-specific supervisor pools.
 
 The persistent event loop:
 
@@ -430,6 +452,12 @@ The absolute artifact root MUST be a strict descendant of the application root.
 
 An equal root or a path outside the application root fails deterministically.
 
+The authoritative artifact root belongs to the admitted Worker application's `RuntimePathContext`, not the Console source host.
+
+The default Worker artifact root is `var/cache/worker/`; an explicitly configured effective Worker artifact location remains authoritative.
+
+Both child-launch paths use this same Worker target artifact root. A generation belonging to another application target is not a valid Worker startup generation, even when its module plan enables `platform.worker`.
+
 `WorkerChildCommandBuilder` retains one application-root-relative artifact root and builds the exact child argv vector for both drivers.
 
 `PcntlWorkerProcessDriver` retains the normalized application root, the package-owned launcher command, the command builder, readiness channel, and `WorkerProcessGuardianInterface`. It does not fork, signal, wait, or reap worker processes directly and does not receive `ContainerInterface` or `ApplicationWorker`.
@@ -515,17 +543,26 @@ The Kernel boot boundary:
 
 `ConfigRepositoryInterface`, `ModulePlan`, `RuntimePathContext`, and `RuntimeDiagnosticsInput` are the exact Kernel entrypoint-owned runtime seeds. Kernel owns their hydration and construction. Worker does not independently resolve the environment, discover artifacts for diagnostics, or construct a Worker-specific diagnostics input. The loaded runtime's diagnostics input remains immutable for the lifetime of the child.
 
-After the container is built, the child resolves:
+After the container is built, the child follows the strict runtime-entrypoint sequence:
 
 ```text
-WorkerPoolSpec
-WorkerRuntimeEntrypointGuard
-ConfigRepositoryInterface
-ModulePlan
-ApplicationWorker
+resolve ModulePlan and WorkerRuntimeEntrypointGuard
+-> assertWorkerTargetAllowed(ModulePlan)
+-> resolve WorkerPoolSpec
+-> validate child arguments against WorkerPoolSpec
+-> resolve ConfigRepositoryInterface
+-> assertEntrypointAllowed(config, ModulePlan, WorkerPoolSpec)
+-> resolve ApplicationWorker
+-> ApplicationWorker::assertReady(...)
+-> emit the exact readiness frame
+-> enter the long-running task loop
 ```
 
-It validates that child arguments match `WorkerPoolSpec`, invokes the Worker runtime-entrypoint guard, resolves `ApplicationWorker`, emits the exact readiness frame, and only then enters the long-running task loop.
+Worker target identity and `platform.worker` participation MUST be validated before resolving `WorkerPoolSpec`.
+
+Runtime-driver compatibility validation follows specification resolution and MUST complete before resolving `ApplicationWorker` or its selected task-source implementation.
+
+A generation with a non-Worker `ModulePlan::app()` MUST be rejected independently of whether `platform.worker` is enabled in that plan.
 
 Every PCNTL and proc spawn performs a fresh artifact-only boot.
 
@@ -534,11 +571,16 @@ This includes replacement children created by max-request recycle.
 A recycled process child:
 
 ```text
-receives the artifact root
+receives the Worker artifact root
 -> locates current
 -> validates the selected generation
 -> hydrates a new runtime container
+-> validates Worker target identity and module participation
+-> resolves WorkerPoolSpec
+-> validates received child arguments against WorkerPoolSpec
+-> validates runtime-driver compatibility
 -> resolves ApplicationWorker
+-> validates selected task-source readiness
 -> publishes readiness
 -> enters the task loop
 ```
@@ -576,6 +618,120 @@ A boot failure exits with a non-zero process code.
 The supervisor observes that exit and maps it to package-owned deterministic Worker failure semantics.
 
 Raw paths, artifact payloads, generation identifiers, config values, readiness tokens, and nested throwable messages MUST NOT be exposed publicly.
+
+## Worker application preparation
+
+Worker startup requires a configured Worker application target with an independently resolved runtime module plan and a prepared target-local Kernel generation.
+
+### Target membership and runtime module selection
+
+Configure `worker` in the application-owned `activeTargets` list in `config/app.php`.
+
+For a dedicated Worker application, the relevant bootstrap configuration may be:
+
+```php
+'activeTargets' => [
+    'worker',
+],
+'presets' => [
+    'worker' => 'hybrid',
+],
+```
+
+Hybrid and Enterprise select `platform.worker` by default for the Worker target.
+
+Under Micro, Express, or another custom preset without a Worker runtime root, explicitly include the module in the Worker-local module selection:
+
+```php
+'moduleOverrides' => [
+    'worker' => [
+        'include' => [
+            'platform.worker',
+        ],
+    ],
+],
+```
+
+Worker target membership alone does not enable `platform.worker`.
+
+None of the four canonical presets selects HTTP runtime modules by default for the Worker target. The default queue Worker does not require HTTP runtime modules, HTTP factory configuration, or HTTP-specific module exclusions.
+
+Additional target-local runtime modules must be selected only when required by the application's workload or the selected task-source implementation.
+
+Configured Worker-only installation also includes the mandatory Console CLI dependency closure. Explicit configured Console membership is not required.
+
+### Worker-local configuration and task source
+
+Worker runtime overrides belong to the actual Worker target.
+
+Where overrides are required, `apps/worker/config/worker.php` returns the Worker configuration subtree:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+return [
+    'workers' => 7,
+    'task_type' => 'queue',
+];
+```
+
+The Worker runtime consumes the effective configuration of this target, not the Console configuration.
+
+The application must provide a compatible real task source. `platform/worker` does not ship a production queue or HTTP task-source implementation.
+
+A task source may be contributed by a selected runtime module or by an application-owned declarative provider.
+
+For an application-owned source, include its actual definition provider in the `worker` declaration of `apps/providers.php`:
+
+```php
+'worker' => [
+    App\Worker\Provider\QueueTaskSourceServiceProvider::class,
+],
+```
+
+`QueueTaskSourceServiceProvider` is an application-owned example class, not a bundled Worker provider.
+
+The provider must define the actual task-source service and contribute the canonical `worker.task_source` tag with metadata matching the selected `worker.task_type`.
+
+The selected task source must satisfy its canonical acquisition, readiness, execution, and settlement contracts.
+
+### Dependency installation and generation preparation
+
+After configuring target membership, module selection, workload dependencies, task-source definitions, and any required target-local configuration, complete configured application dependency synchronization through the project launcher:
+
+```bash
+php coretsia plan
+php coretsia review
+php coretsia apply
+```
+
+Compile and verify the actual Worker target's Kernel generation:
+
+```bash
+php coretsia config:compile --target=worker
+php coretsia cache:verify --target=worker
+```
+
+Start the foreground Worker supervisor:
+
+```bash
+php coretsia worker:start
+```
+
+`worker:start` has a fixed Worker destination and does not accept a synthetic `--target` or `--app` option.
+
+A successful Console listing or help operation does not establish Worker runtime readiness. Successful Worker generation preparation does not establish task-source readiness or OS process-driver compatibility.
+
+The actual startup and child-entrypoint validation boundaries remain mandatory.
+
+Canonical preset selection, dependency synchronization, and runtime composition are governed by:
+
+- [Mode Presets SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/modes.md)
+- [Application Dependency Sync SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/application-dependency-sync.md)
+- [Runtime Container Definitions SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/runtime-container-definitions.md)
+- [Worker Task Sources SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/worker-task-sources.md)
 
 ## Configuration
 
@@ -741,7 +897,14 @@ Full `coretsia worker:*` binary dispatch through container-backed CLI tag discov
 
 ### CLI command registration and dispatch
 
-`WorkerServiceProvider` contributes all four Worker commands through the canonical `ReservedTags::CLI_COMMAND` (`cli.command`) DI tag. Each command is registered under its exact command-class FQCN as the service id:
+Worker declares two ordered Console contribution providers in its installed `extra.coretsia.consoleProviders` metadata:
+
+- `WorkerConsoleServiceProvider` with `availability: enabled`, contributing `WorkerStartCommand`.
+- `WorkerLifecycleConsoleServiceProvider` with `availability: installed-project`, contributing `WorkerStopCommand`, `WorkerStatusCommand`, and `WorkerHealthCommand`.
+
+The native `WorkerServiceProvider` supplies the Worker runtime service graph and does not register Worker CLI commands.
+
+Each command is registered through the canonical `ReservedTags::CLI_COMMAND` (`cli.command`) DI tag under its exact command-class FQCN:
 
 ```text
 Coretsia\Platform\Worker\Console\WorkerStartCommand
@@ -750,11 +913,34 @@ Coretsia\Platform\Worker\Console\WorkerStatusCommand
 Coretsia\Platform\Worker\Console\WorkerHealthCommand
 ```
 
-Each command class implements `CommandInterface` and declares the public typed constants `NAME`, `SUMMARY`, `GROUP`, `HIDDEN`, `ARGUMENTS`, and `OPTIONS`. The provider derives the exact six tag metadata fields `name`, `summary`, `group`, `hidden`, `arguments`, and `options` from those constants. All four Worker commands declare empty argument and command-specific option descriptors. Their tag registrations use actual priority `0`, without `priority`, `mode`, or other additional metadata keys.
+Each command class implements `CommandInterface` and declares the public typed constants `NAME`, `SUMMARY`, `GROUP`, `HIDDEN`, `ARGUMENTS`, `OPTIONS`, and `SCOPE`.
 
-Worker owns its command implementations, injected dependencies, domain validation, lifecycle behavior, safe summaries, and exit codes. The provider contributes only canonical command service definitions and tags; it does not construct a CLI catalog or dispatcher.
+Its contributing provider derives the exact seven tag metadata fields `name`, `summary`, `group`, `hidden`, `arguments`, `options`, and `scope` from those constants.
 
-Worker commands are discoverable only when `platform.worker` is enabled in the Kernel-resolved Console operations-host `ModulePlan`. Composer package installation alone does not enable the module. Selection of a separate `worker` application target does not implicitly enable `platform.worker` for the Console target.
+All four Worker commands declare empty argument and command-specific option descriptors. Their tag registrations use actual priority `0`, without additional metadata keys.
+
+The canonical command scopes are:
+
+| Command         | Scope     | Static targets          | Selector |
+|-----------------|-----------|-------------------------|----------|
+| `worker:start`  | `target`  | `[['app' => 'worker']]` | `null`   |
+| `worker:stop`   | `project` | `[]`                    | `null`   |
+| `worker:status` | `project` | `[]`                    | `null`   |
+| `worker:health` | `project` | `[]`                    | `null`   |
+
+`worker:start` is available only when the Worker target belongs to effective project membership, its module plan resolves successfully with `platform.worker` enabled, and the startup contribution satisfies applicable Console exclusion admission.
+
+Its fixed execution destination is Worker. Enablement of `platform.worker` in other application targets does not establish Worker startup availability.
+
+The lifecycle commands remain project-wide operations while the owning Worker package is physically installed with valid module metadata and canonical Console composition succeeds.
+
+Their availability is independent of current Worker target membership, runtime-module enablement, Console runtime-module exclusions, Worker startup configuration validity, or the current Worker artifact generation.
+
+Project-scoped lifecycle commands expose empty effective target lists and appear only in unfiltered command listings.
+
+Worker owns its command implementations, injected dependencies, domain validation, lifecycle behavior, safe summaries, and exit codes.
+
+The Console contribution providers do not activate the native Worker runtime module in Console, construct a CLI catalog or dispatcher, or resolve startup runtime services during command discovery.
 
 Worker command implementations use the injected command contracts. `ApplicationWorker` delegates per-task UnitOfWork lifecycle to KernelRuntime; this package does not construct a CLI catalog, implement another dispatcher, or depend on concrete CLI implementation classes.
 
@@ -762,22 +948,55 @@ Worker command implementations use the injected command contracts. `ApplicationW
 
 Starts one foreground persistent supervisor.
 
+`WorkerStartCommand` receives one mandatory package-internal constructor dependency:
+
+```php
+public function __construct(
+    private WorkerCommandTargetResolverInterface $targetResolver,
+)
+```
+
+`WorkerCommandTargetResolverInterface` exposes the narrow Worker startup source-host resolution operation:
+
+```php
+public function resolve(): ContainerInterface;
+```
+
+The canonical `WorkerCommandTargetResolver` implementation uses `KernelOpsHostBooter::bootForCommandTarget()` with the authoritative application root, `AppTarget::Worker`, and `platform.worker` as the required owner module.
+
+Resolving the command service does not boot the Worker destination host or resolve its configuration, module plan, pool specification, supervisor resolver, supervisor, process driver, or task source.
+
+The Worker destination host is resolved only after command input validation.
+
+Worker target-host resolution is distinct from `WorkerSupervisorResolverInterface::resolve()`, which remains the canonical lazy supervisor-resolution boundary inside the admitted Worker host.
+
 The strict startup order is:
 
 ```text
 WorkerStartCommand
+  -> validate command input
+  -> WorkerCommandTargetResolverInterface::resolve()
+       -> KernelOpsHostBooter::bootForCommandTarget(...)
+       -> admitted Worker source host
+  -> resolve Worker ModulePlan and runtime-entrypoint guard
+  -> WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed(...)
+  -> resolve Worker config and WorkerServiceFactory
   -> WorkerServiceFactory::workerPoolSpec(...)
   -> WorkerPoolSpec
   -> WorkerRuntimeEntrypointGuard::assertEntrypointAllowed(...)
+       -> revalidate Worker target and module participation
        -> WorkerRuntimeDriverContributions::fromSpec(...) [internal]
        -> RuntimeDriverResolver::resolve(...)
+  -> resolve WorkerSupervisorResolverInterface from the Worker host
   -> WorkerSupervisorResolverInterface::resolve()
   -> WorkerSupervisorInterface::run(...)
 ```
 
-`WorkerPoolSpec` is built before the Worker-owned runtime-entrypoint boundary is invoked.
+Worker target identity and module participation MUST be validated before constructing `WorkerPoolSpec`.
 
-The supervisor remains unresolved until runtime-entrypoint validation succeeds.
+Runtime-driver compatibility validation follows successful specification construction.
+
+The supervisor resolver, supervisor, process driver, and lifecycle resources remain unresolved until startup admission and runtime-entrypoint validation succeed.
 
 The command emits one startup summary only after:
 
@@ -787,6 +1006,24 @@ AND pool status == running
 ```
 
 The command process then remains blocked in the foreground until shutdown completes.
+
+### Project-scoped lifecycle operations
+
+`WorkerLifecycleConsoleServiceProvider` owns the canonical `WorkerControlClient` service definition, its `WorkerControlClientInterface` alias, and the corresponding required-service declaration.
+
+These command-side bindings use dedicated package-internal factory, control transport, protocol, lifecycle-lock, and locator-store service identities. They do not replace native Worker runtime bindings.
+
+Both runtime and command-side lifecycles use the same authoritative application root, canonical `var/tmp/worker.lock` generation fence, private `var/tmp/worker.lifecycle.json` locator, and active-supervisor control identity.
+
+Lifecycle control does not boot the Worker target, resolve its current module plan, load its current startup configuration, or require a current Worker generation.
+
+An active pool remains addressable through `worker:stop`, `worker:status`, and `worker:health` after Worker target deactivation, runtime-module exclusion, or invalid startup configuration, provided the Worker package remains physically installed and Console composition succeeds.
+
+The lifecycle commands do not implicitly restart or activate a Worker target.
+
+Operators MUST stop the active pool before physically removing `coretsia/platform-worker` through Composer or configured DependencySync apply.
+
+Installed-project contribution declarations do not retain otherwise removable Composer packages. Dependency synchronization does not inspect running processes or preserve requirements implicitly because a worker pool remains active.
 
 ### `worker:stop`
 
@@ -890,7 +1127,15 @@ WorkerStartCommand
 bin/coretsia-worker
 ```
 
-They call:
+Both runtime paths first call:
+
+```text
+WorkerRuntimeEntrypointGuard::assertWorkerTargetAllowed(ModulePlan)
+```
+
+This operation validates the canonical Worker target identity and `platform.worker` participation before constructing or resolving `WorkerPoolSpec`.
+
+After successful specification construction, both runtime paths call:
 
 ```text
 WorkerRuntimeEntrypointGuard::assertEntrypointAllowed(...)
@@ -906,16 +1151,21 @@ WorkerPoolSpec
 
 `WorkerRuntimeEntrypointGuard` owns:
 
+- the canonical Worker application-target identity check;
 - the `platform.worker` ModulePlan participation check;
+- revalidation of both owner prerequisites during runtime-entrypoint compatibility validation;
 - delegation to the package-internal `WorkerRuntimeDriverContributions::fromSpec(...)` mapper;
 - construction of explicit Kernel `RuntimeDriverContributions`;
 - delegation of canonical matrix validation to `RuntimeDriverResolver`.
+
+The guard does not construct `WorkerPoolSpec`, read Worker configuration independently, resolve task sources, or resolve the supervisor.
 
 Worker callers MUST NOT:
 
 - import `WorkerRuntimeDriverContributions` from command/child surfaces;
 - call `WorkerRuntimeDriverContributions::fromSpec(...)` directly;
-- bypass the Worker module precondition;
+- bypass the Worker target or module participation preconditions;
+- construct or resolve `WorkerPoolSpec` before Worker target and module admission succeeds;
 - independently resolve or duplicate the Kernel runtime-driver matrix.
 
 The shipped `bin/coretsia-worker` executable MUST NOT import classes from:
@@ -954,11 +1204,21 @@ Missing or invalid `worker.task_type` is Worker-owned lifecycle invalid state:
 CORETSIA_WORKER_LIFECYCLE_FAILED: worker-invalid-state
 ```
 
-Missing `platform.worker` is Worker-owned startup failure:
+A module plan whose application target is not Worker fails through:
+
+```text
+CORETSIA_WORKER_START_FAILED: worker-target-invalid
+```
+
+A valid Worker target whose module plan does not enable `platform.worker` fails through:
 
 ```text
 CORETSIA_WORKER_START_FAILED: worker-module-not-enabled
 ```
+
+Worker target identity validation precedes Worker module participation validation. Both must succeed before specification construction or resolution.
+
+These Worker-owned startup prerequisites remain distinct from Kernel runtime-driver matrix and configuration failures.
 
 Kernel runtime-driver matrix/config failures remain Kernel-owned:
 
@@ -1047,7 +1307,29 @@ Before readiness publication, the selected source must pass `assertReady(...)`. 
 
 Queue adapters own broker receive, acknowledgement, retry/requeue/dead-letter behavior. HTTP runtime adapters own request receive, request/handler integration, response emission, and failure response behavior. Those adapters own their transport dependencies; `platform/worker` remains transport-neutral.
 
+Task-source services are selected and resolved only within the actual Worker runtime. Console contribution discovery and project-scoped lifecycle control do not resolve task sources.
+
+An HTTP task-source implementation MUST NOT invoke `HttpKernelInterface` inside the UnitOfWork opened by `ApplicationWorker`, because the HTTP kernel owns its own HTTP UnitOfWork boundary.
+
 The canonical task-source contract is documented in [docs/ssot/worker-task-sources.md](https://github.com/coretsia/monorepo/blob/main/docs/ssot/worker-task-sources.md).
+
+### Optional HTTP workload composition
+
+Selecting `worker.task_type = http` does not itself select `platform.http` or require PSR-17 factories. The concrete task-source implementation owns its runtime-module, Composer, and transport dependencies.
+
+If that implementation requires additional runtime modules, select them explicitly for Worker or declare them through its own module dependencies. Normal dependency-closure and exclusion rules remain authoritative.
+
+If the effective Worker module plan enables `platform.http`, the application MUST satisfy the HTTP package's factory-selection policy:
+
+- The HTTP runtime requires compatible `ResponseFactoryInterface` and `StreamFactoryInterface` bindings. Additional server-request and URI factory bindings are required when the owning entrypoint constructs PSR-7 server requests.
+- For a built-in selection, configure the Worker-local `apps/worker/config/http.php` subtree, for example `return ['factory' => 'nyholm'];`. The consumer must install the selected concrete implementation (for this example, `composer require nyholm/psr7`).
+- With `http.factory = external`, install a compatible implementation and supply the required explicit declarative factory bindings through the admitted Worker-local application provider composition.
+
+Factory selection remains owned by HTTP. Worker does not inherit Web/API target-local HTTP configuration, select factories automatically, exclude HTTP modules implicitly, or depend on `platform/http`.
+
+Worker HTTP task mode and even explicit HTTP module enablement do not establish a Web/API Routing execution environment. Routing artifacts belong exclusively to Web and API. Serving those application routes through an HTTP worker pool requires a separately designed Web/API-hosted startup path outside the canonical fixed-target `worker:start` operation.
+
+The normative factory-selection and binding policy is documented in [HTTP Middleware Wiring SSoT](https://github.com/coretsia/monorepo/blob/main/docs/ssot/http-middleware-wiring.md).
 
 ## State files
 
@@ -1142,15 +1424,26 @@ The state file MUST NOT contain:
 
 ## Control channel
 
-The supervisor-owned control layer is split into:
+The canonical control layer separates native supervisor-owned runtime services:
 
 ```text
 WorkerControlTransport
 WorkerControlProtocol
 WorkerControlServer
+```
+
+from Console lifecycle command services:
+
+```text
 WorkerControlClient
 WorkerControlClientInterface
 ```
+
+`WorkerServiceProvider` owns the native server-side runtime bindings.
+
+`WorkerLifecycleConsoleServiceProvider` owns the command-side control-client binding and its required-service declaration independently of native Worker runtime composition.
+
+Both sides share the canonical project-local lifecycle paths and control protocol.
 
 `WorkerControlTransport` owns:
 
@@ -1352,6 +1645,8 @@ Examples:
 
 ```text
 CORETSIA_WORKER_START_FAILED: worker-start-failed
+CORETSIA_WORKER_START_FAILED: worker-target-invalid
+CORETSIA_WORKER_START_FAILED: worker-module-not-enabled
 CORETSIA_WORKER_START_FAILED: worker-task-source-missing
 CORETSIA_WORKER_START_FAILED: worker-task-source-ambiguous
 CORETSIA_WORKER_START_FAILED: worker-task-source-invalid
@@ -1384,11 +1679,20 @@ Worker exception messages MUST NOT include previous throwable messages, stack tr
 
 `WorkerLifecycleFailedException` owns runtime-wide Worker failures, including task-source receive/termination/settlement failures, invalid lifecycle state, unexpected child exit, shutdown, runtime cleanup, lifecycle-lock, lifecycle-locator, process-guardian, and proc-host failures.
 
-`worker:start`, `worker:status`, `worker:health`, and `worker:stop` preserve the error code and reason of concrete `WorkerException` instances. Unknown throwables are mapped to command-specific safe catch-all errors.
+`worker:start`, `worker:status`, `worker:health`, and `worker:stop` preserve the error code and reason of concrete `WorkerException` instances.
 
-Runtime-driver matrix/config failures remain Kernel-owned `RuntimeDriverResolver` failures.
+`WorkerCommandTargetResolver` translates only the following canonical Kernel command-target admission reasons into Worker-owned startup failures:
 
-They must not be reclassified as worker exceptions.
+- `command-target-ineligible` — `CORETSIA_WORKER_START_FAILED: worker-target-invalid`;
+- `command-owner-not-enabled` — `CORETSIA_WORKER_START_FAILED: worker-module-not-enabled`.
+
+All other `KernelOpsFailedException` instances propagated through Worker target-host resolution retain their original error code and reason when reported by `worker:start`.
+
+Runtime-driver matrix/config failures remain Kernel-owned `RuntimeDriverResolver` failures and preserve their original error code and reason.
+
+They MUST NOT be reclassified as Worker exceptions.
+
+Other unknown throwables during `worker:start` produce the fixed safe `CORETSIA_WORKER_START_FAILED: worker-start-failed` fallback. Lifecycle commands retain their respective command-specific safe fallback diagnostics.
 
 Worker-owned task type validation failures are not runtime-driver matrix failures.
 
@@ -1462,6 +1766,7 @@ The following interfaces are package-internal:
 
 ```text
 Coretsia\Platform\Worker\Internal\WorkerSupervisorInterface
+Coretsia\Platform\Worker\Internal\WorkerCommandTargetResolverInterface
 Coretsia\Platform\Worker\Internal\WorkerSupervisorResolverInterface
 Coretsia\Platform\Worker\Internal\WorkerProcessCapabilities
 Coretsia\Platform\Worker\Internal\WorkerProcessDriverInterface
@@ -1489,6 +1794,12 @@ These interfaces and helpers:
 - MUST NOT be documented as stable third-party plugin boundaries.
 
 The process-driver seam is limited to one-child OS operations.
+
+The command-target resolver seam owns package-internal resolution of the admitted actual Worker source host for `worker:start`.
+
+It exposes no public application extension API and does not resolve the supervisor or duplicate Kernel destination admission.
+
+The supervisor resolver seam remains the independent canonical lazy supervisor-resolution boundary within the admitted Worker runtime host.
 
 The supervisor seam owns pool-wide lifecycle orchestration.
 

@@ -638,7 +638,7 @@ final class NegotiationSetsContextFormatTest extends TestCase
             }
 
             $events = [];
-            $probe = new class($context, static function (array $event) use (&$events): void {
+            $probe = new class ($context, static function (array $event) use (&$events): void {
                 $events[] = $event;
             }) implements AfterUowHookInterface, ResetInterface {
                 public function __construct(

@@ -33,6 +33,7 @@ use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Exception\CliCommandFailedException;
 use Coretsia\Platform\Cli\Exception\CliInputInvalidException;
 use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
+use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -58,6 +59,7 @@ final readonly class CommandRunner
         private LoggerInterface $logger,
         private ContainerInterface $container,
         private Stopwatch $stopwatch,
+        private CommandInputValidator $validator,
     ) {
     }
 
@@ -68,8 +70,12 @@ final readonly class CommandRunner
         string $outputFormat,
     ): int {
         if (!\in_array($outputFormat, ['json', 'table', 'plain'], true)) {
-            throw CliInputInvalidException::withReason(CliInputInvalidException::REASON_OPTION_INVALID);
+            throw CliInputInvalidException::withReason(
+                CliInputInvalidException::REASON_OPTION_INVALID,
+            );
         }
+
+        $this->validator->validate($descriptor, $input);
 
         $operation = $descriptor->name();
         $spanAttributes = ['operation' => $operation, 'format' => $outputFormat];

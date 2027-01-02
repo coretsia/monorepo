@@ -122,11 +122,13 @@ Stability enum is single-choice:
 
 `cli.command` is owned by `platform/cli`; `Coretsia\Foundation\Tag\ReservedTags::CLI_COMMAND` supplies only its canonical identifier.
 
-Enabled command-owner packages MAY contribute command services through this tag without a platform/cli dependency on the contributing package.
+Command services MAY be registered by native runtime-module providers, admitted Console contribution providers, and selected application-owned Console providers without a platform/cli dependency on the contributing package.
+
+### Command identity and metadata
 
 - Every `cli.command` service id MUST be the exact, case-sensitive command-class FQCN. The class MUST exist, be concrete, and be registered under that same class FQCN as its service id. All normal and external command services MUST implement `Coretsia\Contracts\Cli\Command\CommandInterface`. The sole exception is the exact built-in `Coretsia\Platform\Cli\Command\WorkflowRunCommand` service id, which MUST implement the internal `Coretsia\Platform\Cli\Runner\CompositeCommandInterface` and MUST NOT implement `CommandInterface`. This platform-owned exception is not available to external command-owner packages. Aliases and unrelated service ids are invalid.
-- Each command class MUST expose typed public constants `string NAME`, `string SUMMARY`, `string GROUP`, `bool HIDDEN`, `array ARGUMENTS`, and `array OPTIONS`. The owning provider MUST derive tag metadata from those constants; command identity MUST NOT be separately invented in the provider.
-- The tag metadata map MUST contain exactly the following six keys:
+- Each command class MUST expose typed public constants `string NAME`, `string SUMMARY`, `string GROUP`, `bool HIDDEN`, `array ARGUMENTS`, `array OPTIONS`, and `array SCOPE`. The owning provider MUST derive tag metadata from those constants; command identity and scope MUST NOT be separately invented in the provider.
+- The tag metadata map MUST contain exactly the following seven keys:
 
 ```text
 name
@@ -135,18 +137,194 @@ group
 hidden
 arguments
 options
+scope
 ```
 
-- Composite execution capability MUST NOT be encoded as an additional tag metadata field. The exact six-key metadata contract and the corresponding six typed public command constants apply equally to normal commands and the single allowlisted built-in composite command. The internal `normal|composite` execution kind is derived only from the validated service-id class, not from tag metadata, configuration, or catalog-view overrides.
+- Composite execution capability MUST NOT be encoded as an additional tag metadata field. The exact seven-key metadata contract and corresponding seven typed public command constants apply equally to normal commands and the single allowlisted built-in composite command. The internal `normal|composite` execution kind is derived only from the validated service-id class.
 - `name`, `summary`, and `group` are strings; `hidden` is a boolean; `arguments` and `options` are ordered lists of descriptor maps. Argument descriptors use exactly `name|summary|required|variadic`; option descriptors use exactly `name|summary|value|repeatable`. All entries MUST satisfy the owner-defined schema in `CommandTagSchema`.
-- Top-level tag metadata keys `priority` and `mode`, and every other unknown metadata key, are forbidden. `mode` as an owner-defined command option inside `options` is distinct from a top-level tag metadata key and MUST NOT affect Kernel preset selection.
-- Before any command service is resolved or instantiated, the catalog MUST validate the class FQCN, the required execution interface (`CommandInterface` for all normal and external services; `CompositeCommandInterface` only for the exact built-in `WorkflowRunCommand` service id), the exact six-key metadata schema, public typed command constants, and canonical equality of tag metadata with class constants. The built-in composite service MUST NOT implement both execution interfaces. Class reflection/autoloading for validation does not authorize service resolution. Catalog-view overrides MAY change only `summary`, `group`, or `hidden` after base validation; they MUST NOT change command identity, execution kind, or original metadata.
-- The lazily resolved command service's `name()` MUST match its descriptor's `name`, for both `CommandInterface` normal commands and the exact allowlisted `CompositeCommandInterface` command. The catalog MUST NOT instantiate command services during discovery or while rendering `list` or `help`.
-- `TagRegistry::all(ReservedTags::CLI_COMMAND)` defines the canonical deterministic order: actual tag priority descending, then service id ascending under byte-order `strcmp`. The CLI consumer MUST preserve this output without re-sorting or re-deduplicating it.
-- All `cli.command` registrations MUST use actual `TaggedService::priority() === 0`. A non-zero actual priority MUST fail before descriptor construction, independently of metadata contents, and MUST NOT be normalized, ignored, or overwritten. The actual priority field is separate from the forbidden `priority` metadata key.
-- `TagRegistry` uses first-wins semantics for repeated registrations of the same `(tag, serviceId)`; later registrations are discarded and MUST NOT be reconstructed or revalidated by the CLI consumer. Two distinct service ids declaring the same command `name` MUST fail deterministically, not silently override one another.
-- `doctor`, `help`, and `list` are reserved command names. Only the exact built-in command service ids registered by `platform/cli` MAY use them; external packages MUST NOT claim these names. The normal catalog includes the same `doctor` identity used by the ultra-early doctor path.
-- Command-owner packages MUST consume CLI command, input, and output functionality only through `Coretsia\Contracts\Cli\Command\CommandInterface`, `Coretsia\Contracts\Cli\Input\InputInterface`, and `Coretsia\Contracts\Cli\Output\OutputInterface`. They MUST NOT depend on concrete `platform/cli` implementations for command contribution or execution.
+- The `scope` map MUST satisfy the canonical static execution scope contract below.
+- Top-level metadata keys `priority`, `mode`, `origin`, `owner`, `enabledTargets`, `effectiveTargets`, and every other unknown metadata key are forbidden. An owner-defined command option inside `options` is distinct from a top-level tag metadata field and MUST NOT affect Kernel preset selection implicitly.
+- Before any command service is resolved or instantiated, the catalog MUST validate the class FQCN, the required execution interface, the exact metadata schema, public typed command constants, and canonical equality of tag metadata with class constants. The built-in composite service MUST NOT implement both execution interfaces. Class reflection/autoloading for validation does not authorize service resolution.
+- The lazily resolved command service's `name()` MUST match its descriptor's `name`, for both normal and composite commands.
+
+### Static execution scope
+
+The `scope` metadata record MUST contain exactly:
+
+```text
+kind
+targets
+selector
+```
+
+Its canonical descriptor-safe shape is:
+
+```text
+array{
+    kind: 'project'|'target'|'console',
+    targets: list<array{app: string}>,
+    selector: string|null
+}
+```
+
+Each static target record MUST contain exactly the `app` key with a canonical AppTarget token: `api`, `console`, `web`, or `worker`.
+
+Static targets MUST be unique and normalized by byte-order `strcmp` of their `app` values.
+
+The permitted execution scope forms are:
+
+| Scope kind | Static `targets`                       | `selector`           | Execution semantics                                                        |
+|------------|----------------------------------------|----------------------|----------------------------------------------------------------------------|
+| `project`  | `[]`                                   | `null`               | Project-wide operation without an application execution-target selection.  |
+| `console`  | `[['app' => 'console']]`               | `null`               | Operation local to the Console application.                                |
+| `target`   | Exactly one canonical target record    | `null`               | Operation with one statically fixed execution target.                      |
+| `target`   | Non-empty canonical target-record list | Declared option name | Operation requiring explicit selection of one applicable execution target. |
+
+A non-null selector MUST identify an option declared by the same command with `value = 'required'` and `repeatable = false`.
+
+The selector option MUST be explicitly supplied during execution. A singleton effective target set MUST NOT remove an explicitly declared selector requirement.
+
+A null selector MUST NOT mean an unspecified or automatically inferred execution target. For `target` scope it identifies the single statically declared target. For `project` and `console` scope no execution-target selector is permitted.
+
+Examples of canonical `SCOPE` declarations:
+
+```php
+public const array SCOPE = [
+    'kind' => 'project',
+    'targets' => [],
+    'selector' => null,
+];
+```
+
+```php
+public const array SCOPE = [
+    'kind' => 'console',
+    'targets' => [
+        ['app' => 'console'],
+    ],
+    'selector' => null,
+];
+```
+
+```php
+public const array SCOPE = [
+    'kind' => 'target',
+    'targets' => [
+        ['app' => 'worker'],
+    ],
+    'selector' => null,
+];
+```
+
+```php
+public const array SCOPE = [
+    'kind' => 'target',
+    'targets' => [
+        ['app' => 'api'],
+        ['app' => 'web'],
+    ],
+    'selector' => 'app',
+];
+```
+
+Static scope declares the command's execution-target semantics. It does not establish effective project membership, owner-module enablement, or destination runtime readiness.
+
+`CommandScope::toArray()` exports the canonical descriptor-safe scope record. `CommandScope::targets()` exposes the normalized static target tokens as a list of strings.
+
+Effective command targets and public command output use canonical target-string lists rather than descriptor-safe static target records.
+
+Static scope metadata remains subject to canonical Foundation descriptor safety and compiled-container validation. Raw PHP callable-shaped arrays remain forbidden; command scope does not authorize a CLI-specific compiler exception.
+
+### Trusted command origin and effective applicability
+
+Kernel-owned Console composition supplies the canonical `Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface`.
+
+The context exposes effective project membership through `projectTargets()` and trusted origin for each actual command service id through `originForService(string $serviceId)`.
+
+Each trusted origin record contains exactly:
+
+```text
+array{
+    kind: 'native'|'contribution'|'project-contribution'|'application',
+    moduleId: string|null,
+    providerClass: string,
+    enabledTargets: list<string>
+}
+```
+
+Origin semantics are:
+
+- `native`: registration by an enabled local runtime-module provider.
+- `contribution`: registration by an admitted `enabled` Console provider declaration.
+- `project-contribution`: registration by an admitted `installed-project` Console provider declaration.
+- `application`: registration by a selected application-owned Console provider.
+
+The origin MUST be derived from actual canonical provider composition and registration evidence, not from command tag metadata, presentation configuration, service class naming conventions, or independent Composer discovery by the CLI catalog.
+
+For module-owned origins, `moduleId` MUST identify the canonical owner module. `enabledTargets` MUST contain actual successful owner-enabled project target membership, unique and sorted in byte order.
+
+An installed-project origin retains its actual owner-enabled target membership, which MAY be empty. Its admission does not establish runtime-module enablement.
+
+For application-owned origins, `moduleId` MUST be `null` and `enabledTargets` MUST be exactly `['console']`, identifying the actual provider composition target.
+
+Missing or malformed trusted origin records MUST fail catalog validation.
+
+Effective applicability is derived as follows:
+
+- Native and ordinary enabled module-owned registrations use effective project membership intersected with actual owner-enabled target membership.
+- Application-owned registrations use effective project membership for destination-target applicability without fabricating module enablement.
+- Protected native Kernel Ops commands use effective project membership, including members whose target-local module resolution failed.
+- An ordinary project-scope command requires a non-empty eligible owner or application target set and exposes an empty effective target list.
+- Console-local and target-scoped commands require a non-empty intersection of their static target set and eligible target membership.
+- An admitted installed-project contribution is available independently of owner-module enablement and MUST declare project scope with `targets = []` and `selector = null`.
+
+Project scope defines execution semantics, not provider admission policy. An ordinary enabled provider MUST NOT acquire installed-project applicability merely by declaring project scope.
+
+An unavailable command does not participate in the final available command catalog.
+
+The canonical provider contribution admission and exclusion policy is defined by `docs/ssot/modules-and-manifests.md`.
+
+### Catalog admission and deterministic registration
+
+- `TagRegistry::all(ReservedTags::CLI_COMMAND)` defines the canonical deterministic order: actual tag priority descending, then service id ascending under byte-order `strcmp`. The CLI consumer MUST preserve this output without introducing independent tag ordering or duplicate collapse.
+- All `cli.command` registrations MUST use actual `TaggedService::priority() === 0`. A non-zero actual priority MUST fail before descriptor construction and MUST NOT be normalized, ignored, or overwritten. The actual priority field is separate from the forbidden `priority` metadata key.
+- Foundation `TagRegistry` uses first-wins semantics for repeated registrations of the same `(tag, serviceId)`. Kernel provider-origin admission MUST reject cross-origin command service claims and conflicting command service binding replacements before generic tag deduplication can conceal them.
+- The CLI consumer MUST NOT reconstruct or revalidate entries discarded by ordinary registry duplicate handling.
+- Two distinct service ids declaring the same command `name` MUST fail deterministically, not silently override one another.
+- The protected built-in command names are `doctor`, `help`, `list`, `workflow:list`, `workflow:run`, `debug:modules`, `config:validate`, `config:debug`, `config:compile`, `config:hash`, and `cache:verify`.
+- Only the exact protected built-in service identities with their trusted native `platform.cli` origins MAY claim these names. The first five commands declare project scope; the Kernel Ops commands declare target scope.
+- The normal catalog includes the same `doctor` service identity used by the ultra-early doctor path.
+
+### Presentation and execution
+
+Catalog-view overrides MAY change only `summary`, `group`, or `hidden`. They MUST NOT change command identity, arguments, options, execution kind, static scope, trusted origin, effective availability, or original tag metadata.
+
+Every configured presentation override MUST satisfy canonical field and value validation. A valid override for a command that is not currently available has no effect on the final available catalog.
+
+The available catalog is shared by `list`, `help`, direct command dispatch, and workflow admission.
+
+`list` and unqualified `help` omit hidden commands. A hidden but available command retains direct invocation and command-specific help by its canonical name.
+
+Structured command presentation exposes:
+
+- `scope`: the canonical static scope kind;
+- `targets`: the effective target-string list;
+- `selector`: the declared execution-target option name or `null`;
+- `owner`: the canonical owner module id or `application` for an application-owned command.
+
+Public command output MUST NOT expose provider class identities, internal origin records, raw tag metadata, or provider instances.
+
+The optional `list --target=<target>` option is a presentation filter validated against effective project membership. It does not select a runtime execution target. The filter includes only descriptors whose effective target-string list contains the requested target.
+
+Available project-scope commands appear in unfiltered discovery subject to ordinary hidden presentation policy and are excluded from every target-filtered list because their effective target list is empty.
+
+Catalog construction, command discovery, effective availability calculation, and presentation MUST NOT eagerly resolve or instantiate the described command services.
+
+Direct and workflow execution MUST use the same canonical input validation and effective applicability policy before selected command service resolution or entry into the ordinary CLI unit of work. Owner-specific destination admission and runtime validation remain authoritative where applicable.
+
+Command applicability does not replace application authorization.
+
+Command-owner packages MUST consume CLI command, input, and output functionality only through `Coretsia\Contracts\Cli\Command\CommandInterface`, `Coretsia\Contracts\Cli\Input\InputInterface`, and `Coretsia\Contracts\Cli\Output\OutputInterface`. They MUST NOT depend on concrete `platform/cli` implementations for command contribution or execution.
 
 ## `error.mapper` Contract (MUST)
 

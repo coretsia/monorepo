@@ -39,7 +39,9 @@ CORS admission must occur before request-body processing and application matchin
 
 Request-body size admission, JSON parsing, and URL-encoded form parsing require shared bounded PSR-7 stream-reading semantics while retaining independent format admission and failure classification. A consumer-owned classic SAPI host must transfer a complete unread request body without delegating parsing ownership to native PHP POST handling.
 
-The HTTP runtime also needs application-root-local maintenance activation that can change independently of compiled configuration and process lifetime. Static middleware participation belongs to effective target-local configuration; mutable maintenance state belongs to the HTTP runtime and must be shared by cooperating HTTP and CLI processes without introducing another filesystem-locking or serialization mechanism.
+The HTTP runtime also needs application-root-local maintenance activation that can change independently of compiled configuration and process lifetime. Static middleware participation belongs to effective target-local configuration; mutable maintenance state belongs to `platform/http` and must be shared by cooperating HTTP runtime and CLI processes without introducing another filesystem-locking or serialization mechanism.
+
+Maintenance command availability is independent of HTTP runtime participation. Project-wide maintenance operations require canonical access to the shared application-root state without constructing an HTTP runtime or requiring a successfully resolved Web or API ModulePlan.
 
 ## Decision
 
@@ -400,9 +402,27 @@ The state store reuses Foundation `ScopedFileLock` for cooperating shared reads 
 
 Maintenance state is evaluated on each participating request and is not cached in shared runtime services. Confirmed inactive state delegates normally. Invalid optional message state retains active maintenance and uses the generic response. Unavailable maintenance state fails closed, except for the exact `/_alive` downstream bypass.
 
-`HttpServiceProvider` registers the shared state store and middleware through canonical Foundation declarative DI with explicit dependencies on the existing runtime path context, Foundation lock service, selected PSR-17 factories, observability ports, and validated configuration. It does not resolve maintenance state or embed application-root paths during definition production.
+`HttpServiceProvider` registers the canonical shared `MaintenanceStateStore::class` binding and maintenance middleware through Foundation declarative DI with explicit dependencies on the existing runtime path context, Foundation lock service, selected PSR-17 factories, observability ports, and validated configuration.
 
-The maintenance commands `maintenance:enable`, `maintenance:disable`, and `maintenance:status` consume the same shared state store through canonical CLI command registration. Their availability follows explicit `platform.http` module participation in the Console target, independently of HTTP maintenance middleware enablement.
+The HTTP runtime provider does not resolve maintenance state or embed application-root paths during definition production. It does not register maintenance command services or `cli.command` tags.
+
+`HttpConsoleServiceProvider` independently owns the canonical declarative definitions and `ReservedTags::CLI_COMMAND` registrations for `maintenance:enable`, `maintenance:disable`, and `maintenance:status`.
+
+The provider is admitted through the validated `platform.http` installed-project Console contribution declaration. All three commands declare project scope with empty static and effective target lists, a null selector, and actual tag priority `0`.
+
+Their availability within successfully resolved Console composition depends on physical installation of the owning package and canonical contribution admission. It does not require HTTP runtime-module enablement, configured Web or API membership, successful Web or API ModulePlan resolution, or enabled maintenance middleware participation. Explicit Console HTTP runtime-module exclusion does not suppress the installed-project contribution.
+
+The Console provider requires the existing Kernel-owned `RuntimePathContext` and Foundation-owned `ScopedFileLock` services. It registers the existing `MaintenanceStateStore` implementation under the dedicated package-internal service identity `platform.http.console.maintenance-state-store`.
+
+Maintenance commands consume this command-side service identity. HTTP middleware independently consumes the native shared `MaintenanceStateStore::class` binding.
+
+Both service identities resolve the same authoritative application-root-local `var/maintenance` directory, state files, persistent lock anchor, version-1 message contract, and Foundation scoped-lock policy.
+
+Both providers remain composable within the same container without replacing each other's service bindings. Their distinct service identities MUST NOT introduce a second physical state store, state schema, state directory, or locking policy.
+
+Maintenance command discovery, resolution, and execution do not require HTTP defaults, HTTP configuration, PSR-17 factory resolution, middleware pipeline construction, `HttpKernel` resolution, or Web/API source-host boot.
+
+The canonical Console contribution admission and command scope contracts are defined by `docs/ssot/modules-and-manifests.md`, `docs/ssot/runtime-container-definitions.md`, and `docs/ssot/tags.md`.
 
 Maintenance activation is shared by participating HTTP targets using the same application root and filesystem. It does not suspend CLI or Worker execution and does not introduce target-specific maintenance state.
 
@@ -767,7 +787,11 @@ Form-parser verification must cover independent JSON and URL-encoded form partic
 
 Classic SAPI transport verification must cover effective native post-data-reading readiness, failure before native input-stream acquisition and HttpKernel execution, canonical HTTP `503` readiness responses, distinct HTTP `500` factory infrastructure failures, and installed-consumer HTTP execution with the shipped Web target's URL-encoded form-parser activation.
 
-Maintenance verification must cover exact priority and toggle metadata, static participation and dynamic activation independence, same-slot deduplication, application-root resolution, shared declarative state-store wiring, source/compiled container parity, strict version-1 message validation, safe filesystem operations, idempotent mutations, retained-message handling, and runtime-state visibility without rebuilding services.
+Maintenance verification must cover exact middleware priority and toggle metadata, static participation and dynamic activation independence, same-slot deduplication, application-root resolution, native shared declarative state-store wiring, source/compiled container parity, strict version-1 message validation, safe filesystem operations, idempotent mutations, retained-message handling, and runtime-state visibility without rebuilding services.
+
+Provider contract verification must establish separate canonical maintenance command ownership, absence of maintenance command registrations from `HttpServiceProvider`, distinct non-conflicting state-store service identities, simultaneous provider composition, and identical application-root-local state and locking semantics.
+
+Maintenance activation through the command-side state store must remain observable through the independently resolved native HTTP state store without introducing another physical state namespace.
 
 Terminal integration verification must cover canonical system-endpoint eligibility and response contracts, reserved endpoint fallback semantics, earlier middleware precedence, unmatched empty-body `404` responses, mandatory shared endpoint dependencies, clock and PSR-17 binding overrides, canonical matcher consumption, intentional Throwable propagation, and independently isolated endpoint-decision observability. Endpoint decisions must not alter canonical response finalization, request-level observations, UnitOfWork completion, or reset discipline.
 
@@ -775,7 +799,11 @@ Debug integration verification must cover exact original-path dispatch, authorit
 
 HTTP integration verification must cover deterministic maintenance responses, retry-delay selection, HEAD behavior, exact liveness bypass, invalid-message fallback, unavailable-state fail-closed behavior, precedence over downstream request processing, bounded decision observability, applicable post-decorator traversal, canonical finalization, Throwable precedence, and unchanged Kernel completion and reset discipline.
 
-CLI integration verification must cover command discovery, safe structured output, application-root isolation, target-independent runtime activation, and unchanged Kernel fingerprint, generation identity, and generated artifact bytes across maintenance mutations.
+CLI integration verification must cover actual installed-project command discovery, exact project scope and empty effective target applicability, safe structured output, application-root isolation, target-independent runtime activation, and unchanged Kernel fingerprint, generation identity, and generated artifact bytes across maintenance mutations.
+
+Maintenance commands must remain available without an enabled HTTP ModulePlan, including absent Web/API membership, expected Web/API target-local resolution failures, explicit Console HTTP runtime-module exclusion, and disabled maintenance middleware participation, while the owning package remains physically installed.
+
+All three maintenance commands must execute without resolving HTTP runtime services, PSR-17 factories, or booting a Web or API source host.
 
 Sequential HTTP isolation verification follows the requirements defined by `docs/ssot/http-middleware-wiring.md`.
 
@@ -813,6 +841,7 @@ Sequential HTTP isolation verification follows the requirements defined by `docs
 - [ADR-0027: Runtime driver resolution and compatibility matrix](./ADR-0027-runtime-driver-resolution.md)
 - [ADR-0029: Kernel compiled container artifact](./ADR-0029-kernel-container-compile-artifact.md)
 - [ADR-0030: Canonical Runtime Container Definitions](./ADR-0030-canonical-runtime-container-definitions.md)
+- [ADR-0034: CLI Tag-First Command Catalog and Kernel Operations Consumption](./ADR-0034-cli-tag-first-command-catalog.md)
 - [ADR-0037: Platform logging PSR-3 backend and sink safety](./ADR-0037-platform-logging-psr3.md)
 - [ADR-0038: Platform tracing W3C traceparent propagation](./ADR-0038-platform-tracing-w3c-propagation.md)
 - [ADR-0040: Platform Problem Details HTTP adaptation](./ADR-0040-platform-problem-details-http-adaptation.md)

@@ -23,6 +23,8 @@ use Coretsia\Contracts\Cli\Input\InputInterface;
 use Coretsia\Contracts\Cli\Output\OutputInterface;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -51,7 +53,7 @@ final class SmartSuggestorTest extends TestCase
             $suggestor->suggest(
                 'abcdefghi',
                 self::catalog([SuggestionHLengthTwelveCommand::class, SuggestionIShortCommand::class]),
-            )
+            ),
         );
     }
 
@@ -145,10 +147,47 @@ final class SmartSuggestorTest extends TestCase
         self::assertSame(['testcmc', 'testcma'], $suggestor->suggest('testcmx', $catalog));
     }
 
+    public function testUnavailableCommandsAreNotExposedAsSuggestions(): void
+    {
+        $classes = [
+            SuggestionAFirstCommand::class,
+            SuggestionUnavailableCommand::class,
+        ];
+        $suggestor = new SmartSuggestor();
+
+        $available = self::catalog($classes, workerEnabled: true);
+
+        self::assertSame(
+            ['worker'],
+            $available->require(SuggestionUnavailableCommand::NAME)->effectiveTargets(),
+        );
+        self::assertSame(
+            ['testcmd', 'testcmc'],
+            $suggestor->suggest('testcmd', $available),
+        );
+
+        $unavailable = self::catalog($classes, workerEnabled: false);
+
+        self::assertNull($unavailable->find(SuggestionUnavailableCommand::NAME));
+        self::assertSame(['testcmc'], \array_keys($unavailable->descriptors()));
+        self::assertSame(['testcmc'], $suggestor->suggest('testcmd', $unavailable));
+        self::assertNotContains(
+            SuggestionUnavailableCommand::NAME,
+            $suggestor->suggest('testcmd', $unavailable),
+        );
+    }
+
     /** @param list<class-string<CommandInterface>> $classes */
-    private static function catalog(array $classes): CommandCatalog
+    private static function catalog(array $classes, bool $workerEnabled = false): CommandCatalog
     {
         $registry = new TagRegistry();
+        $origins = [];
+        $enabledTargets = [['app' => 'console']];
+
+        if ($workerEnabled) {
+            $enabledTargets[] = ['app' => 'worker'];
+        }
+
         foreach ($classes as $class) {
             $registry->add(ReservedTags::CLI_COMMAND, $class, meta: [
                 'name' => $class::NAME,
@@ -157,10 +196,34 @@ final class SmartSuggestorTest extends TestCase
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
             ]);
+
+            $origins[] = [
+                'serviceId' => $class,
+                'kind' => 'native',
+                'moduleId' => 'test.suggestion',
+                'providerClass' => self::class,
+                'enabledTargets' => $enabledTargets,
+            ];
         }
 
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            [],
+            new CommandAvailabilityResolver(
+                new ConsoleCommandAvailabilityContext(
+                    projectTargets: [
+                        ['app' => 'console'],
+                        ['app' => 'worker'],
+                    ],
+                    serviceOrigins: $origins,
+                ),
+            ),
+        );
     }
 }
 
@@ -173,6 +236,11 @@ abstract class SuggestionFixtureCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public function __construct()
     {
@@ -249,4 +317,14 @@ final class SuggestionKLength128Command extends SuggestionFixtureCommand
 final class SuggestionLLength129Command extends SuggestionFixtureCommand
 {
     public const string NAME = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+}
+
+final class SuggestionUnavailableCommand extends SuggestionFixtureCommand
+{
+    public const string NAME = 'testcmd';
+    public const array SCOPE = [
+        'kind' => 'target',
+        'targets' => [['app' => 'worker']],
+        'selector' => null,
+    ];
 }

@@ -30,10 +30,13 @@ use Coretsia\Contracts\Runtime\UnitOfWorkHandle;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Runtime\UnitOfWorkType;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
+use Coretsia\Platform\Cli\Catalog\CommandScope;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
 use Coretsia\Platform\Cli\Command\WorkflowRunCommand;
 use Coretsia\Platform\Cli\Exception\CliCommandFailedException;
@@ -41,6 +44,7 @@ use Coretsia\Platform\Cli\Exception\InvalidCommandTagMetaException;
 use Coretsia\Platform\Cli\Input\ArgvInput;
 use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Output\CommandOutputBuffer;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use Coretsia\Platform\Cli\Runner\CompositeCommandInterface;
 use Coretsia\Platform\Cli\Workflow\WorkflowCatalog;
@@ -57,7 +61,9 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
     public function testRealWorkflowUsesOneKernelUowPerStepAndNoOuterUow(): void
     {
         $probe = new CompositeExecutionProbe();
-        $runner = self::runner($probe);
+        $validator = new CommandInputValidator(self::availabilityContext());
+        $inputs = new WorkflowStepInputFactory();
+        $runner = self::runner($probe, $validator);
         $catalog = self::catalog();
         $definitions = new WorkflowSchema()->normalize([
             'verify' => [
@@ -68,8 +74,8 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
             ],
         ]);
         $workflow = new WorkflowRunCommand(
-            new WorkflowCatalog($definitions, $catalog),
-            new WorkflowRunner($catalog, new CommandInputValidator(), $runner, new WorkflowStepInputFactory()),
+            new WorkflowCatalog($definitions, $catalog, $validator, $inputs),
+            new WorkflowRunner($catalog, $validator, $runner, $inputs),
         );
         $probe->services = [
             WorkflowRunCommand::class => $workflow,
@@ -102,7 +108,7 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
         self::assertSame(['cli.command_total', 'cli.command_total'], \array_column($probe->counterCalls, 'name'));
         self::assertSame(
             ['cli.command_duration_ms', 'cli.command_duration_ms'],
-            \array_column($probe->durationCalls, 'name')
+            \array_column($probe->durationCalls, 'name'),
         );
         self::assertSame([
             'exit_code' => 0,
@@ -130,11 +136,11 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
         ], $probe->spanFinals[1]['attributes']);
         self::assertSame(
             ['operation' => WorkflowRunCommand::NAME, 'outcome' => 'success'],
-            $probe->counterCalls[1]['labels']
+            $probe->counterCalls[1]['labels'],
         );
         self::assertSame(
             ['operation' => WorkflowRunCommand::NAME, 'outcome' => 'success'],
-            $probe->durationCalls[1]['labels']
+            $probe->durationCalls[1]['labels'],
         );
         self::assertSame([
             'operation' => WorkflowRunCommand::NAME,
@@ -221,11 +227,11 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
             ], $probe->spanFinals[0]['attributes']);
             self::assertSame(
                 ['operation' => WorkflowRunCommand::NAME, 'outcome' => 'failure'],
-                $probe->counterCalls[0]['labels']
+                $probe->counterCalls[0]['labels'],
             );
             self::assertSame(
                 ['operation' => WorkflowRunCommand::NAME, 'outcome' => 'failure'],
-                $probe->durationCalls[0]['labels']
+                $probe->durationCalls[0]['labels'],
             );
             self::assertSame([
                 'operation' => WorkflowRunCommand::NAME,
@@ -335,7 +341,7 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
         self::assertSame([], $probe->uowTypes);
         self::assertSame(
             ['operation' => WorkflowRunCommand::NAME, 'outcome' => 'failure'],
-            $probe->counterCalls[0]['labels']
+            $probe->counterCalls[0]['labels'],
         );
     }
 
@@ -422,7 +428,12 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
 
     private static function input(): ArgvInput
     {
-        return new ArgvInput([WorkflowRunCommand::NAME], WorkflowRunCommand::NAME, [], []);
+        return new ArgvInput(
+            [WorkflowRunCommand::NAME, 'verify'],
+            WorkflowRunCommand::NAME,
+            ['verify'],
+            [],
+        );
     }
 
     private static function catalog(): CommandCatalog
@@ -436,9 +447,40 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
             ]);
         }
-        return new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
+        return new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver(self::availabilityContext()),
+        );
+    }
+
+    private static function availabilityContext(): ConsoleCommandAvailabilityContext
+    {
+        return new ConsoleCommandAvailabilityContext(
+            projectTargets: [['app' => 'console']],
+            serviceOrigins: [
+                [
+                    'serviceId' => WorkflowRunCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'platform.cli',
+                    'providerClass' => CliServiceProvider::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+                [
+                    'serviceId' => CompositeExecutionNormalCommand::class,
+                    'kind' => 'native',
+                    'moduleId' => 'test.composite',
+                    'providerClass' => self::class,
+                    'enabledTargets' => [['app' => 'console']],
+                ],
+            ],
+        );
     }
 
     /**
@@ -458,16 +500,21 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
             WorkflowRunCommand::NAME,
             WorkflowRunCommand::SUMMARY,
             WorkflowRunCommand::GROUP,
-            false,
-            [],
-            [],
+            WorkflowRunCommand::HIDDEN,
+            WorkflowRunCommand::ARGUMENTS,
+            WorkflowRunCommand::OPTIONS,
             'composite',
+            CommandScope::fromArray(WorkflowRunCommand::SCOPE),
+            [],
+            'test.composite',
         );
         return $descriptor;
     }
 
-    private static function runner(CompositeExecutionProbe $probe): CommandRunner
-    {
+    private static function runner(
+        CompositeExecutionProbe $probe,
+        ?CommandInputValidator $validator = null,
+    ): CommandRunner {
         return new CommandRunner(
             new CompositeExecutionRuntime($probe),
             new CompositeExecutionContext($probe),
@@ -476,6 +523,7 @@ final class CommandRunnerCompositeExecutionTest extends TestCase
             new CompositeExecutionLogger($probe),
             new CompositeExecutionContainer($probe),
             new Stopwatch(),
+            $validator ?? new CommandInputValidator(self::availabilityContext()),
         );
     }
 }
@@ -683,6 +731,11 @@ final class CompositeExecutionNormalCommand implements CommandInterface
     public const bool HIDDEN = false;
     public const array ARGUMENTS = [];
     public const array OPTIONS = [];
+    public const array SCOPE = [
+        'kind' => 'console',
+        'targets' => [['app' => 'console']],
+        'selector' => null,
+    ];
 
     public function __construct(private CompositeExecutionProbe $probe)
     {

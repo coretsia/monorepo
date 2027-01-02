@@ -257,6 +257,7 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
                 'meter::increment',
                 'meter::observe',
                 'moduleResolutionOrchestrator::resolve',
+                'moduleResolutionOrchestrator::resolveForContainerComposition',
                 'runtimeContainerGraphCompiler::compile',
                 'stopwatch::start',
                 'stopwatch::stop',
@@ -392,6 +393,7 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
             [
                 'ArrayConfigRepository',
                 'BootstrapInput',
+                'ConsoleCommandAvailabilityContext',
                 'ContainerBuilder',
                 'FoundationModule',
                 'KernelModule',
@@ -436,8 +438,11 @@ final class KernelOpsDoesNotDuplicateConfigPipelineContractTest extends TestCase
             $host,
         );
         self::assertMatchesRegularExpression(
-            '/\$this->completenessValidator->validateApplicationContribution\s*\(\s*' .
-            'definitions:\s*\$definitions->build\(\)\s*,\s*operationOffset:\s*\$operationCount\s*,?\s*\)/s',
+            '/\$builder->registerDefinitionProvider\s*\(\s*' .
+            'provider:\s*\$this\s*,\s*' .
+            'admitContribution:\s*\$this->applicationOwned\s*\?\s*' .
+            '\$this->completenessValidator->validateApplicationContribution\s*\(\s*\.\.\.\s*\)' .
+            '\s*:\s*null\s*,?\s*\)\s*;/s',
             $adapter,
         );
 

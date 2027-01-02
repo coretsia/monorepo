@@ -29,6 +29,8 @@ use Coretsia\Foundation\Observability\Tracing\NoopTracer;
 use Coretsia\Foundation\Tag\ReservedTags;
 use Coretsia\Foundation\Tag\TagRegistry;
 use Coretsia\Foundation\Time\Stopwatch;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
+use Coretsia\Platform\Cli\Catalog\CommandAvailabilityResolver;
 use Coretsia\Platform\Cli\Catalog\CommandCatalog;
 use Coretsia\Platform\Cli\Catalog\CommandOverrides;
 use Coretsia\Platform\Cli\Catalog\CommandTagSchema;
@@ -40,6 +42,7 @@ use Coretsia\Platform\Cli\Exception\WorkflowDefinitionInvalidException;
 use Coretsia\Platform\Cli\Input\CommandInputValidator;
 use Coretsia\Platform\Cli\Kernel\KernelOpsRequestResolver;
 use Coretsia\Platform\Cli\Output\TerminalCapabilities;
+use Coretsia\Platform\Cli\Provider\CliServiceProvider;
 use Coretsia\Platform\Cli\Runner\CommandRunner;
 use Coretsia\Platform\Cli\Workflow\WorkflowCatalog;
 use Coretsia\Platform\Cli\Workflow\WorkflowRunner;
@@ -60,7 +63,10 @@ final class WorkflowIntegrationFixture
     public readonly WorkflowRunner $workflowRunner;
     private readonly CliApplicationFixtureHarness $application;
 
-    /** @param array<string,mixed> $definitions */
+    /**
+     * @param array<string,mixed> $definitions
+     * @param non-empty-list<string> $projectTargets
+     */
     public function __construct(
         array $definitions,
         ?KernelRuntimeInterface $kernelRuntime = null,
@@ -68,6 +74,7 @@ final class WorkflowIntegrationFixture
         ?SensitiveDataRedactorInterface $redactor = null,
         bool $withProbe = false,
         ?LoggerInterface $logger = null,
+        array $projectTargets = ['api', 'console', 'web'],
     ) {
         $this->runtime = new BoundaryScenarioRuntime();
         $this->ops = new RecordingKernelOpsPort();
@@ -83,6 +90,8 @@ final class WorkflowIntegrationFixture
             $commandClasses[] = WorkflowExecutionProbeCommand::class;
         }
 
+        $origins = [];
+
         foreach ($commandClasses as $class) {
             $registry->add(ReservedTags::CLI_COMMAND, $class, meta: [
                 'name' => $class::NAME,
@@ -91,14 +100,52 @@ final class WorkflowIntegrationFixture
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
+                'scope' => $class::SCOPE,
             ]);
+
+            $ownerCommand = \in_array(
+                $class,
+                [RecordingOwnerCommand::class, WorkflowExecutionProbeCommand::class],
+                true,
+            );
+
+            $origins[] = [
+                'serviceId' => $class,
+                'kind' => 'native',
+                'moduleId' => $ownerCommand ? 'test.owner' : 'platform.cli',
+                'providerClass' => $ownerCommand ? self::class : CliServiceProvider::class,
+                'enabledTargets' => [['app' => 'console']],
+            ];
         }
 
-        $this->commands = new CommandCatalog($registry, new CommandTagSchema(), new CommandOverrides(), [], []);
-        $this->workflows = new WorkflowCatalog(new WorkflowSchema()->normalize($definitions), $this->commands);
+        $availabilityContext = new ConsoleCommandAvailabilityContext(
+            projectTargets: \array_map(
+                static fn (string $app): array => ['app' => $app],
+                $projectTargets,
+            ),
+            serviceOrigins: $origins,
+        );
+
+        $validator = new CommandInputValidator($availabilityContext);
+        $inputs = new WorkflowStepInputFactory();
+
+        $this->commands = new CommandCatalog(
+            $registry,
+            new CommandTagSchema(),
+            new CommandOverrides(),
+            [],
+            CommandAvailabilityResolver::reservedBuiltInServiceIds(),
+            new CommandAvailabilityResolver($availabilityContext),
+        );
+        $this->workflows = new WorkflowCatalog(
+            new WorkflowSchema()->normalize($definitions),
+            $this->commands,
+            $validator,
+            $inputs,
+        );
         $this->container = new WorkflowIntegrationContainer($this->ops, $withProbe);
         $runtime = $kernelRuntime ?? $this->runtime;
-        $context ??= new class() implements ContextAccessorInterface {
+        $context ??= new class () implements ContextAccessorInterface {
             public function has(string $key): bool
             {
                 return false;
@@ -117,17 +164,18 @@ final class WorkflowIntegrationFixture
             $logger ?? new NullLogger(),
             $this->container,
             new Stopwatch(),
+            $validator,
         );
         $this->container->workflowList = new WorkflowListCommand($this->workflows);
         $this->workflowRunner = new WorkflowRunner(
             $this->commands,
-            new CommandInputValidator(),
+            $validator,
             $runner,
-            new WorkflowStepInputFactory(),
+            $inputs,
         );
         $this->container->workflowRun = new WorkflowRunCommand($this->workflows, $this->workflowRunner);
 
-        $redactor ??= new class() implements SensitiveDataRedactorInterface {
+        $redactor ??= new class () implements SensitiveDataRedactorInterface {
             public function redactValue(
                 string $value,
                 RedactionKind $kind,
@@ -146,6 +194,7 @@ final class WorkflowIntegrationFixture
             $runtime,
             $this->container,
             $redactor,
+            $availabilityContext,
             logger: $logger,
         );
     }

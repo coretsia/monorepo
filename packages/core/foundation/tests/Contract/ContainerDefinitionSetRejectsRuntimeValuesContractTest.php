@@ -42,7 +42,7 @@ final class ContainerDefinitionSetRejectsRuntimeValuesContractTest extends TestC
             ],
         );
 
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-object-secret';
         };
 

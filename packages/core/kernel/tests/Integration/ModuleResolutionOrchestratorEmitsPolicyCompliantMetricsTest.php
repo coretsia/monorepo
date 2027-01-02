@@ -82,15 +82,25 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest extends 
             manifestReader: self::manifestReader(
                 self::manifest([
                     self::descriptor('core.kernel'),
+                    self::descriptor('platform.http'),
                 ]),
             ),
             meter: $meter,
         );
 
-        $resolver->resolve(
+        $plan = $resolver->resolve(
             self::bootstrapConfig(
                 applicationRoot: $applicationRoot,
                 preset: 'micro',
+            ),
+        )->plan();
+
+        self::assertSame('api', $plan->app());
+        self::assertSame(
+            ['core.kernel', 'platform.http'],
+            \array_map(
+                static fn (ModuleId $id): string => $id->value(),
+                $plan->enabled(),
             ),
         );
 
@@ -112,7 +122,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest extends 
             payload: self::presetPayload(
                 name: 'micro',
                 required: [
-                    'platform.http',
+                    'core.kernel',
                 ],
             ),
         );
@@ -395,7 +405,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest extends 
 
     private static function manifestReader(ModuleManifest|\Throwable $result): ManifestReaderInterface
     {
-        return new class($result) implements ManifestReaderInterface {
+        return new class ($result) implements ManifestReaderInterface {
             public function __construct(
                 private ModuleManifest|\Throwable $result,
             ) {
@@ -414,7 +424,7 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest extends 
 
     private static function recordingMeter(): object
     {
-        return new class() implements MeterPortInterface {
+        return new class () implements MeterPortInterface {
             /**
              * @var list<array{name: string, delta: int, labels: array<string, string|int|bool>}>
              */
@@ -458,6 +468,12 @@ final class ModuleResolutionOrchestratorEmitsPolicyCompliantMetricsTest extends 
             'description' => \ucfirst($name) . ' test mode.',
             'required' => $required,
             'modules' => [],
+            'targetModules' => [
+                'api' => ['platform.http'],
+                'console' => [],
+                'web' => ['platform.http'],
+                'worker' => [],
+            ],
             'featureBundles' => [],
             'metadata' => [],
         ];

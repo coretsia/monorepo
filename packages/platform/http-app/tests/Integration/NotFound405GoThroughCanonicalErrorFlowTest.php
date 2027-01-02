@@ -322,13 +322,13 @@ final class NotFound405GoThroughCanonicalErrorFlowTest extends TestCase
                 return match ($mode) {
                     'construction' => throw $unrelated,
                     'handler-shape' => new \stdClass(),
-                    'signature' => new class() {
+                    'signature' => new class () {
                         public function __invoke(string|int $id): never
                         {
                             throw new \LogicException('unexpected-action-execution');
                         }
                     },
-                    'argument-shape' => new class() {
+                    'argument-shape' => new class () {
                         public function __invoke(int $id): never
                         {
                             throw new \LogicException('unexpected-action-execution');

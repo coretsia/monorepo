@@ -141,7 +141,7 @@ final class JsonLineFormatterDeterministicOrderTest extends TestCase
             ['context' => ['operation' => new \stdClass()]],
             [
                 'context' => [
-                    'operation' => new class() implements \Stringable {
+                    'operation' => new class () implements \Stringable {
                         public function __toString(): string
                         {
                             throw new \RuntimeException('must-not-be-evaluated');

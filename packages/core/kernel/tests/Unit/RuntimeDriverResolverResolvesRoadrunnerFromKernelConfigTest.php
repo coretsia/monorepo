@@ -82,7 +82,7 @@ final class RuntimeDriverResolverResolvesRoadrunnerFromKernelConfigTest extends 
      */
     private static function config(array $values): ConfigRepositoryInterface
     {
-        return new class($values) implements ConfigRepositoryInterface {
+        return new class ($values) implements ConfigRepositoryInterface {
             /** @param array<string, mixed> $values */
             public function __construct(
                 private readonly array $values,

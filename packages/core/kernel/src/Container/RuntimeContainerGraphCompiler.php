@@ -18,12 +18,16 @@ declare(strict_types=1);
 
 namespace Coretsia\Kernel\Container;
 
+use Coretsia\Contracts\Cli\Discovery\CommandAvailabilityContextInterface;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionBuilder;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionContext;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionProviderInterface;
 use Coretsia\Foundation\Container\Definition\ContainerDefinitionSet;
+use Coretsia\Foundation\Container\Definition\ContainerValueReference;
 use Coretsia\Foundation\Container\Exception\ContainerDefinitionInvalidException;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Container\Definition\DefinitionGraph;
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Kernel\Container\Provider\ContainerProviderPlanResolver;
 use Coretsia\Kernel\Module\ModuleResolution;
 
@@ -33,7 +37,11 @@ use Coretsia\Kernel\Module\ModuleResolution;
  * Provider discovery and ordering consume one ModuleResolution snapshot. The
  * compiler instantiates providers only for the duration of one compile
  * operation, collects immutable definition sets in provider-plan order, and
- * delegates descriptor normalization to ContainerCompiler.
+ * admits their registration evidence before descriptor normalization.
+ *
+ * Console composition additionally records authoritative project membership,
+ * trusted command service origins and ordered admitted provider identities
+ * through the existing canonical graph definition model.
  *
  * @internal Kernel production runtime graph compilation service.
  */
@@ -60,8 +68,15 @@ final readonly class RuntimeContainerGraphCompiler
             $applicationRoot,
         );
 
-        /** @var list<ContainerDefinitionSet> $definitionSets */
-        $definitionSets = [];
+        $console = $moduleResolution->plan()->app() === AppTarget::Console->value;
+
+        /**
+         * @var list<array{
+         *     definitions: ContainerDefinitionSet,
+         *     imperativeOperations: list<array<string, mixed>>
+         * }> $registrations
+         */
+        $registrations = [];
 
         foreach ($providerPlan->entries() as $entry) {
             $providerClass = $entry['providerClass'];
@@ -71,21 +86,17 @@ final readonly class RuntimeContainerGraphCompiler
             $definitions = new ContainerDefinitionBuilder();
 
             try {
-                $provider->define(
-                    $definitions,
-                    $context,
-                );
-
+                $provider->define($definitions, $context);
                 $definitionSet = $definitions->build();
 
-                if ($entry['moduleId'] === null) {
-                    $this->completenessValidator->validateApplicationContribution(
-                        definitions: $definitionSet,
-                        operationOffset: 0,
-                    );
+                if ($entry['kind'] === 'application') {
+                    $this->completenessValidator->validateApplicationContribution($definitionSet, 0);
                 }
 
-                $definitionSets[] = $definitionSet;
+                $registrations[] = [
+                    'definitions' => $definitionSet,
+                    'imperativeOperations' => [],
+                ];
             } catch (ContainerDefinitionInvalidException $exception) {
                 throw $exception;
             } catch (\Throwable $exception) {
@@ -93,10 +104,78 @@ final readonly class RuntimeContainerGraphCompiler
             }
         }
 
-        $definitions = ContainerDefinitionSet::merge(
-            ...$definitionSets,
+        $serviceOrigins = $this->completenessValidator->validateProviderRegistrations(
+            providerPlan: $providerPlan,
+            registrations: $registrations,
+            console: $console,
         );
 
+        $definitionSets = \array_column($registrations, 'definitions');
+
+        if ($console) {
+            $projectTargets = ContainerGraphCompletenessValidator::targetRecords(
+                $moduleResolution->projectTargets(),
+            );
+
+            $providerProjection = [];
+
+            foreach ($providerPlan->entries() as $entry) {
+                $providerProjection[] = [
+                    'moduleId' => $entry['moduleId'],
+                    'providerClass' => $entry['providerClass'],
+                    'moduleOrder' => $entry['moduleOrder'],
+                    'providerOrder' => $entry['providerOrder'],
+                    'kind' => $entry['kind'],
+                    'enabledTargets' => ContainerGraphCompletenessValidator::targetRecords($entry['enabledTargets']),
+                ];
+            }
+
+            try {
+                // Validate the exact constructor representation before publishing
+                // any generation; hydration uses the same immutable value.
+                new ConsoleCommandAvailabilityContext($projectTargets, $serviceOrigins);
+
+                $availabilityDefinitions = new ContainerDefinitionBuilder();
+
+                $availabilityDefinitions
+                    ->parameter(
+                        ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROJECT_TARGETS,
+                        $projectTargets,
+                    )
+                    ->parameter(
+                        ContainerGraphCompletenessValidator::PARAM_CONSOLE_SERVICE_ORIGINS,
+                        $serviceOrigins,
+                    )
+                    ->parameter(
+                        ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROVIDER_PLAN,
+                        $providerProjection,
+                    )
+                    ->classService(
+                        id: ConsoleCommandAvailabilityContext::class,
+                        class: ConsoleCommandAvailabilityContext::class,
+                        arguments: [
+                            ContainerValueReference::parameter(
+                                ContainerGraphCompletenessValidator::PARAM_CONSOLE_PROJECT_TARGETS,
+                            ),
+                            ContainerValueReference::parameter(
+                                ContainerGraphCompletenessValidator::PARAM_CONSOLE_SERVICE_ORIGINS,
+                            ),
+                        ],
+                    )
+                    ->alias(
+                        CommandAvailabilityContextInterface::class,
+                        ConsoleCommandAvailabilityContext::class,
+                    );
+
+                $definitionSets[] = $availabilityDefinitions->build();
+            } catch (\InvalidArgumentException) {
+                throw ContainerDefinitionInvalidException::withReason(
+                    ContainerDefinitionInvalidException::REASON_DEFINITION_INVALID,
+                );
+            }
+        }
+
+        $definitions = ContainerDefinitionSet::merge(...$definitionSets);
         $graph = $this->containerCompiler->compile($definitions);
 
         $this->completenessValidator->validate(

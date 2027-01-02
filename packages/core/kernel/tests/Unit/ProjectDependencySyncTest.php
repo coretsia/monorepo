@@ -57,7 +57,7 @@ final class ProjectDependencySyncTest extends TestCase
                 $parameters,
                 \array_map(
                     static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
-                    $method->getParameters()
+                    $method->getParameters(),
                 ),
             );
         }
@@ -73,7 +73,10 @@ final class ProjectDependencySyncTest extends TestCase
             [$fallbackSnapshot, $fallbackIntent] = $method->invoke($facade, $root);
 
             self::assertNull($fallbackSnapshot->activeTargets());
-            self::assertSame([AppTarget::Web], $fallbackIntent->applications()->targets());
+            self::assertSame(
+                [AppTarget::Console, AppTarget::Web],
+                $fallbackIntent->applications()->targets(),
+            );
             self::assertSame([], $fallbackIntent->fixedPresetByTarget());
 
             \file_put_contents(
@@ -88,7 +91,10 @@ final class ProjectDependencySyncTest extends TestCase
 
             [$snapshot, $intent] = $method->invoke($facade, $root, ['web' => 'micro']);
             self::assertSame(['web', 'worker'], $snapshot->activeTargets());
-            self::assertSame([AppTarget::Web, AppTarget::Worker], $intent->applications()->targets());
+            self::assertSame(
+                [AppTarget::Console, AppTarget::Web, AppTarget::Worker],
+                $intent->applications()->targets(),
+            );
             self::assertSame(['web' => 'micro'], $intent->fixedPresetByTarget());
         } finally {
             self::remove($root);
@@ -176,7 +182,7 @@ final class ProjectDependencySyncTest extends TestCase
             '/if\s*\(\s*\$intent->applications\(\)->targets\(\)\s*!==\s*'
             . '\$configurationIntent->applications\(\)->targets\(\)\s*\)\s*\{'
             . '\s*throw\s+DependencySyncException::forCode\('
-            . '\s*DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID\s*\);/s',
+            . '\s*DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID\s*,?\s*\);/s',
             $source,
         );
     }

@@ -21,6 +21,7 @@ namespace Coretsia\Kernel\Artifacts\Operation;
 use Coretsia\Contracts\Env\EnvRepositoryInterface;
 use Coretsia\Kernel\Artifacts\Compiler\ArtifactCompiler;
 use Coretsia\Kernel\Artifacts\Verifier\CacheVerifier;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Boot\BootstrapConfig;
 use Coretsia\Kernel\Boot\BootstrapConfigResolver;
 use Coretsia\Kernel\Boot\BootstrapInput;
@@ -48,6 +49,7 @@ final readonly class KernelArtifactOperation
         private CacheVerifier $cacheVerifier,
         private array $kernelConfig,
         private BootstrapSourceResolver $bootstrapSourceResolver,
+        private bool $requireProjectTarget,
     ) {
     }
 
@@ -105,6 +107,11 @@ final readonly class KernelArtifactOperation
         BootstrapInput $input,
     ): array {
         $snapshot = $this->bootstrapSourceResolver->resolve($input, $this->kernelConfig);
+
+        if ($this->requireProjectTarget) {
+            $snapshot->assertProjectTarget($input->appTarget());
+        }
+
         $bootstrapConfig = $this->bootstrapConfigResolver->resolve(
             $input,
             $this->kernelConfig,
@@ -113,9 +120,14 @@ final readonly class KernelArtifactOperation
 
         $env = $snapshot->envRepository();
 
-        $moduleResolution = $this->moduleResolutionOrchestrator->resolve(
-            $bootstrapConfig,
-        );
+        $moduleResolution = $bootstrapConfig->appTarget() === AppTarget::Console
+            ? $this->moduleResolutionOrchestrator->resolveForContainerComposition(
+                bootstrapConfig: $bootstrapConfig,
+                snapshot: $snapshot,
+                bootstrapConfigResolver: $this->bootstrapConfigResolver,
+                kernelConfig: $this->kernelConfig,
+            )
+            : $this->moduleResolutionOrchestrator->resolve($bootstrapConfig);
 
         $configSources = $this->configSourceLocationBuilder->build(
             $bootstrapConfig,

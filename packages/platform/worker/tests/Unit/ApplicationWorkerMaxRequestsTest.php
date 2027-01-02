@@ -71,7 +71,7 @@ final class ApplicationWorkerMaxRequestsTest extends PackageTestCase
         $root = $this->temporaryDirectory('worker-stop-between-tasks');
         $spec = WorkerSpecFactory::create(['max_requests' => 3]);
         $stopSignal = new WorkerStopSignal($root);
-        $kernel = new class($stopSignal, $spec) extends RecordingKernelRuntime {
+        $kernel = new class ($stopSignal, $spec) extends RecordingKernelRuntime {
             public function __construct(
                 private readonly WorkerStopSignal $stopSignal,
                 private readonly \Coretsia\Platform\Worker\Runtime\WorkerPoolSpec $spec,
@@ -114,7 +114,7 @@ final class ApplicationWorkerMaxRequestsTest extends PackageTestCase
         $root = $this->temporaryDirectory('worker-cancel-during-receive');
         $spec = WorkerSpecFactory::create();
         $stopSignal = new WorkerStopSignal($root);
-        $source = new class($stopSignal, $spec) implements WorkerTaskSourceInterface {
+        $source = new class ($stopSignal, $spec) implements WorkerTaskSourceInterface {
             public int $receiveCalls = 0;
 
             public function __construct(

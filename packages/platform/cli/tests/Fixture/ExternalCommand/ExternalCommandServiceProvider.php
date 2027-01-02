@@ -29,7 +29,9 @@ use Coretsia\Foundation\Tag\ReservedTags;
 /**
  * Declarative test-package contribution through the canonical CLI command tag.
  */
-final class ExternalCommandServiceProvider implements ServiceProviderInterface, ContainerDefinitionProviderInterface
+final class ExternalCommandServiceProvider implements
+    ServiceProviderInterface,
+    ContainerDefinitionProviderInterface
 {
     public function register(ContainerBuilder $builder): void
     {
@@ -58,6 +60,7 @@ final class ExternalCommandServiceProvider implements ServiceProviderInterface, 
                     'hidden' => ExternalModeCommand::HIDDEN,
                     'arguments' => ExternalModeCommand::ARGUMENTS,
                     'options' => ExternalModeCommand::OPTIONS,
+                    'scope' => ExternalModeCommand::SCOPE,
                 ],
             );
     }

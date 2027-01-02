@@ -37,14 +37,17 @@ use Coretsia\Kernel\Ops\KernelOpsFacade;
 use Coretsia\Kernel\Ops\KernelOpsHostInput;
 use Coretsia\Kernel\Provider\KernelServiceFactory;
 use Coretsia\Kernel\Provider\KernelServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use ReflectionProperty;
 
 final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest extends TestCase
 {
-    public function testFacadeAndExecutionServicesRetainBaselineKernelConfigInsteadOfFinalConsoleConfig(): void
-    {
+    #[DataProvider('projectTargetPolicies')]
+    public function testFacadeAndExecutionServicesRetainBaselineKernelConfigInsteadOfFinalConsoleConfig(
+        bool $requireProjectTarget,
+    ): void {
         $baseline = self::baselineConfig();
         $consolePhaseB = $baseline;
         $consolePhaseB['kernel']['boot']['default_preset'] = 'poison-console-only';
@@ -67,10 +70,12 @@ final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest e
             tracer: $tracer,
             meter: $meter,
             stopwatch: $stopwatch,
+            requireProjectTarget: $requireProjectTarget,
         );
 
         self::assertSame($baseline['kernel'], $execution->kernelConfig());
         self::assertNotSame($consolePhaseB['kernel'], $execution->kernelConfig());
+        self::assertSame($requireProjectTarget, $execution->requiresProjectTarget());
 
         $builder = new ContainerBuilder(config: $consolePhaseB);
         $builder
@@ -78,7 +83,7 @@ final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest e
             ->instance(KernelOpsHostInput::class, new KernelOpsHostInput('/fixture/application'))
             ->instance(
                 ContextAccessorInterface::class,
-                new class() implements ContextAccessorInterface {
+                new class () implements ContextAccessorInterface {
                     public function has(string $key): bool
                     {
                         return false;
@@ -92,7 +97,7 @@ final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest e
             )
             ->instance(
                 CorrelationIdProviderInterface::class,
-                new class() implements CorrelationIdProviderInterface {
+                new class () implements CorrelationIdProviderInterface {
                     public function correlationId(): ?string
                     {
                         return null;
@@ -105,6 +110,17 @@ final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest e
             ->instance(Stopwatch::class, $stopwatch);
 
         $facade = KernelServiceFactory::kernelOpsFacade($builder->build());
+        $facadePolicy = new ReflectionProperty(
+            KernelOpsFacade::class,
+            'requireProjectTarget',
+        )->getValue($facade);
+        $operationPolicy = new ReflectionProperty(
+            KernelArtifactOperation::class,
+            'requireProjectTarget',
+        )->getValue($execution->kernelArtifactOperation());
+
+        self::assertSame($execution->requiresProjectTarget(), $facadePolicy);
+        self::assertSame($facadePolicy, $operationPolicy);
 
         self::assertSame(
             $baseline['kernel'],
@@ -231,6 +247,13 @@ final class KernelOpsTargetOperationsDoNotUseConsoleHostPhaseBKernelConfigTest e
         } finally {
             ArtifactPipelineTestSupport::removeTree($root);
         }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function projectTargetPolicies(): iterable
+    {
+        yield 'normal Console source host' => [true];
+        yield 'programmatic target source host' => [false];
     }
 
     private static function baselineConfig(): array

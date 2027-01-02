@@ -151,7 +151,9 @@ final readonly class ProjectDependencySync
         } catch (DependencySyncException $exception) {
             throw $exception;
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         }
     }
 
@@ -195,13 +197,17 @@ final readonly class ProjectDependencySync
         }
 
         if ($intent->fixedPresetByTarget() !== []) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+            );
         }
 
         [$snapshot, $configurationIntent] = $this->configurationIntent($projectRoot);
 
         if ($intent->applications()->targets() !== $configurationIntent->applications()->targets()) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+            );
         }
 
         $approvedPlan = $this->planner->plan($projectRoot, $configurationIntent, $snapshot);
@@ -222,7 +228,9 @@ final readonly class ProjectDependencySync
         array $fixedPresetByTarget = [],
     ): ProjectDependencySyncResult {
         if ($executionPolicy->apply() && $fixedPresetByTarget !== []) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::INSTALLATION_INTENT_INVALID,
+            );
         }
 
         $projectRoot = $this->requireActiveConsumerProjectRoot($projectRoot);
@@ -247,7 +255,9 @@ final readonly class ProjectDependencySync
         $projectRoot = $this->requireActiveConsumerProjectRoot($projectRoot);
 
         if (\strlen($verificationInput) > self::MAX_VERIFICATION_INPUT_BYTES) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::VERIFICATION_INPUT_INVALID,
+            );
         }
 
         $decoded = DependencySyncVerificationCodec::decodeEnvelope($verificationInput);
@@ -281,10 +291,10 @@ final readonly class ProjectDependencySync
                 $projectRoot,
                 $this->kernelConfig,
             );
-            $activeTargets = $snapshot->activeTargets() ?? [AppTarget::Web->value];
+            $projectTargets = $snapshot->effectiveProjectTargets();
             $targets = [];
 
-            foreach ($activeTargets as $target) {
+            foreach ($projectTargets as $target) {
                 $targets[] = AppTarget::fromString($target);
             }
         } catch (BootstrapException $exception) {
@@ -305,7 +315,9 @@ final readonly class ProjectDependencySync
         $canonical = @\realpath($projectRoot);
 
         if (!\is_string($canonical) || !\is_dir($canonical)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_ROOT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_ROOT_INVALID,
+            );
         }
 
         $composerJson = $canonical . \DIRECTORY_SEPARATOR . 'composer.json';
@@ -321,14 +333,18 @@ final readonly class ProjectDependencySync
             . 'composer';
 
         if (!\is_file($composerJson) || !\is_file($autoload)) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         }
 
         try {
             $activeRuntime = ComposerInstalledMetadataProvider::activeComposerRuntimeDirectory();
             $projectRuntime = @\realpath($composerRuntime);
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         }
 
         if (
@@ -336,7 +352,9 @@ final readonly class ProjectDependencySync
             || !\is_dir($projectRuntime)
             || $projectRuntime !== $activeRuntime
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_ROOT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_ROOT_INVALID,
+            );
         }
 
         $manifest = $this->manifestStore->readManifest($canonical);
@@ -347,7 +365,9 @@ final readonly class ProjectDependencySync
             && \is_string($document->name)
             && \strtolower($document->name) === 'coretsia/monorepo'
         ) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::PROJECT_ROOT_INVALID);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::PROJECT_ROOT_INVALID,
+            );
         }
 
         return $canonical;
@@ -359,7 +379,9 @@ final readonly class ProjectDependencySync
         string $relativePath,
     ): array {
         if (!isset(self::BASELINE_CONFIG_RELATIVE_PATHS[$relativePath])) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         }
 
         $configPath = $packageRoot
@@ -395,7 +417,9 @@ final readonly class ProjectDependencySync
                 throw new \UnexpectedValueException('dependency-sync-baseline-config-return-invalid');
             }
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         } finally {
             \restore_error_handler();
         }
@@ -426,7 +450,9 @@ final readonly class ProjectDependencySync
 
             return $providers;
         } catch (\Throwable) {
-            throw DependencySyncException::forCode(DependencySyncErrorCodes::BASELINE_NOT_INSTALLED);
+            throw DependencySyncException::forCode(
+                DependencySyncErrorCodes::BASELINE_NOT_INSTALLED,
+            );
         }
     }
 }

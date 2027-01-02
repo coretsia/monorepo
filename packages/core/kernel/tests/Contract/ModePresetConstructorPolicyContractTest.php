@@ -25,6 +25,13 @@ use PHPUnit\Framework\TestCase;
 
 final class ModePresetConstructorPolicyContractTest extends TestCase
 {
+    private const array EMPTY_TARGET_MODULES = [
+        'api' => [],
+        'console' => [],
+        'web' => [],
+        'worker' => [],
+    ];
+
     /**
      * @param array<string, mixed> $featureBundles
      * @param array<string, mixed> $metadata
@@ -48,6 +55,7 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
                 self::moduleId('core.kernel'),
             ],
             modules: [],
+            targetModules: self::EMPTY_TARGET_MODULES,
             featureBundles: $featureBundles,
             metadata: $metadata,
         );
@@ -71,7 +79,6 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
             'metadata' => [],
             'expectedReason' => 'mode-preset-name-invalid',
         ];
-
         yield 'description-path-like' => [
             'name' => 'micro',
             'description' => '../secret',
@@ -79,7 +86,6 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
             'metadata' => [],
             'expectedReason' => 'mode-preset-description-invalid',
         ];
-
         yield 'feature-bundles-path-like-key' => [
             'name' => 'micro',
             'description' => 'Safe preset description.',
@@ -89,7 +95,6 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
             'metadata' => [],
             'expectedReason' => 'mode-preset-featureBundles-map-key-invalid',
         ];
-
         yield 'metadata-path-like-string' => [
             'name' => 'micro',
             'description' => 'Safe preset description.',
@@ -99,7 +104,6 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
             ],
             'expectedReason' => 'mode-preset-metadata-string-invalid',
         ];
-
         yield 'metadata-string-too-long' => [
             'name' => 'micro',
             'description' => 'Safe preset description.',
@@ -123,6 +127,7 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
             modules: [
                 self::moduleId('platform.http'),
             ],
+            targetModules: self::EMPTY_TARGET_MODULES,
             featureBundles: [
                 'profile' => [
                     'level' => 'standard',
@@ -180,6 +185,7 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
                     description: null,
                     required: $case['required'],
                     modules: $case['modules'],
+                    targetModules: self::EMPTY_TARGET_MODULES,
                 );
 
                 self::fail('Malformed direct module collection must be rejected.');
@@ -187,6 +193,134 @@ final class ModePresetConstructorPolicyContractTest extends TestCase
                 self::assertSame($case['reason'], $exception->getMessage());
             }
         }
+    }
+
+    public function testTargetModulesIsAnExplicitRequiredConstructorArgument(): void
+    {
+        $parameter = new \ReflectionParameter(
+            [ModePreset::class, '__construct'],
+            'targetModules',
+        );
+
+        self::assertSame('array', (string) $parameter->getType());
+        self::assertFalse($parameter->isOptional());
+        self::assertFalse($parameter->isDefaultValueAvailable());
+        self::assertTrue(new \ReflectionClass(ModePreset::class)->isReadOnly());
+    }
+
+    public function testDirectTargetModuleCollectionsRejectInvalidMapsListsAndOverlaps(): void
+    {
+        $kernel = self::moduleId('core.kernel');
+        $logging = self::moduleId('platform.logging');
+        $http = self::moduleId('platform.http');
+
+        foreach (
+            [
+                'unknown-target' => [
+                    self::EMPTY_TARGET_MODULES + ['unknown' => []],
+                    'mode-preset-targetModules-map-invalid',
+                ],
+                'missing-target' => [
+                    \array_diff_key(self::EMPTY_TARGET_MODULES, ['worker' => true]),
+                    'mode-preset-targetModules-map-invalid',
+                ],
+                'noncanonical-target' => [
+                    \array_diff_key(self::EMPTY_TARGET_MODULES, ['web' => true]) + ['Web' => []],
+                    'mode-preset-targetModules-map-invalid',
+                ],
+                'list-instead-of-map' => [
+                    [[], [], [], []],
+                    'mode-preset-targetModules-map-invalid',
+                ],
+                'non-list-target-modules' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => ['http' => $http]]),
+                    'mode-preset-targetModules-module-ids-must-be-list',
+                ],
+                'non-array-target-modules' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => 'platform.http']),
+                    'mode-preset-targetModules-module-ids-must-be-list',
+                ],
+                'invalid-module-id-entry' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => ['platform.http']]),
+                    'mode-preset-targetModules-module-id-invalid',
+                ],
+                'duplicate-target-module' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => [$http, $http]]),
+                    'mode-preset-targetModules-module-id-duplicate',
+                ],
+                'required-target-overlap' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => [$kernel]]),
+                    'mode-preset-required-target-modules-overlap',
+                ],
+                'common-target-overlap' => [
+                    \array_replace(self::EMPTY_TARGET_MODULES, ['web' => [$logging]]),
+                    'mode-preset-modules-target-modules-overlap',
+                ],
+            ] as $case => [$targetModules, $reason]
+        ) {
+            try {
+                new ModePreset(
+                    schemaVersion: 1,
+                    name: 'micro',
+                    description: null,
+                    required: [$kernel],
+                    modules: [$logging],
+                    targetModules: $targetModules,
+                );
+
+                self::fail('Malformed target module collection must be rejected: ' . $case);
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame($reason, $exception->getMessage(), $case);
+            }
+        }
+    }
+
+    public function testIndependentTargetListsNormalizeToTheSameCanonicalExport(): void
+    {
+        $kernel = self::moduleId('core.kernel');
+        $logging = self::moduleId('platform.logging');
+        $http = self::moduleId('platform.http');
+        $routing = self::moduleId('platform.routing');
+        $worker = self::moduleId('platform.worker');
+
+        $first = new ModePreset(
+            schemaVersion: 1,
+            name: 'hybrid',
+            description: null,
+            required: [$kernel],
+            modules: [$logging],
+            targetModules: [
+                'worker' => [$worker],
+                'web' => [$routing, $http],
+                'console' => [],
+                'api' => [$routing, $http],
+            ],
+        );
+
+        $second = new ModePreset(
+            schemaVersion: 1,
+            name: 'hybrid',
+            description: null,
+            required: [$kernel],
+            modules: [$logging],
+            targetModules: [
+                'api' => [$http, $routing],
+                'console' => [],
+                'web' => [$http, $routing],
+                'worker' => [$worker],
+            ],
+        );
+
+        self::assertSame(
+            [
+                'api' => ['platform.http', 'platform.routing'],
+                'console' => [],
+                'web' => ['platform.http', 'platform.routing'],
+                'worker' => ['platform.worker'],
+            ],
+            $first->toArray()['targetModules'],
+        );
+        self::assertSame($first->toArray(), $second->toArray());
     }
 
     private static function moduleId(string $value): ModuleId

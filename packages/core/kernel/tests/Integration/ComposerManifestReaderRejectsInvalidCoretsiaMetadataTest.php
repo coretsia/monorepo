@@ -65,6 +65,67 @@ final class ComposerManifestReaderRejectsInvalidCoretsiaMetadataTest extends Tes
         }
     }
 
+    public function testAbsentAndEmptyConsoleProvidersHaveIdenticalMetadata(): void
+    {
+        $coretsia = [
+            'moduleId' => 'core.kernel',
+            'kind' => 'runtime',
+            'providers' => ['Coretsia\\Kernel\\Provider\\KernelServiceProvider'],
+        ];
+
+        $absent = self::readerForCoretsiaMetadata($coretsia)->read()->get('core.kernel');
+        $empty = self::readerForCoretsiaMetadata(
+            $coretsia + ['consoleProviders' => []],
+        )->read()->get('core.kernel');
+
+        self::assertNotNull($absent);
+        self::assertNotNull($empty);
+        self::assertSame($absent->metadata(), $empty->metadata());
+        self::assertArrayNotHasKey('consoleProviders', $absent->metadata());
+        self::assertArrayNotHasKey('consoleProviders', $empty->metadata());
+    }
+
+    public function testPreservesConsoleProviderRecordOrderAndAvailability(): void
+    {
+        $descriptor = self::readerForCoretsiaMetadata([
+            'moduleId' => 'core.kernel',
+            'kind' => 'runtime',
+            'consoleProviders' => [
+                [
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\ZuluConsoleProvider',
+                    'availability' => 'enabled',
+                ],
+                [
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\AlphaConsoleProvider',
+                    'availability' => 'installed-project',
+                ],
+                [
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\MiddleConsoleProvider',
+                    'availability' => 'enabled',
+                ],
+            ],
+        ])->read()->get('core.kernel');
+
+        self::assertNotNull($descriptor);
+        self::assertSame(
+            [
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\ZuluConsoleProvider',
+                ],
+                [
+                    'availability' => 'installed-project',
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\AlphaConsoleProvider',
+                ],
+                [
+                    'availability' => 'enabled',
+                    'providerClass' => 'Coretsia\\Kernel\\Provider\\MiddleConsoleProvider',
+                ],
+            ],
+            $descriptor->metadata()['consoleProviders'] ?? null,
+        );
+    }
+
     public function testRejectsNonMapCoretsiaMetadata(): void
     {
         $reader = self::readerForRawCoretsiaMetadata([
@@ -175,6 +236,99 @@ final class ComposerManifestReaderRejectsInvalidCoretsiaMetadataTest extends Tes
                 'moduleId' => 'core.kernel',
             ],
         ];
+
+        $consoleProvider = [
+            'providerClass' => 'Coretsia\\Kernel\\Provider\\ConsoleStartupProvider',
+            'availability' => 'enabled',
+        ];
+
+        foreach (
+            [
+                'consoleProviders must not be null' => null,
+                'consoleProviders must not be a string' => 'unsafe-console-providers',
+                'consoleProviders must not be an integer' => 123,
+                'consoleProviders must not be a boolean' => false,
+                'consoleProviders must be a list' => ['main' => $consoleProvider],
+                'consoleProviders must not be a flat class list' => [$consoleProvider['providerClass']],
+                'console provider must declare providerClass' => [
+                    ['availability' => 'enabled'],
+                ],
+                'console provider must declare availability' => [
+                    ['providerClass' => $consoleProvider['providerClass']],
+                ],
+                'console provider must not declare extra keys' => [
+                    $consoleProvider + ['extra' => 'unsafe-extra-value'],
+                ],
+                'console provider class must not be null' => [
+                    \array_replace($consoleProvider, ['providerClass' => null]),
+                ],
+                'console provider class must be a string' => [
+                    \array_replace($consoleProvider, ['providerClass' => 123]),
+                ],
+                'console provider class must not be empty' => [
+                    \array_replace($consoleProvider, ['providerClass' => '']),
+                ],
+                'console provider class must be a safe class name' => [
+                    \array_replace($consoleProvider, ['providerClass' => '/tmp/secret/ConsoleProvider.php']),
+                ],
+                'console provider class must not contain control characters' => [
+                    \array_replace(
+                        $consoleProvider,
+                        ['providerClass' => "Coretsia\\Kernel\\Provider\\ConsoleProvider\n"],
+                    ),
+                ],
+                'console provider availability must not be null' => [
+                    \array_replace($consoleProvider, ['availability' => null]),
+                ],
+                'console provider availability must be a string' => [
+                    \array_replace($consoleProvider, ['availability' => true]),
+                ],
+                'console provider availability must be a supported string' => [
+                    \array_replace($consoleProvider, ['availability' => 'unsafe-console-availability']),
+                ],
+                'console provider availability must be canonical' => [
+                    \array_replace($consoleProvider, ['availability' => 'Enabled']),
+                ],
+                'console providers must not repeat a declaration' => [
+                    $consoleProvider,
+                    $consoleProvider,
+                ],
+                'console provider class must be unique across availability variants' => [
+                    $consoleProvider,
+                    \array_replace($consoleProvider, ['availability' => 'installed-project']),
+                ],
+                'console provider class must be case insensitively unique' => [
+                    $consoleProvider,
+                    \array_replace($consoleProvider, [
+                        'providerClass' => 'coretsia\\kernel\\provider\\consolestartupprovider',
+                        'availability' => 'installed-project',
+                    ]),
+                ],
+                'console providers must not overlap runtime providers' => [
+                    \array_replace($consoleProvider, [
+                        'providerClass' => 'Coretsia\\Kernel\\Provider\\KernelServiceProvider',
+                    ]),
+                ],
+                'console providers must not case insensitively overlap runtime providers' => [
+                    \array_replace($consoleProvider, [
+                        'providerClass' => 'coretsia\\kernel\\provider\\kernelserviceprovider',
+                    ]),
+                ],
+            ] as $case => $consoleProviders
+        ) {
+            yield $case => [
+                'coretsia' => [
+                    'moduleId' => 'core.kernel',
+                    'kind' => 'runtime',
+                    'providers' => ['Coretsia\\Kernel\\Provider\\KernelServiceProvider'],
+                    'consoleProviders' => $consoleProviders,
+                ],
+                'expectedReason' => ModuleManifestInvalidException::REASON_PROVIDERS_INVALID,
+                'expectedContext' => [
+                    'moduleId' => 'core.kernel',
+                ],
+            ];
+        }
 
         yield 'defaults config path must be relative safe path' => [
             'coretsia' => [

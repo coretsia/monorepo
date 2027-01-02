@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Coretsia\Platform\Cli\Tests\Integration;
 
+use Coretsia\Kernel\Container\Provider\ConsoleCommandAvailabilityContext;
 use Coretsia\Platform\Cli\Catalog\CommandDescriptor;
 use Coretsia\Platform\Cli\Command\CacheVerifyCommand;
 use Coretsia\Platform\Cli\Command\ConfigCompileCommand;
@@ -45,6 +46,13 @@ final class KernelCommandsRejectUndeclaredModeAndPresetOptionsTest extends CliIn
 
     public function testEveryBuiltInDeclaresOnlyTargetAndRejectsUndeclaredOptions(): void
     {
+        $validator = new CommandInputValidator(
+            new ConsoleCommandAvailabilityContext(
+                projectTargets: [['app' => 'console']],
+                serviceOrigins: [],
+            ),
+        );
+
         foreach (self::COMMANDS as $class) {
             $descriptor = CommandDescriptor::fromValidatedMetadata($class, [
                 'name' => $class::NAME,
@@ -53,8 +61,12 @@ final class KernelCommandsRejectUndeclaredModeAndPresetOptionsTest extends CliIn
                 'hidden' => $class::HIDDEN,
                 'arguments' => $class::ARGUMENTS,
                 'options' => $class::OPTIONS,
-            ]);
+                'scope' => $class::SCOPE,
+            ])->withAvailability('platform.cli', ['console']);
             self::assertSame(['target'], \array_column($descriptor->options(), 'name'));
+
+            $valid = new ArgvInputParser()->parse(['coretsia', $class::NAME, '--target=console']);
+            $validator->validate($descriptor, $validator->normalize($descriptor, $valid->commandInput));
             foreach (['mode', 'preset'] as $name) {
                 $parsed = new ArgvInputParser()->parse([
                     'coretsia',
@@ -63,7 +75,7 @@ final class KernelCommandsRejectUndeclaredModeAndPresetOptionsTest extends CliIn
                     '--' . $name . '=forbidden',
                 ]);
                 try {
-                    new CommandInputValidator()->validate($descriptor, $parsed->commandInput);
+                    $validator->validate($descriptor, $validator->normalize($descriptor, $parsed->commandInput));
                     self::fail('Undeclared option must be rejected before service resolution.');
                 } catch (CliInputInvalidException $exception) {
                     self::assertSame(CliInputInvalidException::REASON_OPTION_UNKNOWN, $exception->reason());

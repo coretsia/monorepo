@@ -68,7 +68,7 @@ final class ContextStorePolicyUsesJsonLikeNormalizerContractTest extends TestCas
 
     public function testAssertValueMapsObjectViolationToExistingContextReason(): void
     {
-        $object = new class() {
+        $object = new class () {
             public string $secret = 'raw-object-secret-value';
         };
 

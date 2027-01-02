@@ -83,11 +83,29 @@ final class WorkerArtifactTaskSourceMetadataE2ETest extends PackageTestCase
                 'name' => 'worker-task-source-artifact-e2e',
                 'description' => 'Worker task-source metadata artifact acceptance mode.',
                 'required' => [
-                    'integrations.worker-task-source-e2e',
+                    'core.foundation',
+                    'core.kernel',
                 ],
                 'modules' => [],
+                'targetModules' => [
+                    'api' => [],
+                    'console' => [],
+                    'web' => [],
+                    'worker' => [
+                        'integrations.worker-task-source-e2e',
+                        'platform.worker',
+                    ],
+                ],
                 'featureBundles' => [],
                 'metadata' => [],
+            ],
+        );
+
+        WorkerArtifactPipelineTestSupport::writePhpReturn(
+            $applicationRoot . '/config/app.php',
+            [
+                'activeTargets' => ['worker'],
+                'preset' => 'worker-task-source-artifact-e2e',
             ],
         );
 

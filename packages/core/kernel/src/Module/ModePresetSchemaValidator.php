@@ -20,6 +20,7 @@ namespace Coretsia\Kernel\Module;
 
 use Coretsia\Contracts\Module\ModePresetInterface;
 use Coretsia\Contracts\Module\ModuleId;
+use Coretsia\Kernel\Boot\AppTarget;
 use Coretsia\Kernel\Module\Exception\ModePresetInvalidException;
 
 /**
@@ -58,6 +59,7 @@ final class ModePresetSchemaValidator
         'modules' => true,
         'required' => true,
         'schemaVersion' => true,
+        'targetModules' => true,
     ];
 
     /**
@@ -107,6 +109,13 @@ final class ModePresetSchemaValidator
 
         $this->assertDisjoint($requestedPresetName, $required, $modules);
 
+        $targetModules = $this->normalizeTargetModules(
+            $requestedPresetName,
+            $payload['targetModules'],
+            $required,
+            $modules,
+        );
+
         $featureBundles = $this->normalizeJsonLikeMap(
             presetName: $requestedPresetName,
             value: $payload['featureBundles'],
@@ -126,6 +135,7 @@ final class ModePresetSchemaValidator
                 description: $description,
                 required: $required,
                 modules: $modules,
+                targetModules: $targetModules,
                 featureBundles: $featureBundles,
                 metadata: $metadata,
             );
@@ -241,6 +251,50 @@ final class ModePresetSchemaValidator
         }
 
         return $value;
+    }
+
+    /**
+     * @param list<ModuleId> $required
+     * @param list<ModuleId> $modules
+     *
+     * @return array<string, list<ModuleId>>
+     */
+    private function normalizeTargetModules(
+        string $presetName,
+        mixed $value,
+        array $required,
+        array $modules,
+    ): array {
+        if (!\is_array($value)) {
+            throw ModePresetInvalidException::forPreset(
+                $presetName,
+                ModePresetInvalidException::REASON_PRESET_INVALID,
+            );
+        }
+
+        $targets = AppTarget::values();
+        \sort($targets, \SORT_STRING);
+        \ksort($value, \SORT_STRING);
+
+        if (\array_keys($value) !== $targets) {
+            throw ModePresetInvalidException::forPreset(
+                $presetName,
+                ModePresetInvalidException::REASON_PRESET_INVALID,
+            );
+        }
+
+        $normalized = [];
+
+        foreach ($targets as $target) {
+            $targetSet = $this->normalizeModuleIdList($presetName, $value[$target]);
+
+            $this->assertDisjoint($presetName, $required, $targetSet);
+            $this->assertDisjoint($presetName, $modules, $targetSet);
+
+            $normalized[$target] = $targetSet;
+        }
+
+        return $normalized;
     }
 
     /**
@@ -542,7 +596,6 @@ final class ModePresetSchemaValidator
 
     private function isAsciiAlpha(string $char): bool
     {
-        return ($char >= 'a' && $char <= 'z')
-            || ($char >= 'A' && $char <= 'Z');
+        return ($char >= 'a' && $char <= 'z') || ($char >= 'A' && $char <= 'Z');
     }
 }
